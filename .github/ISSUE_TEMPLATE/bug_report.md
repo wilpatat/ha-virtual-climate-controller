@@ -1,7 +1,9 @@
 ---
 name: Bug report
-description: Report a reproducible issue with Virtual Climate Controller
+about: Report a reproducible issue with Virtual Climate Controller
+title: "[BUG] "
 labels: bug
+assignees: ""
 ---
 
 **Integration version:**
