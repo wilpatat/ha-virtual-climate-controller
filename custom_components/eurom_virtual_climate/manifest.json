@@ -1,0 +1,1 @@
+{"domain":"eurom_virtual_climate","name":"Eurom Virtual Climate","version":"0.5.2","config_flow":true,"requirements":[],"dependencies":["climate"],"codeowners":[],"iot_class":"local_push"}

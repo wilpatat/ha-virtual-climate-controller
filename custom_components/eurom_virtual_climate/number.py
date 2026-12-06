@@ -1,0 +1,34 @@
+from homeassistant.components.number import NumberEntity
+from homeassistant.core import callback
+from .const import DOMAIN
+
+SPECS = {
+    "medium": ("Medium threshold", 0.5, 10, 0.5, "°C"),
+    "high": ("High threshold", 1, 15, 0.5, "°C"),
+    "hysteresis": ("Minimum temperature change", 0, 2, 0.1, "°C"),
+    "delay": ("Stability delay", 0, 600, 10, "s"),
+    "max_overshoot": ("Maximum overshoot", 0, 5, 0.1, "°C"),
+    "feedback_delay": ("Command feedback delay", 0.5, 10, 0.5, "s"),
+}
+async def async_setup_entry(hass, entry, async_add_entities):
+    ctrl = hass.data[DOMAIN][entry.entry_id]
+    async_add_entities([Setting(ctrl, key) for key in SPECS])
+
+class Setting(NumberEntity):
+    _attr_should_poll = False
+    def __init__(self, ctrl, key):
+        self.ctrl, self.key = ctrl, key
+        name, low, high, step, unit = SPECS[key]
+        self._attr_name = name
+        self._attr_unique_id = f"{DOMAIN}_{ctrl.source}_{key}"
+        self._attr_native_min_value = low
+        self._attr_native_max_value = high
+        self._attr_native_step = step
+        self._attr_native_unit_of_measurement = unit
+        self._attr_device_info = {"identifiers": {(DOMAIN, ctrl.entry.entry_id)}}
+    @property
+    def native_value(self): return self.ctrl.values[self.key]
+    async def async_added_to_hass(self): self.async_on_remove(self.ctrl.subscribe(self._changed))
+    @callback
+    def _changed(self): self.async_write_ha_state()
+    async def async_set_native_value(self, value): await self.ctrl.set_value(self.key, value)

@@ -1,0 +1,81 @@
+# Virtual Climate Controller for Home Assistant
+
+> **Experimental alpha, v0.5.2. Not suitable as an unattended heating safety controller.**
+
+A configurable virtual `climate` entity that wraps an existing Home Assistant climate entity. It can either mirror the underlying device or manage heating power using temperature difference, hysteresis and a stability delay. The first development and hardware experiments use a Eurom heater through Home Assistant; support for other climate devices has **not** been validated.
+
+**Repository/project name:** Virtual Climate Controller  
+**Current integration domain:** `eurom_virtual_climate` (kept for compatibility with existing installations). This is **not** a renamed integration and changing the folder/domain will break the existing config entry.
+
+## What it does
+
+- Select a physical climate entity from the integration setup UI. No device entity ID is hardcoded.
+- Create a virtual climate entity with Off / Auto / Heat, Eco / Comfort, and fan Auto / Off / Low / Medium / High.
+- **Power Control Enabled OFF:** one-to-one forwarding/mirroring of physical climate status and user commands, subject to the software overshoot guard.
+- **Power Control Enabled ON:** Comfort calculates a requested Low/Medium/High fan mode; Eco requests the physical Eco preset and leaves power selection to the physical device.
+- Configure Medium and High thresholds, hysteresis, stability delay, maximum overshoot and command feedback delay per heater.
+- Log decisions and expose feedback/diagnostic entities, with Basis / Detail / Debug levels.
+- Experimental detection of physical/app changes, including setpoint, fan mode and external Off.
+
+## How power control works
+
+For Comfort, `delta = virtual target - current temperature`. Default thresholds are Medium at 2 °C, High at 3 °C, hysteresis 0.5 °C and stability delay 60 seconds. The virtual fan setting `auto` uses the calculated band; selecting Low/Medium/High overrides the chosen power, **not** the temperature cutoff. At/above the virtual target, the integration requests physical HVAC Off. An additional configurable overshoot threshold requests Off, including during Eco.
+
+**Important Eurom finding:** `climate.set_temperature` on the tested heater can switch the physical device into automatic operation. With Power Control ON, this integration intentionally **does not send a physical setpoint**. It sends fan-mode commands in Comfort, an Eco preset request in Eco, and HVAC Off when needed. Consequently, the physical thermostat setpoint is **not** a fallback safety limit for custom power control.
+
+## Installation (manual)
+
+1. Back up your Home Assistant configuration and the existing integration folder.
+2. Copy `custom_components/eurom_virtual_climate/` into `/config/custom_components/eurom_virtual_climate/`.
+3. Restart Home Assistant.
+4. Go to **Settings → Devices & services → Add integration**, search for **Eurom Virtual Climate**, and select the physical `climate` entity.
+5. Inspect the device's virtual climate, settings, Power Control Enabled switch and diagnostics.
+6. Test under direct supervision. Begin with Power Control **OFF** (one-to-one) and verify the physical device's supported modes before enabling custom control.
+
+If upgrading an existing installation, **do not delete and re-add the integration**. Preserve its config entry and entity IDs.
+
+## Settings
+
+| Setting | Default | Purpose |
+|---|---:|---|
+| Medium threshold | 2 °C | Medium power band |
+| High threshold | 3 °C | High power band |
+| Minimum temperature change | 0.5 °C | Hysteresis |
+| Stability delay | 60 s | Required stable demand before changing power |
+| Maximum overshoot | 1 °C | Software request for physical Off |
+| Command feedback delay | 2 s | Delay before checking state feedback |
+| Power Control Enabled | ON for new configs | Custom power or one-to-one mirror |
+| Physical Setpoint Override Enabled | ON for new configs | Experimental adoption of physical/app changes |
+| Logging level | Basis | Basis / Detail / Debug |
+
+## Device compatibility
+
+This is a **generic wrapper design**, not a universal climate controller. Custom power control assumes the underlying entity reports usable temperature and supports `fan_mode` values `low`, `medium`, `high`; Eco additionally assumes a `preset_mode` of `eco`. Device firmware may change HVAC modes as a side effect of setting a fan mode or preset. Only the observed Eurom setup has been exercised by the developer; other brands and integrations need separate validation.
+
+## Current limitations and known issues
+
+See [KNOWN_ISSUES.md](KNOWN_ISSUES.md). Most importantly:
+
+- External physical/app setpoint and fan changes are detected but **not yet reliably adopted** by the virtual entity.
+- Smart Heating Control may treat virtual state changes as manual overrides; source attribution is not yet reliable.
+- The integration does not explicitly wait for the `homeassistant_started` event before its initial reconciliation; a two-second post-load timer is used.
+- Physical HVAC Off feedback has sometimes required many repeated requests (20 observed in one test). A successful service call is not proof that the heater has switched off.
+- Eco/Comfort behavior and device mode side effects need further hardware testing.
+
+## Safety
+
+This is experimental software, **not an independent safety device**. If Home Assistant, the network, device integration, or heater fails, the controller may be unable to stop heating. Retain the heater's built-in thermal protection, avoid unattended operation during testing, and never rely on this integration as the sole temperature cutoff.
+
+## Screenshots
+
+Screenshots can be added to `docs/images/` after removing private hostnames, addresses, usernames, context IDs and other identifying details. The initial repository package intentionally includes no private Home Assistant screenshots.
+
+## Development and feedback
+
+Please include your Home Assistant version, underlying climate integration, supported `hvac_modes`, `fan_modes`, `preset_modes`, steps to reproduce and sanitized Basis/Detail logs in bug reports. Never post access tokens, public tunnel addresses, private IPs or personal identifiers.
+
+See [CHANGELOG.md](CHANGELOG.md) and [docs/TESTING.md](docs/TESTING.md).
+
+## License
+
+MIT. See [LICENSE](LICENSE).

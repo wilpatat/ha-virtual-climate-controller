@@ -1,0 +1,1 @@
+{"config":{"step":{"user":{"title":"Eurom Virtual Climate","description":"Choose the physical heater to control.","data":{"heater_entity":"Physical heater"}}},"abort":{"already_configured":"This heater is already configured."}}}
