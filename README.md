@@ -1,6 +1,6 @@
 # Virtual Climate Controller for Home Assistant
 
-> **Experimental alpha, v0.5.2. Not suitable as an unattended heating safety controller.**
+> **Experimental alpha, v0.6.0. Not suitable as an unattended heating safety controller.**
 
 A configurable virtual `climate` entity that wraps an existing Home Assistant climate entity. It can either mirror the underlying device or manage heating power using temperature difference, hysteresis and a stability delay. The first development and hardware experiments use a Eurom heater through Home Assistant; support for other climate devices has **not** been validated.
 
@@ -34,6 +34,21 @@ For Comfort, `delta = virtual target - current temperature`. Default thresholds 
 
 If upgrading an existing installation, **do not delete and re-add the integration**. Preserve its config entry and entity IDs.
 
+## Open the linked physical thermostat
+
+The integration exposes the linked physical climate entity as a diagnostic sensor. In a standard Home Assistant dashboard, add a button pointing to that entity (replace the example ID with your actual physical entity):
+
+```yaml
+type: button
+name: Open physical climate
+icon: mdi:open-in-new
+entity: climate.example_heater
+tap_action:
+  action: more-info
+```
+
+This is a dashboard shortcut, not an embedded button in the native climate dialog.
+
 ## Settings
 
 | Setting | Default | Purpose |
@@ -56,9 +71,9 @@ This is a **generic wrapper design**, not a universal climate controller. Custom
 
 See [KNOWN_ISSUES.md](KNOWN_ISSUES.md). Most importantly:
 
-- External physical/app setpoint and fan changes are detected but **not yet reliably adopted** by the virtual entity.
+- v0.6.0 introduces grouped physical setpoint/fan change detection. Its reliability on the real device **has not yet been validated**.
 - Smart Heating Control may treat virtual state changes as manual overrides; source attribution is not yet reliable.
-- The integration does not explicitly wait for the `homeassistant_started` event before its initial reconciliation; a two-second post-load timer is used.
+- v0.6.0 waits for `homeassistant_started` (or detects that HA is already running) before initial reconciliation. This behavior still needs live restart/reload validation.
 - Physical HVAC Off feedback has sometimes required many repeated requests (20 observed in one test). A successful service call is not proof that the heater has switched off.
 - Eco/Comfort behavior and device mode side effects need further hardware testing.
 
@@ -74,7 +89,7 @@ Screenshots can be added to `docs/images/` after removing private hostnames, add
 
 Please include your Home Assistant version, underlying climate integration, supported `hvac_modes`, `fan_modes`, `preset_modes`, steps to reproduce and sanitized Basis/Detail logs in bug reports. Never post access tokens, public tunnel addresses, private IPs or personal identifiers.
 
-See [CHANGELOG.md](CHANGELOG.md) and [docs/TESTING.md](docs/TESTING.md).
+See [CHANGELOG.md](CHANGELOG.md), [KNOWN_ISSUES.md](KNOWN_ISSUES.md) and the [v0.6.0 test protocol](docs/TESTING.md).
 
 ## License
 

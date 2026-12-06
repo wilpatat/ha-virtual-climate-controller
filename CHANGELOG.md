@@ -1,6 +1,31 @@
 # Changelog
 
-This is a concise development history based on the experimental iterations. No stable release has been made.
+Experimental development history. No stable release has been declared. Entries describe implemented code, not guaranteed device behavior.
+
+## 0.6.0 - Grouped physical changes and startup coordination (alpha)
+
+### Added
+- A grouped physical-change collector: changes observed during the configurable feedback window (2 seconds by default) are verified together.
+- Per-property command records, with pending/confirmed/not-confirmed reporting, supersession and time-bounded echo filtering.
+- Explicit wait for Home Assistant startup (`homeassistant_started`), or immediate startup path if HA is already running.
+- A fixed 1.5-second debounce for normal setting-triggered reevaluations. Settings are persisted immediately.
+- Explanatory setting descriptions in entity attributes.
+- A diagnostic sensor exposing the linked physical climate entity ID, plus a standard dashboard navigation example in the packaged README.
+
+### Changed
+- Physical setpoint changes can update the virtual target without changing virtual HVAC or Eco/Comfort.
+- Independent physical fan changes can be adopted as virtual fan overrides; fan changes grouped with a setpoint change are treated as possible firmware side effects.
+- Physical Auto/Heat transitions do not automatically change virtual HVAC. A verified external physical Off can switch the virtual climate Off.
+- Normal control reevaluations are deferred while a physical change group is pending; immediate safety OFF remains prioritized.
+- Unconfirmed non-OFF commands use a delayed retry path; the existing OFF retry path is retained.
+
+### Preserved
+- Power Control Enabled ON/OFF behavior, Comfort power bands, Eco passthrough, hysteresis, stability delay and software OFF/overshoot cutoff.
+- Existing integration domain (`eurom_virtual_climate`), entity unique IDs and stored settings.
+
+### Validation status
+- Python syntax checks and simulated grouped-change cases were performed.
+- **Not yet validated on the physical Eurom or with Smart Heating Control after upgrading to 0.6.0.**
 
 ## 0.5.2 - Feedback diagnostics
 - Explicit accepted/rejected/error outcomes for physical-change candidates.
@@ -14,7 +39,7 @@ This is a concise development history based on the experimental iterations. No s
 - Added feedback delay and physical override controls.
 
 ## 0.4.4 - OFF feedback and temperature step
-- OFF requests, HA state confirmation and bounded retry interval.
+- OFF requests, HA state confirmation and a 10-second retry interval.
 - Virtual temperature step and limits sourced from physical entity attributes.
 
 ## 0.4.3 - Reduced physical commands
