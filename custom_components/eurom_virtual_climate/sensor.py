@@ -7,7 +7,8 @@ LABELS = {
     "actual": "Physical power", "status": "Control status",
     "remaining": "Remaining delay", "reason": "Last decision reason",
     "last_action": "Last control action", "strategy": "Control strategy",
-    "feedback": "Command feedback status", "source": "Last change source",
+    "feedback": "Command feedback status",
+    "physical_link": "Physical climate entity", "source": "Last change source",
 }
 async def async_setup_entry(hass, entry, async_add_entities):
     ctrl = hass.data[DOMAIN][entry.entry_id]
@@ -20,6 +21,9 @@ class Diagnosis(SensorEntity):
         self._attr_name = LABELS[key]
         self._attr_unique_id = f"{DOMAIN}_{ctrl.source}_diag_{key}"
         self._attr_device_info = {"identifiers": {(DOMAIN, ctrl.entry.entry_id)}}
+        if key == "physical_link":
+            self._attr_extra_state_attributes = {"physical_entity_id": ctrl.source,
+                "description": "Use the supplied dashboard button example to open this entity's More Info dialog."}
         if key == "delta": self._attr_native_unit_of_measurement = "°C"
         if key == "remaining": self._attr_native_unit_of_measurement = "s"
     async def async_added_to_hass(self): self.async_on_remove(self.ctrl.subscribe(self._changed))
@@ -35,4 +39,5 @@ class Diagnosis(SensorEntity):
             "last_action": c.last_action[:255],
             "strategy": "Off" if c.mode == "off" else ("Eurom Eco passthrough" if c.preset == "eco" else "Custom power control"),
             "feedback": c.feedback.status, "source": c.feedback.last_source,
+            "physical_link": c.source,
         }[self.key]

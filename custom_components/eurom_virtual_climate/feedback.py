@@ -1,182 +1,210 @@
-"""Command feedback and debounced external-change classifier."""
-from dataclasses import dataclass
-import logging
+"""Physical change grouping and command lifecycle for the virtual controller.
 
-_LOGGER = logging.getLogger(__name__)
+This observes HA-reported state, not independent hardware confirmation.
+"""
+from dataclasses import dataclass
+from datetime import timedelta
+import logging
 from homeassistant.helpers.event import async_call_later
 from homeassistant.util import dt as dt_util
 
+_LOGGER = logging.getLogger(__name__)
 FIELDS = ("temperature", "fan_mode", "hvac_mode", "preset_mode")
 
 @dataclass
-class PendingCommand:
+class Command:
     expected: object
     started: object
-    tries: int = 1
-    confirmed: bool = False
+    attempts: int = 1
+    state: str = "Pending"
 
 class FeedbackMonitor:
-    """Track each property independently; do not infer who pressed a button."""
+    """One grouped physical snapshot, independent pending commands per field."""
 
-    def __init__(self, controller):
-        self.ctrl = controller
+    def __init__(self, ctrl):
+        self.ctrl = ctrl
         self.commands = {}
         self.external = {}
-        self._timers = {}
+        self._candidate = {}
+        self._timer = None
+        self._verify_timers = {}
         self._generation = 0
-        self._tokens = {}
+        self._recent = {}
         self.status = "Idle"
         self.last_source = "unknown"
 
     def stop(self):
         self._generation += 1
-        for cancel in self._timers.values():
+        if self._timer:
+            self._timer()
+            self._timer = None
+        for cancel in self._verify_timers.values():
             cancel()
-        self._timers.clear()
-        self.external.clear()
+        self._verify_timers.clear()
         self.commands.clear()
-        self._tokens.clear()
+        self._candidate.clear()
+        self.external.clear()
+        self._recent.clear()
         self.status = "Idle"
         self.ctrl.notify()
 
-    def _schedule(self, key, seconds, fn):
-        """Debounce with a generation token so stale callbacks cannot win."""
-        if key in self._timers:
-            self._timers.pop(key)()
-        token = self._tokens.get(key, 0) + 1
-        self._tokens[key] = token
-        generation = self._generation
-
-        def fired(now):
-            if generation != self._generation or self._tokens.get(key) != token:
-                return
-            self._timers.pop(key, None)
-            fn(now)
-
-        self._timers[key] = async_call_later(self.ctrl.hass, max(0.05, seconds), fired)
-
-    def _result(self, field, outcome, reason, level="detail"):
-        self.status = f"External {outcome} {field}: {reason}"
-        self.ctrl.log(self.status, level)
+    def cancel_external(self):
+        """A new explicit virtual command takes precedence over pending input."""
+        self._candidate.clear()
+        self.external.clear()
+        if self._timer:
+            self._timer()
+            self._timer = None
         self.ctrl.notify()
 
     def command_sent(self, field, value):
         if field not in FIELDS:
             return
         previous = self.commands.get(field)
-        tries = previous.tries + 1 if previous and previous.expected == value else 1
-        self.commands[field] = PendingCommand(value, dt_util.utcnow(), tries)
-        self.external.pop(field, None)
-        key = f"external:{field}"
-        if key in self._timers:
-            self._timers.pop(key)()
-        self._tokens[key] = self._tokens.get(key, 0) + 1
-        self.status = f"Awaiting {field}={value}"
-        self.ctrl.log(f"Command sent {field}={value}; attempt {tries}", "basis")
-        self._schedule(f"command:{field}", self.ctrl.values["feedback_delay"],
-                       lambda now, field=field, value=value: self.ctrl.hass.async_create_task(self.verify(field, value)))
+        attempts = previous.attempts + 1 if previous and previous.expected == value else 1
+        if previous and previous.expected != value:
+            self.ctrl.log(f"Command {field}={previous.expected} superseded by {value}", "detail")
+        self.commands[field] = Command(value, dt_util.utcnow(), attempts)
+        self._recent[field] = (value, dt_util.utcnow())
+        if field in self._candidate:
+            self._candidate.pop(field)
+        self.status = f"Pending {field}={value} (attempt {attempts})"
+        self.ctrl.log(f"Command sent {field}={value}; attempt {attempts}")
+        self.ctrl.notify()
+        self._schedule_verify(field, value)
 
-    def state_changed(self, old, new):
-        """Observe state differences. Changes caused by commands are not external."""
-        for field in FIELDS:
-            before, after = old.get(field), new.get(field)
-            if before == after or after is None:
-                continue
-            cmd = self.commands.get(field)
-            if cmd is not None:
-                if after == cmd.expected:
-                    self._confirm(field, after)
-                else:
-                    self.ctrl.log(f"Intermediate {field}={after}; awaiting own command {cmd.expected}", "detail")
-                continue
-            if not self.ctrl.power_control_enabled or not self.ctrl.physical_override_enabled:
-                continue
-            if field in ("fan_mode", "hvac_mode") and "temperature" in self.external:
-                continue
-            if field == "fan_mode" and self.ctrl.preset == "eco":
-                continue
-            if field == "hvac_mode" and after in ("heat", "auto"):
-                # Physical HEAT/AUTO are firmware operating states, not virtual
-                # HVAC mode changes. Never turn an SHC-controlled AUTO into HEAT.
-                self.ctrl.log(
-                    f"Physical HVAC {before} -> {after}; virtual HVAC unchanged",
-                    "detail",
-                )
-                continue
-            if field == "preset_mode":
-                # Firmware may change preset as a side effect; don't classify it as a manual request.
-                continue
-            self.external[field] = after
-            self.status = f"External candidate {field}={after}"
-            self.ctrl.log(f"External candidate {field}={after}; checking stability", "detail")
-            self.ctrl.notify()
-            self._schedule(f"external:{field}", self.ctrl.values["feedback_delay"],
-                           lambda now, field=field, value=after: self.ctrl.hass.async_create_task(self.verify_external(field, value)))
+    def _schedule_verify(self, field, value):
+        if field in self._verify_timers:
+            self._verify_timers.pop(field)()
+        generation = self._generation
+        def due(_):
+            self._verify_timers.pop(field, None)
+            if generation == self._generation:
+                self.ctrl.hass.async_create_task(self.verify(field, value))
+        self._verify_timers[field] = async_call_later(self.ctrl.hass, self.ctrl.values["feedback_delay"], due)
 
     def _confirm(self, field, value):
         cmd = self.commands.pop(field, None)
-        if cmd:
-            elapsed = (dt_util.utcnow() - cmd.started).total_seconds()
-            self.status = f"Confirmed {field}={value}"
-            self.last_source = "controller"
-            self.ctrl.log(f"Physical feedback confirmed {field}={value} after {elapsed:.1f}s")
-            key = f"retry:{field}"
-            if key in self._timers:
-                self._timers.pop(key)()
+        if not cmd:
+            return
+        if field in self._verify_timers:
+            self._verify_timers.pop(field)()
+        seconds = (dt_util.utcnow() - cmd.started).total_seconds()
+        self.status = f"Confirmed {field}={value}"
+        self.last_source = "controller"
+        self.ctrl.log(f"HA physical feedback confirmed {field}={value} after {seconds:.1f}s")
+        self.ctrl.notify()
+
+    def _recent_own(self, field):
+        rec = self._recent.get(field)
+        return bool(rec and (dt_util.utcnow() - rec[1]).total_seconds() <= self.ctrl.values["feedback_delay"] + 1)
+
+    def state_changed(self, old, new):
+        if not self.ctrl.power_control_enabled or not self.ctrl.physical_override_enabled:
+            return
+        changed = {field: value for field, value in new.items()
+                   if field in FIELDS and value is not None and old.get(field) != value}
+        if not changed:
+            return
+        candidate_updated = False
+        for field, value in changed.items():
+            cmd = self.commands.get(field)
+            if cmd:
+                if cmd.expected == value:
+                    self._confirm(field, value)
+                else:
+                    self.ctrl.log(f"Intermediate {field}={value} while awaiting {cmd.expected}", "detail")
+                continue
+            # Firmware mode changes accompanying a physical setpoint or fan change
+            # are not equivalent to virtual HVAC changes.
+            if field == "preset_mode" or (field == "hvac_mode" and value in ("heat", "auto")):
+                continue
+            if field == "fan_mode" and self.ctrl.preset == "eco":
+                continue
+            if field != "temperature" and self._recent_own(field):
+                self.ctrl.log(f"Recent command side effect ignored {field}={value}", "detail")
+                continue
+            self._candidate[field] = value
+            candidate_updated = True
+            self.status = f"Physical change candidate {field}={value}"
+            self.ctrl.log(f"Physical change candidate {field}={value}; grouping", "detail")
+        if self._candidate and candidate_updated:
+            self.external = dict(self._candidate)
+            self.ctrl.notify()
+            if self._timer:
+                self._timer()
+            generation = self._generation
+            def due(_):
+                self._timer = None
+                if generation == self._generation:
+                    self.ctrl.hass.async_create_task(self.verify_external())
+            self._timer = async_call_later(self.ctrl.hass, self.ctrl.values["feedback_delay"], due)
+
+    async def verify_external(self):
+        changes = dict(self._candidate)
+        self._candidate.clear()
+        self.external.clear()
+        if not changes:
+            return
+        if not self.ctrl.available or not self.ctrl.power_control_enabled or not self.ctrl.physical_override_enabled:
+            self.status = "Physical change rejected: unavailable or disabled"
+            self.ctrl.notify()
+            return
+        accepted = {}
+        for field, value in changes.items():
+            if field in self.commands:
+                self.ctrl.log(f"Physical {field}={value} rejected: own command pending", "detail")
+                continue
+            actual = self.ctrl.physical_value(field)
+            if actual != value:
+                self.ctrl.log(f"Physical {field}={value} rejected: changed to {actual}", "detail")
+                continue
+            accepted[field] = value
+        if "temperature" in accepted and "fan_mode" in accepted:
+            # A physical setpoint adjustment may implicitly change Auto/fan.
+            # Preserve the virtual fan choice unless a later independent fan
+            # change is observed.
+            self.ctrl.log("Fan change grouped with setpoint: treated as firmware side effect", "detail")
+            accepted.pop("fan_mode")
+        if not accepted:
+            self.status = "Physical changes rejected after verification"
+            self.ctrl.notify()
+            return
+        self.status = "Physical changes accepted: " + ", ".join(f"{k}={v}" for k, v in accepted.items())
+        self.last_source = "physical_or_app"
+        self.ctrl.log(self.status)
+        self.ctrl.notify()
+        try:
+            # Setpoint first; firmware may switch physical Auto as a side effect.
+            for field in ("temperature", "fan_mode", "hvac_mode"):
+                if field in accepted:
+                    await self.ctrl.apply_external(field, accepted[field], defer_evaluate=True)
+            if self.ctrl.mode != "off":
+                await self.ctrl.evaluate()
+        except Exception as exc:
+            self.status = f"Physical change apply failed: {type(exc).__name__}"
+            _LOGGER.exception("Failed applying grouped physical changes")
+            self.ctrl.log(f"Physical change apply failed: {exc}", error=True)
+            self.ctrl.notify()
 
     async def verify(self, field, value):
         cmd = self.commands.get(field)
-        if cmd is None or cmd.expected != value:
-            return
-        if not self.ctrl.available:
-            self.status = "Offline; feedback paused"
+        if not cmd or cmd.expected != value or not self.ctrl.available:
             return
         actual = self.ctrl.physical_value(field)
         if actual == value:
             self._confirm(field, value)
             return
-        self.status = f"Not confirmed {field}: wanted {value}, actual {actual}"
-        self.ctrl.log(self.status, "basis", error=True)
-        # Retry is delegated to controller so normal safety and mode priority apply.
-        if field != "hvac_mode" or value != "off":
-            self._schedule(f"retry:{field}", 10,
-                           lambda now, field=field, value=value: self.ctrl.hass.async_create_task(self.ctrl.retry_command(field, value)))
-
-    async def verify_external(self, field, value):
-        """Complete every candidate with a visible outcome, including errors."""
-        if self.external.get(field) != value:
-            return  # Superseded by a newer candidate; its timer owns the status.
-        self.ctrl.log(f"External verification started {field}={value}", "detail")
-        try:
-            if not self.ctrl.available:
-                self.external.pop(field, None)
-                self._result(field, "rejected", "physical heater unavailable")
-                return
-            if not self.ctrl.power_control_enabled or not self.ctrl.physical_override_enabled:
-                self.external.pop(field, None)
-                self._result(field, "rejected", "override disabled")
-                return
-            if field in self.commands:
-                self.external.pop(field, None)
-                self._result(field, "rejected", "own command pending")
-                return
-            actual = self.ctrl.physical_value(field)
-            if actual != value:
-                self.external.pop(field, None)
-                self._result(field, "rejected", f"physical value changed to {actual}")
-                return
-            if field == "hvac_mode" and value != "off":
-                self.external.pop(field, None)
-                self._result(field, "rejected", "physical heat/auto is not virtual HVAC")
-                return
-            self.external.pop(field, None)
-            self.last_source = "physical_or_app"
-            self._result(field, "accepted", str(value), "basis")
-            await self.ctrl.apply_external(field, value)
-            self.ctrl.notify()
-        except Exception as exc:
-            self.external.pop(field, None)
-            self.status = f"External error {field}: {type(exc).__name__}"
-            _LOGGER.exception("External verification failed for %s", field)
-            self.ctrl.log(f"External verification error {field}: {exc}", error=True)
-            self.ctrl.notify()
+        self.status = f"Not confirmed {field}: requested {value}, HA reports {actual}"
+        self.ctrl.log(self.status, error=True)
+        self.ctrl.notify()
+        # OFF has its own high-priority retry. Other commands retry only if
+        # still wanted; controller rechecks mode and availability.
+        if field == "hvac_mode" and value == "off":
+            return
+        generation = self._generation
+        def retry(_):
+            self._verify_timers.pop(field, None)
+            if generation == self._generation and self.commands.get(field) is cmd:
+                self.ctrl.hass.async_create_task(self.ctrl.retry_command(field, value))
+        self._verify_timers[field] = async_call_later(self.ctrl.hass, 10, retry)

@@ -10,6 +10,15 @@ SPECS = {
     "max_overshoot": ("Maximum overshoot", 0, 5, 0.1, "°C"),
     "feedback_delay": ("Command feedback delay", 0.5, 10, 0.5, "s"),
 }
+DESCRIPTIONS = {
+    "medium": "Temperature difference at which medium heating power becomes eligible. Hysteresis and stability delay also apply.",
+    "high": "Temperature difference at which high power becomes eligible. Must exceed the medium threshold.",
+    "hysteresis": "Dead band to prevent frequent power switching near a threshold.",
+    "delay": "Time that a new power demand must remain stable before a normal power change. OFF is immediate.",
+    "max_overshoot": "Additional software OFF threshold above virtual target. Not independent hardware protection.",
+    "feedback_delay": "Time to group physical changes and verify HA-reported command feedback. Does not delay safety OFF.",
+}
+
 async def async_setup_entry(hass, entry, async_add_entities):
     ctrl = hass.data[DOMAIN][entry.entry_id]
     async_add_entities([Setting(ctrl, key) for key in SPECS])
@@ -20,6 +29,7 @@ class Setting(NumberEntity):
         self.ctrl, self.key = ctrl, key
         name, low, high, step, unit = SPECS[key]
         self._attr_name = name
+        self._attr_extra_state_attributes = {"description": DESCRIPTIONS[key]}
         self._attr_unique_id = f"{DOMAIN}_{ctrl.source}_{key}"
         self._attr_native_min_value = low
         self._attr_native_max_value = high

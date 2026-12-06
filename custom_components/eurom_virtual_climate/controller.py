@@ -3,7 +3,7 @@ import asyncio
 import logging
 from datetime import timedelta
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
-from homeassistant.core import callback
+from homeassistant.core import callback, CoreState
 from homeassistant.helpers.event import async_track_state_change_event, async_call_later
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
@@ -43,6 +43,10 @@ class Controller:
         self.physical_override_enabled = True
         self.feedback = FeedbackMonitor(self)
         self._last_snapshot = None
+        self._settings_timer = None
+        self._startup_unsub = None
+        self._startup_ready = False
+        self._external_off_latched = False
 
     @property
     def physical(self):
@@ -110,14 +114,32 @@ class Controller:
         self._last_snapshot = self.snapshot()
         if not self.power_control_enabled:
             self._mirror_physical()
-        # Defer until HA has finished platform setup and all entities are registered.
-        self._unsub_timer = async_call_later(self.hass, 2, self._on_timer)
+        # Never send control commands before Home Assistant has started.
+        if self.hass.state == CoreState.running:
+            self._startup_ready = True
+            self._unsub_timer = async_call_later(self.hass, 0.5, self._on_timer)
+        else:
+            self.status = "Waiting for Home Assistant startup"
+            self._startup_unsub = self.hass.bus.async_listen_once("homeassistant_started", self._on_started)
+
+    @callback
+    def _on_started(self, event):
+        self._startup_unsub = None
+        self._startup_ready = True
+        self.log("Home Assistant started; physical synchronization enabled")
+        self._unsub_timer = async_call_later(self.hass, 0.5, self._on_timer)
 
     async def save(self):
         await self.store.async_save({"target": self.target, "mode": self.mode, "preset": self.preset, "fan": self.fan, "log_level": self.log_level, "power_control_enabled": self.power_control_enabled, "physical_override_enabled": self.physical_override_enabled, **self.values})
 
     def stop(self):
         self.feedback.stop()
+        if self._startup_unsub:
+            self._startup_unsub()
+            self._startup_unsub = None
+        if self._settings_timer:
+            self._settings_timer()
+            self._settings_timer = None
         if self._unsub_source:
             self._unsub_source()
         self._cancel()
@@ -141,7 +163,7 @@ class Controller:
     def _changed(self, event):
         available = self.available
         latest = self.snapshot()
-        if self._last_snapshot is not None and available:
+        if self._last_snapshot is not None and available and self._startup_ready:
             self.feedback.state_changed(self._last_snapshot, latest)
         self._last_snapshot = latest
         if available and not self._last_physical_available:
@@ -151,6 +173,7 @@ class Controller:
             self.commanded = "unknown"
             self.log("Physical heater available: resynchronizing")
         if not available and self._last_physical_available:
+            self.feedback.stop()
             self._cancel()
             self.commanded = "unknown"
             self.status = "Waiting for physical heater"
@@ -168,11 +191,11 @@ class Controller:
             self._mirror_physical()
             self.hass.async_create_task(self.save())
         self.notify()
-        if available and self.power_control_enabled and not self._reconciling:
+        if available and self.power_control_enabled and self._startup_ready and not self._reconciling:
             # Defer correction while classifying possible physical changes.
             safety_needed = (self.delta is not None and
                              self.delta <= -self.values["max_overshoot"])
-            if not self.feedback.external or safety_needed:
+            if not self.feedback.external or safety_needed or self.mode == "off":
                 self.hass.async_create_task(self.evaluate())
 
     def _mirror_physical(self):
@@ -336,6 +359,15 @@ class Controller:
         self.reason = f"Stable demand; delta {self.delta:+.2f} C"
 
     async def evaluate(self):
+        if not self._startup_ready:
+            self.status = "Waiting for Home Assistant startup"
+            self.notify()
+            return
+        if self.feedback.external and self.mode != "off" and (
+            self.delta is None or self.delta > -self.values["max_overshoot"]
+        ):
+            self.log("Evaluation deferred: physical change group pending", "detail")
+            return
         async with self._lock:
             self._cancel(clear=False)
             if not self.available:
@@ -432,7 +464,7 @@ class Controller:
                     except Exception as exc:
                         self.log(f"Eco retry failed: {exc}", error=True)
 
-    async def apply_external(self, field, value):
+    async def apply_external(self, field, value, defer_evaluate=False):
         if field == "temperature":
             try:
                 target = float(value)
@@ -447,20 +479,23 @@ class Controller:
             if self.preset == "comfort" and self.mode != "off":
                 self._force_apply = True
                 self._resync = True
-            await self.evaluate()
+            if not defer_evaluate:
+                await self.evaluate()
         elif field == "fan_mode" and value in ("auto", "off", "low", "medium", "high"):
             if value == self.fan:
                 return
             self.fan = value
             await self.save()
             self.log(f"Physical fan override adopted: {value}")
-            await self.evaluate()
+            if not defer_evaluate:
+                await self.evaluate()
         elif field == "hvac_mode" and value == "off":
             # Only explicit external OFF may change the virtual HVAC mode.
             # Physical HEAT/AUTO are not mapped to virtual HEAT/AUTO.
             if self.mode == "off":
                 return
             self.mode = "off"
+            self._external_off_latched = True
             self._cancel()
             await self.save()
             self.log("Physical heater switched off externally; virtual HVAC -> off")
@@ -477,7 +512,9 @@ class Controller:
     async def set_mode(self, value):
         if value not in ("off", "auto", "heat"):
             raise ValueError(value)
+        self.feedback.cancel_external()
         self.mode = value
+        self._external_off_latched = False
         self._resync = True
         self._cancel()
         await self.save()
@@ -530,10 +567,24 @@ class Controller:
         if new["high"] <= new["medium"]:
             raise ValueError("High threshold must exceed medium threshold")
         self.values = new
-        self._cancel()
         await self.save()
-        self.log(f"Setting {key} -> {value}")
-        await self.evaluate()
+        self.log(f"Setting {key} -> {value}; reevaluation queued", "detail")
+        self.notify()
+        # Safety-related changes bypass debounce; never defer required OFF.
+        if key == "max_overshoot" and self.delta is not None and self.delta <= -self.values["max_overshoot"]:
+            await self.evaluate()
+            return
+        if key == "feedback_delay":
+            return  # Affects future monitor windows; does not restart active ones.
+        if self._settings_timer:
+            self._settings_timer()
+        self._settings_timer = async_call_later(self.hass, 1.5, self._settings_due)
+
+    @callback
+    def _settings_due(self, now):
+        self._settings_timer = None
+        self.log("Settings settled: recalculating desired power", "detail")
+        self.hass.async_create_task(self.evaluate())
 
     async def _forward_passthrough(self, service, **kwargs):
         if not self.available:
