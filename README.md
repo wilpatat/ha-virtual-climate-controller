@@ -31,7 +31,7 @@ It was built for, and has only been tested with, a **Eurom** heater in Home Assi
 Per heater, one device **Eurom Virtual Climate** with:
 
 - **A virtual thermostat** (`climate`) with the controls of a normal thermostat card:
-  - modes **Off**, **Heat** and **Auto**. *Auto* means VCC regulates entirely by itself. *Heat* also heats to the target, but keeps a manual stage or hand control on the Eurom while one is active; with nothing manual it behaves like Auto. Only you or a scheduler change the mode: a fan button or hand control never does. Smart Heating Control sends Heat, which is fine.
+  - modes **Off** and **Auto**. *Auto* means VCC heats to the target by itself. A manual stage is a fan button, or a stage set by hand on the Eurom; choosing Auto again clears it. There is deliberately no Heat: Smart Heating Control always picks Heat when a thermostat offers it (and switches Auto back to Heat), and sends Auto only when Heat is missing. A Heat request from an automation or `turn_on` is taken as Auto. Only you or a scheduler change the mode: a fan button or hand control never does.
   - fan buttons **Auto, Off, Low, Medium, High** = Manual power,
   - a target temperature (steps of 0.5 °C, except in 1:1 passthrough), the room temperature to a tenth of a degree, and `hvac_action` (Heating / Idle / Off).
 - **Operating mode** and **Manual power** selects that decide *how* the heater reaches the target (see below).
@@ -78,7 +78,7 @@ New versions then appear under **Settings → Updates**, with their release note
 | **Learning control** (default) | Mixes band control with the learned power advice, by the **Intervention factor**. At 0 % (the default) it behaves exactly like band control. |
 | **Band control** | Chooses Low, Medium or High from the difference between target and room temperature, the same value the thermostat shows (Medium from 2 °C, High from 3 °C), with hysteresis and a stability delay. Off at the target. |
 | **Eurom Eco** | Requests the heater's own Eco preset and leaves the stage to the heater. |
-| **1:1 passthrough** | Forwards Off/Heat and the target to the heater. The heater then regulates itself (and may go to its Auto mode). |
+| **1:1 passthrough** | Forwards Off/Auto (as Heat) and the target to the heater. The heater then regulates itself (and may go to its Auto mode). |
 
 In every mode VCC switches the heater **off** when the temperature is the *Maximum overshoot* above the target. It also switches off when the heater's own reading reaches the *Maximum heater reading* (except in 1:1 passthrough), because that reading runs ahead of the room.
 
@@ -126,7 +126,7 @@ After installation a **VCC** entry appears in the sidebar. Every user can view i
 VCC is designed to sit behind Smart Heating Control or any other scheduler:
 
 - Select the **virtual** thermostat in the scheduler.
-- Use the scheduler's **temperature** command mode: it only needs to send Heat and a target. Presets, fan modes and Auto are not offered.
+- Use the scheduler's **temperature** command mode: it only needs to send the mode and a target. The thermostat offers Off and Auto, so Smart Heating Control switches it on with Auto. Presets are not offered; fan modes are the manual stage.
 - VCC never changes its own target or mode, except to follow a change made on the Eurom itself (see *Hand control on the Eurom*), which a scheduler then sees as a manual change on the device, as it should.
 - `hvac_action` reports Heating only while the heater is running a stage, so a scheduler that reads it sees real demand.
 
