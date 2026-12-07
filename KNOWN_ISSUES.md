@@ -1,35 +1,40 @@
 # Known issues and limitations (alpha)
 
-Last reviewed for v0.6.3. Items marked *unverified in 0.6.0* have not been re-tested since that version unless stated otherwise.
+Last reviewed for v0.7.1.
 
-**Status terms:** *Observed* means reported during developer testing of an earlier version; *Open / unverified in 0.6.0* means the new implementation has not yet been validated on hardware. Suspected causes are not confirmed facts.
+This file lists what is known to be limited or unverified **in the current version**. Fixed problems are described in the [changelog](CHANGELOG.md), not here. Open work that someone can pick up (a bug to reproduce, a hardware test to run) belongs in [GitHub issues](https://github.com/wilpatat/ha-virtual-climate-controller/issues).
 
-| ID | Status | Evidence / limitation | Next validation |
-|---|---|---|---|
-| KI-01 | Open / unverified in 0.6.0 | In v0.5.1 physical setpoint changes appeared as `External candidate` but the virtual setpoint did not update reliably. v0.6.0 groups physical changes. | Set physical target once, wait >2 s, check virtual target and group acceptance. |
-| KI-02 | Open / unverified in 0.6.0 | Physical Low/Medium/High changes were visible in HA but not consistently adopted by the virtual fan. | Test independent fan changes and simultaneous setpoint + fan changes separately. |
-| KI-03 | Open | Smart Heating Control can identify virtual changes as manual overrides. SHC's **schedule Auto** and the climate entity's HVAC `heat` are different concepts; observed SHC calls explicitly used `heat` after clearing an override. | Trace SHC `call_service`, virtual `state_changed`, override state and source context. |
-| KI-04 | Open / unverified in 0.6.0 | Earlier startup synchronization began before HA finished startup. v0.6.0 waits for HA startup and physical availability, but its startup behavior is untested on hardware. | Full HA restart, integration reload, delayed physical availability, reconnect. |
-| KI-05 | Open | One earlier test showed repeated OFF requests every 10 s, with HA-reported OFF after 20 attempts. Whether the heater actually continued heating is unknown. | Log sent requests, HA feedback and observed heater power separately. |
-| KI-06 | Open | Setting physical temperature on the tested Eurom can move its operating mode to Auto. Fan/preset commands may also change mode as firmware side effects. | Record grouped physical temperature, HVAC, fan and preset transitions. |
-| KI-07 | Design limitation | Custom power mode does not write the physical setpoint, so the physical thermostat setpoint is not an independent fallback cutoff. | Keep independent device thermal protection and supervised testing. |
-| KI-08 | Compatibility limitation | Custom power assumes `low`, `medium`, `high` fan modes; Eco assumes an `eco` preset. | Validate supported attributes and real behavior on each new device. |
-| KI-09 | Open | Grouping a setpoint and fan change treats the fan as a possible side effect. Two intentional actions inside one grouping window may therefore not both be adopted. | Test rapid sequential manual adjustments and document ambiguity. |
-| KI-10 | Open | `hvac_action`/fan status may not prove actual heat production; SHC learning may depend on reported heating activity. | Compare HA `hvac_action`, physical HVAC, and measured electrical heating activity if available. |
-| KI-11 | UX limitation | The integration exposes the linked physical entity, but does not provide an embedded native navigation button inside the standard climate dialog. | Use the dashboard button documented in the README. |
-| KI-12 | Open | Normal settings reevaluation is debounced, but all combinations of setting changes and pending manual-change groups are not yet hardware-tested. | Exercise simultaneous setting edits, physical overrides and immediate OFF. |
+**Status terms:** *Design limitation* is a deliberate choice that will not change soon. *Open* is a known gap that may be addressed later. *Unverified* means the code exists and passes automated tests, but has not been checked on real hardware.
 
-## Previously observed working behavior
+## Design limitations
 
-- Basic one-to-one virtual wrapper in early testing.
-- Comfort temperature cutoff at/above virtual target in v0.4.4 testing.
-- Physical OFF/ON takeover in some v0.5.1 tests.
-- Medium fan request and HA feedback confirmation in a later developer test.
+| ID | Limitation | What to do |
+|---|---|---|
+| KI-07 | In Band control and Eurom Eco VCC never writes the physical setpoint (see KI-06). The Eurom's own thermostat is therefore **not** a fallback cutoff when Home Assistant stops. | Keep the heater's built-in thermal protection and do not run unattended during testing. |
+| KI-06 | On the tested Eurom, `climate.set_temperature` moves the device to its firmware Auto mode. Fan and preset commands can also change the HVAC mode as a side effect. | This is why VCC controls power with fan stages. In 1:1 passthrough the setpoint is forwarded and this side effect applies. |
+| KI-08 | Band control assumes `fan_mode` values `low`, `medium` and `high`; Eurom Eco assumes a preset `eco`. Only the Eurom setup of the developer has been tested. | Check the supported attributes and the real behavior before using another device. |
+| KI-10 | `hvac_action` is derived from the reported fan stage (the Eurom has no `hvac_action` of its own). It says the heater was asked to heat, not that it produced heat. | Compare with measured power if you have a power plug. |
+| KI-11 | The linked physical thermostat cannot be opened from the standard climate dialog. | Use the dashboard button in the README. |
 
-These observations do not establish full v0.6.0 compatibility or hardware safety.
+## Open or unverified
+
+| ID | Status | Limitation |
+|---|---|---|
+| KI-01 | Unverified | Adopting a setpoint change made on the Eurom itself or in its app (Physical Setpoint Override) has passed automated tests, but not a dedicated hardware test since 0.6.0. |
+| KI-09 | Open | A setpoint change and a fan change within one grouping window are treated as one manual change with a side effect. Two intentional actions made quickly after each other may not both be adopted. |
+| KI-04 | Unverified | Startup waits until Home Assistant has started and the Eurom is available. A full restart with a late Eurom, and a reload of only the integration, have not been checked step by step on hardware. |
+| KI-05 | Open | A successful OFF service call does not prove the heater switched off. VCC retries OFF every 10 seconds until the Eurom reports it; a cloud delay can make this take several attempts. |
+| KI-12 | Unverified | Changing several settings at once while a manual change is being grouped has not been exercised on hardware. |
+
+## Resolved items from earlier versions
+
+These IDs appeared in older versions of this file. They are kept here only so old references still make sense.
+
+- **KI-02** (physical fan change not adopted by the virtual fan): the virtual fan no longer exists since 0.7.0; a physical stage change is adopted as Manual power.
+- **KI-03** (Smart Heating Control saw VCC changes as manual overrides, Auto/Heat confusion): since 0.7.0 the thermostat only offers Off and Heat and never changes its own target or mode. Contract tests cover this.
+- **Control stalled after OFF** (never listed, found 2026-12-07): fixed in 0.6.3 and confirmed live the same day.
+- **Late OFF feedback adopted as a manual Off stage**: fixed in 0.7.1.
 
 ## Reporting problems
 
-Include integration version, Home Assistant version, physical integration/device, physical entity attributes (`hvac_modes`, `fan_modes`, `preset_modes`, `target_temp_step`), Power Control and Physical Override switch states, exact timestamps, and redacted logs.
-
-Separate **command requested**, **service sent**, **HA-reported state**, and **independently observed hardware behavior**. Never publish IPs, account IDs, keys, context IDs, tokens or private screenshots.
+Use the [bug report template](.github/ISSUE_TEMPLATE/bug_report.md). Separate **what VCC requested**, **the service call that was sent**, **the state Home Assistant reported** and **what the heater actually did**. Never publish IP addresses, hostnames, tokens, account IDs, context IDs or unredacted screenshots.

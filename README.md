@@ -23,7 +23,7 @@ A configurable virtual `climate` entity that wraps an existing Home Assistant cl
 
 In Band control, `delta = virtual target - current temperature`. Default thresholds are Medium at 2 °C, High at 3 °C, hysteresis 0.5 °C and stability delay 60 seconds. Manual power `auto` uses the calculated band; selecting Low/Medium/High overrides the chosen power, **not** the temperature cutoff. At/above the virtual target, the integration requests physical HVAC Off. An additional configurable overshoot threshold requests Off, including during Eco.
 
-**Important Eurom finding:** `climate.set_temperature` on the tested heater can switch the physical device into automatic operation. In Band control and Eurom Eco, this integration intentionally **does not send a physical setpoint**. It sends fan-mode commands in Comfort, an Eco preset request in Eco, and HVAC Off when needed. Consequently, the physical thermostat setpoint is **not** a fallback safety limit for custom power control.
+**Important Eurom finding:** `climate.set_temperature` on the tested heater can switch the physical device into its firmware Auto mode. In Band control and Eurom Eco this integration therefore **does not send a physical setpoint**. It sends fan-mode stages in Band control, the Eco preset in Eurom Eco, and HVAC Off when needed. Consequently, the physical thermostat setpoint is **not** a fallback safety limit.
 
 ## Installation via HACS (recommended)
 
@@ -92,27 +92,17 @@ This is a **generic wrapper design**, not a universal climate controller. Custom
 
 ## Current limitations and known issues
 
-See [KNOWN_ISSUES.md](KNOWN_ISSUES.md). Most importantly:
-
-- v0.6.0 introduces grouped physical setpoint/fan change detection. Its reliability on the real device **has not yet been validated**.
-- Smart Heating Control may treat virtual state changes as manual overrides; source attribution is not yet reliable.
-- v0.6.0 waits for `homeassistant_started` (or detects that HA is already running) before initial reconciliation. This behavior still needs live restart/reload validation.
-- Physical HVAC Off feedback has sometimes required many repeated requests (20 observed in one test). A successful service call is not proof that the heater has switched off.
-- Eco/Comfort behavior and device mode side effects need further hardware testing.
+See [KNOWN_ISSUES.md](KNOWN_ISSUES.md). In short: the physical setpoint is not a fallback cutoff, only the developer's Eurom has been tested, and some physical-change and restart scenarios have passed automated tests but not a dedicated hardware test.
 
 ## Safety
 
 This is experimental software, **not an independent safety device**. If Home Assistant, the network, device integration, or heater fails, the controller may be unable to stop heating. Retain the heater's built-in thermal protection, avoid unattended operation during testing, and never rely on this integration as the sole temperature cutoff.
 
-## Screenshots
-
-Screenshots can be added to `docs/images/` after removing private hostnames, addresses, usernames, context IDs and other identifying details. The initial repository package intentionally includes no private Home Assistant screenshots.
-
 ## Development and feedback
 
 Please include your Home Assistant version, underlying climate integration, supported `hvac_modes`, `fan_modes`, `preset_modes`, steps to reproduce and sanitized Basis/Detail logs in bug reports. Never post access tokens, public tunnel addresses, private IPs or personal identifiers.
 
-See [CHANGELOG.md](CHANGELOG.md), [KNOWN_ISSUES.md](KNOWN_ISSUES.md) and the [v0.6.0 test protocol](docs/TESTING.md).
+Report problems as a [GitHub issue](https://github.com/wilpatat/ha-virtual-climate-controller/issues/new?template=bug_report.md). See [CHANGELOG.md](CHANGELOG.md) for what changed per version, [docs/TESTING.md](docs/TESTING.md) for the automated tests and the hardware checklist, and [docs/RELEASING.md](docs/RELEASING.md) for the branches, beta versions and releases.
 
 ## License
 
