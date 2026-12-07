@@ -299,3 +299,83 @@ async def test_thermostat_request_ends_hand_control(hass, eurom, controller, fre
     await _advance(hass, freezer, 11)
     assert not controller.hold_active and controller.fan == "auto"
     assert eurom.fan_mode in ("medium", "high")
+
+
+async def _device(hass, eurom, freezer, **attrs):
+    for attr, value in attrs.items():
+        setattr(eurom, f"_attr_{attr}", value)
+    eurom._report()
+    await hass.async_block_till_done()
+    await _advance(hass, freezer, 4)
+
+
+async def test_hand_control_keeps_auto(hass, eurom, controller, freezer):
+    """0.8.0b7: a stage on the Eurom starts hand control but leaves Auto as Auto."""
+    eurom.set_room(15)
+    await controller.set_climate_request(hvac_mode="auto", temperature=17)
+    await _advance(hass, freezer, 11)
+    await _advance(hass, freezer, 60)
+    await _device(hass, eurom, freezer, fan_mode="low")
+    assert controller.hold_active
+    assert hass.states.get(VIRTUAL).state == "auto"
+
+
+async def test_setpoint_on_the_device_ends_hand_control(hass, eurom, controller, freezer):
+    """Live 2026-12-07 (0.8.0b6): after stage buttons, setpoint changes on the
+    Eurom were not regulated because hand control kept running for two hours.
+    The owner: a setpoint on the Eurom hands control back within about 10 s."""
+    eurom.set_room(15)
+    await controller.set_climate_request(hvac_mode="heat", temperature=17)
+    await _advance(hass, freezer, 11)
+    await _advance(hass, freezer, 60)
+    await _device(hass, eurom, freezer, fan_mode="low")
+    assert controller.hold_active and controller.fan == "low"
+    await _device(hass, eurom, freezer, target_temperature=20, hvac_mode="auto")
+    assert controller.target == 20
+    assert not controller.hold_active
+    assert controller.fan == "auto"  # the hand stage belonged to hand control
+    await _advance(hass, freezer, 11)
+    assert eurom.fan_mode in ("medium", "high")
+    assert hass.states.get(VIRTUAL).state == "heat"
+
+
+async def test_hand_off_stage_does_not_outlive_hand_control(hass, eurom, controller, freezer):
+    """Live 2026-12-07 (0.8.0b6): stage Off on the Eurom, then SHC moved the
+    target. That ended hand control, but the adopted Off stage stayed and VCC
+    switched the heater off below target."""
+    eurom.set_room(15)
+    await controller.set_climate_request(hvac_mode="heat", temperature=17)
+    await _advance(hass, freezer, 11)
+    await _advance(hass, freezer, 60)
+    await _device(hass, eurom, freezer, fan_mode="off")
+    assert controller.hold_active and controller.fan == "off"
+    await controller.set_climate_request(hvac_mode="heat", temperature=21)
+    await _advance(hass, freezer, 11)
+    assert controller.fan == "auto"
+    assert eurom.hvac_mode != "off" and eurom.fan_mode in ("medium", "high")
+
+
+async def test_card_stage_survives_a_setpoint_on_the_device(hass, eurom, controller, freezer):
+    """A stage chosen on the card is the user's virtual choice, not hand control."""
+    eurom.set_room(15)
+    await controller.set_climate_request(hvac_mode="heat", temperature=17)
+    await _advance(hass, freezer, 11)
+    await _advance(hass, freezer, 60)
+    await hass.services.async_call("climate", "set_fan_mode",
+                                   {"entity_id": VIRTUAL, "fan_mode": "low"}, blocking=True)
+    await _advance(hass, freezer, 30)
+    await _device(hass, eurom, freezer, target_temperature=19, hvac_mode="auto")
+    await _advance(hass, freezer, 11)
+    assert controller.target == 19 and controller.fan == "low"
+
+
+async def test_power_off_and_on_at_the_device_returns_to_auto(hass, eurom, controller, freezer):
+    eurom.set_room(15)
+    await controller.set_climate_request(hvac_mode="auto", temperature=17)
+    await _advance(hass, freezer, 11)
+    await _advance(hass, freezer, 60)
+    await _device(hass, eurom, freezer, hvac_mode="off")
+    assert hass.states.get(VIRTUAL).state == "off"
+    await _device(hass, eurom, freezer, hvac_mode="heat", fan_mode="low")
+    await _advance(hass, freezer, 4)
+    assert hass.states.get(VIRTUAL).state == "auto"

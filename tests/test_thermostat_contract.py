@@ -106,8 +106,9 @@ async def test_turn_on_and_off(hass, eurom, controller, freezer):
 
 
 async def test_auto_hands_control_back_to_vcc(hass, eurom, controller, freezer):
-    """0.8.0b6 (owner's choice): Auto is VCC's own regulation. A manual stage
-    shows as Heat; Auto clears it. SHC's Heat with nothing manual behaves the same."""
+    """Auto is VCC's own regulation; Auto clears a manual stage. Live 2026-12-07
+    (0.8.0b6): a fan button switched Auto to Heat. The owner wants the mode to
+    stay Auto: only the user or SHC changes the mode (0.8.0b7)."""
     eurom.set_room(15)
     await hass.services.async_call("climate", "set_hvac_mode",
                                    {"entity_id": VIRTUAL, "hvac_mode": "auto"}, blocking=True)
@@ -117,7 +118,10 @@ async def test_auto_hands_control_back_to_vcc(hass, eurom, controller, freezer):
     assert eurom.fan_mode in ("medium", "high")
     await hass.services.async_call("climate", "set_fan_mode",
                                    {"entity_id": VIRTUAL, "fan_mode": "low"}, blocking=True)
-    assert hass.states.get(VIRTUAL).state == "heat"
+    await _advance(hass, freezer, 11)
+    assert hass.states.get(VIRTUAL).state == "auto"
+    assert hass.states.get(VIRTUAL).attributes["fan_mode"] == "low"
+    assert eurom.fan_mode == "low"
     await hass.services.async_call("climate", "set_hvac_mode",
                                    {"entity_id": VIRTUAL, "hvac_mode": "auto"}, blocking=True)
     await _advance(hass, freezer, 11)
