@@ -939,7 +939,7 @@ class VccPanel extends HTMLElement {
           <div class="sub">${this._link(x.climate, x.climate_name)}</div></div>
         <div class="card ${x.warnings.length ? "layer-effect" : "layer-execute"}"><h3>Waarschuwingen (24 uur)</h3>
           <div class="big" style="font-size:20px">${x.warnings.length ? esc(x.warnings.join(", ")) : "geen"}</div>
-          <div class="sub">VCC verwacht alleen een doel en Uit/Verwarmen.</div></div>
+          <div class="sub">VCC verwacht een doel, Uit/Verwarmen en eventueel een handmatige stand.</div></div>
       </div>
       <div class="card section"><h3>Wijzigingen van doel en modus (7 dagen)</h3>
         ${changes ? `<div class="scroll"><table class="form"><tr><th>Tijd</th><th>Wijziging</th><th>Door</th></tr>${changes}</table></div>`
