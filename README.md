@@ -4,11 +4,17 @@
 [![Pre-release](https://img.shields.io/github/v/release/wilpatat/ha-virtual-climate-controller?include_prereleases&label=beta)](https://github.com/wilpatat/ha-virtual-climate-controller/releases)
 [![Tests](https://github.com/wilpatat/ha-virtual-climate-controller/actions/workflows/tests.yml/badge.svg)](https://github.com/wilpatat/ha-virtual-climate-controller/actions/workflows/tests.yml)
 
-> **Experimental alpha.** Not a safety device and not meant for unattended heating. Keep the heater's own thermal protection, and test under supervision.
+> **Still in test.** 0.8.0 is the first release in which the main functions have been tested reasonably well on real hardware; development continues and behaviour can still change. See [what has been tested](docs/TESTING.md#hardware-status-for-080).
+>
+> **Experimental.** Not a safety device and not meant for unattended heating. Keep the heater's own thermal protection, and test under supervision.
 
 Virtual Climate Controller (VCC) puts a plain, well-behaved thermostat in front of a heater that is awkward to control directly. Schedulers and dashboards talk to the virtual thermostat; VCC decides how the real heater is switched.
 
 It was built for, and has only been tested with, a **Eurom** heater in Home Assistant. That heater has no reliable setpoint control (a setpoint switches it to its own Auto mode), reports its temperature in whole degrees from a sensor in the warm air stream, and has three power stages. VCC turns that into a normal room thermostat.
+
+![The VCC sidebar page: overview of one heater](docs/images/overzicht.png)
+
+*Screenshots in this README use demo data.*
 
 ## Contents
 
@@ -110,16 +116,24 @@ The thermostat shows the room temperature, and band and learning control regulat
 
 ## The VCC sidebar page
 
-After installation a **VCC** entry appears in the sidebar. Every user can view it; only administrators can change settings there. With more than one heater, pick the heater at the top.
+After installation a **VCC** entry appears in the sidebar. Every user can view it; only administrators can change settings there. With more than one heater, pick the heater at the top, or see them all side by side.
+
+At the top of every tab is a fold per heater. Closed, it is one line: room → target, the stage, the operating mode and the status. Opened, it is the **control panel**: thermostat Off/Auto and the target, the operating mode, manual power, and *Leerdata wissen* (with a confirmation), plus links to the thermostat, the heater and both devices. The five layers of the calculation path fold the same way, each with a one-line summary.
+
+![Regelpad tab with the control panel open](docs/images/regelpad.png)
 
 | Tab | What you see |
 |---|---|
 | **Overzicht** | Room temperature, target, band advice, learned advice, requested power, stage, the reason for the last decision and a 24-hour chart. Admins can slide the intervention factor here. |
-| **Regelpad** | The live calculation path in five layers (Meten, Beslissen, Mengen, Uitvoeren, Effect), each with its formula and current values; the last 500 decisions with filters; *Verwacht en gedaan*: forecasts of the past 7 days next to the real room temperature, and the average forecast error. Decisions can be exported as JSON for a bug report. |
+| **Regelpad** | The live calculation path in five layers (Meten, Beslissen, Mengen, Uitvoeren, Effect), each with its formula and current values; the decisions of the past 7 days with filters, each opening the calculation path of that moment; *Verwacht en gedaan*: forecasts next to the real room temperature, requested next to delivered power, and the average forecast error. Decisions can be exported as JSON for a bug report. |
 | **Leren** | Learning status, heater reading next to the room estimate, the learned loss factor per outdoor band, what each intervention factor would request, and the skipped periods. Admins can reset the learned values. |
-| **Sensoren** | The room sensor group with value, correction, weight and status, and the outdoor sources. |
+| **Sensoren** | The room sensor group with value, correction, weight and status, and the outdoor sources. Changes are saved at once in the same options as Configure. |
 | **Instellingen** | Operating mode and all number settings, grouped and explained. Changes are logged in the Regelpad with who made them. |
 | **SHC-koppeling** | Read only: which integration (such as Smart Heating Control) controls the virtual thermostat, the last 50 commands it sent, and warnings when it sends something the thermostat does not support. |
+
+The charts have a period picker (6, 12, 24 hours, 7 days or *Eigen periode* with *Toepassen*). Drag across a chart to zoom in; a strip below then shows which part of the period you are looking at, and you can drag it. Hover or tap for the values and the decision of that moment.
+
+![Verwacht en gedaan, zoomed in](docs/images/verwacht.png)
 
 ## Using it with Smart Heating Control
 
@@ -184,7 +198,7 @@ This is experimental software, **not a safety device**. If Home Assistant, the n
 - [KNOWN_ISSUES.md](KNOWN_ISSUES.md): current limitations and what has not been tested on hardware.
 - [CHANGELOG.md](CHANGELOG.md): what changed in each version; also shown as release notes in Home Assistant.
 - [Report a problem](https://github.com/wilpatat/ha-virtual-climate-controller/issues/new?template=bug_report.md): include the version, Operating mode, and a Regelpad export or Detail logs. Never post tokens, IP addresses, hostnames or personal identifiers.
-- [docs/TESTING.md](docs/TESTING.md): the automated tests and the hardware checklist.
+- [docs/TESTING.md](docs/TESTING.md): the automated tests, the hardware checklist and which hardware tests have passed.
 - [docs/RELEASING.md](docs/RELEASING.md): branches, beta versions and releases.
 
 ## License

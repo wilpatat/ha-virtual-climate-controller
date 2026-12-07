@@ -1,6 +1,6 @@
-# Known issues and limitations (alpha)
+# Known issues and limitations
 
-Last reviewed for v0.8.0 (beta).
+Last reviewed for v0.8.0. Which hardware tests have passed is listed in [docs/TESTING.md](docs/TESTING.md#hardware-status-for-080).
 
 This file lists what is known to be limited or unverified **in the current version**. Fixed problems are described in the [changelog](CHANGELOG.md), not here. Open work that someone can pick up (a bug to reproduce, a hardware test to run) belongs in [GitHub issues](https://github.com/wilpatat/ha-virtual-climate-controller/issues).
 
@@ -22,13 +22,14 @@ This file lists what is known to be limited or unverified **in the current versi
 
 | ID | Status | Limitation |
 |---|---|---|
-| KI-01 | Unverified | Adopting a setpoint change made on the Eurom itself or in its app (Physical Setpoint Override) has passed automated tests, but not a dedicated hardware test since 0.6.0. |
+| KI-01 | Partly verified | A setpoint changed on the Eurom during hand control is adopted and ends hand control (H21, passed on 0.8.0b8). Turning the dial slowly to the room temperature, changed in 0.8.0b9, and a setpoint change outside hand control (H09) still need a hardware check. |
 | KI-09 | Open | A setpoint change and a fan change within one grouping window are treated as one manual change with a side effect. Two intentional actions made quickly after each other may not both be adopted. |
 | KI-04 | Unverified | Startup waits until Home Assistant has started and the Eurom is available. A full restart with a late Eurom, and a reload of only the integration, have not been checked step by step on hardware. |
 | KI-05 | Open | A successful OFF service call does not prove the heater switched off. VCC retries OFF every 10 seconds until the Eurom reports it; a cloud delay can make this take several attempts. |
 | KI-12 | Unverified | Changing several settings at once while a manual change is being grouped has not been exercised on hardware. |
 | KI-15 | Unverified | Learning control above 0 % intervention has only run in the simulator. How quickly it learns a real room, and how it copes with sun, open doors or other heat sources, is not yet known. |
-| KI-16 | Open | The decision log in the Regelpad keeps the last 500 decisions in memory: it survives a reload of the integration, but not a restart of Home Assistant. Forecasts are stored for 7 days. Older history is only in Home Assistant's own history. |
+| KI-16 | Design limitation | The Regelpad keeps decisions, forecasts and Smart Heating Control commands for 7 days (at most 4000 decisions), saved every 5 minutes. A crash can lose the last few minutes. Older history is only in Home Assistant's own history. |
+| KI-17 | Unverified | The VCC page's control panel (new in 0.8.0) and saving sensors from the Sensoren tab passed automated tests and a browser check with simulated data, not yet a check in a real Home Assistant (H23, H24). |
 
 ## Resolved items from earlier versions
 

@@ -22,6 +22,8 @@ const fmt = (v, digits = 1, unit = "") =>
     ? "–"
     : `${Number(v).toLocaleString("nl-NL", { minimumFractionDigits: digits, maximumFractionDigits: digits })}${unit}`;
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const MANUAL_POWERS = ["auto", "off", "low", "medium", "high"];
+const plain = (html) => String(html ?? "").replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").trim();
 const stage = (s) => STAGE_NAMES[s] || s || "–";
 
 const STYLE = `
@@ -102,9 +104,28 @@ const STYLE = `
   .badge { display: inline-block; font-size: 12px; padding: 2px 8px; border-radius: 10px; background: var(--vcc-line); margin-left: 6px; }
   .muted { color: var(--vcc-muted); }
   .layers { display: flex; flex-direction: column; gap: 10px; }
+  details.fold { margin-bottom: 12px; padding: 0; }
+  details.fold > summary, details.layer > summary { list-style: none; display: flex; align-items: center; gap: 10px; cursor: pointer; min-width: 0; }
+  details.fold > summary { padding: 10px 14px; }
+  details.fold > summary::-webkit-details-marker, details.layer > summary::-webkit-details-marker { display: none; }
+  details.fold > summary::before, details.layer > summary::before { content: "▸"; color: var(--vcc-muted); transition: transform .15s; flex: none; }
+  details.fold[open] > summary::before, details.layer[open] > summary::before { transform: rotate(90deg); }
+  .fold .title { font-weight: 500; white-space: nowrap; flex: none; }
+  .sumline { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; color: var(--vcc-muted); }
+  details[open] > summary .sumline.hide-open { visibility: hidden; }
+  .fold > .fbody { padding: 0 14px 14px; }
+  .ctl { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; margin-top: 10px; }
+  .ctl .grp { border: 1px solid var(--vcc-line); border-radius: 10px; padding: 8px 10px; }
+  .ctl .grp h4 { margin: 0 0 6px; font-size: 12px; font-weight: 500; letter-spacing: .04em; text-transform: uppercase; color: var(--vcc-muted); }
+  .seg { display: flex; flex-wrap: wrap; gap: 4px; }
+  .seg .chip[aria-pressed="true"] { background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); border-color: transparent; }
+  .seg .chip:disabled { cursor: default; }
+  .ctl .grp .desc { font-size: 12px; color: var(--vcc-muted); margin-top: 6px; }
+  .tgt { display: flex; align-items: center; gap: 8px; } .tgt b { font-size: 18px; font-weight: 400; min-width: 70px; text-align: center; }
   .layer { border-radius: 12px; padding: 10px 12px; border: 1px solid var(--vcc-line); }
-  .layer > h4 { margin: 0 0 8px; font-size: 12px; font-weight: 500; letter-spacing: .04em; text-transform: uppercase; color: var(--vcc-muted); }
+  details.layer > summary > h4, .layer > h4 { margin: 0; flex: none; font-size: 12px; font-weight: 500; letter-spacing: .04em; text-transform: uppercase; color: var(--vcc-muted); }
   .blocks { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
+  details.layer[open] > summary { margin-bottom: 8px; }
   .block { background: var(--card-background-color); border-radius: 10px; padding: 8px 10px; border: 1px solid var(--vcc-line); }
   .block.result { border-color: rgba(127,127,127,0.55); }
   .block.bypassed { background: transparent; border-style: dashed; color: var(--vcc-muted); }
@@ -165,6 +186,7 @@ class VccPanel extends HTMLElement {
     this._isAdmin = false;
     this._records = null;
     this._openInfo = new Set();
+    try { this._folds = JSON.parse(localStorage.getItem("vcc-panel-folds") || "{}"); } catch (e) { this._folds = {}; }
     this._openCalc = new Set();
     this._openRows = new Set();
     this._filters = new Set(KINDS.map((k) => k.id));
@@ -594,11 +616,22 @@ class VccPanel extends HTMLElement {
       history.pushState(null, "", `/config/integrations/integration/${DOMAIN}`);
       window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
     });
-    const wipe = root.querySelector("button.reset-learning");
-    if (wipe) wipe.addEventListener("click", () => {
+    root.querySelectorAll("details[data-fold]").forEach((el) => el.addEventListener("toggle", () => {
+      (this._folds ||= {})[el.dataset.fold] = el.open;
+      try { localStorage.setItem("vcc-panel-folds", JSON.stringify(this._folds)); } catch (e) { /* private mode */ }
+    }));
+    root.querySelectorAll(".ctl [data-hvac]").forEach((b) => b.addEventListener("click", () => this._climate("set_hvac_mode", { hvac_mode: b.dataset.hvac })));
+    root.querySelectorAll(".ctl [data-power]").forEach((b) => b.addEventListener("click", () => this._climate("set_fan_mode", { fan_mode: b.dataset.power })));
+    root.querySelectorAll(".ctl [data-target]").forEach((b) => b.addEventListener("click", () => {
+      const t = num(this._state?.target);
+      if (t !== null) this._climate("set_temperature", { temperature: Math.round((t + Number(b.dataset.target)) * 2) / 2 });
+    }));
+    root.querySelectorAll(".ctl [data-opmode]").forEach((b) => b.addEventListener("click", () =>
+      this._save({ type: `${DOMAIN}/panel/set_operating_mode`, operating_mode: b.dataset.opmode })));
+    root.querySelectorAll("button.reset-learning").forEach((wipe) => wipe.addEventListener("click", () => {
       if (this._confirmWipe) { this._confirmWipe = false; this._save({ type: `${DOMAIN}/panel/reset_learning` }, false); }
       else { this._confirmWipe = true; this._render(); }
-    });
+    }));
     const exp = root.querySelector("button.export");
     if (exp) exp.addEventListener("click", () => this._export());
     root.querySelector(".menu").addEventListener("click", () =>
@@ -614,14 +647,72 @@ class VccPanel extends HTMLElement {
     return this._devBar() + body;
   }
 
+  _foldOpen(key, dflt = false) {
+    const v = this._folds?.[key];
+    return v === undefined ? dflt : v;
+  }
+
+  // One fold per heater: a one-line summary when closed, links and the control panel when open.
   _devBar() {
     const h = this._heater();
+    const s = this._state || {};
+    const d = s.decision || {};
+    const room = d.room ?? s.measurement?.room_temperature ?? s.eurom_reading;
+    const key = `dev|${this._entry}`;
+    const sum = [
+      `${fmt(room, 1, " °C")} → ${s.mode === "off" ? "uit" : fmt(s.target, 1, " °C")}`,
+      `kachel ${stage(s.actual_power)}`,
+      MODE_NAMES[s.operating_mode] || s.operating_mode,
+      s.manual_power && s.manual_power !== "auto" ? `handmatig ${stage(s.manual_power)}` : null,
+      s.status,
+    ].filter(Boolean).join(" · ");
+    return `<details class="card fold" data-fold="${esc(key)}" ${this._foldOpen(key) ? "open" : ""}>
+      <summary><span class="title">${esc(h.name || "")}</span><span class="sumline">${esc(sum)}</span></summary>
+      <div class="fbody">${this._devLinks(h)}${this._controlPanel()}</div></details>`;
+  }
+
+  _controlPanel() {
+    const s = this._state || {};
+    const h = this._heater();
+    const admin = this._isAdmin;
+    const dis = admin ? "" : "disabled";
+    const seg = (attr, items, current) => `<div class="seg">${items.map(([v, label]) =>
+      `<button class="chip" ${attr}="${esc(v)}" aria-pressed="${v === current}" ${dis}>${esc(label)}</button>`).join("")}</div>`;
+    const modes = (this._settings?.operating_modes || Object.keys(MODE_NAMES)).map((m) => [m, MODE_NAMES[m] || m]);
+    const facade = s.mode === "off" ? "off" : "auto";
+    return `<div class="ctl">
+      <div class="grp"><h4>Thermostaat</h4>${seg("data-hvac", [["off", "Uit"], ["auto", "Automatisch"]], facade)}
+        <div class="tgt" style="margin-top:8px"><button class="chip" data-target="-0.5" ${dis}>－</button><b>${fmt(s.target, 1, " °C")}</b>
+          <button class="chip" data-target="0.5" ${dis}>＋</button><span class="muted" style="font-size:12px">doel</span></div></div>
+      <div class="grp"><h4>Regeling</h4>${seg("data-opmode", modes, s.operating_mode)}
+        <div class="desc">Hoe VCC het vermogen kiest. Wordt bewaard en komt in het Regelpad.</div></div>
+      <div class="grp"><h4>Handmatige stand</h4>${seg("data-power", MANUAL_POWERS.map((p) => [p, stage(p)]), s.manual_power || "auto")}
+        <div class="desc">Automatisch laat VCC kiezen. Een vaste stand loopt na de ingestelde tijd af.</div></div>
+      <div class="grp"><h4>Data</h4>
+        ${admin ? `<button class="btn ${this._confirmWipe ? "primary" : ""} reset-learning">${this._confirmWipe ? "Zeker weten? Klik nogmaals om te wissen" : "Leerdata wissen"}</button>` : `<span class="muted">Alleen een beheerder kan dit.</span>`}
+        <div class="desc">Wist de geleerde warmteverliezen. De kachel regelt daarna weer op de band tot er genoeg geleerd is.</div></div>
+    </div>${h.climate ? "" : `<div class="note err">Geen virtuele thermostaat gevonden.</div>`}${this._notes()}`;
+  }
+
+  _devLinks(h) {
     const dev = h.devices || {};
-    return `<div class="devbar"><b>${esc(h.name || "")}</b>
+    return `<div class="devbar">
       <span class="muted">Thermostaat:</span> ${this._link(h.climate, h.climate_name)}
       <span class="muted">Kachel:</span> ${this._link(h.source, h.source_name)}
       ${dev.eurom ? `<a class="chip" href="#" data-device="${esc(dev.eurom)}">Eurom-apparaat ↗</a>` : ""}
       ${dev.vcc ? `<a class="chip" href="#" data-device="${esc(dev.vcc)}">VCC-apparaat ↗</a>` : ""}</div>`;
+  }
+
+  async _climate(service, data) {
+    const h = this._heater();
+    if (!h.climate) return;
+    this._notice = null;
+    try {
+      await this._hass.callService("climate", service, { entity_id: h.climate, ...data });
+    } catch (err) {
+      this._notice = { text: `Niet gelukt: ${err.message || String(err)}`, error: true };
+      this._render();
+    }
   }
 
   _allView() {
@@ -759,10 +850,14 @@ class VccPanel extends HTMLElement {
   }
 
   _calcView(state, scope) {
-    return `<div class="layers">${calcPath(state).map((layer) => `
-      <div class="layer layer-${layer.id}"><h4>${layer.label}</h4><div class="blocks">
+    return `<div class="layers">${calcPath(state).map((layer) => {
+      const key = `layer|${scope === "live" ? "live" : "row"}|${layer.id}`;
+      const sum = layer.blocks.filter((b) => !b.bypassed).map((b) => `${b.name} ${plain(b.value)}`).join(" · ");
+      return `<details class="layer layer-${layer.id}" data-fold="${esc(key)}" ${this._foldOpen(key, scope !== "live") ? "open" : ""}>
+        <summary><h4>${layer.label}</h4><span class="sumline hide-open">${esc(sum)}</span></summary><div class="blocks">
         ${layer.blocks.map((b) => this._block(b, `${scope}|${b.key}`, scope === "live")).join("")}
-      </div></div>`).join("")}</div>`;
+      </div></details>`;
+    }).join("")}</div>`;
   }
 
   _block(b, key, live) {
