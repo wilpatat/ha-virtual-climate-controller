@@ -73,7 +73,8 @@ class Controller(EuromCommands, LearningControl):
         self._fan_expiry_timer = None
         self.hold_until = None
         self._hold_timer = None
-        self._auto_after_manual = False
+        self._fan_from_device = False
+        self._mode_before_off = "heat"
         self.advice = None
         self.measurement = Measurement(self, entry.options)
         self.init_learning()
@@ -476,8 +477,8 @@ class Controller(EuromCommands, LearningControl):
             if value == self.fan:
                 return
             self.fan = value
+            self._fan_from_device = value != "auto"
             self._update_fan_expiry()
-            self._manual_changes_mode()
             await self.save()
             self.log(f"Physical fan override adopted: {value}")
             if not defer_evaluate:
@@ -485,16 +486,17 @@ class Controller(EuromCommands, LearningControl):
         elif field == "power_on":
             # Switched on at the device during hand control: the thermostat follows.
             if self.mode == "off":
-                self.mode = "heat"
+                self.mode = self._mode_before_off or "heat"
                 self._external_off_latched = False
                 await self.save()
-                self.log("Eurom switched on at the device; virtual HVAC -> heat")
+                self.log(f"Eurom switched on at the device; virtual HVAC -> {self.mode}")
                 self.notify()
         elif field == "hvac_mode" and value == "off":
             # Only explicit external OFF may change the virtual HVAC mode.
             # Physical HEAT/AUTO are not mapped to virtual HEAT/AUTO.
             if self.mode == "off":
                 return
+            self._mode_before_off = self.mode
             self.mode = "off"
             self._external_off_latched = True
             self._cancel()
@@ -578,8 +580,8 @@ class Controller(EuromCommands, LearningControl):
         if value not in MANUAL_POWERS:
             raise ValueError(value)
         self.fan = value
+        self._fan_from_device = False
         self._update_fan_expiry()
-        self._manual_changes_mode()
         self.end_hold("manual power")
         self._cancel()
         await self.save()
@@ -590,23 +592,21 @@ class Controller(EuromCommands, LearningControl):
             await self.evaluate()
 
     def _mode_requested(self, value):
-        """Auto hands everything back to VCC: no manual stage, no hand control."""
-        self._auto_after_manual = False
+        """Auto hands everything back to VCC: no manual stage, no hand control.
+
+        The mode itself is only ever changed by the user or SHC; a manual
+        stage or hand control never switches Auto to Heat.
+        """
         if value == "auto":
-            if self.fan != "auto":
-                self.fan = "auto"
-                self._cancel_fan_expiry()
-                self.fan_expires = None
+            self._clear_manual_stage()
             self.end_hold("Auto selected")
 
-    def _manual_changes_mode(self):
-        """A manual stage or hand control shows as Heat; Auto returns afterwards."""
-        if self.mode == "auto" and (self.fan != "auto" or self.hold_active):
-            self.mode = "heat"
-            self._auto_after_manual = True
-        elif self._auto_after_manual and self.mode == "heat" and self.fan == "auto" and not self.hold_active:
-            self.mode = "auto"
-            self._auto_after_manual = False
+    def _clear_manual_stage(self):
+        self._fan_from_device = False
+        if self.fan != "auto":
+            self.fan = "auto"
+            self._cancel_fan_expiry()
+            self.fan_expires = None
 
     def start_hold(self, reason):
         """Hand control on the Eurom: VCC follows the device for the manual expiry time."""
@@ -614,7 +614,6 @@ class Controller(EuromCommands, LearningControl):
         self._cancel_hold_timer()
         self.hold_until = dt_util.utcnow() + timedelta(minutes=minutes)
         self._hold_timer = async_call_later(self.hass, minutes * 60, self._on_hold_expired)
-        self._manual_changes_mode()
         self.log(f"Hand control on the Eurom ({reason}); VCC follows the device until "
                  f"{dt_util.as_local(self.hold_until):%H:%M}")
         self.notify()
@@ -626,7 +625,9 @@ class Controller(EuromCommands, LearningControl):
         self.hold_until = None
         self._resync = True
         self._force_apply = True
-        self._manual_changes_mode()
+        if self._fan_from_device:
+            # The stage set by hand on the Eurom belonged to hand control.
+            self._clear_manual_stage()
         self.log(f"Hand control ended ({reason}); VCC regulates again")
         self.notify()
 
@@ -672,7 +673,7 @@ class Controller(EuromCommands, LearningControl):
 
     async def _expire_fan(self):
         self.fan = "auto"
-        self._manual_changes_mode()
+        self._fan_from_device = False
         self._cancel()
         await self.save()
         self.notify()

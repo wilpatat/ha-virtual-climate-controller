@@ -288,9 +288,12 @@ class FeedbackMonitor:
         try:
             # Stage or power operated on the Eurom by hand: VCC follows the
             # device for a while instead of correcting it straight away. A
-            # setpoint alone only moves the target; VCC keeps regulating and
-            # overrides the firmware Auto that comes with it.
-            if set(accepted) - {"temperature"}:
+            # setpoint on the Eurom means "regulate to this": it only moves
+            # the target, ends any hand control and VCC overrides the
+            # firmware Auto that comes with it after the stability delay.
+            if "temperature" in accepted and POWER_ON not in accepted:
+                self.ctrl.end_hold("setpoint on the Eurom")
+            elif set(accepted) - {"temperature"}:
                 self.ctrl.start_hold(", ".join(f"{k}={v}" for k, v in accepted.items()))
             # Setpoint first; firmware may switch physical Auto as a side effect.
             for field in (POWER_ON, "temperature", "fan_mode", "hvac_mode"):
