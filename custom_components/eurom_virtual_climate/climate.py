@@ -1,8 +1,9 @@
 """Virtual climate entity: a plain heating thermostat for Smart Heating Control.
 
-Only Off and Heat, a target temperature, the current temperature and an honest
-hvac_action are exposed. How the target is reached (power stage, Eco,
-passthrough) is internal and lives in separate configuration entities.
+Off and Heat, a target temperature, the current temperature and an honest
+hvac_action, like any heating thermostat. The fan mode is Manual power
+(auto lets VCC choose the stage); Smart Heating Control does not use fan modes.
+Operating mode (learning, band, Eco, passthrough) stays a separate setting.
 """
 from homeassistant.components.climate import (
     ClimateEntity,
@@ -14,6 +15,7 @@ from homeassistant.const import PRECISION_TENTHS, UnitOfTemperature
 from homeassistant.core import callback
 
 from .const import DOMAIN
+from .controller import MANUAL_POWERS
 
 HEATING_STAGES = ("low", "medium", "high")
 
@@ -28,8 +30,10 @@ class VirtualClimate(ClimateEntity):
         ClimateEntityFeature.TARGET_TEMPERATURE
         | ClimateEntityFeature.TURN_ON
         | ClimateEntityFeature.TURN_OFF
+        | ClimateEntityFeature.FAN_MODE
     )
     _attr_hvac_modes = [HVACMode.OFF, HVACMode.HEAT]
+    _attr_fan_modes = list(MANUAL_POWERS)
     _attr_temperature_unit = UnitOfTemperature.CELSIUS
 
     def __init__(self, ctrl):
@@ -88,6 +92,13 @@ class VirtualClimate(ClimateEntity):
                 else "physical_fan_stage"
             ),
         }
+
+    @property
+    def fan_mode(self):
+        return self.ctrl.fan
+
+    async def async_set_fan_mode(self, fan_mode):
+        await self.ctrl.set_fan(fan_mode)
 
     @property
     def current_temperature(self):

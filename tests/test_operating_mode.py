@@ -52,8 +52,8 @@ async def test_manual_power_expires(hass, eurom, controller, freezer):
     await _advance(hass, freezer, 11)
     assert eurom.fan_mode == "low"
     assert hass.states.get(MANUAL).attributes["expires"] is not None
-    # Thermostat stays plain while a manual stage is active.
-    assert "fan_mode" not in hass.states.get(VIRTUAL).attributes
+    # The thermostat's fan mode shows the manual stage.
+    assert hass.states.get(VIRTUAL).attributes["fan_mode"] == "low"
 
     await _advance(hass, freezer, 120 * 60)
     await _advance(hass, freezer, 11)
@@ -121,6 +121,9 @@ async def test_manual_stage_without_expiry_gets_one_at_start(hass, eurom):
     await hass.async_block_till_done()
     ctrl = hass.data[DOMAIN][entry.entry_id]
     assert ctrl.fan == "off" and ctrl.fan_expires is not None
+    # The end time is stored, so a restart does not push it back again.
+    saved = await Store(hass, 1, f"{DOMAIN}_{entry.entry_id}", minor_version=2).async_load()
+    assert saved["fan_expires"] == ctrl.fan_expires.isoformat()
 
 
 async def test_eco_firmware_setpoint_is_not_a_manual_change(hass, eurom, controller, freezer):
@@ -139,3 +142,35 @@ async def test_eco_firmware_setpoint_is_not_a_manual_change(hass, eurom, control
     assert controller.target == 17
     assert controller.fan == "auto"
     assert hass.states.get(VIRTUAL).attributes["temperature"] == 17
+
+
+async def test_firmware_setpoint_after_own_fan_command_is_ignored(hass, eurom, controller, freezer):
+    """Live 2026-12-07 (0.8.0b3): VCC sent fan low, the Eurom left Eco and its
+    firmware restored the Comfort setpoint 21; VCC adopted 21 as the target."""
+    eurom._attr_target_temperature = 16
+    eurom.set_room(15)
+    await controller.set_climate_request(hvac_mode="heat", temperature=17)
+    await _advance(hass, freezer, 11)
+    assert eurom.fan_mode in ("medium", "high")
+    # The cloud reports the restored setpoint a moment after the fan.
+    await _advance(hass, freezer, 1)
+    eurom._attr_target_temperature = 21
+    eurom._report()
+    await hass.async_block_till_done()
+    for _ in range(3):
+        await _advance(hass, freezer, 5)
+    assert controller.target == 17
+
+
+async def test_setpoint_dial_change_is_still_adopted(hass, eurom, controller, freezer):
+    eurom.set_room(15)
+    await controller.set_climate_request(hvac_mode="heat", temperature=17)
+    await _advance(hass, freezer, 11)
+    await _advance(hass, freezer, 11)
+    await _advance(hass, freezer, 60)  # well after VCC's last command
+    eurom._attr_target_temperature = 19
+    eurom._report()
+    await hass.async_block_till_done()
+    await _advance(hass, freezer, 5)
+    await _advance(hass, freezer, 5)
+    assert controller.target == 19
