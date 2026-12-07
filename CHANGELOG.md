@@ -17,6 +17,7 @@ Experimental development history. No stable release has been declared. Entries d
 - Dutch and English translations for the new selects.
 - Contract tests with a fake Smart Heating Control: only standard thermostat attributes, schedule levels, combined requests, turn on/off, Auto refused, and VCC never changing target or mode by itself.
 - Tests for migrating a 0.6.3 store and for the manual power expiry.
+- Brand images (icon and logo) in `custom_components/eurom_virtual_climate/brand/`. Home Assistant 2026.3 and later shows them for the integration; older versions ignore the folder.
 
 ### Unchanged
 - Band control, Eco passthrough, overshoot safety, physical change detection and the 0.6.3 fixes behave as before.
