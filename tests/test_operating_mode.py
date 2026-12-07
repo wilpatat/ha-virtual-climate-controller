@@ -147,16 +147,18 @@ async def test_eco_firmware_setpoint_is_not_a_manual_change(hass, eurom, control
 async def test_firmware_setpoint_after_own_fan_command_is_ignored(hass, eurom, controller, freezer):
     """Live 2026-12-07 (0.8.0b3): VCC sent fan low, the Eurom left Eco and its
     firmware restored the Comfort setpoint 21; VCC adopted 21 as the target."""
+    eurom._attr_target_temperature = 16
     eurom.set_room(15)
     await controller.set_climate_request(hvac_mode="heat", temperature=17)
     await _advance(hass, freezer, 11)
-    await _advance(hass, freezer, 11)
     assert eurom.fan_mode in ("medium", "high")
+    # The cloud reports the restored setpoint a moment after the fan.
+    await _advance(hass, freezer, 1)
     eurom._attr_target_temperature = 21
     eurom._report()
     await hass.async_block_till_done()
-    await _advance(hass, freezer, 5)
-    await _advance(hass, freezer, 5)
+    for _ in range(3):
+        await _advance(hass, freezer, 5)
     assert controller.target == 17
 
 
