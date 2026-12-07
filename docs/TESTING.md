@@ -56,7 +56,7 @@ Run the items that relate to the change. Set the logging level to **Detail** fir
 | H14 | Learning control at intervention factor 0 % for a few days | Heater is switched as in Band control; Learning status and the Leren tab show learned bands. |
 | H15 | Raise the intervention factor step by step (for example 25, 50 %) | Stages follow the block plan; no off-on flapping within 5 minutes; room stays near target. |
 | H16 | Let the heater reading reach the Maximum heater reading in learning control | Immediate Off. |
-| H18 | Change the stage on the Eurom, switch it off and on again on the device | VCC sends nothing and follows the device (the mode unchanged or Off, the stage as fan mode, *hand_control_until* set); after the Manual power expiry, or when Auto is chosen on the card, VCC regulates again. |
+| H18 | Change the stage on the Eurom, switch it off and on again on the device | VCC sends nothing and follows the device (the mode unchanged or Off, the stage as fan mode, *hand_control_until* set); after the Manual power and hand control duration, or when Auto is chosen on the card, VCC regulates again. |
 | H19 | Choose Auto on the thermostat card after a manual stage | Fan back to Auto, hand control ended, VCC chooses the stage. |
 | H20 | In Auto, press a fan button (Low/Medium/High) on the card | The mode stays Auto; the Eurom runs that stage and VCC switches it on and off around the target. |
 | H21 | During hand control, change the setpoint on the Eurom and wait 15 s | Hand control ends, the target follows the Eurom, VCC chooses the stage again and overrides the Eurom's Auto. |

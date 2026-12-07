@@ -9,7 +9,7 @@ SPECS = {
     "delay": ("Stability delay", 0, 600, 10, "s"),
     "max_overshoot": ("Maximum overshoot", 0, 5, 0.1, "°C"),
     "feedback_delay": ("Command feedback delay", 0.5, 10, 0.5, "s"),
-    "manual_expiry": ("Manual power expiry", 0, 1440, 15, "min"),
+    "manual_expiry": ("Manual power and hand control duration", 0, 1440, 15, "min"),
     "intervention": ("Intervention factor", 0, 100, 5, "%"),
     "heater_limit": ("Maximum heater reading", 20, 40, 1, "°C"),
     "kp": ("Learning response to shortfall", 5, 100, 1, "%/°C"),
@@ -34,7 +34,7 @@ DESCRIPTIONS = {
     "lead_medium": "How far the Eurom's own reading runs ahead of the room after a while on Medium.",
     "lead_high": "How far the Eurom's own reading runs ahead of the room after a while on High.",
     "lag_minutes": "How quickly the heater lead builds up or fades after a stage change (time constant).",
-    "manual_expiry": "How long a manual power stage (Low, Medium, High, Off) stays active before VCC returns to automatic. 0 keeps it until changed.",
+    "manual_expiry": "How long a manual power stage (Low, Medium, High, Off) and hand control on the Eurom last before VCC regulates again (default 120 minutes, the same as Smart Heating Control's manual change). 0 keeps a manual stage until changed; hand control then lasts 120 minutes.",
 }
 
 async def async_setup_entry(hass, entry, async_add_entities):
