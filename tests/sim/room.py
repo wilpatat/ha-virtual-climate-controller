@@ -19,8 +19,8 @@ class Room:
     outdoor: float = 8.0
     sensor_gain: float = 16.07      # °C/h on the sensor node at High
     sensor_coupling: float = 2.74   # 1/h, lag of about 22 minutes
-    room_gain: float = 6.25         # °C/h on the room at High
-    room_loss: float = 0.25         # 1/h towards outdoor
+    room_gain: float = 2.5          # °C/h on the room at High (2 kW in a small room)
+    room_loss: float = 0.1          # 1/h towards outdoor (Low holds 18 °C at 8 °C outside)
     extra_heat: float = 0.0         # °C/h, e.g. central heating
     sensor: float = field(default=None)
 

@@ -34,5 +34,22 @@
         }
       }
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Meten",
+        "description": "Kamersensoren geven de kamertemperatuur als gewogen gemiddelde. Zonder sensoren schat VCC de kamer uit de Eurom-meting min de kachelvoorsprong. De buitentemperatuur komt eerst van de weer-entiteit, dan van de sensor; de laatste waarde blijft 3 uur geldig.",
+        "data": {
+          "room_sensors": "Kamertemperatuursensoren",
+          "outdoor_weather": "Weer (buitentemperatuur)",
+          "outdoor_sensor": "Buitentemperatuursensor"
+        }
+      },
+      "sensors": {
+        "title": "Kamersensoren",
+        "description": "Per sensor: of hij meedoet in het gemiddelde, zijn gewicht, en een correctie in °C die bij zijn waarde wordt opgeteld."
+      }
+    }
   }
 }

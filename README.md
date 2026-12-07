@@ -76,6 +76,16 @@ This is a dashboard shortcut, not an embedded button in the native climate dialo
 | Physical Setpoint Override Enabled | ON for new configs | Experimental adoption of physical/app changes |
 | Logging level | Basis | Basis / Detail / Debug |
 
+## Measuring (Options)
+
+Open **Settings → Devices & services → Eurom Virtual Climate → Configure**:
+
+- **Room temperature sensors**: one or more sensors; per sensor *include*, *weight* and *correction* (°C). The thermostat shows their weighted average.
+- Without room sensors VCC estimates the room as the Eurom reading minus the heater lead, which builds up while the Eurom heats.
+- **Weather** and **Outdoor temperature sensor**: the weather entity is used first; the last value is kept for at most 3 hours.
+
+Band control still uses the Eurom reading. The room and outdoor values are shown on the thermostat and in the diagnostic sensors, and feed the learning control in a later version.
+
 ## Device compatibility
 
 This is a **generic wrapper design**, not a universal climate controller. Custom power control assumes the underlying entity reports usable temperature and supports `fan_mode` values `low`, `medium`, `high`; Eco additionally assumes a `preset_mode` of `eco`. Device firmware may change HVAC modes as a side effect of setting a fan mode or preset. Only the observed Eurom setup has been exercised by the developer; other brands and integrations need separate validation.

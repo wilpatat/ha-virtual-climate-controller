@@ -8,6 +8,7 @@ from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import dt as dt_util
 from .const import CONF_HEATER_ENTITY, DEFAULTS
 from .core.band import BandSettings, band_advice
+from .measuring import Measurement
 from .feedback import FeedbackMonitor, PENDING_GRACE_SECONDS
 from .eurom import EuromCommands
 from .storage import SettingsStore
@@ -70,6 +71,7 @@ class Controller(EuromCommands):
         self.fan_expires = None
         self._fan_expiry_timer = None
         self.advice = None
+        self.measurement = Measurement(self, entry.options)
 
     @property
     def physical(self):
@@ -156,6 +158,8 @@ class Controller(EuromCommands):
         if self.log_level not in LEVELS:
             self.log_level = "basis"
         self._unsub_source = async_track_state_change_event(self.hass, [self.source], self._changed)
+        self.measurement.heater_reading(self.current)
+        self.measurement.start()
         self.status = "Waiting for physical heater" if not self.available else "Synchronizing"
         self._last_physical_available = self.available
         self._last_snapshot = self.snapshot()
@@ -180,6 +184,7 @@ class Controller(EuromCommands):
         await self.store.async_save({"target": self.target, "mode": self.mode, "preset": self.preset, "fan": self.fan, "log_level": self.log_level, "power_control_enabled": self.power_control_enabled, "physical_override_enabled": self.physical_override_enabled, "fan_expires": self.fan_expires.isoformat() if self.fan_expires else None, **self.values})
 
     def stop(self):
+        self.measurement.stop()
         self.feedback.stop()
         self._cancel_fan_expiry()
         if self._startup_unsub:
@@ -210,8 +215,14 @@ class Controller(EuromCommands):
     def snapshot(self):
         return {key: self.physical_value(key) for key in ("temperature", "fan_mode", "hvac_mode", "preset_mode")}
 
+    @property
+    def room_temperature(self):
+        """Room temperature as VCC uses it for display (and later for control)."""
+        return self.measurement.room_temperature
+
     @callback
     def _changed(self, event):
+        self.measurement.heater_reading(self.current)
         available = self.available
         latest = self.snapshot()
         if self._last_snapshot is not None and available and self._startup_ready:
