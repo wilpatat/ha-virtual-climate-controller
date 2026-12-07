@@ -8,7 +8,7 @@ from homeassistant.helpers.event import async_track_state_change_event, async_ca
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 from .const import CONF_HEATER_ENTITY, DEFAULTS
-from .feedback import FeedbackMonitor
+from .feedback import FeedbackMonitor, PENDING_GRACE_SECONDS
 
 _LOGGER = logging.getLogger(__name__)
 LEVELS = {"basis": 0, "detail": 1, "debug": 2}
@@ -47,6 +47,7 @@ class Controller:
         self._startup_unsub = None
         self._startup_ready = False
         self._external_off_latched = False
+        self._deferred_timer = None
 
     @property
     def physical(self):
@@ -150,6 +151,9 @@ class Controller:
         if self._settings_timer:
             self._settings_timer()
             self._settings_timer = None
+        if self._deferred_timer:
+            self._deferred_timer()
+            self._deferred_timer = None
         if self._unsub_source:
             self._unsub_source()
         self._cancel()
@@ -205,8 +209,23 @@ class Controller:
             # Defer correction while classifying possible physical changes.
             safety_needed = (self.delta is not None and
                              self.delta <= -self.values["max_overshoot"])
-            if not self.feedback.external or safety_needed or self.mode == "off":
+            if not self.feedback.pending or safety_needed or self.mode == "off":
                 self.hass.async_create_task(self.evaluate())
+            else:
+                self._schedule_deferred()
+
+    def _schedule_deferred(self):
+        """Re-evaluate once a pending physical change group must have ended."""
+        if self._deferred_timer is not None:
+            return
+        self._deferred_timer = async_call_later(
+            self.hass, self.values["feedback_delay"] + PENDING_GRACE_SECONDS + 0.5, self._on_deferred
+        )
+
+    @callback
+    def _on_deferred(self, now):
+        self._deferred_timer = None
+        self.hass.async_create_task(self.evaluate())
 
     def _mirror_physical(self):
         if not self.available:
@@ -373,10 +392,11 @@ class Controller:
             self.status = "Waiting for Home Assistant startup"
             self.notify()
             return
-        if self.feedback.external and self.mode != "off" and (
+        if self.feedback.pending and self.mode != "off" and (
             self.delta is None or self.delta > -self.values["max_overshoot"]
         ):
             self.log("Evaluation deferred: physical change group pending", "detail")
+            self._schedule_deferred()
             return
         async with self._lock:
             self._cancel(clear=False)
@@ -514,7 +534,7 @@ class Controller:
     async def set_physical_override(self, enabled):
         self.physical_override_enabled = bool(enabled)
         if not enabled:
-            self.feedback.external.clear()
+            self.feedback.cancel_external()
         await self.save()
         self.log(f"Physical Setpoint Override Enabled -> {enabled}")
         self.notify()

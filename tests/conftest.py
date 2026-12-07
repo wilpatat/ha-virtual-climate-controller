@@ -1,0 +1,118 @@
+"""Shared fixtures: a fake Eurom climate and a configured virtual climate."""
+from __future__ import annotations
+
+import pytest
+from homeassistant.components.climate import (
+    ClimateEntity,
+    ClimateEntityFeature,
+    HVACMode,
+)
+from homeassistant.const import UnitOfTemperature
+from homeassistant.core import HomeAssistant
+from homeassistant.setup import async_setup_component
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    setup_test_component_platform,
+)
+
+from custom_components.eurom_virtual_climate.const import CONF_HEATER_ENTITY, DOMAIN
+
+PHYSICAL = "climate.eurom_heater"
+
+
+@pytest.fixture(autouse=True)
+def auto_enable_custom_integrations(enable_custom_integrations):
+    """Load custom_components/ from this repository."""
+    yield
+
+
+class FakeEurom(ClimateEntity):
+    """Mimics the Eurom as observed in Home Assistant on 2026-12-07.
+
+    - No hvac_action attribute.
+    - Whole-degree current temperature, target step 1.
+    - fan_modes off/low/medium/high; Medium/High switch the heater on from off.
+    - HVAC off also reports fan_mode off (firmware side effect).
+    - Setting a temperature moves the heater to firmware Auto.
+    """
+
+    _attr_name = "eurom_heater"
+    _attr_should_poll = False
+    _attr_hvac_modes = [HVACMode.HEAT, HVACMode.AUTO, HVACMode.OFF]
+    _attr_fan_modes = ["off", "low", "medium", "high"]
+    _attr_preset_modes = ["comfort", "eco"]
+    _attr_target_temperature_step = 1
+    _attr_min_temp = 0
+    _attr_max_temp = 37
+    _attr_temperature_unit = UnitOfTemperature.CELSIUS
+    _attr_supported_features = (
+        ClimateEntityFeature.TARGET_TEMPERATURE
+        | ClimateEntityFeature.FAN_MODE
+        | ClimateEntityFeature.PRESET_MODE
+        | ClimateEntityFeature.TURN_ON
+        | ClimateEntityFeature.TURN_OFF
+    )
+
+    def __init__(self) -> None:
+        self._attr_hvac_mode = HVACMode.OFF
+        self._attr_fan_mode = "off"
+        self._attr_preset_mode = "comfort"
+        self._attr_current_temperature = 17
+        self._attr_target_temperature = 21
+        self.low_starts = True
+        self.calls: list[tuple[str, object]] = []
+
+    def set_room(self, value: float) -> None:
+        self._attr_current_temperature = value
+        self.async_write_ha_state()
+
+    async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
+        self.calls.append(("hvac_mode", str(hvac_mode)))
+        self._attr_hvac_mode = hvac_mode
+        if hvac_mode == HVACMode.OFF:
+            self._attr_fan_mode = "off"
+        self.async_write_ha_state()
+
+    async def async_set_fan_mode(self, fan_mode: str) -> None:
+        self.calls.append(("fan_mode", fan_mode))
+        self._attr_fan_mode = fan_mode
+        if self._attr_hvac_mode == HVACMode.OFF and (
+            fan_mode in ("medium", "high") or (fan_mode == "low" and self.low_starts)
+        ):
+            self._attr_hvac_mode = HVACMode.HEAT
+        self.async_write_ha_state()
+
+    async def async_set_temperature(self, **kwargs) -> None:
+        self.calls.append(("temperature", kwargs.get("temperature")))
+        self._attr_target_temperature = kwargs["temperature"]
+        if self._attr_hvac_mode != HVACMode.OFF:
+            self._attr_hvac_mode = HVACMode.AUTO
+        self.async_write_ha_state()
+
+    async def async_set_preset_mode(self, preset_mode: str) -> None:
+        self.calls.append(("preset_mode", preset_mode))
+        self._attr_preset_mode = preset_mode
+        self.async_write_ha_state()
+
+
+@pytest.fixture
+async def eurom(hass: HomeAssistant) -> FakeEurom:
+    entity = FakeEurom()
+    setup_test_component_platform(hass, "climate", [entity])
+    assert await async_setup_component(hass, "climate", {"climate": {"platform": "test"}})
+    await hass.async_block_till_done()
+    assert hass.states.get(PHYSICAL) is not None
+    return entity
+
+
+@pytest.fixture
+async def controller(hass: HomeAssistant, eurom: FakeEurom):
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_HEATER_ENTITY: PHYSICAL}, title="Virtual Eurom")
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    ctrl = hass.data[DOMAIN][entry.entry_id]
+    # Values from the live installation on 2026-12-07.
+    ctrl.values.update({"medium": 0.5, "high": 1.5, "hysteresis": 0.5, "delay": 10.0,
+                        "max_overshoot": 2.0, "feedback_delay": 2.0})
+    return ctrl

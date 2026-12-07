@@ -12,7 +12,7 @@ class VirtualClimate(ClimateEntity):
     _attr_hvac_modes = [HVACMode.OFF, HVACMode.AUTO, HVACMode.HEAT]
     _attr_preset_modes = ["comfort", "eco"]
     _attr_fan_modes = ["auto", "off", "low", "medium", "high"]
-    _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
+    _attr_temperature_unit = UnitOfTemperature.CELSIUS
 
     def __init__(self, ctrl):
         self.ctrl = ctrl
@@ -74,9 +74,9 @@ class VirtualClimate(ClimateEntity):
     @property
     def fan_mode(self): return self.ctrl.fan
     @property
-    def native_current_temperature(self): return self.ctrl.current
+    def current_temperature(self): return self.ctrl.current
     @property
-    def native_target_temperature(self): return self.ctrl.target
+    def target_temperature(self): return self.ctrl.target
     def _physical_attr(self, key, default):
         state = self.ctrl.physical
         return state.attributes.get(key, default) if state else default

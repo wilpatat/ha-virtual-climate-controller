@@ -2,6 +2,21 @@
 
 Experimental development history. No stable release has been declared. Entries describe implemented code, not guaranteed device behavior.
 
+## 0.6.3 - Control no longer stalls after OFF (alpha)
+
+### Fixed
+- After switching the Eurom off at the setpoint, the controller could stay idle for hours and never restart heating (observed 2026-12-07, 14:47 to 16:37). The Eurom also reports `fan_mode: off` after an HVAC off; that was grouped as a possible manual change, and the grouping timer never completed, so every evaluation stayed deferred.
+- Timer callbacks in `feedback.py` are now marked `@callback`. Without it Home Assistant ran them in a worker thread, where `hass.async_create_task` raises an error, so physical change verification and command verification never ran.
+- A `fan_mode: off` that follows the controller's own HVAC off is treated as a side effect, not as a manual fan override.
+- A pending physical change group expires after the feedback delay plus 5 seconds, and a re-evaluation is scheduled, so control can never be blocked indefinitely.
+- The virtual climate uses the standard `temperature_unit`, `current_temperature` and `target_temperature` properties (the `native_*` names are not part of the climate entity API).
+
+### Added
+- Automated tests with `pytest-homeassistant-custom-component` and a fake Eurom that mimics the observed device behavior, plus a GitHub Actions workflow (tests and hassfest).
+
+### Validation status
+- Tests pass against Home Assistant 2026.2.3 in the test harness. Not yet validated on the physical Eurom.
+
 ## 0.6.2 - Standard climate interface consistency (alpha)
 
 ### Changed
