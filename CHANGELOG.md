@@ -55,6 +55,7 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
 - The Regelpad is kept for 7 days in its own storage file (a change of stage, command, status, mode or target always; changing numbers at most every 5 minutes), so older moments can be explained after a restart.
 - Weather source, outdoor sensor and new room sensors are picked from lists of matching entities (by name) instead of typed, so the setting cannot be broken by a typo.
 - SHC-koppeling: Smart Heating Control is recognised by its domain (`advanced_climate`) and its rooms (config subentries), and the tab says which room drives the virtual thermostat. Every change of target or mode is recorded with who caused it (user, automation or integration and the service), and kept with the commands for 7 days across restarts. Commands addressed by device or area are recognised too. A fan mode (the manual power stage) is not counted as a warning; presets and HVAC modes other than Off/Heat are.
+- Panel: the HVAC mode Auto is shown as "automatisch", and decisions during hand control on the Eurom fall under the Regelpad filter Handbediening.
 
 ### Fixed (0.8.0b2)
 - Switching operating modes (for example via Eurom Eco and 1:1 passthrough back to learning) could leave **Manual power** on Off without an end time, so the heater never switched on again. Passthrough no longer copies the Eurom's fan into Manual power, a manual stage always gets its expiry when VCC takes control again, and a stuck manual stage from 0.8.0b1 gets an expiry at start-up.

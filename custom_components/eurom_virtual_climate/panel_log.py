@@ -50,13 +50,15 @@ def _signature(state):
 def classify(state, previous):
     """Kind of record, used by the filters in the panel."""
     reason = f"{state.get('reason', '')} {state.get('last_action', '')}".lower()
+    status = str(state.get("status", "")).lower()
     if previous is not None and state.get("target") != previous.get("target"):
         return "shc"
     if previous is not None and state.get("mode") != previous.get("mode"):
         return "shc"
     if "overshoot" in reason or "safety" in reason or "retry" in reason or "limit" in reason:
         return "safety"
-    if state.get("manual_power") not in (None, "auto") or "manual" in reason or "physical" in reason:
+    if state.get("manual_power") not in (None, "auto") or "manual" in reason or "physical" in reason \
+            or "hand control" in status or "hand control" in reason:
         return "manual"
     if (state.get("decision") or {}).get("applied") == "learning":
         return "learning"

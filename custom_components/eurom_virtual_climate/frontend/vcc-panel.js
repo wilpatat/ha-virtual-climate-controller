@@ -13,6 +13,7 @@ const TABS = [
 ];
 
 const STAGE_NAMES = { off: "Uit", low: "Low", medium: "Medium", high: "High", auto: "Automatisch", unknown: "Onbekend" };
+const HVAC_NAMES = { off: "uit", heat: "verwarmen", auto: "automatisch" };
 const MODE_NAMES = { learning: "Lerende regeling", band: "Bandregeling", eco: "Eco van de Eurom", passthrough: "1-op-1 doorgeven" };
 
 const fmt = (v, digits = 1, unit = "") =>
@@ -925,7 +926,7 @@ class VccPanel extends HTMLElement {
     const changes = x.changes.slice().reverse().slice(0, 50).map((c) => {
       const what = [];
       if (c.target_from !== c.target) what.push(`doel ${fmt(c.target_from, 1)} → <b>${fmt(c.target, 1, " °C")}</b>`);
-      if (c.mode_from !== c.mode) what.push(`${c.mode_from ? esc(c.mode_from) + " → " : ""}<b>${esc(c.mode === "off" ? "uit" : c.mode === "heat" ? "verwarmen" : c.mode)}</b>`);
+      if (c.mode_from !== c.mode) what.push(`${c.mode_from ? esc(HVAC_NAMES[c.mode_from] || c.mode_from) + " → " : ""}<b>${esc(HVAC_NAMES[c.mode] || c.mode)}</b>`);
       return `<tr><td>${when(c.time)}</td><td>${what.join(", ") || "–"}</td><td>${who(c)}</td></tr>`;
     }).join("");
     const calls = x.calls.slice().reverse().slice(0, 30).map((c) => `<tr><td>${when(c.time)}</td>
@@ -939,7 +940,7 @@ class VccPanel extends HTMLElement {
           <div class="sub">${this._link(x.climate, x.climate_name)}</div></div>
         <div class="card ${x.warnings.length ? "layer-effect" : "layer-execute"}"><h3>Waarschuwingen (24 uur)</h3>
           <div class="big" style="font-size:20px">${x.warnings.length ? esc(x.warnings.join(", ")) : "geen"}</div>
-          <div class="sub">VCC verwacht een doel, Uit/Verwarmen en eventueel een handmatige stand.</div></div>
+          <div class="sub">VCC verwacht een doel, Uit/Verwarmen/Automatisch en eventueel een handmatige stand.</div></div>
       </div>
       <div class="card section"><h3>Wijzigingen van doel en modus (7 dagen)</h3>
         ${changes ? `<div class="scroll"><table class="form"><tr><th>Tijd</th><th>Wijziging</th><th>Door</th></tr>${changes}</table></div>`
