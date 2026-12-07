@@ -11,6 +11,19 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
 - Read-only websocket commands `eurom_virtual_climate/panel/heaters`, `/panel/state` and `/panel/subscribe` (live updates). They pass through the learning controller's `decision` data once it exists.
 - Regelpad tab: the live calculation path in five soft-coloured layers (Meten, Beslissen, Mengen, Uitvoeren, Effect) with plain names, an info button and a Berekening expander per block showing the formula with current values and where each number comes from. Blocks that are off (no sensor group, no outdoor source, learning not yet active, no manual stage) stay visible, dashed and grey, marked as skipped. Below it the last 500 decisions with filters (Stand, Veiligheid, SHC, Handbediening, Leren), each opening the calculation path of that moment, and a JSON export for diagnosis (`/panel/path`, `/panel/path/subscribe`; kept in memory).
 
+## 0.7.2 - Room temperature, sensor group and outdoor temperature (alpha)
+
+### Changed
+- The thermostat's current temperature is now the room temperature as VCC sees it, to a tenth of a degree, instead of the Eurom reading. Smart Heating Control sees the room, not the warm air stream.
+- Band control still regulates on the Eurom reading, so how the heater is switched does not change in this version.
+
+### Added
+- **Heater lead estimate**: the Eurom's sensor runs ahead of the room while it heats (about 2.3 / 3.5 / 5.9 °C on Low / Medium / High, lag about 22 minutes). VCC follows that lead and uses each whole-degree step of the reading as an exact moment. In the simulator the room estimate stays within 0.8 °C of the room, where the raw reading is up to 5 °C off.
+- **Room sensors** (Configure / Options): pick one or more temperature sensors; per sensor choose whether it counts, its weight and a correction in °C. The room temperature is their weighted average; sensors without a value drop out, and with none left VCC uses the estimate.
+- **Outdoor temperature** (Options): a weather entity first, then an outdoor sensor; the last good value is kept for at most 3 hours.
+- Diagnostic sensors: Room temperature, Heater lead, Room temperature source (with the sensors used and skipped), Outdoor temperature (with source and age).
+- Thermostat attributes `room_temperature_source` and `heater_reading`.
+
 ## 0.7.1 - Control core split out, replay and simulator tests (alpha)
 
 ### Fixed

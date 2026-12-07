@@ -19,7 +19,13 @@ async def async_setup_entry(hass, entry):
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     await async_setup_panel(hass)
     async_start_heater(hass, controller)
+    entry.async_on_unload(entry.add_update_listener(_options_updated))
     return True
+
+
+async def _options_updated(hass, entry):
+    """New room or outdoor sensors: reload so measuring starts with them."""
+    await hass.config_entries.async_reload(entry.entry_id)
 
 
 def _remove_old_entities(hass, source):

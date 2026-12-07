@@ -281,7 +281,7 @@ class VccPanel extends HTMLElement {
     const shown = s.pending || s.commanded;
     const roomCard = room !== undefined && room !== null
       ? `<div class="big ${this._changed("decision.room")}">${fmt(room, 1, " °C")}</div>
-         <div class="sub">${esc(roomSource || "geschat")} · Eurom-meting ${fmt(s.eurom_reading, 0, " °C")}</div>`
+         <div class="sub">${esc(SOURCE_NAMES[roomSource] || roomSource || "geschat")} · Eurom-meting ${fmt(s.eurom_reading, 0, " °C")}</div>`
       : `<div class="big ${this._changed("eurom_reading")}">${fmt(s.eurom_reading, 0, " °C")}</div>
          <div class="sub">Eurom-meting (nog geen kamerschatting)</div>`;
     const off = s.mode === "off";
@@ -405,7 +405,7 @@ const KINDS = [
 
 function toggle(set, key) { if (set.has(key)) set.delete(key); else set.add(key); }
 
-const SOURCE_NAMES = { group: "sensorgroep", estimate: "schatting", eurom: "Eurom-meting" };
+const SOURCE_NAMES = { group: "sensorgroep", sensor_group: "sensorgroep", estimate: "schatting", heater_minus_lead: "Eurom-meting min voorsprong", eurom: "Eurom-meting", heater_reading: "Eurom-meting", none: "geen" };
 const num = (v) => (v === null || v === undefined || Number.isNaN(Number(v)) ? null : Number(v));
 const val = (v, d, u) => `<b>${fmt(v, d, u)}</b>`;
 
@@ -421,7 +421,7 @@ function calcPath(s) {
   const lead = num(d.lead ?? m.lead);
   const room = num(d.room ?? m.room_temperature);
   const roomSource = d.room_source ?? m.room_source;
-  const group = m.group_result;
+  const group = m.group_result && m.group_result.value != null ? m.group_result : null;
   const usedRoom = room ?? reading;
   const target = num(d.target ?? s.target);
   const shortfall = num(d.shortfall) ?? (target !== null && usedRoom !== null ? target - usedRoom : null);
@@ -440,7 +440,7 @@ function calcPath(s) {
       info: "De temperatuur die de Eurom zelf meldt. Die sensor zit bij de kachel en leest hoger dan de kamer zolang de kachel aan staat." },
     { key: "group", name: "Sensorgroep", bypassed: !group, value: group ? fmt(room, 1, " °C") : "uit",
       formula: group ? `Gewogen gemiddelde van ${esc((group.used || []).length)} sensoren` : "Sensorgroep uit, kamer = Eurom-meting − kachelvoorsprong",
-      source: group && (group.skipped || []).length ? `Tijdelijk niet meegeteld: ${esc(group.skipped.join(", "))}` : "",
+      source: group && (group.skipped || []).length ? `Niet meegeteld: ${esc(group.skipped.map((x) => (Array.isArray(x) ? `${x[0]} (${x[1]})` : x)).join(", "))}` : "",
       info: "Optionele groep kamersensoren met per sensor een correctie en gewicht. Een sensor die meer dan 2 °C van de rest afwijkt telt tijdelijk niet mee." },
     { key: "lead", name: "Kachelvoorsprong", symbol: "b, v", bypassed: lead === null, path: "decision.lead",
       value: lead === null ? "nog niet geleerd" : fmt(lead, 2, " °C"),

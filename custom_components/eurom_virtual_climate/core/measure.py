@@ -1,0 +1,154 @@
+"""Measuring: what the room temperature really is.
+
+The Eurom's own sensor sits in the warm air stream. While it heats, the
+reading runs ahead of the room by a lead that builds up and decays with a lag
+of about 22 minutes (fitted on HA history: about 2.3 / 3.5 / 5.9 °C on Low /
+Medium / High). The reading is whole degrees.
+
+LeadEstimator follows that lead and the sensor value between whole degrees
+("transition estimator"): when the reading steps from n to n+1 the sensor is
+at n + 0.5 at that moment; in between it moves with the lead and stays within
+half a degree of the reading.
+"""
+import math
+from dataclasses import dataclass, field
+
+DEFAULT_LEAD = {"off": 0.0, "low": 2.3, "medium": 3.5, "high": 5.9}
+DEFAULT_LAG_MINUTES = 22.0
+
+
+@dataclass
+class LeadEstimator:
+    """Follows the heater lead and the room behind the whole-degree reading.
+
+    State: the lead L (sensor minus room) and the room estimate with its trend.
+    The lead moves towards the stage's steady lead with the lag, minus what
+    the room itself rises (the sensor node warms the room too). At each step
+    of the reading the sensor is known exactly (the half-degree boundary), so
+    the room is known there; the room trend between such moments comes from
+    two different boundaries at least 5 minutes apart.
+    """
+
+    lead_per_stage: dict = field(default_factory=lambda: dict(DEFAULT_LEAD))
+    lag_minutes: float = DEFAULT_LAG_MINUTES
+    lead: float = 0.0
+    room_estimate: float | None = None
+    trend: float = 0.0  # °C per hour
+    reading: float | None = None
+    _since: float = 0.0
+    _anchor: tuple | None = None  # (boundary, room) at the last useful step
+
+    def start(self, reading: float, stage: str) -> None:
+        """Assume a steady state at start-up (the heater ran long enough or not at all)."""
+        self.lead = self.lead_per_stage.get(stage, 0.0)
+        self.reading = float(reading)
+        self.room_estimate = float(reading) - self.lead
+        self.trend, self._since, self._anchor = 0.0, 0.0, None
+
+    def advance(self, seconds: float, stage: str) -> None:
+        """Move lead and room over these seconds with the stage that ran."""
+        if seconds <= 0 or self.room_estimate is None:
+            return
+        hours = seconds / 3600
+        rate = 60.0 / self.lag_minutes  # 1/h
+        target = self.lead_per_stage.get(stage, 0.0)
+        rise = self.trend * hours
+        self.room_estimate += rise
+        self.lead = target + (self.lead - target) * math.exp(-rate * hours) - rise
+        self.trend *= math.exp(-hours / 2)  # forget an old trend in about two hours
+        self._since += seconds
+        self._clamp()
+
+    def observe(self, reading: float) -> None:
+        reading = float(reading)
+        if self.room_estimate is None or self.reading is None:
+            self.start(reading, "off")
+            return
+        if reading != self.reading:
+            if abs(reading - self.reading) == 1:
+                boundary = (reading + self.reading) / 2
+                room = boundary - self.lead
+                if self._anchor and self._anchor[0] != boundary and self._since >= 300:
+                    measured = (room - self._anchor[1]) / (self._since / 3600)
+                    self.trend = max(-8.0, min(8.0, 0.5 * self.trend + 0.5 * measured))
+                    self._anchor, self._since = (boundary, room), 0.0
+                elif self._anchor is None or self._anchor[0] != boundary:
+                    self._anchor, self._since = (boundary, room), 0.0
+                self.room_estimate = room
+            self.reading = reading
+        self._clamp()
+
+    def _clamp(self) -> None:
+        """The sensor (room + lead) is always within half a degree of the reading."""
+        if self.reading is None or self.room_estimate is None:
+            return
+        sensor = self.room_estimate + self.lead
+        low, high = self.reading - 0.5, self.reading + 0.5
+        if sensor < low:
+            self.room_estimate += low - sensor
+        elif sensor > high:
+            self.room_estimate -= sensor - high
+
+    @property
+    def sensor(self) -> float | None:
+        return None if self.room_estimate is None else self.room_estimate + self.lead
+
+    @property
+    def room(self) -> float | None:
+        return self.room_estimate
+
+
+@dataclass(frozen=True)
+class GroupSensor:
+    entity_id: str
+    include: bool = True
+    weight: float = 1.0
+    correction: float = 0.0
+
+
+@dataclass(frozen=True)
+class GroupResult:
+    value: float | None
+    used: tuple
+    skipped: tuple
+
+
+def group_average(sensors, values: dict) -> GroupResult:
+    """Weighted average of the included sensors that have a value, with their corrections."""
+    total = weight_sum = 0.0
+    used, skipped = [], []
+    for s in sensors:
+        value = values.get(s.entity_id)
+        if not s.include or s.weight <= 0:
+            skipped.append((s.entity_id, "not included"))
+            continue
+        if value is None:
+            skipped.append((s.entity_id, "no value"))
+            continue
+        total += (float(value) + s.correction) * s.weight
+        weight_sum += s.weight
+        used.append(s.entity_id)
+    if not weight_sum:
+        return GroupResult(None, tuple(used), tuple(skipped))
+    return GroupResult(total / weight_sum, tuple(used), tuple(skipped))
+
+
+@dataclass
+class HeldValue:
+    """Keep the last good value for a while, then let it go."""
+
+    max_age_seconds: float = 3 * 3600
+    value: float | None = None
+    source: str | None = None
+    age: float = 0.0
+
+    def update(self, value, source: str) -> None:
+        if value is not None:
+            self.value, self.source, self.age = float(value), source, 0.0
+
+    def tick(self, seconds: float) -> None:
+        if self.value is None:
+            return
+        self.age += seconds
+        if self.age > self.max_age_seconds:
+            self.value = self.source = None

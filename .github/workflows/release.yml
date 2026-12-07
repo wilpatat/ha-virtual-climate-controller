@@ -1,11 +1,17 @@
 name: Release
 
 # Creates the GitHub release v<version> when the version in manifest.json
-# changes on main. The notes come from the matching "## <version>" section
-# of CHANGELOG.md. HACS and Home Assistant show the version and the notes.
+# changes. The notes come from the matching "## <version>" section of
+# CHANGELOG.md. HACS and Home Assistant show the version and the notes.
+#
+# main:    final versions only (0.8.0). Marked as the latest release.
+# develop: beta versions only (0.8.0b1, 0.8.0rc1). Marked as pre-release;
+#          HACS offers them when "Show beta versions" is on. A beta uses the
+#          "## 0.8.0b1" section, or else the "## 0.8.0" section.
+# See docs/RELEASING.md.
 on:
   push:
-    branches: [main]
+    branches: [main, develop]
     paths:
       - custom_components/eurom_virtual_climate/manifest.json
       - CHANGELOG.md
@@ -28,7 +34,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
+          BRANCH: ${{ github.ref_name }}
         run: |
+          if [[ "$VERSION" =~ (a|b|rc)[0-9]+$ ]]; then kind=pre; else kind=final; fi
+          if [[ "$BRANCH" == main && "$kind" == pre ]]; then
+            echo "::warning::$VERSION is a beta version; main only releases final versions."
+            exit 0
+          fi
+          if [[ "$BRANCH" != main && "$kind" == final ]]; then
+            echo "Final version $VERSION on $BRANCH: released when develop is merged into main."
+            exit 0
+          fi
           if gh release view "v$VERSION" >/dev/null 2>&1; then
             echo "Release v$VERSION already exists."
             exit 0
@@ -36,12 +52,19 @@ jobs:
           python3 - <<'PY'
           import os, re
           version = os.environ["VERSION"]
+          base = re.sub(r"(a|b|rc)\d+$", "", version)
           text = open("CHANGELOG.md", encoding="utf-8").read()
-          match = re.search(rf"^## {re.escape(version)}\b[^\n]*\n(.*?)(?=^## |\Z)", text, re.S | re.M)
-          if not match:
-              raise SystemExit(f"No '## {version}' section in CHANGELOG.md")
-          title = re.search(rf"^## ({re.escape(version)}\b[^\n]*)", text, re.M).group(1)
-          open("notes.md", "w", encoding="utf-8").write(match.group(1).strip() + "\n")
+          for wanted in dict.fromkeys([version, base]):
+              match = re.search(rf"^## ({re.escape(wanted)}(?![\w.])[^\n]*)\n(.*?)(?=^## |\Z)", text, re.S | re.M)
+              if match:
+                  break
+          else:
+              raise SystemExit(f"No '## {version}' or '## {base}' section in CHANGELOG.md")
+          title = match.group(1)
+          if not title.startswith(version):
+              title = version + title[len(base):]
+          open("notes.md", "w", encoding="utf-8").write(match.group(2).strip() + "\n")
           open("title.txt", "w", encoding="utf-8").write("v" + title.replace(" - ", ": ", 1))
           PY
-          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "$(cat title.txt)" --notes-file notes.md --latest
+          if [[ "$kind" == pre ]]; then flag=--prerelease; else flag=--latest; fi
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "$(cat title.txt)" --notes-file notes.md $flag

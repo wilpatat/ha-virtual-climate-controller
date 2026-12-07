@@ -6,6 +6,7 @@ works with and without them.
 """
 from __future__ import annotations
 
+import dataclasses
 from datetime import date, datetime
 from enum import Enum
 import math
@@ -34,6 +35,8 @@ def json_safe(value, depth=0):
         return {str(k): json_safe(v, depth + 1) for k, v in value.items()}
     if isinstance(value, (list, tuple, set)):
         return [json_safe(v, depth + 1) for v in value]
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        return {f.name: json_safe(getattr(value, f.name), depth + 1) for f in dataclasses.fields(value)}
     if hasattr(value, "__dict__"):
         return {k: json_safe(v, depth + 1) for k, v in vars(value).items() if not k.startswith("_")}
     return str(value)
@@ -103,5 +106,6 @@ def panel_state(hass, ctrl):
         "decision": json_safe(getattr(ctrl, "decision", None)),
         "measurement": _optional(measurement, "room_temperature", "room_source", "lead",
                                  "outdoor_temperature", "group_result"),
+        "outdoor": _optional(getattr(measurement, "outdoor", None), "source", "age"),
         "learner": _optional(learner, "samples", "last_reason", "skipped"),
     }

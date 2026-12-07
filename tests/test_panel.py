@@ -141,3 +141,11 @@ async def test_decision_log_stops_on_unload(hass: HomeAssistant, controller):
     assert controller.entry.entry_id in hass.data[LOGS]
     await hass.config_entries.async_unload(controller.entry.entry_id)
     assert controller.entry.entry_id not in hass.data[LOGS]
+
+
+async def test_state_includes_measurement(hass: HomeAssistant, controller, hass_ws_client):
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": f"{DOMAIN}/panel/state", "entry_id": controller.entry.entry_id})
+    m = (await client.receive_json())["result"]["measurement"]
+    assert m["room_source"] in ("heater_reading", "heater_minus_lead", "sensor_group", "none")
+    assert "room_temperature" in m

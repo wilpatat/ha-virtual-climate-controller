@@ -6,11 +6,14 @@ labels: bug
 assignees: ""
 ---
 
-**Integration version:**
+**Integration version** (Settings → Devices & services → Eurom Virtual Climate):
 **Home Assistant version:**
 **Physical climate integration / device:**
-**Supported HVAC, fan and preset modes:**
-**Power Control Enabled / Physical Override Enabled:**
+**Supported `hvac_modes`, `fan_modes`, `preset_modes` of the physical entity:**
+**Operating mode** (Band control / Eurom Eco / 1:1 passthrough):
+**Manual power** (Automatic / Low / Medium / High / Off):
+**Physical Setpoint Override Enabled:** on / off
+**Scheduler in use** (for example Smart Heating Control, an automation, none):
 
 **Steps to reproduce:**
 1.
@@ -21,11 +24,13 @@ assignees: ""
 
 **Observed behavior:**
 
-**Timeline:**
-- Command sent:
-- Home Assistant physical entity feedback:
-- Actual heater behavior:
+**Timeline** (local times):
+- What VCC requested:
+- Service call sent to the physical entity:
+- State Home Assistant reported for the physical entity:
+- What the heater actually did:
 
-**Sanitized logs/screenshots:**
+**Diagnostics and logs:**
+Set the logging level to Detail, reproduce the problem and paste the relevant lines. The *Control status*, *Last decision reason* and *Command feedback status* sensors help too.
 
-Please remove hostnames, addresses, account identifiers, access tokens and context IDs.
+Please remove hostnames, IP addresses, account identifiers, access tokens and context IDs.
