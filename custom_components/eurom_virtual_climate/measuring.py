@@ -87,6 +87,7 @@ class Measurement:
         self.estimator.advance(seconds, self.stage)
         self.outdoor.tick(seconds)
         self._refresh_inputs()
+        self.ctrl.learn_tick(seconds)
         self.ctrl.notify()
         self._schedule()
 

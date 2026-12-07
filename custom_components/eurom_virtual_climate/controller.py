@@ -11,12 +11,13 @@ from .core.band import BandSettings, band_advice
 from .measuring import Measurement
 from .feedback import FeedbackMonitor, PENDING_GRACE_SECONDS
 from .eurom import EuromCommands
+from .learning import LearningControl
 from .storage import SettingsStore
 from .timers import call_later as async_call_later
 
 _LOGGER = logging.getLogger(__name__)
 LEVELS = {"basis": 0, "detail": 1, "debug": 2}
-OPERATING_MODES = ("band", "eco", "passthrough")
+OPERATING_MODES = ("learning", "band", "eco", "passthrough")
 MANUAL_POWERS = ("auto", "off", "low", "medium", "high")
 
 
@@ -33,7 +34,7 @@ def public_mode(value):
         return "off"
     raise ValueError(value)
 
-class Controller(EuromCommands):
+class Controller(EuromCommands, LearningControl):
     def __init__(self, hass, entry):
         self.hass, self.entry = hass, entry
         self.source = entry.data[CONF_HEATER_ENTITY]
@@ -72,6 +73,7 @@ class Controller(EuromCommands):
         self._fan_expiry_timer = None
         self.advice = None
         self.measurement = Measurement(self, entry.options)
+        self.init_learning()
 
     @property
     def physical(self):
@@ -113,7 +115,9 @@ class Controller(EuromCommands):
         """Internal way of reaching the target, hidden from the thermostat."""
         if not self.power_control_enabled:
             return "passthrough"
-        return "eco" if self.preset == "eco" else "band"
+        if self.preset == "eco":
+            return "eco"
+        return "learning" if self.strategy == "learning" else "band"
 
     @property
     def actual_power(self):
@@ -145,6 +149,8 @@ class Controller(EuromCommands):
         self.log_level = saved.get("log_level", "basis")
         self.power_control_enabled = bool(saved.get("power_control_enabled", True))
         self.physical_override_enabled = bool(saved.get("physical_override_enabled", True))
+        self.strategy = saved.get("strategy", "learning") if saved.get("strategy") in ("learning", "band") else "learning"
+        await self.load_learning()
         if self.preset not in ("comfort", "eco"):
             self.preset = "comfort"
         if self.fan not in MANUAL_POWERS:
@@ -181,10 +187,11 @@ class Controller(EuromCommands):
         self._unsub_timer = async_call_later(self.hass, 0.5, self._on_timer)
 
     async def save(self):
-        await self.store.async_save({"target": self.target, "mode": self.mode, "preset": self.preset, "fan": self.fan, "log_level": self.log_level, "power_control_enabled": self.power_control_enabled, "physical_override_enabled": self.physical_override_enabled, "fan_expires": self.fan_expires.isoformat() if self.fan_expires else None, **self.values})
+        await self.store.async_save({"target": self.target, "mode": self.mode, "preset": self.preset, "fan": self.fan, "log_level": self.log_level, "power_control_enabled": self.power_control_enabled, "physical_override_enabled": self.physical_override_enabled, "fan_expires": self.fan_expires.isoformat() if self.fan_expires else None, "strategy": self.strategy, **self.values})
 
     def stop(self):
         self.measurement.stop()
+        self.hass.async_create_task(self.save_learning())
         self.feedback.stop()
         self._cancel_fan_expiry()
         if self._startup_unsub:
@@ -358,6 +365,18 @@ class Controller(EuromCommands):
                     else:
                         self.status = "1:1 passthrough"
                     return
+                if self.learning_active:
+                    # The Eurom reading runs ahead of the room while heating, so
+                    # learning control guards the room and a hard heater limit.
+                    room = self.room_temperature
+                    if room is not None and room >= self.target + self.values["max_overshoot"]:
+                        await self._apply_off(f"Overshoot safety: room {room:.1f} >= {self.target} + {self.values['max_overshoot']} C")
+                        return
+                    if float(self.current) >= self.values["heater_limit"]:
+                        await self._apply_off(f"Heater reading {self.current} at the limit {self.values['heater_limit']} C")
+                        return
+                    await self._run_learning()
+                    return
                 # Overshoot is checked before any mode/preset or fan command.
                 if float(self.current) >= self.target + self.values["max_overshoot"]:
                     await self._apply_off(f"Overshoot safety: {self.current} >= {self.target} + {self.values['max_overshoot']} C")
@@ -374,6 +393,7 @@ class Controller(EuromCommands):
                     return
                 # Virtual setpoint is internal only; never send it in power-control mode.
                 desired = self._desired(d)
+                self.update_decision(desired)
                 self.log(f"Evaluate delta={d:+.2f}, mode={self.mode}, fan={self.fan}, current={self.commanded}, desired={desired}", "debug")
                 if desired == "off":
                     await self._apply_off("Below restart hysteresis threshold")
@@ -569,9 +589,18 @@ class Controller(EuromCommands):
             return
         if not self.power_control_enabled:
             await self.set_power_control(True)
+        if value in ("learning", "band") and self.strategy != value:
+            self.strategy = value
+            self.executor = self.executor.__class__()
+            self._resync = True
+            await self.save()
+            self.log(f"Strategy -> {value}")
         wanted = "eco" if value == "eco" else "comfort"
         if self.preset != wanted:
             await self.set_preset(wanted)
+        else:
+            self.notify()
+            await self.evaluate()
 
     async def set_target(self, value):
         self.target = float(value)
@@ -598,6 +627,10 @@ class Controller(EuromCommands):
             return
         if key == "feedback_delay":
             return  # Affects future monitor windows; does not restart active ones.
+        if key == "intervention":
+            self.executor = self.executor.__class__()
+            self.advisor.slow = 0.0
+            self._resync = True
         if key == "manual_expiry":
             self._update_fan_expiry()
             await self.save()

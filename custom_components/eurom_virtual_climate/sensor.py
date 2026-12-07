@@ -12,7 +12,11 @@ LABELS = {
     "physical_link": "Physical climate entity", "source": "Last change source",
     "room": "Room temperature", "lead": "Heater lead",
     "room_source": "Room temperature source", "outdoor": "Outdoor temperature",
+    "band_advice": "Band advice", "learned_advice": "Learned advice",
+    "requested_percent": "Requested power percent", "block_plan": "Block plan",
+    "learning": "Learning status",
 }
+PERCENTS = ("band_advice", "learned_advice", "requested_percent")
 TEMPERATURES = ("room", "lead", "outdoor")
 async def async_setup_entry(hass, entry, async_add_entities):
     ctrl = hass.data[DOMAIN][entry.entry_id]
@@ -38,6 +42,9 @@ class Diagnosis(SensorEntity):
         if key == "lead":
             self._attr_extra_state_attributes = {"description": "How far the Eurom's own reading runs ahead of the room while it heats."}
         if key == "remaining": self._attr_native_unit_of_measurement = "s"
+        if key in PERCENTS:
+            self._attr_native_unit_of_measurement = "%"
+            self._attr_state_class = SensorStateClass.MEASUREMENT
     async def async_added_to_hass(self): self.async_on_remove(self.ctrl.subscribe(self._changed))
     @callback
     def _changed(self): self.async_write_ha_state()
@@ -49,13 +56,18 @@ class Diagnosis(SensorEntity):
             "actual": c.actual_power, "status": c.status,
             "remaining": c.remaining, "reason": c.reason[:255],
             "last_action": c.last_action[:255],
-            "strategy": "Off" if c.mode == "off" else {"band": "Custom power control", "eco": "Eurom Eco passthrough", "passthrough": "1:1 passthrough"}[c.operating_mode],
+            "strategy": "Off" if c.mode == "off" else {"learning": "Learning control", "band": "Custom power control", "eco": "Eurom Eco passthrough", "passthrough": "1:1 passthrough"}[c.operating_mode],
             "feedback": c.feedback.status, "source": c.feedback.last_source,
             "physical_link": c.source,
             "room": _round(c.room_temperature),
             "lead": _round(c.measurement.lead, 2),
             "room_source": c.measurement.room_source,
             "outdoor": _round(c.measurement.outdoor_temperature),
+            "band_advice": c.decision.get("band"),
+            "learned_advice": c.decision.get("learned"),
+            "requested_percent": c.decision.get("requested"),
+            "block_plan": c.decision.get("plan"),
+            "learning": c.learner.last_reason,
         }[self.key]
 
     @property
@@ -65,6 +77,12 @@ class Diagnosis(SensorEntity):
         if self.key == "room_source" and m.group_result:
             attrs.update({"used": list(m.group_result.used),
                           "skipped": {k: why for k, why in m.group_result.skipped}})
+        if self.key == "requested_percent" and self.ctrl.decision:
+            attrs.update(self.ctrl.decision)
+        if self.key == "learning":
+            attrs.update({"samples": self.ctrl.learner.samples,
+                          "weight_per_outdoor_band": {k: round(v[0], 2) for k, v in self.ctrl.learner.sums.items()},
+                          "skipped": dict(self.ctrl.learner.skipped)})
         if self.key == "outdoor":
             attrs.update({"source": m.outdoor.source,
                           "age_minutes": round(m.outdoor.age / 60) if m.outdoor.value is not None else None})

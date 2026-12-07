@@ -3,7 +3,7 @@ from homeassistant.helpers import entity_registry as er
 from .const import DOMAIN
 from .controller import Controller
 
-PLATFORMS = ["climate", "number", "sensor", "select", "switch"]
+PLATFORMS = ["button", "climate", "number", "sensor", "select", "switch"]
 
 # Entities that no longer exist. Power Control Enabled became the
 # Operating mode select in 0.7.0.

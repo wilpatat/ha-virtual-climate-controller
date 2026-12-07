@@ -4,7 +4,17 @@ Experimental development history. No stable release has been declared. Entries d
 
 Each `## <version>` section becomes the release notes of the GitHub release `v<version>`. Home Assistant and HACS show those notes under "Read release announcement".
 
-## 0.7.2 - Room temperature, sensor group and outdoor temperature (alpha)
+## 0.8.0 - Self-learning control (unreleased)
+
+### Added
+- **Learning control** operating mode, now the default. It learns the power the room needs per °C between room and outdoor, per 2 °C outdoor band, from calm 30-minute periods (7-day half-life). Periods with another heat source, or without room or outdoor values, are skipped.
+- **Intervention factor** (0–100 %, default 0 %): the share of the learned advice. At 0 % the heater is switched exactly as in band control; at 100 % only the learned advice is used.
+- The requested percentage is carried out in 30-minute blocks between two adjacent stages, at least 5 minutes per stage; the remainder carries over to the next block.
+- **Maximum heater reading** (default 30 °C) and the room overshoot limit switch the heater off while learning control is active.
+- **Reset learned values** button, and diagnostic sensors Band advice, Learned advice, Requested power percent (with the full calculation as attributes), Block plan and Learning status.
+- The learned data is kept across restarts.
+
+Room temperature, sensor group and outdoor temperature (alpha)
 
 ### Changed
 - The thermostat's current temperature is now the room temperature as VCC sees it, to a tenth of a degree, instead of the Eurom reading. Smart Heating Control sees the room, not the warm air stream.

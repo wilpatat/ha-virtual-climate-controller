@@ -1,0 +1,107 @@
+"""Learning control in the core: learner, advice, mixing, blocks."""
+from custom_components.eurom_virtual_climate.core.learn import (
+    Advisor,
+    Executor,
+    Learner,
+    mix,
+    stage_pair,
+)
+
+
+def _feed(learner, minutes, *, power, room, outdoor, step=30, rise=0.0, usable=True):
+    for _ in range(int(minutes * 60 / step)):
+        learner.observe(step, power=power, room=room, outdoor=outdoor, usable=usable)
+        room += rise * step / 3600
+    return room
+
+
+def test_learns_loss_factor_from_steady_periods():
+    learner = Learner()
+    # Low (40 %) holds 18 °C at 6 °C outside: q = 40 / 12.
+    _feed(learner, 6 * 60, power=40, room=18.0, outdoor=6.0)
+    base, source = learner.base_power(18.0, 6.0)
+    assert abs(base - 40.0) < 2.0
+    assert "learned" in source
+    assert learner.samples == 12
+    # Colder outside needs more: q * (18 - 0).
+    assert learner.base_power(18.0, 0.0)[0] > 55
+
+
+def test_skips_heating_by_another_source_and_unsteady_rooms():
+    learner = Learner()
+    _feed(learner, 60, power=0, room=17.0, outdoor=6.0, rise=1.0)  # central heating
+    assert learner.samples == 0
+    assert learner.skipped.get("other heat source")
+    _feed(learner, 60, power=100, room=15.0, outdoor=6.0, rise=2.0)  # warming up
+    assert learner.samples == 0
+    _feed(learner, 60, power=40, room=18.0, outdoor=6.0, usable=False)
+    assert learner.samples == 0
+
+
+def test_half_life_and_reset():
+    learner = Learner()
+    _feed(learner, 2 * 60, power=40, room=18.0, outdoor=6.0)
+    weight = learner.weight(6.0)
+    _feed(learner, 7 * 24 * 60, power=0, room=18.0, outdoor=6.0, step=600, usable=False)
+    assert abs(learner.weight(6.0) - weight / 2) < 0.05
+    learner.reset()
+    assert learner.base_power(18.0, 6.0)[1] == "default"
+    restored = Learner.from_dict({"sums": {"6": [2.0, 6.0]}, "samples": 2})
+    assert restored.samples == 2
+
+
+def test_advice_matches_design_example():
+    """Design example: base 40 %, Kp 30 %/°C × shortfall 0.3 = 9 %, slow +3 % → 52 %."""
+    advisor = Advisor(slow=3.0)
+
+    class Fixed:
+        def base_power(self, target, outdoor):
+            return 40.0, "fixed"
+
+    advice = advisor.advise(Fixed(), target=17.0, room=16.7, outdoor=4.0)
+    assert round(advice.correction, 1) == 9.0
+    assert round(advice.percent, 1) == 52.0
+
+
+def test_mixing_and_off_stays_off():
+    assert mix(40, 52, 0.0, 0.3) == (40, "mixed")
+    assert mix(40, 52, 1.0, 0.3)[0] == 52
+    assert mix(40, 52, 0.5, 0.3)[0] == 46
+    assert mix(0, 52, 0.25, 0.3)[0] == 0          # off stays off below 50 %
+    assert mix(0, 52, 0.5, 0.3)[0] == 26          # from 50 % the learned share continues
+    assert mix(0, 52, 1.0, 0.3)[0] == 52
+    assert mix(0, 52, 1.0, -0.1)[0] == 52         # a little above target the advice itself is lower
+    assert mix(0, 52, 1.0, -0.4)[0] == 0          # never well above target
+
+
+def test_blocks_between_adjacent_stages():
+    assert stage_pair(52) == ("low", "medium")
+    assert stage_pair(20) == ("off", "low")
+    assert stage_pair(80) == ("medium", "high")
+    ex = Executor()
+    stages = [ex.stage(52, 60) for _ in range(30)]
+    assert stages.count("medium") == 18 and stages.count("low") == 12
+    assert ex.plan.describe() == "18 min medium, 12 min low"
+
+
+def test_short_shares_carry_over_as_rest():
+    ex = Executor()
+    stages = [ex.stage(44, 60) for _ in range(120)]  # 6 min medium per block wanted: 4 blocks
+    assert stages.count("medium") == 24  # whole minutes across blocks are kept
+    ex = Executor()
+    stages = [ex.stage(42, 60) for _ in range(120)]  # 3 min per block: below minimum
+    medium = stages.count("medium")
+    assert 10 <= medium <= 12 and all(
+        run >= 5 for run in _runs(stages, "medium")
+    )
+
+
+def _runs(stages, stage):
+    runs, count = [], 0
+    for s in stages + [None]:
+        if s == stage:
+            count += 1
+        elif count:
+            runs.append(count)
+            count = 0
+    return runs

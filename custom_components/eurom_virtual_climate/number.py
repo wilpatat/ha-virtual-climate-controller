@@ -10,6 +10,8 @@ SPECS = {
     "max_overshoot": ("Maximum overshoot", 0, 5, 0.1, "°C"),
     "feedback_delay": ("Command feedback delay", 0.5, 10, 0.5, "s"),
     "manual_expiry": ("Manual power expiry", 0, 1440, 15, "min"),
+    "intervention": ("Intervention factor", 0, 100, 5, "%"),
+    "heater_limit": ("Maximum heater reading", 20, 40, 1, "°C"),
 }
 DESCRIPTIONS = {
     "medium": "Temperature difference at which medium heating power becomes eligible. Hysteresis and stability delay also apply.",
@@ -18,6 +20,8 @@ DESCRIPTIONS = {
     "delay": "Time that a new power demand must remain stable before a normal power change. OFF is immediate.",
     "max_overshoot": "Additional software OFF threshold above virtual target. Not independent hardware protection.",
     "feedback_delay": "Time to group physical changes and verify HA-reported command feedback. Does not delay safety OFF.",
+    "intervention": "How much the learned advice counts, 0 to 100 %. At 0 % VCC only watches and learns; band control alone switches the heater.",
+    "heater_limit": "Hard limit on the Eurom's own reading while learning control steers (its reading runs ahead of the room). At or above it the heater goes off.",
     "manual_expiry": "How long a manual power stage (Low, Medium, High, Off) stays active before VCC returns to automatic. 0 keeps it until changed.",
 }
 
