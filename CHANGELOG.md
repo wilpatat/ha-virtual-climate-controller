@@ -24,6 +24,11 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
 - SHC-koppeling tab (read only): the thermostat's target and mode, other integrations that name the virtual thermostat in their configuration with their entities (otherwise "SHC niet gevonden"), the last 50 climate commands to the virtual thermostat with who sent them, and warnings when presets, fan modes or HVAC modes other than Off/Heat arrive (`/panel/shc`).
 - Overzicht: admins can slide the intervention factor once the learning controller offers it.
 
+### Fixed (0.8.0b5)
+- **Setpoint on the Eurom**: only the temperature moves to the virtual thermostat; the firmware Auto that comes with it is overridden by VCC's own stage. A setpoint is treated as a firmware side effect only when it comes with an Eco/Comfort switch (0.8.0b4 ignored every setpoint within 15 seconds of any VCC command, including a real turn of the dial).
+- Choosing the stage VCC itself sent earlier (for example High) on the Eurom is adopted; an "echo" of VCC's own command is only recognised within 15 seconds of it.
+- **Switching the Eurom on at the device while Manual power is Off** ends the manual Off (Manual power follows the Eurom's stage, or Automatic) instead of VCC switching it off again and again.
+
 ### Changed (0.8.0b4)
 - The thermostat has fan modes again: **Auto, Off, Low, Medium, High** are Manual power, so the standard thermostat card shows them as buttons. Smart Heating Control does not use fan modes; presets stay off the thermostat because SHC reads and sets presets itself.
 
