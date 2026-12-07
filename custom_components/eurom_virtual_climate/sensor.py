@@ -1,4 +1,5 @@
-from homeassistant.components.sensor import SensorEntity
+from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
+from homeassistant.const import UnitOfTemperature
 from homeassistant.core import callback
 from .const import DOMAIN
 
@@ -9,7 +10,10 @@ LABELS = {
     "last_action": "Last control action", "strategy": "Control strategy",
     "feedback": "Command feedback status",
     "physical_link": "Physical climate entity", "source": "Last change source",
+    "room": "Room temperature", "lead": "Heater lead",
+    "room_source": "Room temperature source", "outdoor": "Outdoor temperature",
 }
+TEMPERATURES = ("room", "lead", "outdoor")
 async def async_setup_entry(hass, entry, async_add_entities):
     ctrl = hass.data[DOMAIN][entry.entry_id]
     async_add_entities([Diagnosis(ctrl, key) for key in LABELS])
@@ -25,6 +29,14 @@ class Diagnosis(SensorEntity):
             self._attr_extra_state_attributes = {"physical_entity_id": ctrl.source,
                 "description": "Use the supplied dashboard button example to open this entity's More Info dialog."}
         if key == "delta": self._attr_native_unit_of_measurement = "°C"
+        if key in TEMPERATURES:
+            self._attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
+            self._attr_state_class = SensorStateClass.MEASUREMENT
+            if key != "lead":  # the lead is a difference, not a temperature
+                self._attr_device_class = SensorDeviceClass.TEMPERATURE
+            self._attr_suggested_display_precision = 1
+        if key == "lead":
+            self._attr_extra_state_attributes = {"description": "How far the Eurom's own reading runs ahead of the room while it heats."}
         if key == "remaining": self._attr_native_unit_of_measurement = "s"
     async def async_added_to_hass(self): self.async_on_remove(self.ctrl.subscribe(self._changed))
     @callback
@@ -40,4 +52,24 @@ class Diagnosis(SensorEntity):
             "strategy": "Off" if c.mode == "off" else {"band": "Custom power control", "eco": "Eurom Eco passthrough", "passthrough": "1:1 passthrough"}[c.operating_mode],
             "feedback": c.feedback.status, "source": c.feedback.last_source,
             "physical_link": c.source,
+            "room": _round(c.room_temperature),
+            "lead": _round(c.measurement.lead, 2),
+            "room_source": c.measurement.room_source,
+            "outdoor": _round(c.measurement.outdoor_temperature),
         }[self.key]
+
+    @property
+    def extra_state_attributes(self):
+        attrs = dict(getattr(self, "_attr_extra_state_attributes", None) or {})
+        m = self.ctrl.measurement
+        if self.key == "room_source" and m.group_result:
+            attrs.update({"used": list(m.group_result.used),
+                          "skipped": {k: why for k, why in m.group_result.skipped}})
+        if self.key == "outdoor":
+            attrs.update({"source": m.outdoor.source,
+                          "age_minutes": round(m.outdoor.age / 60) if m.outdoor.value is not None else None})
+        return attrs or None
+
+
+def _round(value, digits=1):
+    return round(value, digits) if value is not None else None

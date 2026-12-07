@@ -34,5 +34,22 @@
         }
       }
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Measuring",
+        "description": "Room sensors give the room temperature as a weighted average. Without them VCC estimates the room from the Eurom reading minus its heater lead. The outdoor temperature comes from the weather entity first, then the sensor; the last value is kept for 3 hours.",
+        "data": {
+          "room_sensors": "Room temperature sensors",
+          "outdoor_weather": "Weather (outdoor temperature)",
+          "outdoor_sensor": "Outdoor temperature sensor"
+        }
+      },
+      "sensors": {
+        "title": "Room sensors",
+        "description": "Per sensor: include it in the average, its weight, and a correction in °C added to its value."
+      }
+    }
   }
 }

@@ -1,0 +1,69 @@
+"""Measuring in the core: heater lead, sensor group, held outdoor value."""
+from custom_components.eurom_virtual_climate.core.measure import (
+    GroupSensor,
+    HeldValue,
+    LeadEstimator,
+    group_average,
+)
+
+from .sim.room import Room
+
+
+def test_lead_settles_per_stage():
+    est = LeadEstimator()
+    est.start(18, "off")
+    for _ in range(6 * 60):
+        est.advance(60, "low")
+    assert abs(est.lead - 2.3) < 0.05
+    for _ in range(6 * 60):
+        est.advance(60, "off")
+    assert est.lead < 0.05
+
+
+def _follow(room, est, schedule):
+    errors = []
+    for minutes, stage in schedule:
+        for _ in range(minutes * 6):
+            room.step(10, stage)
+            est.advance(10, stage)
+            est.observe(room.reading)
+            errors.append(est.room - room.room)
+    return errors
+
+
+def test_room_estimate_tracks_simulated_room():
+    """Heat on High, hold on Low, switch off: the estimate stays within 0.8 °C of the room.
+
+    The Eurom reading alone is up to 5 °C off while heating. Whole degrees
+    alone already give up to half a degree of error.
+    """
+    room = Room(room=15.0)
+    est = LeadEstimator()
+    est.start(room.reading, "off")
+    errors = _follow(room, est, [(60, "high"), (90, "low"), (30, "medium"), (90, "off")])
+    assert max(abs(e) for e in errors) < 0.8
+    assert sum(abs(e) for e in errors) / len(errors) < 0.45
+
+
+def test_group_average_with_corrections_and_weights():
+    sensors = [
+        GroupSensor("sensor.a", weight=2, correction=-0.5),
+        GroupSensor("sensor.b", weight=1),
+        GroupSensor("sensor.c", include=False),
+        GroupSensor("sensor.d"),
+    ]
+    result = group_average(sensors, {"sensor.a": 18.5, "sensor.b": 19.0, "sensor.c": 30, "sensor.d": None})
+    assert result.value == (18.0 * 2 + 19.0) / 3
+    assert result.used == ("sensor.a", "sensor.b")
+    assert dict(result.skipped) == {"sensor.c": "not included", "sensor.d": "no value"}
+    assert group_average(sensors, {}).value is None
+
+
+def test_held_value_expires_after_three_hours():
+    held = HeldValue()
+    held.update(4.2, "weather.buienradar")
+    held.tick(2 * 3600)
+    assert held.value == 4.2
+    held.update(None, "weather.buienradar")  # a missing update keeps the last value
+    held.tick(1.5 * 3600)
+    assert held.value is None and held.source is None

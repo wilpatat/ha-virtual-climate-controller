@@ -10,7 +10,7 @@ from homeassistant.components.climate import (
     HVACAction,
     HVACMode,
 )
-from homeassistant.const import PRECISION_TENTHS, PRECISION_WHOLE, UnitOfTemperature
+from homeassistant.const import PRECISION_TENTHS, UnitOfTemperature
 from homeassistant.core import callback
 
 from .const import DOMAIN
@@ -79,6 +79,8 @@ class VirtualClimate(ClimateEntity):
         return {
             "operating_mode": self.ctrl.operating_mode,
             "manual_power": self.ctrl.fan,
+            "room_temperature_source": self.ctrl.measurement.room_source,
+            "heater_reading": self.ctrl.current,
             "physical_hvac_mode": physical.state if physical else None,
             "heating_feedback_source": (
                 "physical_hvac_action"
@@ -89,7 +91,8 @@ class VirtualClimate(ClimateEntity):
 
     @property
     def current_temperature(self):
-        return self.ctrl.current
+        room = self.ctrl.room_temperature
+        return round(room, 1) if room is not None else None
 
     @property
     def target_temperature(self):
@@ -109,7 +112,8 @@ class VirtualClimate(ClimateEntity):
 
     @property
     def precision(self):
-        return PRECISION_WHOLE if self._physical_attr("target_temp_step", 1.0) >= 1 else PRECISION_TENTHS
+        # The room temperature is estimated or averaged to a tenth of a degree.
+        return PRECISION_TENTHS
 
     @property
     def min_temp(self):

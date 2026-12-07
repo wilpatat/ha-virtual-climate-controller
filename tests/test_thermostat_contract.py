@@ -19,7 +19,10 @@ STANDARD_ATTRIBUTES = {
     "hvac_modes", "min_temp", "max_temp", "target_temp_step", "current_temperature",
     "temperature", "hvac_action", "friendly_name", "supported_features",
 }
-VCC_ATTRIBUTES = {"operating_mode", "manual_power", "physical_hvac_mode", "heating_feedback_source"}
+VCC_ATTRIBUTES = {
+    "operating_mode", "manual_power", "physical_hvac_mode", "heating_feedback_source",
+    "room_temperature_source", "heater_reading",
+}
 
 
 async def _advance(hass: HomeAssistant, freezer, seconds: float) -> None:
