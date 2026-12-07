@@ -1,0 +1,47 @@
+name: Release
+
+# Creates the GitHub release v<version> when the version in manifest.json
+# changes on main. The notes come from the matching "## <version>" section
+# of CHANGELOG.md. HACS and Home Assistant show the version and the notes.
+on:
+  push:
+    branches: [main]
+    paths:
+      - custom_components/eurom_virtual_climate/manifest.json
+      - CHANGELOG.md
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read version
+        id: version
+        run: |
+          version=$(python3 -c "import json; print(json.load(open('custom_components/eurom_virtual_climate/manifest.json'))['version'])")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Create release if missing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            echo "Release v$VERSION already exists."
+            exit 0
+          fi
+          python3 - <<'PY'
+          import os, re
+          version = os.environ["VERSION"]
+          text = open("CHANGELOG.md", encoding="utf-8").read()
+          match = re.search(rf"^## {re.escape(version)}\b[^\n]*\n(.*?)(?=^## |\Z)", text, re.S | re.M)
+          if not match:
+              raise SystemExit(f"No '## {version}' section in CHANGELOG.md")
+          title = re.search(rf"^## ({re.escape(version)}\b[^\n]*)", text, re.M).group(1)
+          open("notes.md", "w", encoding="utf-8").write(match.group(1).strip() + "\n")
+          open("title.txt", "w", encoding="utf-8").write("v" + title.replace(" - ", ": ", 1))
+          PY
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "$(cat title.txt)" --notes-file notes.md --latest

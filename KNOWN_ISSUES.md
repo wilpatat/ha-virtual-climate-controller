@@ -1,4 +1,6 @@
-# Known issues and limitations - v0.6.0 alpha
+# Known issues and limitations (alpha)
+
+Last reviewed for v0.6.3. Items marked *unverified in 0.6.0* have not been re-tested since that version unless stated otherwise.
 
 **Status terms:** *Observed* means reported during developer testing of an earlier version; *Open / unverified in 0.6.0* means the new implementation has not yet been validated on hardware. Suspected causes are not confirmed facts.
 
