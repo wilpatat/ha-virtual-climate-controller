@@ -136,6 +136,7 @@ def test_classify_kinds():
     assert classify({**base, "target": 20}, base) == "shc"
     assert classify({**base, "reason": "Overshoot safety off"}, base) == "safety"
     assert classify({**base, "manual_power": "low"}, base) == "manual"
+    assert classify({**base, "status": "Hand control on the Eurom until 22:15"}, base) == "manual"
     assert classify({**base, "decision": {"applied": "learning"}}, base) == "learning"
     assert classify(base, base) == "stage"
 
