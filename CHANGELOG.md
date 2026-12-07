@@ -24,6 +24,10 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
 - SHC-koppeling tab (read only): the thermostat's target and mode, other integrations that name the virtual thermostat in their configuration with their entities (otherwise "SHC niet gevonden"), the last 50 climate commands to the virtual thermostat with who sent them, and warnings when presets, fan modes or HVAC modes other than Off/Heat arrive (`/panel/shc`).
 - Overzicht: admins can slide the intervention factor once the learning controller offers it.
 
+### Fixed (panel)
+
+- Sensoren tab: adding, removing or changing a room sensor and picking an outdoor source is now saved at once, in the same options as Configure, so it is kept after a restart. Before, "Toevoegen" only changed the page until the separate Opslaan button was pressed. After saving, the panel waits for the heater to reload and shows what was saved. A button opens the integration settings.
+
 ### Changed (0.8.0b7)
 - **The mode stays what you chose.** A fan button (Manual power) or hand control on the Eurom no longer turns Auto into Heat; only you or Smart Heating Control change the mode. Auto with a fixed stage regulates on and off on that stage. Choosing Auto still clears a manual stage and hand control. Switching the Eurom off and on again at the device returns to the mode it had (Auto or Heat).
 - **A setpoint on the Eurom ends hand control.** Changing the temperature on the device means "regulate to this": VCC takes the new target and regulates again after the stability delay (10 s), also during hand control. Live on 0.8.0b6 hand control kept running for two hours after the owner changed the setpoint.

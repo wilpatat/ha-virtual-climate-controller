@@ -384,13 +384,28 @@ class VccPanel extends HTMLElement {
     this._render();
   }
 
-  async _save(payload, reload = false) {
+  // Wait until the heater is back after an options reload, then subscribe again.
+  async _afterReload(entry, attempt) {
+    await new Promise((r) => setTimeout(r, attempt ? 1000 : 1500));
+    if (entry !== this._entry) return;
+    try {
+      await this._hass.callWS({ type: `${DOMAIN}/panel/settings`, entry_id: entry });
+    } catch (err) {
+      if (attempt < 20) return this._afterReload(entry, attempt + 1);
+    }
+    const notice = this._notice;
+    await this._start();
+    this._notice = notice;
+    this._render();
+  }
+
+  async _save(payload, reload = false, what = null) {
     this._notice = null;
     try {
       const res = await this._hass.callWS({ ...payload, entry_id: this._entry });
       if (reload || res.reloading) {
-        this._notice = { text: "Opgeslagen. De kachel herlaadt met de nieuwe sensoren." };
-        setTimeout(() => { this._start(); this._loadSettings(); }, 2500);
+        this._notice = { text: `${what || "Opgeslagen"}. De kachel herlaadt met de nieuwe sensoren; dit blijft bewaard na een herstart.` };
+        this._afterReload(this._entry, 0);
       } else if (res && res.specs) {
         this._settings = res; this._drafts = {};
         this._notice = { text: "Opgeslagen." };
@@ -398,7 +413,8 @@ class VccPanel extends HTMLElement {
         this._notice = { text: "Opgeslagen." };
       }
     } catch (err) {
-      this._notice = { text: err.message || String(err), error: true };
+      this._notice = { text: `Niet opgeslagen: ${err.message || String(err)}`, error: true };
+      if (reload) this._sensorDraft = null;
     }
     this._render();
   }
@@ -504,35 +520,46 @@ class VccPanel extends HTMLElement {
     }));
     const mode = root.querySelector("select[data-mode]");
     if (mode) mode.addEventListener("change", () => this._save({ type: `${DOMAIN}/panel/set_operating_mode`, operating_mode: mode.value }));
-    root.querySelectorAll("[data-sensor]").forEach((el) => el.addEventListener(el.type === "checkbox" ? "change" : "input", () => {
+    // Sensors: every change is saved at once, in the same options as Configure.
+    root.querySelectorAll("[data-sensor]").forEach((el) => el.addEventListener("change", () => {
       const [i, field] = el.dataset.sensor.split("|");
       const d = this._sensorDraftGet();
-      d.room_sensors[i][field] = el.type === "checkbox" ? el.checked : el.value;
-      d.dirty = true;
-      root.querySelector("button.save-sensors").disabled = false;
+      const x = d.room_sensors[i];
+      if (!x) return;
+      if (el.type === "checkbox") x[field] = el.checked;
+      else {
+        const v = Number(el.value);
+        const [lo, hi] = field === "weight" ? [0, 10] : [-10, 10];
+        if (el.value === "" || !Number.isFinite(v) || v < lo || v > hi) {
+          this._notice = { text: `${field === "weight" ? "Gewicht" : "Correctie"} moet tussen ${lo} en ${hi} liggen.`, error: true };
+          this._render(); return;
+        }
+        x[field] = v;
+      }
+      this._saveSensors(`${this._entityName(x.entity_id)} aangepast`);
     }));
     root.querySelectorAll("button[data-remove]").forEach((b) => b.addEventListener("click", () => {
-      const d = this._sensorDraftGet(); d.room_sensors.splice(Number(b.dataset.remove), 1); d.dirty = true; this._render();
+      const d = this._sensorDraftGet();
+      const [gone] = d.room_sensors.splice(Number(b.dataset.remove), 1);
+      if (gone) this._saveSensors(`${this._entityName(gone.entity_id)} verwijderd`);
     }));
     const add = root.querySelector("button.add-sensor");
     if (add) add.addEventListener("click", () => {
       const id = root.querySelector("select.new-sensor").value;
       if (!id) { this._notice = { text: "Kies eerst een sensor.", error: true }; this._render(); return; }
       const d = this._sensorDraftGet();
-      if (!d.room_sensors.some((x) => x.entity_id === id)) d.room_sensors.push({ entity_id: id, include: true, weight: 1, correction: 0 });
-      d.dirty = true; this._render();
+      if (d.room_sensors.some((x) => x.entity_id === id)) return;
+      d.room_sensors.push({ entity_id: id, include: true, weight: 1, correction: 0 });
+      this._saveSensors(`${this._entityName(id)} toegevoegd`);
     });
     root.querySelectorAll("[data-outdoor]").forEach((el) => el.addEventListener("change", () => {
-      const d = this._sensorDraftGet(); d[el.dataset.outdoor] = el.value.trim(); d.dirty = true;
-      root.querySelector("button.save-sensors").disabled = false;
+      const d = this._sensorDraftGet(); d[el.dataset.outdoor] = el.value.trim();
+      this._saveSensors(el.dataset.outdoor === "outdoor_weather" ? "Weerbron opgeslagen" : "Buitensensor opgeslagen");
     }));
-    const saveS = root.querySelector("button.save-sensors");
-    if (saveS) saveS.addEventListener("click", () => {
-      const d = this._sensorDraftGet();
-      this._save({ type: `${DOMAIN}/panel/set_options`,
-        room_sensors: d.room_sensors.map((x) => ({ entity_id: x.entity_id, include: !!x.include,
-          weight: Number(x.weight), correction: Number(x.correction) })),
-        outdoor_weather: d.outdoor_weather || null, outdoor_sensor: d.outdoor_sensor || null }, true);
+    const integ = root.querySelector("button.open-integration");
+    if (integ) integ.addEventListener("click", () => {
+      history.pushState(null, "", `/config/integrations/integration/${DOMAIN}`);
+      window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
     });
     const wipe = root.querySelector("button.reset-learning");
     if (wipe) wipe.addEventListener("click", () => {
@@ -762,12 +789,24 @@ class VccPanel extends HTMLElement {
         <div class="scroll"><table class="form">${g.specs.map(row).join("")}</table></div></div>`).join("")}`;
   }
 
+  _entityName(id) { return this._hass.states?.[id]?.attributes?.friendly_name || id; }
+
+  _saveSensors(what) {
+    const d = this._sensorDraftGet();
+    d.saving = true;
+    this._render();
+    this._save({ type: `${DOMAIN}/panel/set_options`,
+      room_sensors: d.room_sensors.map((x) => ({ entity_id: x.entity_id, include: !!x.include,
+        weight: Number(x.weight), correction: Number(x.correction) })),
+      outdoor_weather: d.outdoor_weather || null, outdoor_sensor: d.outdoor_sensor || null }, true, what);
+  }
+
   _sensorDraftGet() {
     if (!this._sensorDraft) {
       const st = this._settings || {};
       this._sensorDraft = {
         room_sensors: (st.room_sensors || []).map((x) => ({ include: true, weight: 1, correction: 0, ...x })),
-        outdoor_weather: st.outdoor_weather || "", outdoor_sensor: st.outdoor_sensor || "", dirty: false,
+        outdoor_weather: st.outdoor_weather || "", outdoor_sensor: st.outdoor_sensor || "", saving: false,
       };
     }
     return this._sensorDraft;
@@ -790,7 +829,7 @@ class VccPanel extends HTMLElement {
       const name = states[x.entity_id]?.attributes?.friendly_name || x.entity_id;
       const status = used.has(x.entity_id) ? "gebruikt"
         : skipped[x.entity_id] !== undefined ? (SKIP[skipped[x.entity_id]] || skipped[x.entity_id] || "niet gebruikt")
-        : (d.dirty ? "nog niet opgeslagen" : "–");
+        : (d.saving ? "wordt opgeslagen…" : "–");
       const corr = num(x.correction) ?? 0;
       return `<tr><td>${this._link(x.entity_id, name)}${states[x.entity_id] ? "" : `<div class="desc">niet gevonden</div>`}</td>
         <td>${fmt(raw, 1, " °C")}</td>
@@ -830,8 +869,9 @@ class VccPanel extends HTMLElement {
         </table>
         <p class="sub">Nu: ${fmt(m.outdoor_temperature, 1, " °C")}${this._state?.outdoor?.source ? ` uit ${esc(this._state.outdoor.source)}` : ""}.</p>
       </div>
-      ${admin ? `<button class="btn primary save-sensors" ${d.dirty ? "" : "disabled"}>Opslaan</button>
-        <span class="muted" style="font-size:12px;margin-left:8px">Opslaan herlaadt de kachel, net als bij Configureren.</span>` : ""}`;
+      ${admin ? `<div class="card section"><div class="muted" style="font-size:13px">Elke wijziging hier wordt meteen opgeslagen in de
+        integratie-instellingen (dezelfde als via Configureren) en blijft bewaard na een herstart. De kachel herlaadt kort.</div>
+        <button class="btn open-integration" style="margin-top:8px">Integratie-instellingen openen</button></div>` : ""}`;
   }
 
   _learningTab() {
@@ -1140,7 +1180,7 @@ const SPEC_NAMES = {
   intervention: "Ingrijpfactor", kp: "Bijstuurkracht", ki: "Trage correctie", lead_low: "Kachelvoorsprong Low",
   lead_medium: "Kachelvoorsprong Medium", lead_high: "Kachelvoorsprong High", lag_minutes: "Naijltijd",
   medium: "Drempel Medium", high: "Drempel High", hysteresis: "Opnieuw aan vanaf", delay: "Stabiliteitsvertraging",
-  max_overshoot: "Maximale overshoot", heater_limit: "Harde grens Eurom-meting", manual_expiry: "Handmatige stand verloopt na",
+  max_overshoot: "Maximale overshoot", heater_limit: "Harde grens Eurom-meting", manual_expiry: "Handmatige stand en handbediening duren",
   feedback_delay: "Wachttijd terugmelding",
 };
 

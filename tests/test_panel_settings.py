@@ -76,6 +76,32 @@ async def test_admin_sets_room_sensors_and_heater_reloads(hass: HomeAssistant, c
     assert "marker" in notes and any(n and "kamersensoren" in n for n in notes)
 
 
+async def test_set_options_survive_restart(hass: HomeAssistant, controller, hass_ws_client, hass_storage):
+    """What the panel saves lands in the config entry on disk, so a restart keeps it."""
+    from datetime import timedelta
+
+    from homeassistant.util import dt as dt_util
+    from pytest_homeassistant_custom_component.common import async_fire_time_changed
+
+    hass.states.async_set("sensor.kamer", "18.4", {"unit_of_measurement": "°C"})
+    entry_id = controller.entry.entry_id
+    client = await hass_ws_client(hass)
+    msg = await _call(client, {"type": f"{DOMAIN}/panel/set_options", "entry_id": entry_id,
+                               "room_sensors": [{"entity_id": "sensor.kamer"}],
+                               "outdoor_weather": "weather.buienradar"})
+    assert msg["success"]
+    await hass.async_block_till_done()
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=30))
+    await hass.async_block_till_done()
+    stored = next(e for e in hass_storage["core.config_entries"]["data"]["entries"] if e["entry_id"] == entry_id)
+    assert [s["entity_id"] for s in stored["options"]["room_sensors"]] == ["sensor.kamer"]
+    assert stored["options"]["outdoor_weather"] == "weather.buienradar"
+    # The panel reads back the same options the Configure dialog shows.
+    msg = await _call(client, {"type": f"{DOMAIN}/panel/settings", "entry_id": entry_id}, 2)
+    assert [s["entity_id"] for s in msg["result"]["room_sensors"]] == ["sensor.kamer"]
+    assert msg["result"]["outdoor_weather"] == "weather.buienradar"
+
+
 async def test_set_options_rejects_bad_input(hass: HomeAssistant, controller, hass_ws_client):
     client = await hass_ws_client(hass)
     dup = await _call(client, {"type": f"{DOMAIN}/panel/set_options", "entry_id": controller.entry.entry_id,
