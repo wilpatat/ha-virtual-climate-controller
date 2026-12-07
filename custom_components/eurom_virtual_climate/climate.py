@@ -1,8 +1,9 @@
 """Virtual climate entity: a plain heating thermostat for Smart Heating Control.
 
-Only Off and Heat, a target temperature, the current temperature and an honest
-hvac_action are exposed. How the target is reached (power stage, Eco,
-passthrough) is internal and lives in separate configuration entities.
+Off, Heat and Auto, a target temperature, the current temperature and an honest
+hvac_action, like any heating thermostat. The fan mode is Manual power
+(auto lets VCC choose the stage); Smart Heating Control does not use fan modes.
+Operating mode (learning, band, Eco, passthrough) stays a separate setting.
 """
 from homeassistant.components.climate import (
     ClimateEntity,
@@ -14,6 +15,7 @@ from homeassistant.const import PRECISION_TENTHS, UnitOfTemperature
 from homeassistant.core import callback
 
 from .const import DOMAIN
+from .controller import MANUAL_POWERS
 
 HEATING_STAGES = ("low", "medium", "high")
 
@@ -28,8 +30,10 @@ class VirtualClimate(ClimateEntity):
         ClimateEntityFeature.TARGET_TEMPERATURE
         | ClimateEntityFeature.TURN_ON
         | ClimateEntityFeature.TURN_OFF
+        | ClimateEntityFeature.FAN_MODE
     )
-    _attr_hvac_modes = [HVACMode.OFF, HVACMode.HEAT]
+    _attr_hvac_modes = [HVACMode.OFF, HVACMode.AUTO]
+    _attr_fan_modes = list(MANUAL_POWERS)
     _attr_temperature_unit = UnitOfTemperature.CELSIUS
 
     def __init__(self, ctrl):
@@ -57,12 +61,12 @@ class VirtualClimate(ClimateEntity):
 
     @property
     def hvac_mode(self):
-        return HVACMode.HEAT if self.ctrl.mode == "heat" else HVACMode.OFF
+        return HVACMode.OFF if self.ctrl.mode == "off" else HVACMode.AUTO
 
     @property
     def hvac_action(self):
         """Off when switched off; Heating only while the Eurom reports a heating stage."""
-        if self.ctrl.mode != "heat":
+        if self.ctrl.mode == "off":
             return HVACAction.OFF
         physical = self.ctrl.physical
         if not self.ctrl.available or physical is None or physical.state == "off":
@@ -79,6 +83,7 @@ class VirtualClimate(ClimateEntity):
         return {
             "operating_mode": self.ctrl.operating_mode,
             "manual_power": self.ctrl.fan,
+            "hand_control_until": self.ctrl.hold_until.isoformat() if self.ctrl.hold_until else None,
             "room_temperature_source": self.ctrl.measurement.room_source,
             "heater_reading": self.ctrl.current,
             "physical_hvac_mode": physical.state if physical else None,
@@ -88,6 +93,13 @@ class VirtualClimate(ClimateEntity):
                 else "physical_fan_stage"
             ),
         }
+
+    @property
+    def fan_mode(self):
+        return self.ctrl.fan
+
+    async def async_set_fan_mode(self, fan_mode):
+        await self.ctrl.set_fan(fan_mode)
 
     @property
     def current_temperature(self):
@@ -137,7 +149,7 @@ class VirtualClimate(ClimateEntity):
         await self.ctrl.set_mode(str(hvac_mode))
 
     async def async_turn_on(self):
-        await self.ctrl.set_mode("heat")
+        await self.ctrl.set_mode("auto")
 
     async def async_turn_off(self):
         await self.ctrl.set_mode("off")

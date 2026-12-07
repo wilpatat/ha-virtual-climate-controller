@@ -45,20 +45,23 @@ async def _configure(hass, controller, sensors, outdoor_weather=None, outdoor_se
 
 
 async def test_without_sensors_room_is_reading_minus_lead(hass, eurom, controller, freezer):
-    eurom.set_room(15)
+    controller = await _configure(hass, controller, [])
+    eurom.set_room(15, sensor=False)
     await controller.set_climate_request(hvac_mode="heat", temperature=20)
+    await _advance(hass, freezer, 60)
     await _advance(hass, freezer, 60)
     assert eurom.fan_mode == "high"
     for reading in (16, 17, 18, 19):  # the Eurom reading runs ahead while it heats
-        eurom.set_room(reading)
+        eurom.set_room(reading, sensor=False)
         await _advance(hass, freezer, 10 * 60)
     state = hass.states.get(VIRTUAL)
     assert state.attributes["room_temperature_source"] == "heater_minus_lead"
     assert state.attributes["heater_reading"] == 19
     assert state.attributes["current_temperature"] < 17
     assert float(_diag(hass, "lead").state) > 3
-    # Band control still regulates on the Eurom reading (unchanged behavior).
-    assert controller.delta == 1
+    # Since 0.8.0b3 band control regulates on the room as the thermostat shows it.
+    assert controller.delta == round(20 - controller.room_temperature, 3)
+    assert eurom.hvac_mode != "off"  # reading 19 at target 20, but the room is still cold
 
 
 async def test_sensor_group_with_weights_and_corrections(hass, eurom, controller):
@@ -102,3 +105,29 @@ async def test_outdoor_weather_first_then_sensor_then_hold(hass, eurom, controll
     assert float(_diag(hass, "outdoor").state) == 6.0  # held
     await _advance(hass, freezer, 1.5 * 3600, step=300)
     assert _diag(hass, "outdoor").state == "unknown"
+
+
+async def test_band_follows_the_room_the_thermostat_shows(hass, eurom, controller, freezer):
+    """0.8.0b3: the Eurom reading runs ahead of the room. At target 17 a reading
+    of 19 with the room at 15 must keep heating (SHC sees 15 and expects heat),
+    a room sensor change alone is enough to act, and the heater limit holds."""
+    VIRTUAL_ROOM = "sensor.test_room"
+    eurom.set_room(15)
+    await controller.set_climate_request(hvac_mode="heat", temperature=17)
+    await _advance(hass, freezer, 11)
+    await _advance(hass, freezer, 11)
+    assert eurom.hvac_mode != "off"
+    eurom.set_room(19, sensor=False)  # reading ahead, room still 15
+    await _advance(hass, freezer, 11)
+    assert eurom.hvac_mode != "off"
+    assert hass.states.get(VIRTUAL).attributes["hvac_action"] == "heating"
+    # Only the room sensor reaches the target: the heater goes off.
+    hass.states.async_set(VIRTUAL_ROOM, "17.0", {"device_class": "temperature", "unit_of_measurement": "°C"})
+    await _advance(hass, freezer, 3)
+    assert eurom.hvac_mode == "off"
+    # Room cold again, but the Eurom reading at the hard limit: stays off.
+    hass.states.async_set(VIRTUAL_ROOM, "14.0", {"device_class": "temperature", "unit_of_measurement": "°C"})
+    eurom.set_room(30, sensor=False)
+    await _advance(hass, freezer, 11)
+    await _advance(hass, freezer, 11)
+    assert eurom.hvac_mode == "off"

@@ -1,6 +1,6 @@
 from homeassistant.components.number import NumberEntity
 from homeassistant.core import callback
-from .const import DOMAIN
+from .const import DOMAIN, TUNING
 
 SPECS = {
     "medium": ("Medium threshold", 0.5, 10, 0.5, "°C"),
@@ -9,7 +9,15 @@ SPECS = {
     "delay": ("Stability delay", 0, 600, 10, "s"),
     "max_overshoot": ("Maximum overshoot", 0, 5, 0.1, "°C"),
     "feedback_delay": ("Command feedback delay", 0.5, 10, 0.5, "s"),
-    "manual_expiry": ("Manual power expiry", 0, 1440, 15, "min"),
+    "manual_expiry": ("Manual power and hand control duration", 0, 1440, 15, "min"),
+    "intervention": ("Intervention factor", 0, 100, 5, "%"),
+    "heater_limit": ("Maximum heater reading", 20, 40, 1, "°C"),
+    "kp": ("Learning response to shortfall", 5, 100, 1, "%/°C"),
+    "ki": ("Learning slow correction", 0, 50, 1, "%/°C/h"),
+    "lead_low": ("Heater lead on Low", 0, 10, 0.1, "°C"),
+    "lead_medium": ("Heater lead on Medium", 0, 10, 0.1, "°C"),
+    "lead_high": ("Heater lead on High", 0, 15, 0.1, "°C"),
+    "lag_minutes": ("Heater lead lag", 5, 60, 1, "min"),
 }
 DESCRIPTIONS = {
     "medium": "Temperature difference at which medium heating power becomes eligible. Hysteresis and stability delay also apply.",
@@ -18,7 +26,15 @@ DESCRIPTIONS = {
     "delay": "Time that a new power demand must remain stable before a normal power change. OFF is immediate.",
     "max_overshoot": "Additional software OFF threshold above virtual target. Not independent hardware protection.",
     "feedback_delay": "Time to group physical changes and verify HA-reported command feedback. Does not delay safety OFF.",
-    "manual_expiry": "How long a manual power stage (Low, Medium, High, Off) stays active before VCC returns to automatic. 0 keeps it until changed.",
+    "intervention": "How much the learned advice counts, 0 to 100 %. At 0 % VCC only watches and learns; band control alone switches the heater.",
+    "heater_limit": "Hard limit on the Eurom's own reading (it runs ahead of the room while heating). At or above it the heater goes off, in every operating mode except 1:1 passthrough.",
+    "kp": "Learning control: extra percent of power per °C the room is below target.",
+    "ki": "Learning control: how fast the slow correction builds up, in percent per °C per hour (limited to ±20 %).",
+    "lead_low": "How far the Eurom's own reading runs ahead of the room after a while on Low.",
+    "lead_medium": "How far the Eurom's own reading runs ahead of the room after a while on Medium.",
+    "lead_high": "How far the Eurom's own reading runs ahead of the room after a while on High.",
+    "lag_minutes": "How quickly the heater lead builds up or fades after a stage change (time constant).",
+    "manual_expiry": "How long a manual power stage (Low, Medium, High, Off) and hand control on the Eurom last before VCC regulates again (default 120 minutes, the same as Smart Heating Control's manual change). 0 keeps a manual stage until changed; hand control then lasts 120 minutes.",
 }
 
 async def async_setup_entry(hass, entry, async_add_entities):
@@ -38,6 +54,7 @@ class Setting(NumberEntity):
         self._attr_native_step = step
         self._attr_native_unit_of_measurement = unit
         self._attr_device_info = {"identifiers": {(DOMAIN, ctrl.entry.entry_id)}}
+        self._attr_entity_registry_enabled_default = key not in TUNING
     @property
     def native_value(self): return self.ctrl.values[self.key]
     async def async_added_to_hass(self): self.async_on_remove(self.ctrl.subscribe(self._changed))

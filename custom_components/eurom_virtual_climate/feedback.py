@@ -15,6 +15,12 @@ FIELDS = ("temperature", "fan_mode", "hvac_mode", "preset_mode")
 # grouping window plus this margin, even if its verification is lost.
 PENDING_GRACE_SECONDS = 5
 
+POWER_ON = "power_on"  # candidate key: the Eurom was switched on at the device
+PRESET_SIDE_EFFECT_SECONDS = 15  # cloud delay for firmware side effects of a preset
+# A setpoint turned on the Eurom: VCC waits this long before it regulates.
+SETPOINT_SETTLE_SECONDS = 10
+
+
 @dataclass
 class Command:
     expected: object
@@ -34,6 +40,7 @@ class FeedbackMonitor:
         self._verify_timers = {}
         self._generation = 0
         self._recent = {}
+        self._preset_changed_at = None
         self._pending_since = None
         self.status = "Idle"
         self.last_source = "unknown"
@@ -132,6 +139,20 @@ class FeedbackMonitor:
         rec = self._recent.get(field)
         return bool(rec and (dt_util.utcnow() - rec[1]).total_seconds() <= self.ctrl.values["feedback_delay"] + 1)
 
+    def _recent_own_preset(self):
+        rec = self._recent.get("preset_mode")
+        return bool(rec and (dt_util.utcnow() - rec[1]).total_seconds()
+                    <= self.ctrl.values["feedback_delay"] + PRESET_SIDE_EFFECT_SECONDS)
+
+    def _within_side_effect_window(self, when):
+        limit = self.ctrl.values["feedback_delay"] + PRESET_SIDE_EFFECT_SECONDS
+        return when is not None and (dt_util.utcnow() - when).total_seconds() <= limit
+
+    def _recent_preset_change(self):
+        own = self._recent.get("preset_mode")
+        return self._within_side_effect_window(self._preset_changed_at) or bool(
+            own and self._within_side_effect_window(own[1]))
+
     def _recent_own_off(self):
         """Whether the controller itself requested HVAC off very recently."""
         rec = self._recent.get("hvac_mode")
@@ -146,6 +167,8 @@ class FeedbackMonitor:
         if not changed:
             return
         candidate_updated = False
+        if "preset_mode" in changed:
+            self._preset_changed_at = dt_util.utcnow()
         for field, value in changed.items():
             cmd = self.commands.get(field)
             if cmd:
@@ -156,7 +179,28 @@ class FeedbackMonitor:
                 continue
             # Firmware mode changes accompanying a physical setpoint or fan change
             # are not equivalent to virtual HVAC changes.
+            if field == "hvac_mode" and value in ("heat", "auto") \
+                    and (self.ctrl.fan == "off" or self.ctrl.mode == "off") \
+                    and not self._recent_own("hvac_mode") and not self._recent_own("fan_mode"):
+                # Manual power or the thermostat is Off and someone switched the
+                # Eurom on at the device: follow it instead of fighting it.
+                self._candidate[POWER_ON] = value
+                candidate_updated = True
+                self.ctrl.log(f"Physical switch-on candidate (hvac_mode={value}); grouping", "detail")
+                continue
             if field == "preset_mode" or (field == "hvac_mode" and value in ("heat", "auto")):
+                continue
+            if field in ("temperature", "fan_mode") and self._recent_own_preset():
+                # Eurom firmware on a preset change: Eco sets its own setpoint
+                # (16) and stops the fan. Not a manual change on the device.
+                self.ctrl.log(f"{field}={value} after own preset command ignored (side effect)", "detail")
+                continue
+            if field == "temperature" and self._recent_preset_change():
+                # Live 2026-12-07 (0.8.0b3): our fan command took the Eurom out
+                # of Eco and its firmware restored the Comfort setpoint (21).
+                # A setpoint that comes with an Eco/Comfort switch is firmware;
+                # any other setpoint change is the dial or the app (0.8.0b5).
+                self.ctrl.log(f"temperature={value} with a preset switch ignored (side effect)", "detail")
                 continue
             if field == "fan_mode" and self.ctrl.preset == "eco":
                 continue
@@ -170,6 +214,12 @@ class FeedbackMonitor:
             if field == "hvac_mode" and value == "off" and self.ctrl.commanded == "off":
                 # Our own OFF, possibly reported late by the cloud.
                 self.ctrl.log("HVAC off matches own OFF request; not a manual change", "detail")
+                continue
+            own = self._recent.get(field)
+            if field != "temperature" and own and own[0] == value and self._within_side_effect_window(own[1]):
+                # The value VCC itself last sent (an echo, possibly late):
+                # adopting it as a manual choice would make no sense.
+                self.ctrl.log(f"Echo of own command ignored {field}={value}", "detail")
                 continue
             if field != "temperature" and self._recent_own(field):
                 self.ctrl.log(f"Recent command side effect ignored {field}={value}", "detail")
@@ -210,11 +260,19 @@ class FeedbackMonitor:
             if field in self.commands:
                 self.ctrl.log(f"Physical {field}={value} rejected: own command pending", "detail")
                 continue
+            if field == POWER_ON:
+                if self.ctrl.physical_value("hvac_mode") in (None, "off"):
+                    self.ctrl.log("Physical switch-on rejected: Eurom is off again", "detail")
+                    continue
+                accepted[POWER_ON] = True
+                fan = self.ctrl.physical_value("fan_mode")
+                accepted.setdefault("fan_mode", fan if fan in ("low", "medium", "high") else "auto")
+                continue
             actual = self.ctrl.physical_value(field)
             if actual != value:
                 self.ctrl.log(f"Physical {field}={value} rejected: changed to {actual}", "detail")
                 continue
-            accepted[field] = value
+            accepted.setdefault(field, value)
         if "temperature" in accepted and "fan_mode" in accepted:
             # A physical setpoint adjustment may implicitly change Auto/fan.
             # Preserve the virtual fan choice unless a later independent fan
@@ -230,12 +288,24 @@ class FeedbackMonitor:
         self.ctrl.log(self.status)
         self.ctrl.notify()
         try:
+            # Stage or power operated on the Eurom by hand: VCC follows the
+            # device for a while instead of correcting it straight away. A
+            # setpoint on the Eurom means "regulate to this": it only moves
+            # the target, ends any hand control and VCC overrides the
+            # firmware Auto that comes with it after the stability delay.
+            if "temperature" in accepted and POWER_ON not in accepted:
+                self.ctrl.end_hold("setpoint on the Eurom")
+                # Live 0.8.0b8: while the dial is turned the Eurom flips to
+                # its own Auto every few seconds; answering each with Off
+                # fought the user. Wait a short settle time first.
+                self.ctrl.start_hold("setpoint on the Eurom", seconds=SETPOINT_SETTLE_SECONDS)
+            elif set(accepted) - {"temperature"}:
+                self.ctrl.start_hold(", ".join(f"{k}={v}" for k, v in accepted.items()))
             # Setpoint first; firmware may switch physical Auto as a side effect.
-            for field in ("temperature", "fan_mode", "hvac_mode"):
+            for field in (POWER_ON, "temperature", "fan_mode", "hvac_mode"):
                 if field in accepted:
                     await self.ctrl.apply_external(field, accepted[field], defer_evaluate=True)
-            if self.ctrl.mode != "off":
-                await self.ctrl.evaluate()
+            await self.ctrl.evaluate()
         except Exception as exc:
             self.status = f"Physical change apply failed: {type(exc).__name__}"
             _LOGGER.exception("Failed applying grouped physical changes")

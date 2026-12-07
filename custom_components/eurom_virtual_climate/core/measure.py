@@ -38,12 +38,20 @@ class LeadEstimator:
     _since: float = 0.0
     _anchor: tuple | None = None  # (boundary, room) at the last useful step
 
-    def start(self, reading: float, stage: str) -> None:
-        """Assume a steady state at start-up (the heater ran long enough or not at all)."""
-        self.lead = self.lead_per_stage.get(stage, 0.0)
+    def start(self, reading: float, stage: str, lead: float | None = None) -> None:
+        """Start from a known lead (saved before a restart), else assume a steady state."""
+        self.lead = self.lead_per_stage.get(stage, 0.0) if lead is None else max(0.0, float(lead))
         self.reading = float(reading)
         self.room_estimate = float(reading) - self.lead
         self.trend, self._since, self._anchor = 0.0, 0.0, None
+
+    def restored_lead(self, saved: dict | None, elapsed: float) -> float | None:
+        """The lead saved before a restart, moved on over the time the heater kept its stage."""
+        if not saved or saved.get("lead") is None or elapsed < 0 or elapsed > 6 * 3600:
+            return None
+        target = self.lead_per_stage.get(saved.get("stage"), 0.0)
+        rate = 60.0 / self.lag_minutes
+        return target + (float(saved["lead"]) - target) * math.exp(-rate * elapsed / 3600)
 
     def advance(self, seconds: float, stage: str) -> None:
         """Move lead and room over these seconds with the stage that ran."""

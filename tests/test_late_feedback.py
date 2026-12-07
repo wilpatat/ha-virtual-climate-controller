@@ -31,9 +31,9 @@ async def test_late_reported_own_off_is_not_manual(hass, eurom, controller, free
     eurom.set_room(17)
     await _advance(hass, freezer, 30)
     assert eurom.hvac_mode == "off"
-    assert controller.mode == "heat"
+    assert controller.mode == "auto"
     assert controller.fan == "auto"
-    assert hass.states.get(VIRTUAL).state == "heat"
+    assert hass.states.get(VIRTUAL).state == "auto"
 
     eurom.set_room(14)
     await _advance(hass, freezer, 30)

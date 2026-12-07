@@ -1,0 +1,153 @@
+"""Settings for the sidebar panel: read for everyone, change for admins.
+
+Numbers go through ctrl.set_value with the limits of number.SPECS. Room
+sensors and outdoor sources are config entry options, in the same format as
+the options flow; changing them reloads the heater, as the options flow does.
+Every change is noted in the Regelpad.
+"""
+from __future__ import annotations
+
+import voluptuous as vol
+from homeassistant.components import websocket_api
+from homeassistant.core import callback
+
+from .const import CONF_OUTDOOR_SENSOR, CONF_OUTDOOR_WEATHER, CONF_ROOM_SENSORS, DOMAIN
+from .controller import OPERATING_MODES
+from .number import DESCRIPTIONS, SPECS
+from . import panel_ws
+
+WS_SETTINGS = f"{DOMAIN}/panel/settings"
+WS_SET_VALUE = f"{DOMAIN}/panel/set_value"
+WS_SET_MODE = f"{DOMAIN}/panel/set_operating_mode"
+WS_SET_OPTIONS = f"{DOMAIN}/panel/set_options"
+WS_RESET_LEARNING = f"{DOMAIN}/panel/reset_learning"
+
+
+@callback
+def async_register(hass):
+    for handler in (ws_settings, ws_set_value, ws_set_mode, ws_set_options, ws_reset_learning):
+        websocket_api.async_register_command(hass, handler)
+
+
+def settings_state(ctrl):
+    options = ctrl.entry.options
+    return {
+        "specs": [{"key": key, "name": name, "min": low, "max": high, "step": step, "unit": unit,
+                   "description": DESCRIPTIONS.get(key, ""), "value": ctrl.values.get(key)}
+                  for key, (name, low, high, step, unit) in SPECS.items()],
+        "operating_mode": ctrl.operating_mode,
+        "operating_modes": list(OPERATING_MODES),
+        "room_sensors": [dict(item) for item in options.get(CONF_ROOM_SENSORS, []) or []],
+        "outdoor_weather": options.get(CONF_OUTDOOR_WEATHER),
+        "outdoor_sensor": options.get(CONF_OUTDOOR_SENSOR),
+    }
+
+
+def _user(connection):
+    return connection.user.name if connection.user else None
+
+
+@websocket_api.websocket_command({vol.Required("type"): WS_SETTINGS, vol.Required("entry_id"): str})
+@callback
+def ws_settings(hass, connection, msg):
+    ctrl = panel_ws._controller(hass, connection, msg)
+    if ctrl is not None:
+        connection.send_result(msg["id"], settings_state(ctrl))
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): WS_SET_VALUE, vol.Required("entry_id"): str,
+                                  vol.Required("key"): str, vol.Required("value"): vol.Coerce(float)})
+@websocket_api.async_response
+async def ws_set_value(hass, connection, msg):
+    ctrl = panel_ws._controller(hass, connection, msg)
+    if ctrl is None:
+        return
+    key, value = msg["key"], msg["value"]
+    if key not in SPECS:
+        connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, f"Unknown setting {key}")
+        return
+    name, low, high, _step, unit = SPECS[key]
+    if not low <= value <= high:
+        connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, f"{name} must be between {low} and {high} {unit}")
+        return
+    old = ctrl.values.get(key)
+    try:
+        await ctrl.set_value(key, value)
+    except ValueError as err:
+        connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, str(err))
+        return
+    panel_ws.decision_log(hass, ctrl).note(f"{name}: {old} → {value} {unit}".strip(), _user(connection))
+    connection.send_result(msg["id"], settings_state(ctrl))
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): WS_SET_MODE, vol.Required("entry_id"): str,
+                                  vol.Required("operating_mode"): vol.In(OPERATING_MODES)})
+@websocket_api.async_response
+async def ws_set_mode(hass, connection, msg):
+    ctrl = panel_ws._controller(hass, connection, msg)
+    if ctrl is None:
+        return
+    old = ctrl.operating_mode
+    await ctrl.set_operating_mode(msg["operating_mode"])
+    panel_ws.decision_log(hass, ctrl).note(f"Werkwijze: {old} → {msg['operating_mode']}", _user(connection))
+    connection.send_result(msg["id"], settings_state(ctrl))
+
+
+SENSOR = vol.Schema({
+    vol.Required("entity_id"): vol.All(str, vol.Match(r"^sensor\.[a-z0-9_]+$")),
+    vol.Optional("include", default=True): bool,
+    vol.Optional("weight", default=1.0): vol.All(vol.Coerce(float), vol.Range(min=0, max=10)),
+    vol.Optional("correction", default=0.0): vol.All(vol.Coerce(float), vol.Range(min=-10, max=10)),
+})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({
+    vol.Required("type"): WS_SET_OPTIONS, vol.Required("entry_id"): str,
+    vol.Optional("room_sensors"): [SENSOR],
+    vol.Optional("outdoor_weather"): vol.Any(None, vol.All(str, vol.Match(r"^(weather\.[a-z0-9_]+)?$"))),
+    vol.Optional("outdoor_sensor"): vol.Any(None, vol.All(str, vol.Match(r"^(sensor\.[a-z0-9_]+)?$"))),
+})
+@websocket_api.async_response
+async def ws_set_options(hass, connection, msg):
+    ctrl = panel_ws._controller(hass, connection, msg)
+    if ctrl is None:
+        return
+    options = dict(ctrl.entry.options)
+    changed = []
+    if "room_sensors" in msg:
+        ids = [s["entity_id"] for s in msg["room_sensors"]]
+        if len(ids) != len(set(ids)):
+            connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, "A sensor is listed twice")
+            return
+        options[CONF_ROOM_SENSORS] = [dict(s) for s in msg["room_sensors"]]
+        changed.append("kamersensoren")
+    for key, conf in (("outdoor_weather", CONF_OUTDOOR_WEATHER), ("outdoor_sensor", CONF_OUTDOOR_SENSOR)):
+        if key in msg:
+            options[conf] = msg[key] or None
+            changed.append("buitentemperatuur")
+    if options == dict(ctrl.entry.options):
+        connection.send_result(msg["id"], settings_state(ctrl))
+        return
+    panel_ws.decision_log(hass, ctrl).note(f"Gewijzigd: {', '.join(dict.fromkeys(changed))} (kachel herlaadt)", _user(connection))
+    entry = ctrl.entry
+    hass.config_entries.async_update_entry(entry, options=options)
+    connection.send_result(msg["id"], {"reloading": True})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): WS_RESET_LEARNING, vol.Required("entry_id"): str})
+@websocket_api.async_response
+async def ws_reset_learning(hass, connection, msg):
+    ctrl = panel_ws._controller(hass, connection, msg)
+    if ctrl is None:
+        return
+    reset = getattr(ctrl, "reset_learning", None)
+    if reset is None:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_SUPPORTED, "This version has no learning controller")
+        return
+    await reset()
+    panel_ws.decision_log(hass, ctrl).note("Geleerde waarden gewist", _user(connection))
+    connection.send_result(msg["id"], {"reset": True})

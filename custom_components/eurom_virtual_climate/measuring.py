@@ -56,6 +56,8 @@ class Measurement:
         self._unsubs = []
         self._timer = None
         self._started = False
+        self.saved_lead = None
+        self._last_room = None  # {"lead", "stage", "at"} from before a restart
         self._last_tick = None
 
     # --- lifecycle -------------------------------------------------------
@@ -87,6 +89,7 @@ class Measurement:
         self.estimator.advance(seconds, self.stage)
         self.outdoor.tick(seconds)
         self._refresh_inputs()
+        self.ctrl.learn_tick(seconds)
         self.ctrl.notify()
         self._schedule()
 
@@ -94,6 +97,10 @@ class Measurement:
     def _inputs_changed(self, _event):
         self._refresh_inputs()
         self.ctrl.notify()
+        room = self.room_temperature
+        if room != self._last_room:
+            self._last_room = room
+            self.ctrl.room_changed()
 
     # --- inputs ----------------------------------------------------------
     @property
@@ -106,15 +113,32 @@ class Measurement:
         if reading is None:
             return
         if not self._started:
-            self.estimator.start(reading, self.stage)
+            self.estimator.start(reading, self.stage, self._restored_lead())
             self._started = True
         else:
             self.estimator.observe(reading)
 
-    def _refresh_inputs(self):
+    def _restored_lead(self):
+        saved, self.saved_lead = self.saved_lead, None
+        if not saved or not saved.get("at"):
+            return None
+        at = dt_util.parse_datetime(saved["at"])
+        if at is None:
+            return None
+        return self.estimator.restored_lead(saved, (dt_util.utcnow() - at).total_seconds())
+
+    def lead_snapshot(self):
+        if not self._started:
+            return None
+        return {"lead": self.estimator.lead, "stage": self.stage, "at": dt_util.utcnow().isoformat()}
+
+    def _refresh_group(self):
         if self.group:
             values = {s.entity_id: _number(self.hass.states.get(s.entity_id)) for s in self.group}
             self.group_result = group_average(self.group, values)
+
+    def _refresh_inputs(self):
+        self._refresh_group()
         weather = _number(self.hass.states.get(self.weather), "temperature") if self.weather else None
         sensor = _number(self.hass.states.get(self.outdoor_sensor)) if self.outdoor_sensor else None
         if weather is not None:
@@ -126,6 +150,7 @@ class Measurement:
     # --- outputs ---------------------------------------------------------
     @property
     def room_temperature(self):
+        self._refresh_group()  # always the sensors' current state
         if self.group_result and self.group_result.value is not None:
             return self.group_result.value
         if self._started and self.estimator.room is not None:
@@ -134,6 +159,7 @@ class Measurement:
 
     @property
     def room_source(self):
+        self._refresh_group()
         if self.group_result and self.group_result.value is not None:
             return "sensor_group"
         if self._started and self.estimator.room is not None:

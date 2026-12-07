@@ -4,6 +4,104 @@ Experimental development history. No stable release has been declared. Entries d
 
 Each `## <version>` section becomes the release notes of the GitHub release `v<version>`. Home Assistant and HACS show those notes under "Read release announcement".
 
+## 0.8.0 - Self-learning control and sidebar panel
+
+> **Still in test.** This is the first release in which the main functions have been tested reasonably well on real hardware, but it is not finished: development continues and behaviour can still change. Use it under supervision and keep the heater's own protection. What has and has not been tested is in [docs/TESTING.md](https://github.com/wilpatat/ha-virtual-climate-controller/blob/main/docs/TESTING.md#hardware-status-for-080) and [KNOWN_ISSUES.md](https://github.com/wilpatat/ha-virtual-climate-controller/blob/main/KNOWN_ISSUES.md).
+
+### Highlights
+- **Learning control**: VCC learns how much power the room needs and can gradually take over from band control (the *Intervention factor*, 0 % by default, so nothing changes until you raise it).
+- **Room and outdoor temperature**: a room sensor group and an outdoor source, so the thermostat shows and regulates on the real room temperature.
+- **A plain thermostat for Smart Heating Control**: modes Off and Auto only, fan buttons as manual power, and hand control on the Eurom itself is followed instead of fought.
+- **The VCC sidebar page**: overview, the full calculation path of every decision, what was expected next to what happened, learning, sensors, settings, the link with Smart Heating Control, and a control panel per heater.
+
+![Overview](https://raw.githubusercontent.com/wilpatat/ha-virtual-climate-controller/main/docs/images/overzicht.png)
+![Regelpad with the control panel](https://raw.githubusercontent.com/wilpatat/ha-virtual-climate-controller/main/docs/images/regelpad.png)
+![Verwacht en gedaan, zoomed in](https://raw.githubusercontent.com/wilpatat/ha-virtual-climate-controller/main/docs/images/verwacht.png)
+
+*Screenshots with demo data.*
+
+**Tested on hardware** (one Eurom with Smart Heating Control): band control, Off at the target and restart after Off, manual power, hand control on the Eurom (stage, on/off and setpoint), fan buttons in Auto, and Smart Heating Control with the dashboard. **Not yet on hardware**: learning control above 0 %, Eurom Eco and 1:1 passthrough, a full restart with a late heater, and the new control panel and sensor saving in the sidebar page.
+
+**Upgrading from 0.7.x:** install over the old version and restart; do not remove the integration. Settings are migrated. The thermostat now offers Off and Auto (no Heat): a Heat request is taken as Auto. Learning control is the new default operating mode but behaves as band control at 0 %.
+
+### Added
+- **Learning control** operating mode, now the default. It learns the power the room needs per °C between room and outdoor, per 2 °C outdoor band, from calm 30-minute periods (7-day half-life). Periods with another heat source, or without room or outdoor values, are skipped.
+- **Intervention factor** (0–100 %, default 0 %): the share of the learned advice. At 0 % the heater is switched exactly as in band control; at 100 % only the learned advice is used.
+- The requested percentage is carried out in 30-minute blocks between two adjacent stages, at least 5 minutes per stage; the remainder carries over to the next block.
+- **Maximum heater reading** (default 30 °C) and the room overshoot limit switch the heater off while learning control is active.
+- **Reset learned values** button, and diagnostic sensors Band advice, Learned advice, Requested power percent (with the full calculation as attributes), Block plan and Learning status.
+- The learned data is kept across restarts.
+- `forecast` and `forecast_without` in the decision (attributes of Requested power percent): the expected room temperature every 5 minutes for the next hour, with the current intervention factor and with band control only. A rough model (one time constant of 10 hours), meant for the sidebar's "expected vs. done" view.
+- Tuning settings, disabled by default: Learning response to shortfall (30 %/°C), Learning slow correction (10 %/°C/h), Heater lead on Low / Medium / High (2.3 / 3.5 / 5.9 °C) and Heater lead lag (22 min).
+- Sidebar page **VCC** (all users may view): heater picker, the tabs Overzicht, Regelpad, Leren, Sensoren, Instellingen and SHC-koppeling. Overzicht shows room temperature, target, band advice, learned advice, requested power, stage, the reason of the last decision and a 24-hour chart from HA history. 
+- Read-only websocket commands `eurom_virtual_climate/panel/heaters`, `/panel/state` and `/panel/subscribe` (live updates). They pass through the learning controller's `decision` data once it exists.
+- Regelpad tab: the live calculation path in five soft-coloured layers (Meten, Beslissen, Mengen, Uitvoeren, Effect) with plain names, an info button and a Berekening expander per block showing the formula with current values and where each number comes from. Blocks that are off (no sensor group, no outdoor source, learning not yet active, no manual stage) stay visible, dashed and grey, marked as skipped. Below it the decisions of the past 7 days with filters (Stand, Veiligheid, SHC, Handbediening, Leren, Instellingen), each opening the calculation path of that moment, and a JSON export for diagnosis (`/panel/path`, `/panel/path/subscribe`; stored for 7 days).
+- Verwacht en gedaan (Regelpad tab): every forecast of the learning controller is stored, one per block of 30 minutes or per stage change, for 7 days in its own storage file. The chart shows the real room temperature, older forecasts as grey dashed lines, the forecast from now with and without intervention, requested power next to the delivered stage, and the average forecast error after an hour (`/panel/forecasts`, `/panel/forecasts/subscribe`).
+- Instellingen tab: operating mode and every number setting (limits from the number entities, grouped as learning, heater model, band control, safety and operation), with plain names and explanations. Sensoren tab: the room sensor group with live value, correction, corrected value, counts, weight and status (used, not included, no value), plus the outdoor sources. Everyone can view; only admins can change (`/panel/settings`, `/panel/set_value`, `/panel/set_operating_mode`, `/panel/set_options`). Sensor and outdoor changes are saved as the same options as Configure and reload the heater. Every change from the panel appears in the Regelpad with who made it, under the new filter Instellingen; the Regelpad keeps its history across a reload.
+- Leren tab: learning status, the Eurom reading next to the room estimate, the forecast error after an hour, the learned loss factor per outdoor band with its weight and bounds, what the learned advice would request at each intervention factor (with the rough split per 30-minute block), the heater model values and the skipped periods. Admins can wipe the learned values after a confirmation (`/panel/reset_learning`).
+- SHC-koppeling tab (read only): the thermostat's target and mode, other integrations that name the virtual thermostat in their configuration with their entities (otherwise "SHC niet gevonden"), the last 50 climate commands to the virtual thermostat with who sent them, and warnings when presets, fan modes or HVAC modes other than Off/Heat arrive (`/panel/shc`).
+- Overzicht: admins can slide the intervention factor once the learning controller offers it.
+
+### Changed (panel, 0.8.0)
+
+- **The VCC page is now also in English.** It follows the language of the Home Assistant user: Dutch when that is Dutch, English otherwise, including dates and numbers. The configuration dialog and the entities already had English and Dutch.
+- Instellingen and the control panel explain the selected operating mode in one line (what changes for the heater), under the clearer heading *Regeling: hoe VCC de kachel stuurt*.
+- Fixed: *Geleerde waarden wissen* showed "Cannot read properties of null (reading 'reloading')". The learned values were reset anyway; only the confirmation failed. It now says *Geleerde waarden gewist*.
+- Every tab starts with a fold per heater: closed it is one line (room → target, stage, operating mode, status); open it is a control panel with thermostat Off/Auto and the target, the operating mode, manual power and *Leerdata wissen* (with a confirmation), plus the links to the thermostat, the heater and both devices. The five layers of the live calculation path fold too, each with a one-line summary. Which folds are open is remembered per browser.
+- Charts: Eigen periode is applied with Toepassen (with a check that the start is before the end), and the chosen dates are no longer reset while the page refreshes. Drag across a chart or use the zoom buttons to zoom in, ◀ ▶ to move, Hele periode to go back. While zoomed, a strip under the chart shows the whole period with the part in view, which you can drag.
+- SHC-koppeling: the thermostat mode reads Uit or Automatisch; a Heat request is shown as Automatisch, in line with 0.8.0b8.
+- Sensoren tab: adding, removing or changing a room sensor and picking an outdoor source is now saved at once, in the same options as Configure, so it is kept after a restart. Before, "Toevoegen" only changed the page until the separate Opslaan button was pressed. After saving, the panel waits for the heater to reload and shows what was saved. A button opens the integration settings.
+
+### Fixed (0.8.0b9)
+- **Turning the setpoint on the Eurom is no longer fought.** While the dial is turned, the Eurom switches to its own Auto every few seconds. On 0.8.0b8 VCC answered each time with Off (five Offs in 15 seconds when the setpoint was turned to the room temperature). VCC now waits 10 seconds after a setpoint on the Eurom, restarting on every further turn, and then regulates to the new target. The safety Offs still apply.
+
+### Changed (0.8.0b8)
+- **The thermostat offers Off and Auto only.** Smart Heating Control always picks Heat when a thermostat offers it, and switches a thermostat that is in Auto back to Heat, because for radiator valves Auto means the valve's own schedule (SHC v2.7.1, `util.heat_mode`: "heat, else auto"). That is not configurable in SHC. Without Heat, SHC switches the thermostat on with Auto, so Auto is VCC's regulation everywhere. A manual stage is a fan button or a stage set on the Eurom; hand control on the Eurom works as before. A Heat request (automation, `turn_on`) is taken as Auto; 1:1 passthrough still sends Heat to the Eurom. A stored Heat mode becomes Auto.
+- A target sent by a scheduler together with the same mode no longer clears a fan stage chosen on the card; only a real mode switch or choosing Auto on the card does.
+
+### Changed (0.8.0b7)
+- **The mode stays what you chose.** A fan button (Manual power) or hand control on the Eurom no longer turns Auto into Heat; only you or Smart Heating Control change the mode. Auto with a fixed stage regulates on and off on that stage. Choosing Auto still clears a manual stage and hand control. Switching the Eurom off and on again at the device returns to the mode it had (Auto or Heat).
+- **A setpoint on the Eurom ends hand control.** Changing the temperature on the device means "regulate to this": VCC takes the new target and regulates again after the stability delay (10 s), also during hand control. Live on 0.8.0b6 hand control kept running for two hours after the owner changed the setpoint.
+- **A stage set by hand ends with hand control.** When hand control ends (a request on the thermostat, a setpoint on the Eurom, or the time running out), a stage that was set on the Eurom is dropped and VCC chooses the stage again. A stage chosen on the card stays. Live on 0.8.0b6 an Off stage from the device outlived hand control and VCC switched the heater off below target.
+- The setting *Manual power expiry* is now called **Manual power and hand control duration**: the one local setting for both (default 120 minutes, the same as Smart Heating Control's default manual change). The entity id does not change.
+
+### Changed (0.8.0b6)
+- **Auto is back on the thermostat**, with a defined meaning: **Auto** = VCC regulates entirely by itself (automatic stage; a manual stage and hand control are cleared); **Heat** = also heats to the target, but keeps a manual stage or hand control while one is active. A manual stage or hand control turns Auto into Heat, and when it ends the thermostat returns to Auto. Smart Heating Control's Heat behaves like Auto when nothing manual is active.
+- **Hand control on the Eurom**: a stage change, or switching the Eurom off or on at the device or in its app, makes VCC follow the device for the Manual power expiry time (120 minutes) instead of correcting it; only the safety Offs remain. Any request on the virtual thermostat ends it at once. A setpoint change on the Eurom alone still only moves the target and VCC keeps regulating. Live on 0.8.0b5 VCC kept switching the Eurom off while it was operated by hand.
+
+### Fixed (0.8.0b5)
+- **Setpoint on the Eurom**: only the temperature moves to the virtual thermostat; the firmware Auto that comes with it is overridden by VCC's own stage. A setpoint is treated as a firmware side effect only when it comes with an Eco/Comfort switch (0.8.0b4 ignored every setpoint within 15 seconds of any VCC command, including a real turn of the dial).
+- Choosing the stage VCC itself sent earlier (for example High) on the Eurom is adopted; an "echo" of VCC's own command is only recognised within 15 seconds of it.
+- **Switching the Eurom on at the device while Manual power is Off** ends the manual Off (Manual power follows the Eurom's stage, or Automatic) instead of VCC switching it off again and again.
+
+### Changed (0.8.0b4)
+- The thermostat has fan modes again: **Auto, Off, Low, Medium, High** are Manual power, so the standard thermostat card shows them as buttons. Smart Heating Control does not use fan modes; presets stay off the thermostat because SHC reads and sets presets itself.
+
+### Fixed (0.8.0b4)
+- A manual stage that got its end time at start-up did not store it, so every restart pushed the end time two hours further.
+- A fan command from VCC can take the Eurom out of Eco, and its firmware then restores the Comfort setpoint (21). VCC adopted that as a new target, which Smart Heating Control sees as a manual change. A setpoint change within 15 seconds of any VCC command is now treated as a firmware side effect; turning the dial later is still adopted.
+
+### Changed (0.8.0b3)
+- **Band control (and learning control at 0 %) regulates on the room temperature the thermostat shows**, instead of the Eurom's own reading, which runs 2–6 °C ahead while heating. Before, the heater stopped when the Eurom read the target while the room was still about 2 °C colder; Smart Heating Control then saw "idle below target" and reported *Verwarmt niet: binnen tolerantie*. The overshoot limit also uses the room now.
+- The **Maximum heater reading** (default 30 °C) applies in every operating mode except 1:1 passthrough.
+- A change of a room sensor triggers control directly, without waiting for the next Eurom update.
+
+### Fixed (0.8.0b3)
+- On Eurom Eco the firmware sets its own setpoint (16) and stops the fan. VCC adopted that as a manual target change, which Smart Heating Control saw as a manual override. Setpoint and fan changes within 15 seconds of VCC's own preset command are now ignored as side effects.
+
+### Changed (panel review)
+- Names instead of entity ids everywhere in the panel; a click on a name opens the Home Assistant details window, and buttons lead to the Eurom and VCC device pages. Cards no longer scroll sideways; only wide tables do.
+- With more than one heater the panel opens on a card per heater; the heater picker has "Alle kachels".
+- Charts: period choice (6 hours, 12 hours, 24 hours, 7 days or a custom period), a cursor with all values of that moment and the decision of that moment (click to pin, then open its calculation path), lines that can be switched off in the legend, axes with units and clock times, the heater stage as a coloured band, and a one-line summary on Overzicht. Chart width follows the screen, so text stays readable on a phone.
+- The Regelpad is kept for 7 days in its own storage file (a change of stage, command, status, mode or target always; changing numbers at most every 5 minutes), so older moments can be explained after a restart.
+- Weather source, outdoor sensor and new room sensors are picked from lists of matching entities (by name) instead of typed, so the setting cannot be broken by a typo.
+- SHC-koppeling: Smart Heating Control is recognised by its domain (`advanced_climate`) and its rooms (config subentries), and the tab says which room drives the virtual thermostat. Every change of target or mode is recorded with who caused it (user, automation or integration and the service), and kept with the commands for 7 days across restarts. Commands addressed by device or area are recognised too. A fan mode (the manual power stage) is not counted as a warning; presets and HVAC modes other than Off/Heat are.
+- Panel: the HVAC mode Auto is shown as "automatisch", and decisions during hand control on the Eurom fall under the Regelpad filter Handbediening.
+
+### Fixed (0.8.0b2)
+- Switching operating modes (for example via Eurom Eco and 1:1 passthrough back to learning) could leave **Manual power** on Off without an end time, so the heater never switched on again. Passthrough no longer copies the Eurom's fan into Manual power, a manual stage always gets its expiry when VCC takes control again, and a stuck manual stage from 0.8.0b1 gets an expiry at start-up.
+- After a restart the room estimate assumed the full heater lead of the running stage (room shown 2.3 °C too low when Low had only just started). The lead is now saved and restored.
+
 ## 0.7.2 - Room temperature, sensor group and outdoor temperature (alpha)
 
 ### Changed

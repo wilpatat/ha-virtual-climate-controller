@@ -67,3 +67,16 @@ def test_held_value_expires_after_three_hours():
     held.update(None, "weather.buienradar")  # a missing update keeps the last value
     held.tick(1.5 * 3600)
     assert held.value is None and held.source is None
+
+
+def test_restored_lead_after_restart():
+    """Live 2026-12-07: a restart one minute after Low started assumed the full
+    Low lead (2.3 °C) and showed the room at 13.7 °C. The saved lead is used now."""
+    from custom_components.eurom_virtual_climate.core.measure import LeadEstimator
+    est = LeadEstimator()
+    lead = est.restored_lead({"lead": 0.1, "stage": "low"}, 60)
+    assert 0.1 < lead < 0.3
+    est.start(16, "low", lead)
+    assert est.room > 15.5
+    assert est.restored_lead({"lead": 2.0, "stage": "off"}, 7 * 3600) is None
+    assert est.restored_lead(None, 10) is None

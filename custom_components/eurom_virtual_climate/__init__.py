@@ -2,8 +2,9 @@ from homeassistant.helpers import entity_registry as er
 
 from .const import DOMAIN
 from .controller import Controller
+from .panel import async_setup_panel, async_start_heater, async_unload_heater
 
-PLATFORMS = ["climate", "number", "sensor", "select", "switch"]
+PLATFORMS = ["button", "climate", "number", "sensor", "select", "switch"]
 
 # Entities that no longer exist. Power Control Enabled became the
 # Operating mode select in 0.7.0.
@@ -16,6 +17,8 @@ async def async_setup_entry(hass, entry):
     _remove_old_entities(hass, controller.source)
     await controller.start()
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    await async_setup_panel(hass)
+    await async_start_heater(hass, controller)
     entry.async_on_unload(entry.add_update_listener(_options_updated))
     return True
 
@@ -37,4 +40,5 @@ async def async_unload_entry(hass, entry):
     ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if ok:
         hass.data[DOMAIN].pop(entry.entry_id).stop()
+        await async_unload_heater(hass, entry.entry_id)
     return ok
