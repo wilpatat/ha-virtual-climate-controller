@@ -5,7 +5,7 @@ Experimental development history. No stable release has been declared. Entries d
 ## Unreleased
 
 ### Added
-- Brand images (icon and logo, light and dark) in `custom_components/eurom_virtual_climate/brand/`. Home Assistant 2026.3 and later shows them for the integration; older versions ignore the folder.
+- Brand images (icon and logo) in `custom_components/eurom_virtual_climate/brand/`. Home Assistant 2026.3 and later shows them for the integration; older versions ignore the folder.
 
 ## 0.6.3 - Control no longer stalls after OFF (alpha)
 
