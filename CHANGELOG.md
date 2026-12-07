@@ -4,6 +4,24 @@ Experimental development history. No stable release has been declared. Entries d
 
 Each `## <version>` section becomes the release notes of the GitHub release `v<version>`. Home Assistant and HACS show those notes under "Read release announcement".
 
+## 0.7.1 - Control core split out, replay and simulator tests (alpha)
+
+### Fixed
+- When the Eurom reported VCC's own OFF late (cloud delay), the fan-off side effect could be adopted as a manual Off stage, keeping the heater off. Fan off together with HVAC off, and HVAC off while VCC itself requested off, are no longer treated as manual changes.
+
+### Changed
+- Band control moved to `core/band.py`: pure Python without Home Assistant imports, working in percent of full power (Off 0, Low 40, Medium 60, High 100). The stage is chosen exactly as before.
+- All commands to the Eurom live in `eurom.py`; all timers go through one helper that always runs them on the event loop.
+- Settings storage has a version and a migration step (minor version 2). An older VCC can still read it, so rolling back keeps the settings.
+
+### Added
+- Replay test: the real Eurom readings of 2026-12-07 run through the controller and must give the same commands as 0.7.0.
+- Simulator of the room and the Eurom sensor (two-node model fitted on HA history) with closed-loop scenarios: cold start, no stall, central heating.
+- A fake Eurom that can report state late, and unit tests for the band adviser.
+
+### Unchanged
+- What Smart Heating Control sees, and how the heater is controlled.
+
 ## 0.7.0 - A plain thermostat for Smart Heating Control (alpha)
 
 ### Changed (breaking)

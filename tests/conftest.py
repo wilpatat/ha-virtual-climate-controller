@@ -60,7 +60,21 @@ class FakeEurom(ClimateEntity):
         self._attr_current_temperature = 17
         self._attr_target_temperature = 21
         self.low_starts = True
+        self.report_delay = 0.0  # seconds before the cloud reports a command
         self.calls: list[tuple[str, object]] = []
+
+    def _report(self) -> None:
+        if not self.report_delay:
+            self.async_write_ha_state()
+            return
+        from homeassistant.core import callback
+        from homeassistant.helpers.event import async_call_later
+
+        @callback
+        def _write(_now) -> None:
+            self.async_write_ha_state()
+
+        async_call_later(self.hass, self.report_delay, _write)
 
     def set_room(self, value: float) -> None:
         self._attr_current_temperature = value
@@ -71,7 +85,7 @@ class FakeEurom(ClimateEntity):
         self._attr_hvac_mode = hvac_mode
         if hvac_mode == HVACMode.OFF:
             self._attr_fan_mode = "off"
-        self.async_write_ha_state()
+        self._report()
 
     async def async_set_fan_mode(self, fan_mode: str) -> None:
         self.calls.append(("fan_mode", fan_mode))
@@ -80,19 +94,19 @@ class FakeEurom(ClimateEntity):
             fan_mode in ("medium", "high") or (fan_mode == "low" and self.low_starts)
         ):
             self._attr_hvac_mode = HVACMode.HEAT
-        self.async_write_ha_state()
+        self._report()
 
     async def async_set_temperature(self, **kwargs) -> None:
         self.calls.append(("temperature", kwargs.get("temperature")))
         self._attr_target_temperature = kwargs["temperature"]
         if self._attr_hvac_mode != HVACMode.OFF:
             self._attr_hvac_mode = HVACMode.AUTO
-        self.async_write_ha_state()
+        self._report()
 
     async def async_set_preset_mode(self, preset_mode: str) -> None:
         self.calls.append(("preset_mode", preset_mode))
         self._attr_preset_mode = preset_mode
-        self.async_write_ha_state()
+        self._report()
 
 
 @pytest.fixture

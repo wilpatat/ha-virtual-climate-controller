@@ -4,11 +4,14 @@ import logging
 from datetime import timedelta
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import callback, CoreState
-from homeassistant.helpers.event import async_track_state_change_event, async_call_later
-from homeassistant.helpers.storage import Store
+from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import dt as dt_util
 from .const import CONF_HEATER_ENTITY, DEFAULTS
+from .core.band import BandSettings, band_advice
 from .feedback import FeedbackMonitor, PENDING_GRACE_SECONDS
+from .eurom import EuromCommands
+from .storage import SettingsStore
+from .timers import call_later as async_call_later
 
 _LOGGER = logging.getLogger(__name__)
 LEVELS = {"basis": 0, "detail": 1, "debug": 2}
@@ -29,7 +32,7 @@ def public_mode(value):
         return "off"
     raise ValueError(value)
 
-class Controller:
+class Controller(EuromCommands):
     def __init__(self, hass, entry):
         self.hass, self.entry = hass, entry
         self.source = entry.data[CONF_HEATER_ENTITY]
@@ -66,6 +69,7 @@ class Controller:
         self._deferred_timer = None
         self.fan_expires = None
         self._fan_expiry_timer = None
+        self.advice = None
 
     @property
     def physical(self):
@@ -124,7 +128,7 @@ class Controller:
             listener()
 
     async def start(self):
-        self.store = Store(self.hass, 1, f"eurom_virtual_climate_{self.entry.entry_id}")
+        self.store = SettingsStore(self.hass, self.entry.entry_id)
         saved = await self.store.async_load() or {}
         self.values.update({k: float(saved[k]) for k in DEFAULTS if k in saved})
         physical = self.physical
@@ -304,121 +308,10 @@ class Controller:
             self.hass.async_create_task(self.hass.services.async_call("logbook", "log", {"name": self.name, "message": message}, blocking=False))
         self.notify()
 
-    async def _service(self, service, **kwargs):
-        # Register before calling HA, because the state may update synchronously.
-        field = {"set_hvac_mode": "hvac_mode", "set_fan_mode": "fan_mode",
-                 "set_preset_mode": "preset_mode", "set_temperature": "temperature"}.get(service)
-        if field and self.power_control_enabled:
-            self.feedback.command_sent(field, kwargs[field])
-        try:
-            await self.hass.services.async_call("climate", service, {"entity_id": self.source, **kwargs}, blocking=True)
-        except Exception:
-            if field:
-                self.feedback.commands.pop(field, None)
-            raise
-
-    def _supports(self, key, value):
-        return bool(self.physical and value in (self.physical.attributes.get(key) or []))
-
     def _desired(self, d):
-        if d <= 0 or self.fan == "off":
-            return "off"
-        h, m, hi = self.values["hysteresis"], self.values["medium"], self.values["high"]
-        active = self.commanded
-        if self.fan != "auto":
-            if active in ("off", "unknown") and d < h:
-                return "off"
-            return self.fan
-        if active in ("off", "unknown"):
-            if d < h: return "off"
-            if d >= hi + h: return "high"
-            if d >= m + h: return "medium"
-            return "low"
-        if active == "low":
-            if d >= hi + h: return "high"
-            if d >= m + h: return "medium"
-            return "low"
-        if active == "medium":
-            if d >= hi + h: return "high"
-            if d <= m - h: return "low"
-            return "medium"
-        if active == "high":
-            if d <= m - h: return "low"
-            if d <= hi - h: return "medium"
-            return "high"
-        return "off"
-
-    async def _apply_off(self, reason):
-        """Request OFF, verify reported HVAC and retry at a bounded interval."""
-        self._cancel()
-        self.commanded = "off"
-        self.reason = reason
-        if not self.available:
-            self.status = "Waiting for physical heater; OFF required"
-            self.notify()
-            return
-        if self.physical.state == "off":
-            if self._off_attempts:
-                self.log(f"Physical OFF confirmed after {self._off_attempts} request(s)")
-            self._off_attempts = 0
-            self._off_retry_at = None
-            self.status = "Off confirmed"
-            self.notify()
-            return
-        now = dt_util.utcnow()
-        if self._off_retry_at and now < self._off_retry_at:
-            self.status = "OFF requested; awaiting physical confirmation"
-            self._unsub_timer = async_call_later(
-                self.hass, max(0.05, (self._off_retry_at - now).total_seconds()), self._on_timer
-            )
-            self.notify()
-            return
-        self._off_attempts += 1
-        self._off_retry_at = now + timedelta(seconds=10)
-        self.log(
-            f"OFF request #{self._off_attempts}: {reason}; "
-            f"physical HVAC currently {self.physical.state}"
-        )
-        await self._service("set_hvac_mode", hvac_mode="off")
-        self.status = "OFF requested; awaiting physical confirmation"
-        self._unsub_timer = async_call_later(self.hass, 10, self._on_timer)
-        self.notify()
-
-    async def _sync_eco(self):
-        self._off_retry_at = None
-        self._off_attempts = 0
-        # Eco is a physical preset. Do not force AUTO: that can cancel Eco.
-        if not self._supports("preset_modes", "eco"):
-            raise ValueError("Physical ECO preset not available")
-        if not self._eco_requested:
-            await self._service("set_preset_mode", preset_mode="eco")
-            self._eco_requested = True
-            self.log("Sent physical ECO preset request (no HVAC AUTO or setpoint command)")
-        self.commanded = "unknown"
-        self.status = "Eco passthrough"
-        self.reason = "Physical Eurom controls power"
-
-    async def _sync_comfort(self, power):
-        self._off_retry_at = None
-        self._off_attempts = 0
-        # Do not force HVAC HEAT or Comfort preset: fan selection may imply manual.
-        if not self._supports("fan_modes", power):
-            raise ValueError(f"Physical fan mode {power} not available")
-        if self._force_apply or self.actual_power != power:
-            self.log(f"Sending physical fan command: {power} (previous={self.actual_power})")
-            await self._service("set_fan_mode", fan_mode=power)
-            self._awaiting_fan = power
-            # Some integrations publish the state during the blocking service call.
-            if self.actual_power == power:
-                self.log(f"Physical fan reports requested value: {power}")
-                self._last_confirmed_fan = power
-                self._awaiting_fan = None
-        else:
-            self.log(f"Physical fan already reports {power}; no command", "detail")
-        self.commanded = power
-        self._force_apply = False
-        self.status = f"Heating requested: {power}"
-        self.reason = f"Stable demand; delta {self.delta:+.2f} C"
+        advice = band_advice(d, self.commanded, self.fan, BandSettings.from_values(self.values))
+        self.advice = advice
+        return advice.stage
 
     async def evaluate(self):
         if not self._startup_ready:
@@ -505,27 +398,6 @@ class Controller:
             finally:
                 self._reconciling = False
                 self.notify()
-
-    async def retry_command(self, field, value):
-        if not self.available or not self.power_control_enabled:
-            return
-        if field == "hvac_mode" and value == "off":
-            return  # Existing OFF retry timer is authoritative (10 seconds).
-        if field == "fan_mode" and self.mode != "off" and self.preset == "comfort" and self.delta is not None and self.delta > 0:
-            async with self._lock:
-                if self.physical_value(field) != value:
-                    try:
-                        await self._service("set_fan_mode", fan_mode=value)
-                    except Exception as exc:
-                        self.log(f"Fan retry failed: {exc}", error=True)
-            return
-        if field == "preset_mode" and value == "eco" and self.preset == "eco" and self.mode != "off":
-            async with self._lock:
-                if self.physical_value(field) != value:
-                    try:
-                        await self._service("set_preset_mode", preset_mode=value)
-                    except Exception as exc:
-                        self.log(f"Eco retry failed: {exc}", error=True)
 
     async def apply_external(self, field, value, defer_evaluate=False):
         if field == "temperature":
@@ -728,21 +600,6 @@ class Controller:
         self._settings_timer = None
         self.log("Settings settled: recalculating desired power", "detail")
         self.hass.async_create_task(self.evaluate())
-
-    async def _forward_passthrough(self, service, **kwargs):
-        if not self.available:
-            self.status = "Waiting for physical heater"
-            self.reason = "Passthrough command not sent: physical heater unavailable"
-            self.notify()
-            return
-        try:
-            await self._service(service, **kwargs)
-            self.log(f"1:1 forwarded {service}: {kwargs}")
-        except Exception as exc:
-            self.status = "Command failed"
-            self.reason = str(exc)
-            self.log(f"1:1 command failed: {exc}", error=True)
-        self.notify()
 
     async def set_power_control(self, enabled):
         enabled = bool(enabled)
