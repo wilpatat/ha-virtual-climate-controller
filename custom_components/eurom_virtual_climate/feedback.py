@@ -5,11 +5,15 @@ This observes HA-reported state, not independent hardware confirmation.
 from dataclasses import dataclass
 from datetime import timedelta
 import logging
+from homeassistant.core import callback
 from homeassistant.helpers.event import async_call_later
 from homeassistant.util import dt as dt_util
 
 _LOGGER = logging.getLogger(__name__)
 FIELDS = ("temperature", "fan_mode", "hvac_mode", "preset_mode")
+# A pending physical change group never blocks control longer than the
+# grouping window plus this margin, even if its verification is lost.
+PENDING_GRACE_SECONDS = 5
 
 @dataclass
 class Command:
@@ -30,6 +34,7 @@ class FeedbackMonitor:
         self._verify_timers = {}
         self._generation = 0
         self._recent = {}
+        self._pending_since = None
         self.status = "Idle"
         self.last_source = "unknown"
 
@@ -45,6 +50,7 @@ class FeedbackMonitor:
         self._candidate.clear()
         self.external.clear()
         self._recent.clear()
+        self._pending_since = None
         self.status = "Idle"
         self.ctrl.notify()
 
@@ -52,10 +58,35 @@ class FeedbackMonitor:
         """A new explicit virtual command takes precedence over pending input."""
         self._candidate.clear()
         self.external.clear()
+        self._pending_since = None
         if self._timer:
             self._timer()
             self._timer = None
         self.ctrl.notify()
+
+    @property
+    def pending(self):
+        """True while a physical change group awaits verification.
+
+        Expires after the grouping window plus a grace period, so a lost
+        verification can never block control indefinitely.
+        """
+        if not self.external:
+            return False
+        if self._pending_since is None:
+            self._pending_since = dt_util.utcnow()
+            return True
+        limit = self.ctrl.values["feedback_delay"] + PENDING_GRACE_SECONDS
+        if (dt_util.utcnow() - self._pending_since).total_seconds() <= limit:
+            return True
+        self.ctrl.log(
+            "Physical change group expired without verification: "
+            + ", ".join(f"{k}={v}" for k, v in self.external.items()),
+            error=True,
+        )
+        self.cancel_external()
+        self.status = "Physical change group expired"
+        return False
 
     def command_sent(self, field, value):
         if field not in FIELDS:
@@ -77,6 +108,8 @@ class FeedbackMonitor:
         if field in self._verify_timers:
             self._verify_timers.pop(field)()
         generation = self._generation
+
+        @callback
         def due(_):
             self._verify_timers.pop(field, None)
             if generation == self._generation:
@@ -98,6 +131,12 @@ class FeedbackMonitor:
     def _recent_own(self, field):
         rec = self._recent.get(field)
         return bool(rec and (dt_util.utcnow() - rec[1]).total_seconds() <= self.ctrl.values["feedback_delay"] + 1)
+
+    def _recent_own_off(self):
+        """Whether the controller itself requested HVAC off very recently."""
+        rec = self._recent.get("hvac_mode")
+        return bool(rec and rec[0] == "off" and (dt_util.utcnow() - rec[1]).total_seconds()
+                    <= self.ctrl.values["feedback_delay"] + 1)
 
     def state_changed(self, old, new):
         if not self.ctrl.power_control_enabled or not self.ctrl.physical_override_enabled:
@@ -121,6 +160,10 @@ class FeedbackMonitor:
                 continue
             if field == "fan_mode" and self.ctrl.preset == "eco":
                 continue
+            if field == "fan_mode" and value == "off" and self._recent_own_off():
+                # The Eurom reports fan off together with our own HVAC off.
+                self.ctrl.log("Fan off after own OFF command ignored (side effect)", "detail")
+                continue
             if field != "temperature" and self._recent_own(field):
                 self.ctrl.log(f"Recent command side effect ignored {field}={value}", "detail")
                 continue
@@ -129,11 +172,15 @@ class FeedbackMonitor:
             self.status = f"Physical change candidate {field}={value}"
             self.ctrl.log(f"Physical change candidate {field}={value}; grouping", "detail")
         if self._candidate and candidate_updated:
+            if not self.external:
+                self._pending_since = dt_util.utcnow()
             self.external = dict(self._candidate)
             self.ctrl.notify()
             if self._timer:
                 self._timer()
             generation = self._generation
+
+            @callback
             def due(_):
                 self._timer = None
                 if generation == self._generation:
@@ -144,6 +191,7 @@ class FeedbackMonitor:
         changes = dict(self._candidate)
         self._candidate.clear()
         self.external.clear()
+        self._pending_since = None
         if not changes:
             return
         if not self.ctrl.available or not self.ctrl.power_control_enabled or not self.ctrl.physical_override_enabled:
@@ -203,6 +251,8 @@ class FeedbackMonitor:
         if field == "hvac_mode" and value == "off":
             return
         generation = self._generation
+
+        @callback
         def retry(_):
             self._verify_timers.pop(field, None)
             if generation == self._generation and self.commands.get(field) is cmd:

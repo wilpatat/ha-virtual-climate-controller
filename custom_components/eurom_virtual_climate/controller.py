@@ -8,7 +8,7 @@ from homeassistant.helpers.event import async_track_state_change_event, async_ca
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 from .const import CONF_HEATER_ENTITY, DEFAULTS
-from .feedback import FeedbackMonitor
+from .feedback import FeedbackMonitor, PENDING_GRACE_SECONDS
 
 _LOGGER = logging.getLogger(__name__)
 LEVELS = {"basis": 0, "detail": 1, "debug": 2}
@@ -47,6 +47,7 @@ class Controller:
         self._startup_unsub = None
         self._startup_ready = False
         self._external_off_latched = False
+        self._deferred_timer = None
 
     @property
     def physical(self):
@@ -72,6 +73,16 @@ class Controller:
     @property
     def remaining(self):
         return max(0, round((self.deadline - dt_util.utcnow()).total_seconds())) if self.deadline else 0
+
+    @property
+    def control_strategy(self):
+        """Internal automatic power strategy independent of public HVAC mode."""
+        return "automatic_temperature_control" if self.power_control_enabled else "passthrough"
+
+    @property
+    def heating_permitted(self):
+        """Public Heat/Auto allow regulation; Off disables output."""
+        return self.mode in ("heat", "auto")
 
     @property
     def actual_power(self):
@@ -140,6 +151,9 @@ class Controller:
         if self._settings_timer:
             self._settings_timer()
             self._settings_timer = None
+        if self._deferred_timer:
+            self._deferred_timer()
+            self._deferred_timer = None
         if self._unsub_source:
             self._unsub_source()
         self._cancel()
@@ -195,8 +209,23 @@ class Controller:
             # Defer correction while classifying possible physical changes.
             safety_needed = (self.delta is not None and
                              self.delta <= -self.values["max_overshoot"])
-            if not self.feedback.external or safety_needed or self.mode == "off":
+            if not self.feedback.pending or safety_needed or self.mode == "off":
                 self.hass.async_create_task(self.evaluate())
+            else:
+                self._schedule_deferred()
+
+    def _schedule_deferred(self):
+        """Re-evaluate once a pending physical change group must have ended."""
+        if self._deferred_timer is not None:
+            return
+        self._deferred_timer = async_call_later(
+            self.hass, self.values["feedback_delay"] + PENDING_GRACE_SECONDS + 0.5, self._on_deferred
+        )
+
+    @callback
+    def _on_deferred(self, now):
+        self._deferred_timer = None
+        self.hass.async_create_task(self.evaluate())
 
     def _mirror_physical(self):
         if not self.available:
@@ -363,10 +392,11 @@ class Controller:
             self.status = "Waiting for Home Assistant startup"
             self.notify()
             return
-        if self.feedback.external and self.mode != "off" and (
+        if self.feedback.pending and self.mode != "off" and (
             self.delta is None or self.delta > -self.values["max_overshoot"]
         ):
             self.log("Evaluation deferred: physical change group pending", "detail")
+            self._schedule_deferred()
             return
         async with self._lock:
             self._cancel(clear=False)
@@ -395,8 +425,8 @@ class Controller:
                 if float(self.current) >= self.target + self.values["max_overshoot"]:
                     await self._apply_off(f"Overshoot safety: {self.current} >= {self.target} + {self.values['max_overshoot']} C")
                     return
-                if self.mode == "off":
-                    await self._apply_off("Virtual HVAC off")
+                if not self.heating_permitted:
+                    await self._apply_off("Virtual HVAC off / heating not permitted")
                     return
                 if self.preset == "eco":
                     self._cancel()
@@ -504,10 +534,39 @@ class Controller:
     async def set_physical_override(self, enabled):
         self.physical_override_enabled = bool(enabled)
         if not enabled:
-            self.feedback.external.clear()
+            self.feedback.cancel_external()
         await self.save()
         self.log(f"Physical Setpoint Override Enabled -> {enabled}")
         self.notify()
+
+    async def set_climate_request(self, *, hvac_mode=None, temperature=None):
+        """Apply a combined standard climate request as one virtual state change.
+
+        Public HVAC state is never derived from the physical Eurom. Internal
+        Comfort power selection remains the same for public Heat and Auto.
+        """
+        if hvac_mode is not None and hvac_mode not in ("off", "auto", "heat"):
+            raise ValueError(hvac_mode)
+        if temperature is None and hvac_mode is None:
+            return
+        if hvac_mode is not None:
+            self.feedback.cancel_external()
+            self.mode = hvac_mode
+            self._external_off_latched = False
+            self._resync = True
+        if temperature is not None:
+            self.target = float(temperature)
+        self._cancel()
+        await self.save()
+        self.log(f"Virtual climate request: HVAC={self.mode}, target={self.target}")
+        self.notify()
+        if not self.power_control_enabled:
+            if hvac_mode is not None:
+                await self._forward_passthrough("set_hvac_mode", hvac_mode=hvac_mode)
+            if temperature is not None:
+                await self._forward_passthrough("set_temperature", temperature=self.target)
+        else:
+            await self.evaluate()
 
     async def set_mode(self, value):
         if value not in ("off", "auto", "heat"):
@@ -519,6 +578,7 @@ class Controller:
         self._cancel()
         await self.save()
         self.log(f"Virtual HVAC -> {value}")
+        self.notify()
         if not self.power_control_enabled:
             await self._forward_passthrough("set_hvac_mode", hvac_mode=value)
         else:
@@ -556,6 +616,7 @@ class Controller:
         self.target = float(value)
         self._cancel()
         await self.save()
+        self.notify()
         if not self.power_control_enabled:
             await self._forward_passthrough("set_temperature", temperature=self.target)
         else:
