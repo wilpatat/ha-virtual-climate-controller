@@ -63,7 +63,18 @@ const STYLE = `
   .ranges { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
   .ranges input[type=datetime-local] { font: inherit; font-size: 12px; padding: 3px 4px; border-radius: 6px; border: 1px solid var(--vcc-line);
     background: var(--card-background-color); color: var(--primary-text-color); }
-  .tchart { position: relative; }
+  .tchart { position: relative; user-select: none; -webkit-user-select: none; }
+  .tchart .sel { position: absolute; top: 0; bottom: 0; background: var(--primary-color, #03a9f4); opacity: .15; pointer-events: none;
+    border-left: 1px solid var(--primary-color, #03a9f4); border-right: 1px solid var(--primary-color, #03a9f4); }
+  .ranges .custom { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .ranges .err { color: var(--error-color, #db4437); font-size: 12px; }
+  .zoombar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin: 0 0 6px; font-size: 12px; }
+  .zoombar .chip { padding: 2px 9px; }
+  .zoombar .chip:disabled { opacity: .4; cursor: default; }
+  .zoombar .view { margin-left: auto; }
+  .nav { margin: 4px 0 2px; }
+  .nav svg { width: 100%; height: 34px; display: block; cursor: pointer; touch-action: none; }
+  .nav .win { cursor: grab; }
   .tchart svg { width: 100%; height: auto; display: block; touch-action: pan-y; }
   .tip { position: absolute; top: 4px; pointer-events: none; z-index: 2; min-width: 180px; max-width: 260px;
     background: var(--card-background-color, var(--primary-background-color, #fff)); border: 1px solid var(--vcc-line); border-radius: 10px; padding: 8px 10px;
@@ -272,14 +283,21 @@ class VccPanel extends HTMLElement {
       `<button class="chip" data-hours="${h}" aria-pressed="${!this._range.start && this._range.hours === h}">${h === 168 ? "7 dagen" : `${h} uur`}</button>`).join("");
     const local = (ms) => { const d = new Date(ms - new Date().getTimezoneOffset() * 60000); return d.toISOString().slice(0, 16); };
     const [t0, t1] = this._rangeBounds();
+    const c = this._customDraft;
     return `<div class="ranges">${chips}
-      <button class="chip" data-custom aria-pressed="${!!this._range.start}">Eigen periode</button>
-      ${this._range.custom || this._range.start ? `<input type="datetime-local" data-from value="${local(t0)}"> tot <input type="datetime-local" data-to value="${local(t1)}">` : ""}
+      <button class="chip" data-custom aria-pressed="${!!this._range.start || !!c}">Eigen periode</button>
+      ${c ? `<span class="custom"><label>van <input type="datetime-local" data-from value="${esc(c.from ?? local(t0))}"></label>
+        <label>tot <input type="datetime-local" data-to value="${esc(c.to ?? local(t1))}"></label>
+        <button class="btn primary apply-range">Toepassen</button><button class="btn cancel-range">Annuleren</button>
+        ${c.error ? `<span class="err">${esc(c.error)}</span>` : ""}</span>`
+      : this._range.start ? `<span class="muted" style="font-size:12px">${esc(periodLabel(t0, t1))}</span>` : ""}
       </div>`;
   }
 
   _setRange(range) {
     this._range = range;
+    this._customDraft = null;
+    this._view = null;
     this._pin = null;
     this._loadHistory();
     this._loadRecords();
@@ -312,7 +330,7 @@ class VccPanel extends HTMLElement {
       if (entry !== this._entry) return;
       this._forecasts = res.records || [];
       this._unsubFc = await this._hass.connection.subscribeMessage(
-        (rec) => { if (entry === this._entry) { this._forecasts.push(rec); if (this._tab === "path") this._render(); } },
+        (rec) => { if (entry === this._entry) { this._forecasts.push(rec); if (this._tab === "path" && !this._editing()) this._render(); } },
         { type: `${DOMAIN}/panel/forecasts/subscribe`, entry_id: entry },
       );
     } catch (err) {
@@ -367,7 +385,9 @@ class VccPanel extends HTMLElement {
   }
 
   _editing() {
+    if (this._dragging) return true;
     const a = this.shadowRoot.activeElement;
+    if (a && a.type === "datetime-local") return true;
     return !!a && ["INPUT", "SELECT"].includes(a.tagName) && this._tab !== "overview";
   }
 
@@ -475,13 +495,25 @@ class VccPanel extends HTMLElement {
     }));
     root.querySelectorAll(".chip[data-hours]").forEach((b) => b.addEventListener("click", () => this._setRange({ hours: Number(b.dataset.hours) })));
     const custom = root.querySelector(".chip[data-custom]");
-    if (custom) custom.addEventListener("click", () => { this._range = { ...this._range, custom: true }; this._render(); });
-    const from = root.querySelector("input[data-from]"), to = root.querySelector("input[data-to]");
-    const applyCustom = () => {
-      if (from.value && to.value && Date.parse(from.value) < Date.parse(to.value))
-        this._setRange({ start: new Date(from.value).toISOString(), end: new Date(to.value).toISOString(), custom: true });
-    };
-    if (from) { from.addEventListener("change", applyCustom); to.addEventListener("change", applyCustom); }
+    if (custom) custom.addEventListener("click", () => { this._customDraft = this._customDraft ? null : {}; this._render(); });
+    // Custom period: the chosen dates are kept while the page refreshes, and only used after Toepassen.
+    root.querySelectorAll("input[data-from], input[data-to]").forEach((el) => el.addEventListener("input", () => {
+      if (this._customDraft) this._customDraft[el.dataset.from !== undefined ? "from" : "to"] = el.value;
+    }));
+    root.querySelectorAll("button.apply-range").forEach((b) => b.addEventListener("click", () => {
+      const box = b.closest(".custom");
+      const from = box.querySelector("input[data-from]").value, to = box.querySelector("input[data-to]").value;
+      const a = Date.parse(from), z = Date.parse(to);
+      let error = null;
+      if (!from || !to || !Number.isFinite(a) || !Number.isFinite(z)) error = "Vul een begin en een eind in.";
+      else if (a >= z) error = "Het begin moet voor het eind liggen.";
+      else if (a >= Date.now()) error = "Het begin ligt in de toekomst.";
+      if (error) { this._customDraft = { from, to, error }; this._render(); return; }
+      this._setRange({ start: new Date(a).toISOString(), end: new Date(z).toISOString() });
+    }));
+    root.querySelectorAll("button.cancel-range").forEach((b) => b.addEventListener("click", () => { this._customDraft = null; this._render(); }));
+    root.querySelectorAll(".zoombar [data-zoom]").forEach((b) => b.addEventListener("click", () => this._zoom(b.dataset.zoom, b.closest(".zoombar").dataset.chart)));
+    root.querySelectorAll(".nav[data-chart]").forEach((n) => this._wireNav(n));
     root.querySelectorAll(".legend button[data-series]").forEach((b) => b.addEventListener("click", () => {
       toggle(this._hidden, b.dataset.series); this._render();
     }));
@@ -991,6 +1023,86 @@ class VccPanel extends HTMLElement {
           : `<div class="muted">Nog geen opdrachten vastgelegd.</div>`}</div>`;
   }
 
+  // Zoom: a part of the chosen period, shared by both charts. null shows the whole period.
+  _viewBounds(f0, f1) {
+    const v = this._view;
+    if (!v) return [f0, f1];
+    const span = Math.min(v.t1 - v.t0, f1 - f0);
+    let a = Math.max(f0, v.t0);
+    if (a + span > f1) a = f1 - span;
+    return [a, a + span];
+  }
+
+  _setView(t0, t1, f0, f1) {
+    const MIN = 10 * 60 * 1000;
+    if (t1 - t0 < MIN) { const c = (t0 + t1) / 2; t0 = c - MIN / 2; t1 = c + MIN / 2; }
+    if (t1 - t0 >= (f1 - f0) * 0.98) this._view = null;
+    else {
+      if (t0 < f0) { t1 += f0 - t0; t0 = f0; }
+      if (t1 > f1) { t0 -= t1 - f1; t1 = f1; }
+      this._view = { t0, t1 };
+    }
+    this._pin = null;
+    this._render();
+  }
+
+  _zoom(how, chart) {
+    const spec = this._specs?.[chart];
+    if (!spec) return;
+    const { t0, t1, full0, full1 } = spec;
+    const span = t1 - t0, mid = (t0 + t1) / 2;
+    if (how === "all") { this._view = null; this._pin = null; this._render(); }
+    else if (how === "in") this._setView(mid - span / 4, mid + span / 4, full0, full1);
+    else if (how === "out") this._setView(mid - span, mid + span, full0, full1);
+    else if (how === "left") this._setView(t0 - span / 2, t1 - span / 2, full0, full1);
+    else if (how === "right") this._setView(t0 + span / 2, t1 + span / 2, full0, full1);
+  }
+
+  _zoomBar(spec) {
+    const zoomed = spec.t0 > spec.full0 + 1000 || spec.t1 < spec.full1 - 1000;
+    return `<div class="zoombar" data-chart="${spec.id}">
+      <button class="chip" data-zoom="in" title="Inzoomen">＋</button>
+      <button class="chip" data-zoom="out" title="Uitzoomen" ${zoomed ? "" : "disabled"}>－</button>
+      <button class="chip" data-zoom="left" title="Eerder" ${spec.t0 > spec.full0 + 1000 ? "" : "disabled"}>◀</button>
+      <button class="chip" data-zoom="right" title="Later" ${spec.t1 < spec.full1 - 1000 ? "" : "disabled"}>▶</button>
+      ${zoomed ? `<button class="chip" data-zoom="all">Hele periode</button>
+        <span class="view muted">In beeld: ${esc(periodLabel(spec.t0, spec.t1))}</span>` : `<span class="muted">Sleep over de grafiek om in te zoomen</span>`}</div>`;
+  }
+
+  _wireNav(el) {
+    const spec = this._specs?.[el.dataset.chart];
+    const svg = el.querySelector("svg");
+    if (!spec || !svg) return;
+    const W = spec.cw || 800;
+    const win = svg.querySelector(".win");
+    const tAt = (ev) => { const r = svg.getBoundingClientRect(); return spec.full0 + ((ev.clientX - r.left) / r.width) * (spec.full1 - spec.full0); };
+    const px = (t) => ((t - spec.full0) / (spec.full1 - spec.full0)) * W;
+    const span = spec.t1 - spec.t0;
+    let drag = null;
+    svg.addEventListener("pointerdown", (ev) => {
+      const t = tAt(ev);
+      const inside = t >= spec.t0 && t <= spec.t1;
+      drag = { offset: inside ? t - spec.t0 : span / 2, t0: inside ? spec.t0 : t - span / 2 };
+      svg.setPointerCapture(ev.pointerId);
+      this._dragging = true;
+      if (!inside) win.setAttribute("x", px(Math.max(spec.full0, Math.min(spec.full1 - span, drag.t0))));
+    });
+    svg.addEventListener("pointermove", (ev) => {
+      if (!drag) return;
+      drag.t0 = Math.max(spec.full0, Math.min(spec.full1 - span, tAt(ev) - drag.offset));
+      win.setAttribute("x", px(drag.t0));
+    });
+    const end = () => {
+      if (!drag) return;
+      const t0 = Math.max(spec.full0, Math.min(spec.full1 - span, drag.t0));
+      drag = null;
+      this._dragging = false;
+      this._setView(t0, t0 + span, spec.full0, spec.full1);
+    };
+    svg.addEventListener("pointerup", end);
+    svg.addEventListener("pointercancel", () => { drag = null; this._dragging = false; this._render(); });
+  }
+
   _wireChart(el) {
     const spec = this._specs?.[el.dataset.chart];
     if (!spec) return;
@@ -1019,10 +1131,40 @@ class VccPanel extends HTMLElement {
       const frac = Math.min(1, Math.max(0, (vx - CL) / (CW - CL - CR)));
       return spec.t0 + frac * (spec.t1 - spec.t0);
     };
+    // Drag sideways over the chart to zoom into that part.
+    let sel = null, dragged = false;
+    const box = el.querySelector(".sel");
     svgs.forEach((svg) => {
-      svg.addEventListener("mousemove", (ev) => { if (!this._pin) show(timeAt(ev), false); });
+      svg.addEventListener("pointerdown", (ev) => {
+        if (ev.button !== 0) return;
+        sel = { x: ev.clientX, t: timeAt(ev), id: ev.pointerId };
+        dragged = false;
+      });
+      svg.addEventListener("pointermove", (ev) => {
+        if (!sel) return;
+        if (!dragged && Math.abs(ev.clientX - sel.x) < 8) return;
+        if (!dragged) { dragged = true; this._dragging = true; svg.setPointerCapture(sel.id); tip.hidden = true; }
+        const r = el.getBoundingClientRect();
+        const a = Math.min(sel.x, ev.clientX) - r.left, b = Math.max(sel.x, ev.clientX) - r.left;
+        box.hidden = false;
+        box.style.left = `${Math.max(0, a)}px`;
+        box.style.width = `${Math.max(0, Math.min(r.width, b) - Math.max(0, a))}px`;
+      });
+      svg.addEventListener("pointerup", (ev) => {
+        if (!sel) return;
+        const start = sel.t;
+        sel = null;
+        this._dragging = false;
+        if (!dragged) return;
+        box.hidden = true;
+        const t = timeAt(ev);
+        this._setView(Math.min(start, t), Math.max(start, t), spec.full0, spec.full1);
+      });
+      svg.addEventListener("pointercancel", () => { sel = null; dragged = false; this._dragging = false; box.hidden = true; });
+      svg.addEventListener("mousemove", (ev) => { if (!this._pin && !sel) show(timeAt(ev), false); });
       svg.addEventListener("mouseleave", () => { if (!this._pin) tip.hidden = true; });
       svg.addEventListener("click", (ev) => {
+        if (dragged) { dragged = false; return; }
         const t = timeAt(ev);
         this._pin = { chart: spec.id, t };
         show(t, true);
@@ -1104,9 +1246,10 @@ class VccPanel extends HTMLElement {
     if (!h) return `<div class="muted">Historie laden…</div>`;
     if (h.error) return `<div class="muted">Historie niet beschikbaar: ${esc(h.error)}</div>`;
     const ser = this._series();
-    const [t0, t1] = this._rangeBounds();
+    const [full0, full1] = this._rangeBounds();
+    const [t0, t1] = this._viewBounds(full0, full1);
     const spec = {
-      id: "overview", t0, t1, heating: ser.heating, cw: this._chartWidth(),
+      id: "overview", t0, t1, full0, full1, heating: ser.heating, cw: this._chartWidth(),
       panels: [
         { height: 210, unit: "°C", label: "Temperatuur", series: [
           { key: "room", label: "Kamer", color: "var(--vcc-room)", points: ser.room, width: 2.2, unit: " °C" },
@@ -1117,7 +1260,7 @@ class VccPanel extends HTMLElement {
       ],
     };
     (this._specs ||= {}).overview = spec;
-    return renderTimeChart(spec, this._hidden);
+    return this._zoomBar(spec) + renderTimeChart(spec, this._hidden, renderNav(spec, ser.room));
   }
 
   _expectedChart() {
@@ -1126,8 +1269,9 @@ class VccPanel extends HTMLElement {
     if (!fc || !h) return `<div class="muted">Laden…</div>`;
     if (h.error) return `<div class="muted">Historie niet beschikbaar: ${esc(h.error)}</div>`;
     const ser = this._series();
-    let [t0, t1] = this._rangeBounds();
-    if (!this._range.start) t1 += 3600 * 1000; // room for the forecast from now
+    let [full0, full1] = this._rangeBounds();
+    if (!this._range.start) full1 += 3600 * 1000; // room for the forecast from now
+    const [t0, t1] = this._viewBounds(full0, full1);
     const line = (r, key) => (r[key] || []).map(([m, v]) => ({ t: Date.parse(r.time) + m * 60000, v }));
     const shown = fc.filter((r) => Date.parse(r.time) + 3600e3 >= t0 && Date.parse(r.time) <= t1);
     const latest = this._range.start ? null : fc[fc.length - 1];
@@ -1135,7 +1279,7 @@ class VccPanel extends HTMLElement {
       .map((r) => ({ t: Date.parse(r.time), v: Number(r.state.decision.requested) }));
     const delivered = ser.heating.map((p) => ({ t: p.t, v: p.on ? (STAGE_PCT[p.fan] ?? 0) : 0 }));
     const spec = {
-      id: "expected", t0, t1, heating: ser.heating, cw: this._chartWidth(),
+      id: "expected", t0, t1, full0, full1, heating: ser.heating, cw: this._chartWidth(),
       panels: [
         { height: 210, unit: "°C", label: "Kamer en verwachting", ghosts: shown.filter((r) => r !== latest).map((r) => ({ points: line(r, "forecast") })),
           series: [
@@ -1157,7 +1301,7 @@ class VccPanel extends HTMLElement {
       ? `<p class="sub">Nog geen verwachtingen. Zodra de lerende regelaar een kamertemperatuur en buitentemperatuur heeft, legt VCC per blok vast wat het verwacht. Die verwachtingen blijven 7 dagen staan.</p>`
       : `<p class="sub">Voorspelfout na een uur: ${mae === null ? "nog niet te bepalen (de eerste verwachting moet een uur oud zijn)" :
         `gemiddeld ${fmt(mae, 2, " °C")} over ${errs.length} verwachtingen; de kamer was gemiddeld ${fmt(Math.abs(bias), 2, " °C")} ${bias >= 0 ? "warmer" : "kouder"} dan verwacht`}.</p>`;
-    return renderTimeChart(spec, this._hidden) + note;
+    return this._zoomBar(spec) + renderTimeChart(spec, this._hidden, renderNav(spec, ser.room)) + note;
   }
 }
 
@@ -1392,7 +1536,7 @@ function seriesAt(ser, t) {
 
 // A chart with one or more panels sharing a time axis.
 // spec: { id, t0, t1, panels: [{ height, unit, min, max, series: [...], bands: [...], ghosts: [...] }] }
-function renderTimeChart(spec, hidden) {
+function renderTimeChart(spec, hidden, below = "") {
   const { t0, t1 } = spec;
   const CW = spec.cw || 800;
   const span = t1 - t0;
@@ -1456,8 +1600,35 @@ function renderTimeChart(spec, hidden) {
       <i style="background:currentColor;opacity:.35"></i>Eerdere verwachtingen</button>`);
     (panel.bandLegend || []).forEach((b) => legend.push(`<span><i style="background:${b.color};height:10px"></i>${esc(b.label)}</span>`));
   });
-  return `<div class="tchart" data-chart="${spec.id}">${svgs}<div class="tip" hidden></div></div>
+  return `<div class="tchart" data-chart="${spec.id}">${svgs}<div class="sel" hidden></div><div class="tip" hidden></div></div>${below}
     <div class="legend">${legend.join("")}</div>`;
+}
+
+// Overview strip under a zoomed chart: the whole period, the room line, and the part in view.
+function renderNav(spec, room) {
+  const { full0, full1, t0, t1 } = spec;
+  if (!(t0 > full0 + 1000 || t1 < full1 - 1000)) return "";
+  const W = spec.cw || 800, H = 34;
+  const x = (t) => ((Math.min(full1, Math.max(full0, t)) - full0) / (full1 - full0)) * W;
+  const pts = room.filter((p) => p.t >= full0 && p.t <= full1);
+  let line = "";
+  if (pts.length) {
+    const lo = Math.min(...pts.map((p) => p.v)), hi = Math.max(...pts.map((p) => p.v)) + 0.01;
+    const y = (v) => 4 + (1 - (v - lo) / (hi - lo)) * (H - 8);
+    line = `<path d="${pts.map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)},${y(p.v).toFixed(1)}`).join("")}" fill="none" stroke="var(--vcc-room)" stroke-width="1" stroke-opacity=".7"/>`;
+  }
+  const a = x(t0), b = x(t1);
+  return `<div class="nav" data-chart="${spec.id}" title="Sleep het venster om te verschuiven"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+    <rect x="0" y="0" width="${W}" height="${H}" fill="currentColor" fill-opacity=".04" rx="4"/>${line}
+    <rect x="0" y="0" width="${a.toFixed(1)}" height="${H}" fill="currentColor" fill-opacity=".10"/>
+    <rect x="${b.toFixed(1)}" y="0" width="${(W - b).toFixed(1)}" height="${H}" fill="currentColor" fill-opacity=".10"/>
+    <rect class="win" x="${a.toFixed(1)}" y="1" width="${Math.max(3, b - a).toFixed(1)}" height="${H - 2}" fill="var(--primary-color, #03a9f4)" fill-opacity=".12"
+      stroke="var(--primary-color, #03a9f4)" stroke-width="1.5" rx="3"/></svg></div>`;
+}
+
+function periodLabel(t0, t1) {
+  const d = (t) => new Date(t).toLocaleString("nl-NL", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  return `${d(t0)} – ${d(t1)}`;
 }
 
 function stageBands(heating, t1, y, h) {
