@@ -2,6 +2,8 @@
 
 Experimental development history. No stable release has been declared. Entries describe implemented code, not guaranteed device behavior.
 
+Each `## <version>` section becomes the release notes of the GitHub release `v<version>`. Home Assistant and HACS show those notes under "Read release announcement".
+
 ## 0.7.0 - A plain thermostat for Smart Heating Control (alpha)
 
 ### Changed (breaking)
@@ -17,7 +19,6 @@ Experimental development history. No stable release has been declared. Entries d
 - Dutch and English translations for the new selects.
 - Contract tests with a fake Smart Heating Control: only standard thermostat attributes, schedule levels, combined requests, turn on/off, Auto refused, and VCC never changing target or mode by itself.
 - Tests for migrating a 0.6.3 store and for the manual power expiry.
-- Brand images (icon and logo) in `custom_components/eurom_virtual_climate/brand/`. Home Assistant 2026.3 and later shows them for the integration; older versions ignore the folder.
 
 ### Unchanged
 - Band control, Eco passthrough, overshoot safety, physical change detection and the 0.6.3 fixes behave as before.
@@ -33,9 +34,13 @@ Experimental development history. No stable release has been declared. Entries d
 
 ### Added
 - Automated tests with `pytest-homeassistant-custom-component` and a fake Eurom that mimics the observed device behavior, plus a GitHub Actions workflow (tests and hassfest).
+- Installation and updates through HACS as a custom repository (`hacs.json`, HACS validation in CI).
+- Brand images (icon and logo) in `custom_components/eurom_virtual_climate/brand/`. Home Assistant 2026.3 and later shows them for the integration; older versions ignore the folder.
+- GitHub releases are created automatically from this changelog when the version in `manifest.json` changes on `main`.
 
 ### Validation status
-- Tests pass against Home Assistant 2026.2.3 in the test harness. Not yet validated on the physical Eurom.
+- Tests pass against Home Assistant 2026.2.3 in the test harness.
+- Hardware check on 2026-12-07 (20:02 to 20:32): heating restarted on its own twice after OFF at the setpoint, without changing the HVAC mode.
 
 ## 0.6.2 - Standard climate interface consistency (alpha)
 
