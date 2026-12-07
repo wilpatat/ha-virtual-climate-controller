@@ -44,6 +44,9 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
 
 ### Changed (panel, 0.8.0)
 
+- **The VCC page is now also in English.** It follows the language of the Home Assistant user: Dutch when that is Dutch, English otherwise, including dates and numbers. The configuration dialog and the entities already had English and Dutch.
+- Instellingen and the control panel explain the selected operating mode in one line (what changes for the heater), under the clearer heading *Regeling: hoe VCC de kachel stuurt*.
+- Fixed: *Geleerde waarden wissen* showed "Cannot read properties of null (reading 'reloading')". The learned values were reset anyway; only the confirmation failed. It now says *Geleerde waarden gewist*.
 - Every tab starts with a fold per heater: closed it is one line (room → target, stage, operating mode, status); open it is a control panel with thermostat Off/Auto and the target, the operating mode, manual power and *Leerdata wissen* (with a confirmation), plus the links to the thermostat, the heater and both devices. The five layers of the live calculation path fold too, each with a one-line summary. Which folds are open is remembered per browser.
 - Charts: Eigen periode is applied with Toepassen (with a check that the start is before the end), and the chosen dates are no longer reset while the page refreshes. Drag across a chart or use the zoom buttons to zoom in, ◀ ▶ to move, Hele periode to go back. While zoomed, a strip under the chart shows the whole period with the part in view, which you can drag.
 - SHC-koppeling: the thermostat mode reads Uit or Automatisch; a Heat request is shown as Automatisch, in line with 0.8.0b8.

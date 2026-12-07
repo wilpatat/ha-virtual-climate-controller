@@ -3,6 +3,19 @@
 
 const DOMAIN = "eurom_virtual_climate";
 
+// Language: the page follows the Home Assistant user language. Dutch is the
+// source text; EN (at the end of this file) holds the English for every text.
+let LANG = "en";
+let LOC = "en";
+const t = (s) => (LANG === "nl" ? s : (EN[s] ?? s));
+// Tagged template: T`Kamer ${x}` looks up "Kamer {}" and fills the values in order ({0}, {1} to reorder).
+const T = (strings, ...vals) => {
+  const key = strings.join("{}");
+  const tpl = LANG === "nl" ? key : (EN[key] ?? key);
+  let i = 0;
+  return tpl.replace(/\{(\d*)\}/g, (_, n) => String(n === "" ? vals[i++] ?? "" : vals[Number(n)] ?? ""));
+};
+
 const TABS = [
   { id: "overview", label: "Overzicht" },
   { id: "path", label: "Regelpad" },
@@ -20,11 +33,21 @@ const MODE_NAMES = { learning: "Lerende regeling", band: "Bandregeling", eco: "E
 const fmt = (v, digits = 1, unit = "") =>
   v === null || v === undefined || Number.isNaN(Number(v))
     ? "–"
-    : `${Number(v).toLocaleString("nl-NL", { minimumFractionDigits: digits, maximumFractionDigits: digits })}${unit}`;
+    : `${Number(v).toLocaleString(LOC, { minimumFractionDigits: digits, maximumFractionDigits: digits })}${unit}`;
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const MANUAL_POWERS = ["auto", "off", "low", "medium", "high"];
 const plain = (html) => String(html ?? "").replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").trim();
-const stage = (s) => STAGE_NAMES[s] || s || "–";
+const stage = (s) => (STAGE_NAMES[s] ? t(STAGE_NAMES[s]) : s || "–");
+// One line per operating mode: what changes for the heater.
+const MODE_HELP = {
+  learning: "VCC mengt de bandregeling met wat het over je kamer geleerd heeft, volgens de ingrijpfactor. Bij 0% werkt het precies als de bandregeling.",
+  band: "VCC kiest Low, Medium of High uit het verschil tussen doel en kamer, en zet de kachel uit op het doel. Er wordt niets geleerd dat meestuurt.",
+  eco: "VCC zet de Eurom in zijn eigen Eco-stand en laat de stand aan de Eurom. VCC zet hem alleen uit als de thermostaat uit staat of het te warm wordt.",
+  passthrough: "VCC stuurt Uit/Aan en het doel 1-op-1 door; de Eurom regelt zelf (en kan naar zijn eigen Auto gaan).",
+};
+const modeHelp = (m) => (MODE_HELP[m] ? t(MODE_HELP[m]) : "");
+const modeName = (m) => (MODE_NAMES[m] ? t(MODE_NAMES[m]) : m || "–");
+const hvacName = (m) => (HVAC_NAMES[m] ? t(HVAC_NAMES[m]) : m || "–");
 
 const STYLE = `
   :host { display: block; height: 100%; background: var(--primary-background-color); color: var(--primary-text-color);
@@ -199,6 +222,9 @@ class VccPanel extends HTMLElement {
 
   set hass(hass) {
     const first = !this._hass;
+    const lang = String(hass?.locale?.language || hass?.language || "en");
+    LANG = lang.toLowerCase().startsWith("nl") ? "nl" : "en";
+    LOC = lang;
     this._hass = hass;
     if (first) this._init();
   }
@@ -302,15 +328,15 @@ class VccPanel extends HTMLElement {
 
   _rangeBar() {
     const chips = [6, 12, 24, 168].map((h) =>
-      `<button class="chip" data-hours="${h}" aria-pressed="${!this._range.start && this._range.hours === h}">${h === 168 ? "7 dagen" : `${h} uur`}</button>`).join("");
+      `<button class="chip" data-hours="${h}" aria-pressed="${!this._range.start && this._range.hours === h}">${h === 168 ? t("7 dagen") : T`${h} uur`}</button>`).join("");
     const local = (ms) => { const d = new Date(ms - new Date().getTimezoneOffset() * 60000); return d.toISOString().slice(0, 16); };
     const [t0, t1] = this._rangeBounds();
     const c = this._customDraft;
     return `<div class="ranges">${chips}
-      <button class="chip" data-custom aria-pressed="${!!this._range.start || !!c}">Eigen periode</button>
-      ${c ? `<span class="custom"><label>van <input type="datetime-local" data-from value="${esc(c.from ?? local(t0))}"></label>
-        <label>tot <input type="datetime-local" data-to value="${esc(c.to ?? local(t1))}"></label>
-        <button class="btn primary apply-range">Toepassen</button><button class="btn cancel-range">Annuleren</button>
+      <button class="chip" data-custom aria-pressed="${!!this._range.start || !!c}">${t("Eigen periode")}</button>
+      ${c ? `<span class="custom"><label>${t("van")} <input type="datetime-local" data-from value="${esc(c.from ?? local(t0))}"></label>
+        <label>${t("tot")} <input type="datetime-local" data-to value="${esc(c.to ?? local(t1))}"></label>
+        <button class="btn primary apply-range">${t("Toepassen")}</button><button class="btn cancel-range">${t("Annuleren")}</button>
         ${c.error ? `<span class="err">${esc(c.error)}</span>` : ""}</span>`
       : this._range.start ? `<span class="muted" style="font-size:12px">${esc(periodLabel(t0, t1))}</span>` : ""}
       </div>`;
@@ -446,17 +472,17 @@ class VccPanel extends HTMLElement {
     this._notice = null;
     try {
       const res = await this._hass.callWS({ ...payload, entry_id: this._entry });
-      if (reload || res.reloading) {
-        this._notice = { text: `${what || "Opgeslagen"}. De kachel herlaadt met de nieuwe sensoren; dit blijft bewaard na een herstart.` };
+      if (reload || res?.reloading) {
+        this._notice = { text: T`${what || t("Opgeslagen")}. De kachel herlaadt met de nieuwe sensoren; dit blijft bewaard na een herstart.` };
         this._afterReload(this._entry, 0);
       } else if (res && res.specs) {
         this._settings = res; this._drafts = {};
-        this._notice = { text: "Opgeslagen." };
+        this._notice = { text: t("Opgeslagen.") };
       } else {
-        this._notice = { text: "Opgeslagen." };
+        this._notice = { text: payload.type.endsWith("reset_learning") ? t("Geleerde waarden gewist.") : t("Opgeslagen.") };
       }
     } catch (err) {
-      this._notice = { text: `Niet opgeslagen: ${err.message || String(err)}`, error: true };
+      this._notice = { text: T`Niet opgeslagen: ${err.message || String(err)}`, error: true };
       if (reload) this._sensorDraft = null;
     }
     this._render();
@@ -487,17 +513,17 @@ class VccPanel extends HTMLElement {
       this._historyAt = Date.now();
       this._loadHistory();
     }
-    const heaters = (this._heaters.length > 1 ? `<option value="" ${this._entry ? "" : "selected"}>Alle kachels</option>` : "")
+    const heaters = (this._heaters.length > 1 ? `<option value="" ${this._entry ? "" : "selected"}>${t("Alle kachels")}</option>` : "")
       + this._heaters.map((h) =>
       `<option value="${esc(h.entry_id)}" ${h.entry_id === this._entry ? "selected" : ""}>${esc(h.name)}</option>`).join("");
-    const tabs = TABS.map((t) =>
-      `<button role="tab" data-tab="${t.id}" aria-selected="${t.id === this._tab}">${t.label}</button>`).join("");
+    const tabs = TABS.map((tb) =>
+      `<button role="tab" data-tab="${tb.id}" aria-selected="${tb.id === this._tab}">${t(tb.label)}</button>`).join("");
     this.shadowRoot.innerHTML = `
       <style>${STYLE}</style>
       <header>
         <button class="menu" title="Menu" aria-label="Menu">☰</button>
         <h1>VCC</h1>
-        ${this._heaters.length > 1 ? `<select aria-label="Kachel">${heaters}</select>` : ""}
+        ${this._heaters.length > 1 ? `<select aria-label="${t("Kachel")}">${heaters}</select>` : ""}
       </header>
       ${this._entry || this._heaters.length <= 1 ? `<nav role="tablist">${tabs}</nav>` : ""}
       <main>${this._body()}</main>`;
@@ -527,9 +553,9 @@ class VccPanel extends HTMLElement {
       const from = box.querySelector("input[data-from]").value, to = box.querySelector("input[data-to]").value;
       const a = Date.parse(from), z = Date.parse(to);
       let error = null;
-      if (!from || !to || !Number.isFinite(a) || !Number.isFinite(z)) error = "Vul een begin en een eind in.";
-      else if (a >= z) error = "Het begin moet voor het eind liggen.";
-      else if (a >= Date.now()) error = "Het begin ligt in de toekomst.";
+      if (!from || !to || !Number.isFinite(a) || !Number.isFinite(z)) error = t("Vul een begin en een eind in.");
+      else if (a >= z) error = t("Het begin moet voor het eind liggen.");
+      else if (a >= Date.now()) error = t("Het begin ligt in de toekomst.");
       if (error) { this._customDraft = { from, to, error }; this._render(); return; }
       this._setRange({ start: new Date(a).toISOString(), end: new Date(z).toISOString() });
     }));
@@ -586,30 +612,30 @@ class VccPanel extends HTMLElement {
         const v = Number(el.value);
         const [lo, hi] = field === "weight" ? [0, 10] : [-10, 10];
         if (el.value === "" || !Number.isFinite(v) || v < lo || v > hi) {
-          this._notice = { text: `${field === "weight" ? "Gewicht" : "Correctie"} moet tussen ${lo} en ${hi} liggen.`, error: true };
+          this._notice = { text: T`${field === "weight" ? t("Gewicht") : t("Correctie")} moet tussen ${lo} en ${hi} liggen.`, error: true };
           this._render(); return;
         }
         x[field] = v;
       }
-      this._saveSensors(`${this._entityName(x.entity_id)} aangepast`);
+      this._saveSensors(T`${this._entityName(x.entity_id)} aangepast`);
     }));
     root.querySelectorAll("button[data-remove]").forEach((b) => b.addEventListener("click", () => {
       const d = this._sensorDraftGet();
       const [gone] = d.room_sensors.splice(Number(b.dataset.remove), 1);
-      if (gone) this._saveSensors(`${this._entityName(gone.entity_id)} verwijderd`);
+      if (gone) this._saveSensors(T`${this._entityName(gone.entity_id)} verwijderd`);
     }));
     const add = root.querySelector("button.add-sensor");
     if (add) add.addEventListener("click", () => {
       const id = root.querySelector("select.new-sensor").value;
-      if (!id) { this._notice = { text: "Kies eerst een sensor.", error: true }; this._render(); return; }
+      if (!id) { this._notice = { text: t("Kies eerst een sensor."), error: true }; this._render(); return; }
       const d = this._sensorDraftGet();
       if (d.room_sensors.some((x) => x.entity_id === id)) return;
       d.room_sensors.push({ entity_id: id, include: true, weight: 1, correction: 0 });
-      this._saveSensors(`${this._entityName(id)} toegevoegd`);
+      this._saveSensors(T`${this._entityName(id)} toegevoegd`);
     });
     root.querySelectorAll("[data-outdoor]").forEach((el) => el.addEventListener("change", () => {
       const d = this._sensorDraftGet(); d[el.dataset.outdoor] = el.value.trim();
-      this._saveSensors(el.dataset.outdoor === "outdoor_weather" ? "Weerbron opgeslagen" : "Buitensensor opgeslagen");
+      this._saveSensors(el.dataset.outdoor === "outdoor_weather" ? t("Weerbron opgeslagen") : t("Buitensensor opgeslagen"));
     }));
     const integ = root.querySelector("button.open-integration");
     if (integ) integ.addEventListener("click", () => {
@@ -639,10 +665,10 @@ class VccPanel extends HTMLElement {
   }
 
   _body() {
-    if (this._error) return `<div class="card">Fout: ${esc(this._error)}</div>`;
-    if (!this._heaters.length && this._hass) return `<div class="soon">Nog geen kachel ingesteld.</div>`;
+    if (this._error) return `<div class="card">${T`Fout: ${esc(this._error)}`}</div>`;
+    if (!this._heaters.length && this._hass) return `<div class="soon">${t("Nog geen kachel ingesteld.")}</div>`;
     if (!this._entry && this._heaters.length > 1) return this._allView();
-    if (!this._state) return `<div class="soon">Laden…</div>`;
+    if (!this._state) return `<div class="soon">${t("Laden…")}</div>`;
     const body = this._tabBody();
     return this._devBar() + body;
   }
@@ -660,10 +686,10 @@ class VccPanel extends HTMLElement {
     const room = d.room ?? s.measurement?.room_temperature ?? s.eurom_reading;
     const key = `dev|${this._entry}`;
     const sum = [
-      `${fmt(room, 1, " °C")} → ${s.mode === "off" ? "uit" : fmt(s.target, 1, " °C")}`,
-      `kachel ${stage(s.actual_power)}`,
-      MODE_NAMES[s.operating_mode] || s.operating_mode,
-      s.manual_power && s.manual_power !== "auto" ? `handmatig ${stage(s.manual_power)}` : null,
+      `${fmt(room, 1, " °C")} → ${s.mode === "off" ? t("uit") : fmt(s.target, 1, " °C")}`,
+      T`kachel ${stage(s.actual_power)}`,
+      modeName(s.operating_mode),
+      s.manual_power && s.manual_power !== "auto" ? T`handmatig ${stage(s.manual_power)}` : null,
       s.status,
     ].filter(Boolean).join(" · ");
     return `<details class="card fold" data-fold="${esc(key)}" ${this._foldOpen(key) ? "open" : ""}>
@@ -678,29 +704,29 @@ class VccPanel extends HTMLElement {
     const dis = admin ? "" : "disabled";
     const seg = (attr, items, current) => `<div class="seg">${items.map(([v, label]) =>
       `<button class="chip" ${attr}="${esc(v)}" aria-pressed="${v === current}" ${dis}>${esc(label)}</button>`).join("")}</div>`;
-    const modes = (this._settings?.operating_modes || Object.keys(MODE_NAMES)).map((m) => [m, MODE_NAMES[m] || m]);
+    const modes = (this._settings?.operating_modes || Object.keys(MODE_NAMES)).map((m) => [m, modeName(m)]);
     const facade = s.mode === "off" ? "off" : "auto";
     return `<div class="ctl">
-      <div class="grp"><h4>Thermostaat</h4>${seg("data-hvac", [["off", "Uit"], ["auto", "Automatisch"]], facade)}
+      <div class="grp"><h4>${t("Thermostaat")}</h4>${seg("data-hvac", [["off", t("Uit")], ["auto", t("Automatisch")]], facade)}
         <div class="tgt" style="margin-top:8px"><button class="chip" data-target="-0.5" ${dis}>－</button><b>${fmt(s.target, 1, " °C")}</b>
-          <button class="chip" data-target="0.5" ${dis}>＋</button><span class="muted" style="font-size:12px">doel</span></div></div>
-      <div class="grp"><h4>Regeling</h4>${seg("data-opmode", modes, s.operating_mode)}
-        <div class="desc">Hoe VCC het vermogen kiest. Wordt bewaard en komt in het Regelpad.</div></div>
-      <div class="grp"><h4>Handmatige stand</h4>${seg("data-power", MANUAL_POWERS.map((p) => [p, stage(p)]), s.manual_power || "auto")}
-        <div class="desc">Automatisch laat VCC kiezen. Een vaste stand loopt na de ingestelde tijd af.</div></div>
-      <div class="grp"><h4>Data</h4>
-        ${admin ? `<button class="btn ${this._confirmWipe ? "primary" : ""} reset-learning">${this._confirmWipe ? "Zeker weten? Klik nogmaals om te wissen" : "Leerdata wissen"}</button>` : `<span class="muted">Alleen een beheerder kan dit.</span>`}
-        <div class="desc">Wist de geleerde warmteverliezen. De kachel regelt daarna weer op de band tot er genoeg geleerd is.</div></div>
-    </div>${h.climate ? "" : `<div class="note err">Geen virtuele thermostaat gevonden.</div>`}${this._notes()}`;
+          <button class="chip" data-target="0.5" ${dis}>＋</button><span class="muted" style="font-size:12px">${t("doel")}</span></div></div>
+      <div class="grp"><h4>${t("Regeling")}</h4>${seg("data-opmode", modes, s.operating_mode)}
+        <div class="desc">${esc(modeHelp(s.operating_mode))}</div></div>
+      <div class="grp"><h4>${t("Handmatige stand")}</h4>${seg("data-power", MANUAL_POWERS.map((p) => [p, stage(p)]), s.manual_power || "auto")}
+        <div class="desc">${t("Automatisch laat VCC kiezen. Een vaste stand loopt na de ingestelde tijd af.")}</div></div>
+      <div class="grp"><h4>${t("Data")}</h4>
+        ${admin ? `<button class="btn ${this._confirmWipe ? "primary" : ""} reset-learning">${this._confirmWipe ? t("Zeker weten? Klik nogmaals om te wissen") : t("Leerdata wissen")}</button>` : `<span class="muted">${t("Alleen een beheerder kan dit.")}</span>`}
+        <div class="desc">${t("Wist de geleerde warmteverliezen. De kachel regelt daarna weer op de band tot er genoeg geleerd is.")}</div></div>
+    </div>${h.climate ? "" : `<div class="note err">${t("Geen virtuele thermostaat gevonden.")}</div>`}${this._notes()}`;
   }
 
   _devLinks(h) {
     const dev = h.devices || {};
     return `<div class="devbar">
-      <span class="muted">Thermostaat:</span> ${this._link(h.climate, h.climate_name)}
-      <span class="muted">Kachel:</span> ${this._link(h.source, h.source_name)}
-      ${dev.eurom ? `<a class="chip" href="#" data-device="${esc(dev.eurom)}">Eurom-apparaat ↗</a>` : ""}
-      ${dev.vcc ? `<a class="chip" href="#" data-device="${esc(dev.vcc)}">VCC-apparaat ↗</a>` : ""}</div>`;
+      <span class="muted">${t("Thermostaat:")}</span> ${this._link(h.climate, h.climate_name)}
+      <span class="muted">${t("Kachel:")}</span> ${this._link(h.source, h.source_name)}
+      ${dev.eurom ? `<a class="chip" href="#" data-device="${esc(dev.eurom)}">${t("Eurom-apparaat")} ↗</a>` : ""}
+      ${dev.vcc ? `<a class="chip" href="#" data-device="${esc(dev.vcc)}">${t("VCC-apparaat")} ↗</a>` : ""}</div>`;
   }
 
   async _climate(service, data) {
@@ -710,7 +736,7 @@ class VccPanel extends HTMLElement {
     try {
       await this._hass.callService("climate", service, { entity_id: h.climate, ...data });
     } catch (err) {
-      this._notice = { text: `Niet gelukt: ${err.message || String(err)}`, error: true };
+      this._notice = { text: T`Niet gelukt: ${err.message || String(err)}`, error: true };
       this._render();
     }
   }
@@ -723,11 +749,11 @@ class VccPanel extends HTMLElement {
       const room = s.decision?.room ?? s.measurement?.room_temperature ?? s.eurom_reading;
       return `<div class="card heater" data-open="${esc(h.entry_id)}" role="button" tabindex="0">
         <h3>${esc(h.name)}</h3>
-        <div class="big">${fmt(room, 1, " °C")} <span class="muted" style="font-size:16px">→ ${s.mode === "off" ? "uit" : fmt(s.target, 1, " °C")}</span></div>
-        <div class="sub">Kachel op <b>${stage(s.actual_power)}</b> · ${esc(MODE_NAMES[s.operating_mode] || s.operating_mode)}</div>
-        <div class="sub">${esc(s.status)}${s.available ? "" : " · onbereikbaar"}</div></div>`;
+        <div class="big">${fmt(room, 1, " °C")} <span class="muted" style="font-size:16px">→ ${s.mode === "off" ? t("uit") : fmt(s.target, 1, " °C")}</span></div>
+        <div class="sub">${T`Kachel op <b>${stage(s.actual_power)}</b>`} · ${esc(modeName(s.operating_mode))}</div>
+        <div class="sub">${esc(s.status)}${s.available ? "" : ` · ${t("onbereikbaar")}`}</div></div>`;
     }).join("");
-    return `<p class="summary">${this._heaters.length} kachels. Klik op een kachel voor de details.</p><div class="heaters">${cards}</div>`;
+    return `<p class="summary">${T`${this._heaters.length} kachels. Klik op een kachel voor de details.`}</p><div class="heaters">${cards}</div>`;
   }
 
   _tabBody() {
@@ -738,7 +764,7 @@ class VccPanel extends HTMLElement {
     if (this._tab === "learning") return this._learningTab();
     if (this._tab === "shc") return this._shcTab();
     const tab = TABS.find((t) => t.id === this._tab);
-    return `<div class="soon">${esc(tab ? tab.label : "")} komt in een volgende versie.</div>`;
+    return `<div class="soon">${T`${esc(tab ? t(tab.label) : "")} komt in een volgende versie.`}</div>`;
   }
 
   _changed(path) {
@@ -760,89 +786,90 @@ class VccPanel extends HTMLElement {
     const shown = s.pending || s.commanded;
     const roomCard = room !== undefined && room !== null
       ? `<div class="big ${this._changed("decision.room")}">${fmt(room, 1, " °C")}</div>
-         <div class="sub">${esc(SOURCE_NAMES[roomSource] || roomSource || "geschat")} · ${this._link(s.source, "Eurom-meting")} ${fmt(s.eurom_reading, 0, " °C")}</div>`
+         <div class="sub">${esc(SOURCE_NAMES[roomSource] ? t(SOURCE_NAMES[roomSource]) : roomSource || t("geschat"))} · ${this._link(s.source, t("Eurom-meting"))} ${fmt(s.eurom_reading, 0, " °C")}</div>`
       : `<div class="big ${this._changed("eurom_reading")}">${fmt(s.eurom_reading, 0, " °C")}</div>
-         <div class="sub">Eurom-meting (nog geen kamerschatting)</div>`;
+         <div class="sub">${t("Eurom-meting (nog geen kamerschatting)")}</div>`;
     const off = s.mode === "off";
     const h = this._heater();
     const roomNow = room ?? s.eurom_reading;
     const summary = off
-      ? `De thermostaat staat uit. Kamer ${fmt(roomNow, 1, " °C")}, kachel ${stage(s.actual_power).toLowerCase()}.`
-      : `Kamer <b>${fmt(roomNow, 1, " °C")}</b>, doel <b>${fmt(s.target, 1, " °C")}</b>. `
-        + `Kachel op <b>${stage(s.actual_power)}</b>${s.pending ? `, ${stage(s.pending)} is gevraagd` : ""}. `
+      ? T`De thermostaat staat uit. Kamer ${fmt(roomNow, 1, " °C")}, kachel ${stage(s.actual_power).toLowerCase()}.`
+      : T`Kamer <b>${fmt(roomNow, 1, " °C")}</b>, doel <b>${fmt(s.target, 1, " °C")}</b>.` + " "
+        + T`Kachel op <b>${stage(s.actual_power)}</b>` + (s.pending ? T`, ${stage(s.pending)} is gevraagd` : "") + ". "
         + (num(s.target) !== null && num(roomNow) !== null
-          ? (num(roomNow) < num(s.target) ? `Nog ${fmt(num(s.target) - num(roomNow), 1, " °C")} te gaan.` : "Het doel is bereikt.")
+          ? (num(roomNow) < num(s.target) ? T`Nog ${fmt(num(s.target) - num(roomNow), 1, " °C")} te gaan.` : t("Het doel is bereikt."))
           : "");
     return `
       <p class="summary">${summary}</p>
       <div class="grid">
-        <div class="card layer-measure"><h3>Kamertemperatuur</h3>${roomCard}</div>
-        <div class="card layer-measure"><h3>Doel</h3>
+        <div class="card layer-measure"><h3>${t("Kamertemperatuur")}</h3>${roomCard}</div>
+        <div class="card layer-measure"><h3>${t("Doel")}</h3>
           <div class="big ${this._changed("target")}">${fmt(s.target, 1, " °C")}</div>
-          <div class="sub">${off ? "Thermostaat staat uit" : `Tekort ${fmt(s.delta, 1, " °C")}`}
+          <div class="sub">${off ? t("Thermostaat staat uit") : T`Tekort ${fmt(s.delta, 1, " °C")}`}
           · ${this._link(h.climate, h.climate_name)}</div></div>
-        <div class="card layer-decide"><h3>Bandadvies</h3>
+        <div class="card layer-decide"><h3>${t("Bandadvies")}</h3>
           <div class="big ${this._changed("band")}">${fmt(bandPct, 0, "%")}</div>
           <div class="sub">${stage(d.band_stage ?? band.stage)}</div></div>
-        <div class="card layer-decide"><h3>Lerend advies</h3>
+        <div class="card layer-decide"><h3>${t("Lerend advies")}</h3>
           <div class="big">${learned == null ? "–" : fmt(learned, 0, "%")}</div>
-          <div class="sub">${learned == null ? "Nog niet actief" : `Verschil met band ${fmt(d.learned_minus_band, 0, "%")}`}</div></div>
-        <div class="card layer-mix"><h3>Gevraagd vermogen</h3>
+          <div class="sub">${learned == null ? t("Nog niet actief") : T`Verschil met band ${fmt(d.learned_minus_band, 0, "%")}`}</div></div>
+        <div class="card layer-mix"><h3>${t("Gevraagd vermogen")}</h3>
           <div class="big">${requested == null ? fmt(bandPct, 0, "%") : fmt(requested, 0, "%")}</div>
-          <div class="sub">Ingrijpfactor <span data-show="intervention">${intervention == null ? "0%" : fmt(intervention, 0, "%")}</span></div>
+          <div class="sub">${t("Ingrijpfactor")} <span data-show="intervention">${intervention == null ? "0%" : fmt(intervention, 0, "%")}</span></div>
           ${this._isAdmin && this._spec("intervention") ? `<input type="range" data-spec="intervention" min="0" max="100" step="5"
-            value="${esc(intervention ?? 0)}" aria-label="Ingrijpfactor">` : ""}</div>
-        <div class="card layer-execute"><h3>Stand</h3>
+            value="${esc(intervention ?? 0)}" aria-label="${t("Ingrijpfactor")}">` : ""}</div>
+        <div class="card layer-execute"><h3>${t("Stand")}</h3>
           <div class="big ${this._changed("actual_power")}">${stage(s.actual_power)}</div>
-          <div class="sub">Gevraagd ${stage(shown)}${s.pending ? `, wacht nog ${s.remaining} s` : ""}
-          ${d.plan ? `<br>Blok: ${esc(d.plan)}` : ""}</div></div>
+          <div class="sub">${T`Gevraagd ${stage(shown)}`}${s.pending ? T`, wacht nog ${s.remaining} s` : ""}
+          ${d.plan ? `<br>${T`Blok: ${esc(d.plan)}`}` : ""}</div></div>
       </div>
       <div class="card why">
-        <h3>Waarom</h3>
-        <p><b>${esc(s.status)}</b><span class="badge">${esc(MODE_NAMES[s.operating_mode] || s.operating_mode)}</span>
-          ${s.manual_power && s.manual_power !== "auto" ? `<span class="badge">Handmatig ${stage(s.manual_power)}</span>` : ""}
-          ${s.available ? "" : `<span class="badge">Kachel onbereikbaar</span>`}</p>
+        <h3>${t("Waarom")}</h3>
+        <p><b>${esc(s.status)}</b><span class="badge">${esc(modeName(s.operating_mode))}</span>
+          ${s.manual_power && s.manual_power !== "auto" ? `<span class="badge">${T`Handmatig ${stage(s.manual_power)}`}</span>` : ""}
+          ${s.available ? "" : `<span class="badge">${t("Kachel onbereikbaar")}</span>`}</p>
         <p>${esc(s.reason || "")}</p>
-        ${band.explanation ? `<p class="muted">Band: ${esc(band.explanation)}</p>` : ""}
-        ${s.last_action ? `<p class="muted">Laatste actie: ${esc(s.last_action)}</p>` : ""}
-        ${s.feedback?.status ? `<p class="muted">Terugmelding Eurom: ${esc(s.feedback.status)}</p>` : ""}
+        ${band.explanation ? `<p class="muted">${T`Band: ${esc(band.explanation)}`}</p>` : ""}
+        ${s.last_action ? `<p class="muted">${T`Laatste actie: ${esc(s.last_action)}`}</p>` : ""}
+        ${s.feedback?.status ? `<p class="muted">${T`Terugmelding Eurom: ${esc(s.feedback.status)}`}</p>` : ""}
       </div>
-      <div class="card chart"><h3>Temperatuur en stand</h3>${this._rangeBar()}${this._chart()}</div>`;
+      <div class="card chart"><h3>${t("Temperatuur en stand")}</h3>${this._rangeBar()}${this._chart()}</div>`;
   }
 
   _pathTab() {
     const live = this._calcView(this._state, "live");
     let timeline;
-    if (this._pathError) timeline = `<div class="muted">Regelpad niet beschikbaar: ${esc(this._pathError)}</div>`;
-    else if (!this._records) timeline = `<div class="muted">Laden…</div>`;
+    if (this._pathError) timeline = `<div class="muted">${T`Regelpad niet beschikbaar: ${esc(this._pathError)}`}</div>`;
+    else if (!this._records) timeline = `<div class="muted">${t("Laden…")}</div>`;
     else {
       const rows = this._records.filter((r) => this._filters.has(r.kind)).slice().reverse();
       timeline = rows.length
         ? rows.slice(0, this._rowLimit).map((r) => this._row(r)).join("")
-          + (rows.length > this._rowLimit ? `<button class="btn more-rows">Meer tonen (${rows.length - this._rowLimit} oudere)</button>` : "")
-        : `<div class="muted">Geen beslissingen met dit filter in deze periode.</div>`;
+          + (rows.length > this._rowLimit ? `<button class="btn more-rows">${T`Meer tonen (${rows.length - this._rowLimit} oudere)`}</button>` : "")
+        : `<div class="muted">${t("Geen beslissingen met dit filter in deze periode.")}</div>`;
     }
     const chips = KINDS.map((k) =>
-      `<button class="chip" data-kind="${k.id}" aria-pressed="${this._filters.has(k.id)}">${k.label}</button>`).join("");
+      `<button class="chip" data-kind="${k.id}" aria-pressed="${this._filters.has(k.id)}">${t(k.label)}</button>`).join("");
     return `
-      <div class="card"><h3>Rekenpad nu</h3>${live}</div>
-      <div class="card chart"><h3>Verwacht en gedaan</h3>${this._rangeBar()}${this._expectedChart()}</div>
-      <div class="toolbar"><b>Beslissingen</b><span class="spacer"></span>${chips}
-        <button class="chip export" title="Download als JSON voor diagnose">Exporteren</button></div>
+      <div class="card"><h3>${t("Rekenpad nu")}</h3>${live}</div>
+      <div class="card chart"><h3>${t("Verwacht en gedaan")}</h3>${this._rangeBar()}${this._expectedChart()}</div>
+      <div class="toolbar"><b>${t("Beslissingen")}</b><span class="spacer"></span>${chips}
+        <button class="chip export" title="${t("Download als JSON voor diagnose")}">${t("Exporteren")}</button></div>
       <div class="timeline">${timeline}</div>`;
   }
 
   _row(r) {
     const s = r.state || {};
     const open = this._openRows.has(r.time);
-    const t = new Date(r.time);
-    const when = t.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-    const day = t.toLocaleDateString("nl-NL", { day: "numeric", month: "short" });
-    const kind = (KINDS.find((k) => k.id === r.kind) || {}).label || r.kind;
+    const tm = new Date(r.time);
+    const when = tm.toLocaleTimeString(LOC, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    const day = tm.toLocaleDateString(LOC, { day: "numeric", month: "short" });
+    const kindDef = KINDS.find((k) => k.id === r.kind);
+    const kind = kindDef ? t(kindDef.label) : r.kind;
     return `<div class="row"><button data-time="${esc(r.time)}" aria-expanded="${open}">
         <span class="when" title="${esc(day)}">${when}</span>
         <span class="what">${r.note
-          ? `<b>${esc(r.note)}</b>${r.user ? ` <span class="muted">door ${esc(r.user)}</span>` : ""}`
+          ? `<b>${esc(noteText(r.note))}</b>${r.user ? ` <span class="muted">${T`door ${esc(r.user)}`}</span>` : ""}`
           : `<b>${stage(s.pending || s.commanded)}</b> · ${esc(s.status)}<br>
           <span class="muted">${esc(s.reason || s.last_action || "")}</span>`}</span>
         <span class="kind">${esc(kind)}</span></button>
@@ -854,7 +881,7 @@ class VccPanel extends HTMLElement {
       const key = `layer|${scope === "live" ? "live" : "row"}|${layer.id}`;
       const sum = layer.blocks.filter((b) => !b.bypassed).map((b) => `${b.name} ${plain(b.value)}`).join(" · ");
       return `<details class="layer layer-${layer.id}" data-fold="${esc(key)}" ${this._foldOpen(key, scope !== "live") ? "open" : ""}>
-        <summary><h4>${layer.label}</h4><span class="sumline hide-open">${esc(sum)}</span></summary><div class="blocks">
+        <summary><h4>${t(layer.label)}</h4><span class="sumline hide-open">${esc(sum)}</span></summary><div class="blocks">
         ${layer.blocks.map((b) => this._block(b, `${scope}|${b.key}`, scope === "live")).join("")}
       </div></details>`;
     }).join("")}</div>`;
@@ -866,10 +893,10 @@ class VccPanel extends HTMLElement {
     const flash = live && b.path ? this._changed(b.path) : "";
     return `<div class="block ${b.bypassed ? "bypassed" : ""} ${b.result ? "result" : ""}">
       <div class="head"><span class="name">${esc(b.name)}</span>
-        ${b.bypassed ? `<span class="tag">overgeslagen</span>` : ""}
-        <button class="i" data-key="${esc(key)}" title="Uitleg" aria-expanded="${info}">i</button></div>
+        ${b.bypassed ? `<span class="tag">${t("overgeslagen")}</span>` : ""}
+        <button class="i" data-key="${esc(key)}" title="${t("Uitleg")}" aria-expanded="${info}">i</button></div>
       <div class="val ${flash}">${b.value}</div>
-      ${b.formula ? `<details data-key="${esc(key)}" ${calcOpen ? "open" : ""}><summary>Berekening</summary>
+      ${b.formula ? `<details data-key="${esc(key)}" ${calcOpen ? "open" : ""}><summary>${t("Berekening")}</summary>
         <div class="formula">${b.formula}</div>
         ${b.source ? `<div class="src">${b.source}</div>` : ""}</details>` : ""}
       ${info ? `<div class="info">${b.info}${b.symbol ? ` <span class="sym">(${esc(b.symbol)})</span>` : ""}</div>` : ""}
@@ -884,8 +911,8 @@ class VccPanel extends HTMLElement {
 
   _settingsTab() {
     const st = this._settings;
-    if (!st) return `<div class="soon">Laden…</div>`;
-    if (st.error) return `<div class="card">Fout: ${esc(st.error)}</div>`;
+    if (!st) return `<div class="soon">${t("Laden…")}</div>`;
+    if (st.error) return `<div class="card">${T`Fout: ${esc(st.error)}`}</div>`;
     const admin = this._isAdmin;
     const used = new Set();
     const groups = SETTING_GROUPS.map((g) => {
@@ -900,20 +927,21 @@ class VccPanel extends HTMLElement {
       const input = admin
         ? `<input type="number" data-spec="${x.key}" min="${x.min}" max="${x.max}" step="${x.step}" value="${esc(draft ?? x.value)}">
            <span class="muted">${esc(x.unit)}</span>
-           <button class="btn" data-save="${x.key}" ${draft === undefined ? "disabled" : ""}>Opslaan</button>`
+           <button class="btn" data-save="${x.key}" ${draft === undefined ? "disabled" : ""}>${t("Opslaan")}</button>`
         : `<b>${fmt(x.value, String(x.step).includes(".") ? 1 : 0)}</b> <span class="muted">${esc(x.unit)}</span>`;
-      return `<tr><td>${esc(SPEC_NAMES[x.key] || x.name)}<div class="desc">${esc(x.description || "")}
-        <span class="sym">(${esc(x.min)} tot ${esc(x.max)} ${esc(x.unit)})</span></div></td><td style="white-space:nowrap">${input}</td></tr>`;
+      return `<tr><td>${esc(SPEC_NAMES[x.key] ? t(SPEC_NAMES[x.key]) : x.name)}<div class="desc">${esc(x.description || "")}
+        <span class="sym">(${T`${esc(x.min)} tot ${esc(x.max)}`} ${esc(x.unit)})</span></div></td><td style="white-space:nowrap">${input}</td></tr>`;
     };
     const modes = (st.operating_modes || []).map((m) =>
-      `<option value="${m}" ${m === st.operating_mode ? "selected" : ""}>${esc(MODE_NAMES[m] || m)}</option>`).join("");
+      `<option value="${m}" ${m === st.operating_mode ? "selected" : ""}>${esc(modeName(m))}</option>`).join("");
     return `
-      ${admin ? "" : `<div class="card section muted">Je kunt de instellingen bekijken. Alleen een beheerder kan ze wijzigen.</div>`}
+      ${admin ? "" : `<div class="card section muted">${t("Je kunt de instellingen bekijken. Alleen een beheerder kan ze wijzigen.")}</div>`}
       ${this._notes()}
-      <div class="card section"><h3>Werkwijze</h3>
-        ${admin ? `<select class="in" data-mode>${modes}</select>` : `<b>${esc(MODE_NAMES[st.operating_mode] || st.operating_mode)}</b>`}
-        <div class="desc muted" style="font-size:12px;margin-top:6px">Elke wijziging komt in het Regelpad.</div></div>
-      ${groups.filter((g) => g.specs.length).map((g) => `<div class="card section"><h3>${g.label}</h3>
+      <div class="card section"><h3>${t("Regeling: hoe VCC de kachel stuurt")}</h3>
+        ${admin ? `<select class="in" data-mode>${modes}</select>` : `<b>${esc(modeName(st.operating_mode))}</b>`}
+        <div style="margin-top:8px;font-size:14px">${esc(modeHelp(st.operating_mode))}</div>
+        <div class="desc muted" style="font-size:12px;margin-top:6px">${t("Werkt meteen. De oude en nieuwe regeling, en wie het wijzigde, komen in het Regelpad.")}</div></div>
+      ${groups.filter((g) => g.specs.length).map((g) => `<div class="card section"><h3>${t(g.label)}</h3>
         <div class="scroll"><table class="form">${g.specs.map(row).join("")}</table></div></div>`).join("")}`;
   }
 
@@ -942,64 +970,63 @@ class VccPanel extends HTMLElement {
 
   _sensorsTab() {
     const st = this._settings;
-    if (!st) return `<div class="soon">Laden…</div>`;
-    if (st.error) return `<div class="card">Fout: ${esc(st.error)}</div>`;
+    if (!st) return `<div class="soon">${t("Laden…")}</div>`;
+    if (st.error) return `<div class="card">${T`Fout: ${esc(st.error)}`}</div>`;
     const admin = this._isAdmin;
     const d = this._sensorDraftGet();
     const m = this._state?.measurement || {};
     const group = m.group_result || {};
     const used = new Set(group.used || []);
     const skipped = Object.fromEntries((group.skipped || []).map((x) => (Array.isArray(x) ? x : [x, ""])));
-    const SKIP = { "not included": "telt niet mee", "no value": "geen waarde", outlier: "wijkt af, tijdelijk uitgesloten" };
+    const SKIP = { "not included": t("telt niet mee"), "no value": t("geen waarde"), outlier: t("wijkt af, tijdelijk uitgesloten") };
     const states = this._hass.states || {};
     const rows = d.room_sensors.map((x, i) => {
       const raw = num(states[x.entity_id]?.state);
       const name = states[x.entity_id]?.attributes?.friendly_name || x.entity_id;
-      const status = used.has(x.entity_id) ? "gebruikt"
-        : skipped[x.entity_id] !== undefined ? (SKIP[skipped[x.entity_id]] || skipped[x.entity_id] || "niet gebruikt")
-        : (d.saving ? "wordt opgeslagen…" : "–");
+      const status = used.has(x.entity_id) ? t("gebruikt")
+        : skipped[x.entity_id] !== undefined ? (SKIP[skipped[x.entity_id]] || skipped[x.entity_id] || t("niet gebruikt"))
+        : (d.saving ? t("wordt opgeslagen…") : "–");
       const corr = num(x.correction) ?? 0;
-      return `<tr><td>${this._link(x.entity_id, name)}${states[x.entity_id] ? "" : `<div class="desc">niet gevonden</div>`}</td>
+      return `<tr><td>${this._link(x.entity_id, name)}${states[x.entity_id] ? "" : `<div class="desc">${t("niet gevonden")}</div>`}</td>
         <td>${fmt(raw, 1, " °C")}</td>
         <td>${admin ? `<input type="number" step="0.1" min="-10" max="10" data-sensor="${i}|correction" value="${esc(x.correction)}">` : fmt(corr, 1, " °C")}</td>
         <td>${fmt(raw === null ? null : raw + corr, 1, " °C")}</td>
-        <td>${admin ? `<input type="checkbox" data-sensor="${i}|include" ${x.include ? "checked" : ""}>` : (x.include ? "ja" : "nee")}</td>
+        <td>${admin ? `<input type="checkbox" data-sensor="${i}|include" ${x.include ? "checked" : ""}>` : (x.include ? t("ja") : t("nee"))}</td>
         <td>${admin ? `<input type="number" step="0.1" min="0" max="10" data-sensor="${i}|weight" value="${esc(x.weight)}">` : fmt(x.weight, 1)}</td>
         <td>${esc(status)}</td>
-        <td>${admin ? `<button class="btn" data-remove="${i}" title="Verwijderen">✕</button>` : ""}</td></tr>`;
+        <td>${admin ? `<button class="btn" data-remove="${i}" title="${t("Verwijderen")}">✕</button>` : ""}</td></tr>`;
     }).join("");
     const temps = Object.keys(states).filter((id) => id.startsWith("sensor.")
       && (states[id].attributes?.device_class === "temperature" || ["°C", "°F"].includes(states[id].attributes?.unit_of_measurement)));
     const weathers = Object.keys(states).filter((id) => id.startsWith("weather."));
     const room = m.room_temperature;
     return `
-      ${admin ? "" : `<div class="card section muted">Je kunt de sensoren bekijken. Alleen een beheerder kan ze wijzigen.</div>`}
+      ${admin ? "" : `<div class="card section muted">${t("Je kunt de sensoren bekijken. Alleen een beheerder kan ze wijzigen.")}</div>`}
       ${this._notes()}
-      <div class="card section"><h3>Kamersensoren</h3>
-        ${d.room_sensors.length ? `<div class="scroll"><table class="form"><tr><th>Sensor</th><th>Waarde</th><th>Correctie</th><th>Gecorrigeerd</th>
-          <th>Telt mee</th><th>Gewicht</th><th>Status</th><th></th></tr>${rows}</table></div>`
-          : `<div class="muted">Geen kamersensoren. VCC schat de kamer uit de Eurom-meting min de kachelvoorsprong.</div>`}
-        <p class="sub">Kamertemperatuur nu: <b>${fmt(room, 2, " °C")}</b> (${esc(SOURCE_NAMES[m.room_source] || m.room_source || "–")}).
-          Een sensor zonder waarde valt weg en de andere gewichten schalen mee.</p>
+      <div class="card section"><h3>${t("Kamersensoren")}</h3>
+        ${d.room_sensors.length ? `<div class="scroll"><table class="form"><tr><th>${t("Sensor")}</th><th>${t("Waarde")}</th><th>${t("Correctie")}</th><th>${t("Gecorrigeerd")}</th>
+          <th>${t("Telt mee")}</th><th>${t("Gewicht")}</th><th>${t("Status")}</th><th></th></tr>${rows}</table></div>`
+          : `<div class="muted">${t("Geen kamersensoren. VCC schat de kamer uit de Eurom-meting min de kachelvoorsprong.")}</div>`}
+        <p class="sub">${T`Kamertemperatuur nu: <b>${fmt(room, 2, " °C")}</b> (${esc(SOURCE_NAMES[m.room_source] ? t(SOURCE_NAMES[m.room_source]) : m.room_source || "–")}).`}
+          ${t("Een sensor zonder waarde valt weg en de andere gewichten schalen mee.")}</p>
         ${admin ? `<div style="display:flex;gap:8px;margin-top:8px">
-          <select class="in new-sensor" style="flex:1"><option value="">Kies een temperatuursensor…</option>
-            ${pickList(temps.filter((t) => !d.room_sensors.some((x) => x.entity_id === t)), states)}</select>
-          <button class="btn add-sensor">Toevoegen</button></div>` : ""}
+          <select class="in new-sensor" style="flex:1"><option value="">${t("Kies een temperatuursensor…")}</option>
+            ${pickList(temps.filter((id) => !d.room_sensors.some((x) => x.entity_id === id)), states)}</select>
+          <button class="btn add-sensor">${t("Toevoegen")}</button></div>` : ""}
       </div>
-      <div class="card section"><h3>Buitentemperatuur</h3>
+      <div class="card section"><h3>${t("Buitentemperatuur")}</h3>
         <table class="form">
-          <tr><td>Weerbron (eerst)<div class="desc">Een weerdienst, bijvoorbeeld Buienradar</div></td>
-            <td>${admin ? `<select class="in" data-outdoor="outdoor_weather"><option value="">Geen</option>
+          <tr><td>${t("Weerbron (eerst)")}<div class="desc">${t("Een weerdienst, bijvoorbeeld Buienradar")}</div></td>
+            <td>${admin ? `<select class="in" data-outdoor="outdoor_weather"><option value="">${t("Geen")}</option>
               ${pickList(weathers, states, d.outdoor_weather)}</select>` : this._link(d.outdoor_weather || null)}</td></tr>
-          <tr><td>Buitensensor (daarna)<div class="desc">Gebruikt als de weerbron geen waarde heeft</div></td>
-            <td>${admin ? `<select class="in" data-outdoor="outdoor_sensor"><option value="">Geen</option>
+          <tr><td>${t("Buitensensor (daarna)")}<div class="desc">${t("Gebruikt als de weerbron geen waarde heeft")}</div></td>
+            <td>${admin ? `<select class="in" data-outdoor="outdoor_sensor"><option value="">${t("Geen")}</option>
               ${pickList(temps, states, d.outdoor_sensor)}</select>` : this._link(d.outdoor_sensor || null)}</td></tr>
         </table>
-        <p class="sub">Nu: ${fmt(m.outdoor_temperature, 1, " °C")}${this._state?.outdoor?.source ? ` uit ${esc(this._state.outdoor.source)}` : ""}.</p>
+        <p class="sub">${T`Nu: ${fmt(m.outdoor_temperature, 1, " °C")}`}${this._state?.outdoor?.source ? " " + T`uit ${esc(this._state.outdoor.source)}` : ""}.</p>
       </div>
-      ${admin ? `<div class="card section"><div class="muted" style="font-size:13px">Elke wijziging hier wordt meteen opgeslagen in de
-        integratie-instellingen (dezelfde als via Configureren) en blijft bewaard na een herstart. De kachel herlaadt kort.</div>
-        <button class="btn open-integration" style="margin-top:8px">Integratie-instellingen openen</button></div>` : ""}`;
+      ${admin ? `<div class="card section"><div class="muted" style="font-size:13px">${t("Elke wijziging hier wordt meteen opgeslagen in de integratie-instellingen (dezelfde als via Configureren) en blijft bewaard na een herstart. De kachel herlaadt kort.")}</div>
+        <button class="btn open-integration" style="margin-top:8px">${t("Integratie-instellingen openen")}</button></div>` : ""}`;
   }
 
   _learningTab() {
@@ -1010,7 +1037,7 @@ class VccPanel extends HTMLElement {
     const v = s.values || {};
     const admin = this._isAdmin;
     if (!L) {
-      return `<div class="soon">De lerende regelaar zit nog niet in deze versie. Zodra hij er is, zie je hier wat VCC leert.</div>`;
+      return `<div class="soon">${t("De lerende regelaar zit nog niet in deze versie. Zodra hij er is, zie je hier wat VCC leert.")}</div>`;
     }
     const sums = L.sums || {};
     const bands = Object.keys(sums).sort((a, b) => (a === "none" ? 1 : b === "none" ? -1 : Number(a) - Number(b)));
@@ -1018,26 +1045,26 @@ class VccPanel extends HTMLElement {
     const bandRows = bands.map((k) => {
       const [w, wq] = sums[k];
       const q = w > 0 ? wq / w : null;
-      const label = k === "none" ? "zonder buitentemperatuur" : `${k} tot ${Number(k) + 2} °C buiten`;
+      const label = k === "none" ? t("zonder buitentemperatuur") : T`${k} tot ${Number(k) + 2} °C buiten`;
       const pct = Math.min(100, (w / 5) * 100);
       const value = k === "none" ? fmt(q, 0, "%") : `${fmt(q, 2)} %/°C`;
       const inRange = q === null || (k === "none" ? q >= 0 && q <= 100 : q >= 0 && q <= 20);
-      return `<tr ${k === outdoorBand ? `style="font-weight:500"` : ""}><td>${esc(label)}${k === outdoorBand ? ` <span class="badge">nu</span>` : ""}</td>
-        <td>${value}${inRange ? "" : ` <span class="badge">buiten grenzen</span>`}</td>
+      return `<tr ${k === outdoorBand ? `style="font-weight:500"` : ""}><td>${esc(label)}${k === outdoorBand ? ` <span class="badge">${t("nu")}</span>` : ""}</td>
+        <td>${value}${inRange ? "" : ` <span class="badge">${t("buiten grenzen")}</span>`}</td>
         <td><div style="background:var(--vcc-line);border-radius:4px;height:6px;width:120px"><div style="background:rgb(110,170,140);height:6px;border-radius:4px;width:${pct}%"></div></div>
-          <span class="desc">${fmt(w, 1)} periodes (telt af met halfwaardetijd 7 dagen)</span></td></tr>`;
+          <span class="desc">${T`${fmt(w, 1)} periodes (telt af met halfwaardetijd 7 dagen)`}</span></td></tr>`;
     }).join("");
     const REASONS = { learned: "geleerd", collecting: "verzamelt een rustige periode", starting: "start", "other heat source": "andere warmtebron",
       "room not steady": "kamer niet stabiel", "too warm outside": "te warm buiten", "thermostat off": "thermostaat uit",
       "VCC does not choose the stage": "VCC kiest de stand niet", "manual stage": "handmatige stand", "heater unavailable": "kachel onbereikbaar" };
     const skipped = Object.entries(L.skipped || {}).sort((a, b) => b[1] - a[1])
-      .map(([r, n]) => `<tr><td>${esc(REASONS[r] || r)}</td><td>${n}×</td></tr>`).join("");
+      .map(([r, n]) => `<tr><td>${esc(REASONS[r] ? t(REASONS[r]) : r)}</td><td>${n}×</td></tr>`).join("");
     const band = num(d.band ?? s.band?.percent);
     const learned = num(d.learned);
     const what = [0, 25, 50, 75, 100].map((I) => {
       const u = learned === null ? null : (1 - I / 100) * (band ?? 0) + (I / 100) * learned;
       const cur = Math.round(num(d.intervention ?? v.intervention) ?? 0) === I;
-      return `<tr ${cur ? `style="font-weight:500"` : ""}><td>${I}%${cur ? ` <span class="badge">nu</span>` : ""}</td><td>${fmt(u, 0, "%")}</td>
+      return `<tr ${cur ? `style="font-weight:500"` : ""}><td>${I}%${cur ? ` <span class="badge">${t("nu")}</span>` : ""}</td><td>${fmt(u, 0, "%")}</td>
         <td>${u === null ? "–" : blockStages(u)}</td></tr>`;
     }).join("");
     const errs = this._history && !this._history.error && this._forecasts
@@ -1047,75 +1074,75 @@ class VccPanel extends HTMLElement {
     return `
       ${this._notes()}
       <div class="grid section">
-        <div class="card layer-decide"><h3>Leerstatus</h3><div class="big" style="font-size:20px">${esc(REASONS[L.last_reason] || L.last_reason || "–")}</div>
-          <div class="sub">${L.samples ?? 0} bruikbare periodes geleerd · ${s.learning_active ? "lerende regelaar stuurt mee" : "alleen meekijken"}</div></div>
-        <div class="card layer-measure"><h3>Meting naast schatting</h3>
+        <div class="card layer-decide"><h3>${t("Leerstatus")}</h3><div class="big" style="font-size:20px">${esc(REASONS[L.last_reason] ? t(REASONS[L.last_reason]) : L.last_reason || "–")}</div>
+          <div class="sub">${T`${L.samples ?? 0} bruikbare periodes geleerd`} · ${s.learning_active ? t("lerende regelaar stuurt mee") : t("alleen meekijken")}</div></div>
+        <div class="card layer-measure"><h3>${t("Meting naast schatting")}</h3>
           <div class="big">${fmt(s.eurom_reading, 0, " °C")} → ${fmt(m.room_temperature, 1, " °C")}</div>
-          <div class="sub">Eurom-meting → kamer (${esc(SOURCE_NAMES[m.room_source] || m.room_source || "–")}), voorsprong nu ${fmt(m.lead, 2, " °C")}</div></div>
-        <div class="card layer-effect"><h3>Voorspelfout na een uur</h3><div class="big">${mae === null ? "–" : fmt(mae, 2, " °C")}</div>
-          <div class="sub">${errs.length ? `gemiddeld over ${errs.length} verwachtingen` : "nog geen verwachtingen die een uur oud zijn"}</div></div>
+          <div class="sub">${T`Eurom-meting → kamer (${esc(SOURCE_NAMES[m.room_source] ? t(SOURCE_NAMES[m.room_source]) : m.room_source || "–")}), voorsprong nu ${fmt(m.lead, 2, " °C")}`}</div></div>
+        <div class="card layer-effect"><h3>${t("Voorspelfout na een uur")}</h3><div class="big">${mae === null ? "–" : fmt(mae, 2, " °C")}</div>
+          <div class="sub">${errs.length ? T`gemiddeld over ${errs.length} verwachtingen` : t("nog geen verwachtingen die een uur oud zijn")}</div></div>
       </div>
-      <div class="card section"><h3>Basisvermogen: verliesgetal per buitentemperatuur</h3>
-        ${bandRows ? `<div class="scroll"><table class="form">${bandRows}</table></div>` : `<div class="muted">Nog niets geleerd. VCC gebruikt het startgetal (4 %/°C, Low houdt 18 °C bij 8 °C buiten).</div>`}
-        <p class="sub">Basisvermogen = verliesgetal × (doel − buiten). Geleerd uit rustige periodes van 30 minuten. Grenzen: 0 tot 100%.</p></div>
-      <div class="card section"><h3>Wat lerend zou doen bij elke ingrijpfactor</h3>
-        <table class="form"><tr><th>Ingrijpfactor</th><th>Gevraagd vermogen</th><th>Ongeveer per blok van 30 min</th></tr>${what}</table></div>
-      <div class="card section"><h3>Kachelmodel (instellingen)</h3>
-        <table class="form">${leadRow("lead_low", "Kachelvoorsprong Low")}${leadRow("lead_medium", "Kachelvoorsprong Medium")}
-          ${leadRow("lead_high", "Kachelvoorsprong High")}${v.lag_minutes === undefined ? "" : `<tr><td>Naijltijd</td><td>${fmt(v.lag_minutes, 0, " min")}</td></tr>`}</table>
-        <p class="sub">Aanpassen kan in Instellingen.</p></div>
-      ${skipped ? `<div class="card section"><h3>Overgeslagen periodes</h3><table class="form">${skipped}</table></div>` : ""}
-      ${admin ? `<button class="btn ${this._confirmWipe ? "primary" : ""} reset-learning">${this._confirmWipe ? "Zeker weten? Klik nogmaals om te wissen" : "Geleerde waarden wissen"}</button>` : ""}`;
+      <div class="card section"><h3>${t("Basisvermogen: verliesgetal per buitentemperatuur")}</h3>
+        ${bandRows ? `<div class="scroll"><table class="form">${bandRows}</table></div>` : `<div class="muted">${t("Nog niets geleerd. VCC gebruikt het startgetal (4 %/°C, Low houdt 18 °C bij 8 °C buiten).")}</div>`}
+        <p class="sub">${t("Basisvermogen = verliesgetal × (doel − buiten). Geleerd uit rustige periodes van 30 minuten. Grenzen: 0 tot 100%.")}</p></div>
+      <div class="card section"><h3>${t("Wat lerend zou doen bij elke ingrijpfactor")}</h3>
+        <table class="form"><tr><th>${t("Ingrijpfactor")}</th><th>${t("Gevraagd vermogen")}</th><th>${t("Ongeveer per blok van 30 min")}</th></tr>${what}</table></div>
+      <div class="card section"><h3>${t("Kachelmodel (instellingen)")}</h3>
+        <table class="form">${leadRow("lead_low", t("Kachelvoorsprong Low"))}${leadRow("lead_medium", t("Kachelvoorsprong Medium"))}
+          ${leadRow("lead_high", t("Kachelvoorsprong High"))}${v.lag_minutes === undefined ? "" : `<tr><td>${t("Naijltijd")}</td><td>${fmt(v.lag_minutes, 0, " min")}</td></tr>`}</table>
+        <p class="sub">${t("Aanpassen kan in Instellingen.")}</p></div>
+      ${skipped ? `<div class="card section"><h3>${t("Overgeslagen periodes")}</h3><table class="form">${skipped}</table></div>` : ""}
+      ${admin ? `<button class="btn ${this._confirmWipe ? "primary" : ""} reset-learning">${this._confirmWipe ? t("Zeker weten? Klik nogmaals om te wissen") : t("Geleerde waarden wissen")}</button>` : ""}`;
   }
 
   _shcTab() {
     const x = this._shc;
-    if (!x) return `<div class="soon">Laden…</div>`;
-    if (x.error) return `<div class="card">Fout: ${esc(x.error)}</div>`;
+    if (!x) return `<div class="soon">${t("Laden…")}</div>`;
+    if (x.error) return `<div class="card">${T`Fout: ${esc(x.error)}`}</div>`;
     const BY = { user: "gebruiker", automation: "automatisering", integration: "integratie" };
-    const who = (c) => (c.user ? esc(c.user) : esc(BY[c.by] || c.by)) + (c.service ? ` <span class="muted">(${esc(c.service)})</span>` : "");
-    const when = (t) => new Date(t).toLocaleString("nl-NL", { weekday: "short", hour: "2-digit", minute: "2-digit" });
+    const who = (c) => (c.user ? esc(c.user) : esc(BY[c.by] ? t(BY[c.by]) : c.by)) + (c.service ? ` <span class="muted">(${esc(c.service)})</span>` : "");
+    const when = (tm) => new Date(tm).toLocaleString(LOC, { weekday: "short", hour: "2-digit", minute: "2-digit" });
     const shc = x.links.find((l) => l.is_shc);
     const managing = x.links.filter((l) => l.manages);
     let status;
     if (managing.length) {
       const l = managing[0];
-      status = `<b>${esc(l.title)}</b> <span class="muted">(${esc(l.domain)})</span> stuurt ${this._link(x.climate, x.climate_name)}`
-        + (l.rooms.length ? ` in kamer <b>${esc(l.rooms.map((r) => r.title).join(", "))}</b>` : "") + ".";
+      status = T`<b>${esc(l.title)}</b> <span class="muted">(${esc(l.domain)})</span> stuurt ${this._link(x.climate, x.climate_name)}`
+        + (l.rooms.length ? " " + T`in kamer <b>${esc(l.rooms.map((r) => r.title).join(", "))}</b>` : "") + ".";
     } else if (shc) {
-      status = `Smart Heating Control (<b>${esc(shc.title)}</b>) is geïnstalleerd, maar geen kamer noemt ${this._link(x.climate, x.climate_name)}.`
-        + ` Kies deze thermostaat in een kamer van SHC als SHC hem moet sturen.`;
+      status = T`Smart Heating Control (<b>${esc(shc.title)}</b>) is geïnstalleerd, maar geen kamer noemt ${this._link(x.climate, x.climate_name)}.`
+        + " " + t("Kies deze thermostaat in een kamer van SHC als SHC hem moet sturen.");
     } else {
-      status = `SHC niet gevonden. Er is geen Smart Heating Control geïnstalleerd en geen andere integratie noemt ${this._link(x.climate, x.climate_name)}.`;
+      status = T`SHC niet gevonden. Er is geen Smart Heating Control geïnstalleerd en geen andere integratie noemt ${this._link(x.climate, x.climate_name)}.`;
     }
     const link = managing[0] || shc;
     const entities = link && link.entities.length ? `<div class="scroll"><table class="form">${link.entities.map((e) =>
       `<tr><td>${this._link(e.entity_id, e.name)}</td><td>${esc(e.state ?? "–")} ${esc(e.unit || "")}</td></tr>`).join("")}</table></div>` : "";
     const changes = x.changes.slice().reverse().slice(0, 50).map((c) => {
       const what = [];
-      if (c.target_from !== c.target) what.push(`doel ${fmt(c.target_from, 1)} → <b>${fmt(c.target, 1, " °C")}</b>`);
-      if ((HVAC_NAMES[c.mode_from] || c.mode_from) !== (HVAC_NAMES[c.mode] || c.mode)) what.push(`${c.mode_from ? esc(HVAC_NAMES[c.mode_from] || c.mode_from) + " → " : ""}<b>${esc(HVAC_NAMES[c.mode] || c.mode)}</b>`);
+      if (c.target_from !== c.target) what.push(T`doel ${fmt(c.target_from, 1)} → <b>${fmt(c.target, 1, " °C")}</b>`);
+      if ((HVAC_NAMES[c.mode_from] || c.mode_from) !== (HVAC_NAMES[c.mode] || c.mode)) what.push(`${c.mode_from ? esc(hvacName(c.mode_from)) + " → " : ""}<b>${esc(hvacName(c.mode))}</b>`);
       return `<tr><td>${when(c.time)}</td><td>${what.join(", ") || "–"}</td><td>${who(c)}</td></tr>`;
     }).join("");
     const calls = x.calls.slice().reverse().slice(0, 30).map((c) => `<tr><td>${when(c.time)}</td>
       <td>${esc(c.service)}</td><td>${esc(Object.entries(c.data).map(([k, v]) => `${k} ${v}`).join(", "))}</td>
-      <td>${who({ ...c, service: null })}</td><td>${c.warning ? `<span class="badge">${esc(c.warning)}</span>` : ""}</td></tr>`).join("");
+      <td>${who({ ...c, service: null })}</td><td>${c.warning ? `<span class="badge">${esc(warnText(c.warning))}</span>` : ""}</td></tr>`).join("");
     return `
-      <div class="card section muted">Alleen lezen. VCC stuurt SHC nooit: SHC bepaalt doel en schema, VCC hoe de Eurom dat doel vasthoudt.</div>
-      <div class="card section"><h3>Koppeling</h3><p>${status}</p>${entities}</div>
+      <div class="card section muted">${t("Alleen lezen. VCC stuurt SHC nooit: SHC bepaalt doel en schema, VCC hoe de Eurom dat doel vasthoudt.")}</div>
+      <div class="card section"><h3>${t("Koppeling")}</h3><p>${status}</p>${entities}</div>
       <div class="grid section">
-        <div class="card layer-measure"><h3>Doel van de thermostaat</h3><div class="big">${x.mode === "off" ? "uit" : fmt(x.target, 1, " °C")}</div>
+        <div class="card layer-measure"><h3>${t("Doel van de thermostaat")}</h3><div class="big">${x.mode === "off" ? t("uit") : fmt(x.target, 1, " °C")}</div>
           <div class="sub">${this._link(x.climate, x.climate_name)}</div></div>
-        <div class="card ${x.warnings.length ? "layer-effect" : "layer-execute"}"><h3>Waarschuwingen (24 uur)</h3>
-          <div class="big" style="font-size:20px">${x.warnings.length ? esc(x.warnings.join(", ")) : "geen"}</div>
-          <div class="sub">VCC verwacht een doel, Uit of Automatisch en eventueel een handmatige stand. Een verzoek om Verwarmen telt als Automatisch.</div></div>
+        <div class="card ${x.warnings.length ? "layer-effect" : "layer-execute"}"><h3>${t("Waarschuwingen (24 uur)")}</h3>
+          <div class="big" style="font-size:20px">${x.warnings.length ? esc(x.warnings.map(warnText).join(", ")) : t("geen")}</div>
+          <div class="sub">${t("VCC verwacht een doel, Uit of Automatisch en eventueel een handmatige stand. Een verzoek om Verwarmen telt als Automatisch.")}</div></div>
       </div>
-      <div class="card section"><h3>Wijzigingen van doel en modus (7 dagen)</h3>
-        ${changes ? `<div class="scroll"><table class="form"><tr><th>Tijd</th><th>Wijziging</th><th>Door</th></tr>${changes}</table></div>`
-          : `<div class="muted">Nog geen wijzigingen vastgelegd. VCC legt ze vast vanaf deze versie, ook over herstarts heen.</div>`}</div>
-      <div class="card section"><h3>Opdrachten aan de thermostaat</h3>
-        ${calls ? `<div class="scroll"><table class="form"><tr><th>Tijd</th><th>Opdracht</th><th>Waarden</th><th>Door</th><th></th></tr>${calls}</table></div>`
-          : `<div class="muted">Nog geen opdrachten vastgelegd.</div>`}</div>`;
+      <div class="card section"><h3>${t("Wijzigingen van doel en modus (7 dagen)")}</h3>
+        ${changes ? `<div class="scroll"><table class="form"><tr><th>${t("Tijd")}</th><th>${t("Wijziging")}</th><th>${t("Door")}</th></tr>${changes}</table></div>`
+          : `<div class="muted">${t("Nog geen wijzigingen vastgelegd. VCC legt ze vast vanaf deze versie, ook over herstarts heen.")}</div>`}</div>
+      <div class="card section"><h3>${t("Opdrachten aan de thermostaat")}</h3>
+        ${calls ? `<div class="scroll"><table class="form"><tr><th>${t("Tijd")}</th><th>${t("Opdracht")}</th><th>${t("Waarden")}</th><th>${t("Door")}</th><th></th></tr>${calls}</table></div>`
+          : `<div class="muted">${t("Nog geen opdrachten vastgelegd.")}</div>`}</div>`;
   }
 
   // Zoom: a part of the chosen period, shared by both charts. null shows the whole period.
@@ -1156,12 +1183,12 @@ class VccPanel extends HTMLElement {
   _zoomBar(spec) {
     const zoomed = spec.t0 > spec.full0 + 1000 || spec.t1 < spec.full1 - 1000;
     return `<div class="zoombar" data-chart="${spec.id}">
-      <button class="chip" data-zoom="in" title="Inzoomen">＋</button>
-      <button class="chip" data-zoom="out" title="Uitzoomen" ${zoomed ? "" : "disabled"}>－</button>
-      <button class="chip" data-zoom="left" title="Eerder" ${spec.t0 > spec.full0 + 1000 ? "" : "disabled"}>◀</button>
-      <button class="chip" data-zoom="right" title="Later" ${spec.t1 < spec.full1 - 1000 ? "" : "disabled"}>▶</button>
-      ${zoomed ? `<button class="chip" data-zoom="all">Hele periode</button>
-        <span class="view muted">In beeld: ${esc(periodLabel(spec.t0, spec.t1))}</span>` : `<span class="muted">Sleep over de grafiek om in te zoomen</span>`}</div>`;
+      <button class="chip" data-zoom="in" title="${t("Inzoomen")}">＋</button>
+      <button class="chip" data-zoom="out" title="${t("Uitzoomen")}" ${zoomed ? "" : "disabled"}>－</button>
+      <button class="chip" data-zoom="left" title="${t("Eerder")}" ${spec.t0 > spec.full0 + 1000 ? "" : "disabled"}>◀</button>
+      <button class="chip" data-zoom="right" title="${t("Later")}" ${spec.t1 < spec.full1 - 1000 ? "" : "disabled"}>▶</button>
+      ${zoomed ? `<button class="chip" data-zoom="all">${t("Hele periode")}</button>
+        <span class="view muted">${T`In beeld: ${esc(periodLabel(spec.t0, spec.t1))}`}</span>` : `<span class="muted">${t("Sleep over de grafiek om in te zoomen")}</span>`}</div>`;
   }
 
   _wireNav(el) {
@@ -1275,31 +1302,31 @@ class VccPanel extends HTMLElement {
     return best;
   }
 
-  _tipHtml(spec, t, pinned) {
+  _tipHtml(spec, at, pinned) {
     const rows = [];
     spec.panels.forEach((panel) => panel.series.forEach((ser) => {
       if (this._hidden.has(ser.key)) return;
-      const v = seriesAt(ser, t);
+      const v = seriesAt(ser, at);
       if (v === null || v === undefined) return;
-      rows.push(`<div class="r"><i style="background:${ser.color}"></i><span>${esc(ser.label)}</span><span>${fmt(v, ser.digits ?? 1, ser.unit ?? "")}</span></div>`);
+      rows.push(`<div class="r"><i style="background:${ser.color}"></i><span>${esc(t(ser.label))}</span><span>${fmt(v, ser.digits ?? 1, ser.unit ?? "")}</span></div>`);
     }));
-    const heat = spec.heating ? spec.heating.filter((p) => p.t <= t).slice(-1)[0] : null;
-    if (heat) rows.push(`<div class="r"><span>Stand kachel</span><span>${stage(heat.on ? heat.fan : "off")}</span></div>`);
-    const rec = t <= Date.now() ? this._recordAt(t) : null;
+    const heat = spec.heating ? spec.heating.filter((p) => p.t <= at).slice(-1)[0] : null;
+    if (heat) rows.push(`<div class="r"><span>${t("Stand kachel")}</span><span>${stage(heat.on ? heat.fan : "off")}</span></div>`);
+    const rec = at <= Date.now() ? this._recordAt(at) : null;
     let dec = "";
     if (rec) {
       const s = rec.state || {};
       const d = s.decision || {};
-      dec = `<div class="dec"><div class="muted">Beslissing van ${new Date(rec.time).toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}</div>
-        ${rec.note ? `<b>${esc(rec.note)}</b>` : `<b>${stage(d.stage ?? (s.pending || s.commanded))}</b> · ${esc(s.status || "")}
-        ${d.requested != null ? `<div>Gevraagd ${fmt(d.requested, 0, "%")} (band ${fmt(d.band, 0, "%")}, lerend ${fmt(d.learned, 0, "%")})</div>` : ""}
+      dec = `<div class="dec"><div class="muted">${T`Beslissing van ${new Date(rec.time).toLocaleTimeString(LOC, { hour: "2-digit", minute: "2-digit" })}`}</div>
+        ${rec.note ? `<b>${esc(noteText(rec.note))}</b>` : `<b>${stage(d.stage ?? (s.pending || s.commanded))}</b> · ${esc(s.status || "")}
+        ${d.requested != null ? `<div>${T`Gevraagd ${fmt(d.requested, 0, "%")} (band ${fmt(d.band, 0, "%")}, lerend ${fmt(d.learned, 0, "%")})`}</div>` : ""}
         <div class="muted">${esc((s.reason || "").slice(0, 140))}</div>`}
-        ${pinned ? `<div style="margin-top:6px;display:flex;gap:6px"><button class="btn" data-open-record="${esc(rec.time)}">Rekenpad openen</button>
-          <button class="btn close-tip">Sluiten</button></div>` : `<div class="muted" style="margin-top:4px">Klik om vast te zetten</div>`}</div>`;
+        ${pinned ? `<div style="margin-top:6px;display:flex;gap:6px"><button class="btn" data-open-record="${esc(rec.time)}">${t("Rekenpad openen")}</button>
+          <button class="btn close-tip">${t("Sluiten")}</button></div>` : `<div class="muted" style="margin-top:4px">${t("Klik om vast te zetten")}</div>`}</div>`;
     } else if (pinned) {
-      dec = `<div class="dec"><button class="btn close-tip">Sluiten</button></div>`;
+      dec = `<div class="dec"><button class="btn close-tip">${t("Sluiten")}</button></div>`;
     }
-    return `<div class="t">${new Date(t).toLocaleString("nl-NL", { weekday: "short", hour: "2-digit", minute: "2-digit" })}</div>${rows.join("")}${dec}`;
+    return `<div class="t">${new Date(at).toLocaleString(LOC, { weekday: "short", hour: "2-digit", minute: "2-digit" })}</div>${rows.join("")}${dec}`;
   }
 
   _openRecord(time) {
@@ -1338,8 +1365,8 @@ class VccPanel extends HTMLElement {
 
   _chart() {
     const h = this._history;
-    if (!h) return `<div class="muted">Historie laden…</div>`;
-    if (h.error) return `<div class="muted">Historie niet beschikbaar: ${esc(h.error)}</div>`;
+    if (!h) return `<div class="muted">${t("Historie laden…")}</div>`;
+    if (h.error) return `<div class="muted">${T`Historie niet beschikbaar: ${esc(h.error)}`}</div>`;
     const ser = this._series();
     const [full0, full1] = this._rangeBounds();
     const [t0, t1] = this._viewBounds(full0, full1);
@@ -1361,8 +1388,8 @@ class VccPanel extends HTMLElement {
   _expectedChart() {
     const h = this._history;
     const fc = this._forecasts;
-    if (!fc || !h) return `<div class="muted">Laden…</div>`;
-    if (h.error) return `<div class="muted">Historie niet beschikbaar: ${esc(h.error)}</div>`;
+    if (!fc || !h) return `<div class="muted">${t("Laden…")}</div>`;
+    if (h.error) return `<div class="muted">${T`Historie niet beschikbaar: ${esc(h.error)}`}</div>`;
     const ser = this._series();
     let [full0, full1] = this._rangeBounds();
     if (!this._range.start) full1 += 3600 * 1000; // room for the forecast from now
@@ -1393,9 +1420,10 @@ class VccPanel extends HTMLElement {
     const mae = errs.length ? errs.reduce((a, e) => a + Math.abs(e.error), 0) / errs.length : null;
     const bias = errs.length ? errs.reduce((a, e) => a + e.error, 0) / errs.length : null;
     const note = !fc.length
-      ? `<p class="sub">Nog geen verwachtingen. Zodra de lerende regelaar een kamertemperatuur en buitentemperatuur heeft, legt VCC per blok vast wat het verwacht. Die verwachtingen blijven 7 dagen staan.</p>`
-      : `<p class="sub">Voorspelfout na een uur: ${mae === null ? "nog niet te bepalen (de eerste verwachting moet een uur oud zijn)" :
-        `gemiddeld ${fmt(mae, 2, " °C")} over ${errs.length} verwachtingen; de kamer was gemiddeld ${fmt(Math.abs(bias), 2, " °C")} ${bias >= 0 ? "warmer" : "kouder"} dan verwacht`}.</p>`;
+      ? `<p class="sub">${t("Nog geen verwachtingen. Zodra de lerende regelaar een kamertemperatuur en buitentemperatuur heeft, legt VCC per blok vast wat het verwacht. Die verwachtingen blijven 7 dagen staan.")}</p>`
+      : `<p class="sub">${T`Voorspelfout na een uur: ${mae === null ? t("nog niet te bepalen (de eerste verwachting moet een uur oud zijn)") :
+        (bias >= 0 ? T`gemiddeld ${fmt(mae, 2, " °C")} over ${errs.length} verwachtingen; de kamer was gemiddeld ${fmt(Math.abs(bias), 2, " °C")} warmer dan verwacht`
+          : T`gemiddeld ${fmt(mae, 2, " °C")} over ${errs.length} verwachtingen; de kamer was gemiddeld ${fmt(Math.abs(bias), 2, " °C")} kouder dan verwacht`)}`}.</p>`;
     return this._zoomBar(spec) + renderTimeChart(spec, this._hidden, renderNav(spec, ser.room)) + note;
   }
 }
@@ -1427,7 +1455,7 @@ const SPEC_NAMES = {
 // Rough split of a requested percent over two adjacent stages in 30 minutes.
 function blockStages(u) {
   const steps = [["off", 0], ["low", 40], ["medium", 60], ["high", 100]];
-  if (u <= 0) return "uit";
+  if (u <= 0) return t("uit");
   for (let i = 1; i < steps.length; i++) {
     const [lo, plo] = steps[i - 1], [hi, phi] = steps[i];
     if (u <= phi) {
@@ -1445,13 +1473,24 @@ function blockStages(u) {
 function pickList(ids, states, current) {
   const list = [...new Set([...(current && !ids.includes(current) ? [current] : []), ...ids])];
   const name = (id) => states[id]?.attributes?.friendly_name || id;
-  return list.sort((a, b) => name(a).localeCompare(name(b), "nl"))
-    .map((id) => `<option value="${esc(id)}" ${id === current ? "selected" : ""}>${esc(name(id))}${states[id] ? "" : " (niet gevonden)"}</option>`).join("");
+  return list.sort((a, b) => name(a).localeCompare(name(b), LOC))
+    .map((id) => `<option value="${esc(id)}" ${id === current ? "selected" : ""}>${esc(name(id))}${states[id] ? "" : ` (${t("niet gevonden")})`}</option>`).join("");
 }
 
 function toggle(set, key) { if (set.has(key)) set.delete(key); else set.add(key); }
 
 const SOURCE_NAMES = { group: "sensorgroep", sensor_group: "sensorgroep", estimate: "schatting", heater_minus_lead: "Eurom-meting min voorsprong", eurom: "Eurom-meting", heater_reading: "Eurom-meting", none: "geen" };
+// Texts that come from the integration itself (Regelpad notes, SHC warnings) are Dutch.
+function noteText(n) {
+  if (LANG === "nl" || !n) return n;
+  if (EN[n]) return EN[n];
+  return String(n).replace(/^Werkwijze: /, "Operating mode: ").replace(/^Gewijzigd: /, "Changed: ")
+    .replace(/ \(kachel herlaadt\)$/, " (heater reloads)").replace(/kamersensoren/g, "room sensors")
+    .replace(/buitensensor/g, "outdoor sensor").replace(/weerbron/g, "weather source").replace(/buitentemperatuur/g, "outdoor temperature");
+}
+function warnText(w) {
+  return LANG === "nl" ? w : String(w).replace(/^stuurt /, "sends ");
+}
 const num = (v) => (v === null || v === undefined || Number.isNaN(Number(v)) ? null : Number(v));
 const val = (v, d, u) => `<b>${fmt(v, d, u)}</b>`;
 
@@ -1481,97 +1520,97 @@ function calcPath(s) {
   const off = s.mode === "off";
 
   const measure = [
-    { key: "reading", name: "Eurom-meting", path: "eurom_reading", value: fmt(reading, 0, " °C"),
-      formula: `Eurom-meting = ${val(reading, 0, " °C")}`, source: `Gemeten door ${esc(s.source)} (hele graden)`,
-      info: "De temperatuur die de Eurom zelf meldt. Die sensor zit bij de kachel en leest hoger dan de kamer zolang de kachel aan staat." },
-    { key: "group", name: "Sensorgroep", bypassed: !group, value: group ? fmt(room, 1, " °C") : "uit",
-      formula: group ? `Gewogen gemiddelde van ${esc((group.used || []).length)} sensoren` : "Sensorgroep uit, kamer = Eurom-meting − kachelvoorsprong",
-      source: group && (group.skipped || []).length ? `Niet meegeteld: ${esc(group.skipped.map((x) => (Array.isArray(x) ? `${x[0]} (${x[1]})` : x)).join(", "))}` : "",
-      info: "Optionele groep kamersensoren met per sensor een correctie en gewicht. Een sensor die meer dan 2 °C van de rest afwijkt telt tijdelijk niet mee." },
-    { key: "lead", name: "Kachelvoorsprong", symbol: "b, v", bypassed: lead === null, path: "decision.lead",
-      value: lead === null ? "nog niet geleerd" : fmt(lead, 2, " °C"),
-      formula: lead === null ? "Nog geen geleerde voorsprong, gebruikt: 0 °C" : `Kachelvoorsprong = ${val(lead, 2, " °C")}`,
-      source: lead === null ? "" : "Geleerd uit uitschakelmomenten",
-      info: "Hoeveel de Eurom-meting boven de kamer ligt. Bouwt op als de kachel aan staat en zakt in ongeveer 20 tot 30 minuten weg na uitzetten." },
-    { key: "room", name: "Kamertemperatuur", symbol: "T_kamer", result: true, path: "decision.room",
+    { key: "reading", name: t("Eurom-meting"), path: "eurom_reading", value: fmt(reading, 0, " °C"),
+      formula: T`Eurom-meting = ${val(reading, 0, " °C")}`, source: T`Gemeten door ${esc(s.source)} (hele graden)`,
+      info: t("De temperatuur die de Eurom zelf meldt. Die sensor zit bij de kachel en leest hoger dan de kamer zolang de kachel aan staat.") },
+    { key: "group", name: t("Sensorgroep"), bypassed: !group, value: group ? fmt(room, 1, " °C") : t("uit"),
+      formula: group ? T`Gewogen gemiddelde van ${esc((group.used || []).length)} sensoren` : t("Sensorgroep uit, kamer = Eurom-meting − kachelvoorsprong"),
+      source: group && (group.skipped || []).length ? T`Niet meegeteld: ${esc(group.skipped.map((x) => (Array.isArray(x) ? T`${x[0]} (${x[1]})` : x)).join(", "))}` : "",
+      info: t("Optionele groep kamersensoren met per sensor een correctie en gewicht. Een sensor die meer dan 2 °C van de rest afwijkt telt tijdelijk niet mee.") },
+    { key: "lead", name: t("Kachelvoorsprong"), symbol: "b, v", bypassed: lead === null, path: "decision.lead",
+      value: lead === null ? t("nog niet geleerd") : fmt(lead, 2, " °C"),
+      formula: lead === null ? t("Nog geen geleerde voorsprong, gebruikt: 0 °C") : T`Kachelvoorsprong = ${val(lead, 2, " °C")}`,
+      source: lead === null ? "" : t("Geleerd uit uitschakelmomenten"),
+      info: t("Hoeveel de Eurom-meting boven de kamer ligt. Bouwt op als de kachel aan staat en zakt in ongeveer 20 tot 30 minuten weg na uitzetten.") },
+    { key: "room", name: t("Kamertemperatuur"), symbol: "T_kamer", result: true, path: "decision.room",
       value: fmt(usedRoom, 1, " °C"),
       formula: room === null
-        ? `Kamertemperatuur = Eurom-meting ${val(reading, 0, " °C")} (nog geen schatting)`
-        : group ? `Kamertemperatuur = sensorgroep ${val(room, 2, " °C")}`
-        : `Kamertemperatuur = Eurom-meting ${val(reading, 0, " °C")} − voorsprong ${val(lead, 2, " °C")} = ${val(room, 2, " °C")}`,
-      source: `Bron: ${esc(SOURCE_NAMES[roomSource] || roomSource || "Eurom-meting")}`,
-      info: "De temperatuur waarop VCC regelt." },
-    { key: "outdoor", name: "Buitentemperatuur", bypassed: outdoor === null, value: outdoor === null ? "geen bron" : fmt(outdoor, 1, " °C"),
-      formula: outdoor === null ? "Geen buitenbron: één basisvermogen voor alle weer" : `Buiten = ${val(outdoor, 1, " °C")}`,
-      info: "Kiest welk geleerd basisvermogen geldt (per band van 2 °C)." },
-    { key: "shortfall", name: "Tekort", symbol: "doel − kamer", result: true, path: "delta",
-      value: off ? "thermostaat uit" : fmt(shortfall, 2, " °C"),
-      formula: `Tekort = doel ${val(target, 1, " °C")} − kamer ${val(usedRoom, 2, " °C")} = ${val(shortfall, 2, " °C")}`,
-      source: "Doel ingesteld via de thermostaat (SHC)",
-      info: "Hoeveel graden de kamer onder het doel zit. Negatief is te warm." },
+        ? T`Kamertemperatuur = Eurom-meting ${val(reading, 0, " °C")} (nog geen schatting)`
+        : group ? T`Kamertemperatuur = sensorgroep ${val(room, 2, " °C")}`
+        : T`Kamertemperatuur = Eurom-meting ${val(reading, 0, " °C")} − voorsprong ${val(lead, 2, " °C")} = ${val(room, 2, " °C")}`,
+      source: T`Bron: ${esc(SOURCE_NAMES[roomSource] ? t(SOURCE_NAMES[roomSource]) : roomSource || t("Eurom-meting"))}`,
+      info: t("De temperatuur waarop VCC regelt.") },
+    { key: "outdoor", name: t("Buitentemperatuur"), bypassed: outdoor === null, value: outdoor === null ? t("geen bron") : fmt(outdoor, 1, " °C"),
+      formula: outdoor === null ? t("Geen buitenbron: één basisvermogen voor alle weer") : T`Buiten = ${val(outdoor, 1, " °C")}`,
+      info: t("Kiest welk geleerd basisvermogen geldt (per band van 2 °C).") },
+    { key: "shortfall", name: t("Tekort"), symbol: "doel − kamer", result: true, path: "delta",
+      value: off ? t("thermostaat uit") : fmt(shortfall, 2, " °C"),
+      formula: T`Tekort = doel ${val(target, 1, " °C")} − kamer ${val(usedRoom, 2, " °C")} = ${val(shortfall, 2, " °C")}`,
+      source: t("Doel ingesteld via de thermostaat (SHC)"),
+      info: t("Hoeveel graden de kamer onder het doel zit. Negatief is te warm.") },
   ];
 
   const decide = [
-    { key: "band", name: "Bandadvies", symbol: "u_band", result: true, path: "band",
-      value: `${fmt(bandPct, 0, "%")} · ${stage(d.band_stage ?? band.stage)}`,
-      formula: `Tekort ${val(shortfall, 2, " °C")} tegen drempels: Medium vanaf ${val(num(v.medium) + num(v.hysteresis), 2, " °C")}, `
-        + `High vanaf ${val(num(v.high) + num(v.hysteresis), 2, " °C")}, opnieuw aan vanaf ${val(v.hysteresis, 2, " °C")}`
-        + ` → ${stage(d.band_stage ?? band.stage)} = ${val(bandPct, 0, "%")}`,
+    { key: "band", name: t("Bandadvies"), symbol: "u_band", result: true, path: "band",
+      value: T`${fmt(bandPct, 0, "%")} · ${stage(d.band_stage ?? band.stage)}`,
+      formula: T`Tekort ${val(shortfall, 2, " °C")} tegen drempels: Medium vanaf ${val(num(v.medium) + num(v.hysteresis), 2, " °C")}, `
+        + T`High vanaf ${val(num(v.high) + num(v.hysteresis), 2, " °C")}, opnieuw aan vanaf ${val(v.hysteresis, 2, " °C")}`
+        + T` → ${stage(d.band_stage ?? band.stage)} = ${val(bandPct, 0, "%")}`,
       source: esc(d.band_reason || band.explanation || ""),
-      info: "Wat de huidige bandregeling zou kiezen, omgerekend naar procent van High (Low 40%, Medium 60%, High 100%)." },
-    { key: "base", name: "Basisvermogen", symbol: "u_vast", bypassed: !hasLearning, path: "decision.base",
-      value: hasLearning ? fmt(d.base, 0, "%") : "nog niet actief",
-      formula: hasLearning ? `Basisvermogen = ${val(d.base, 1, "%")}` : "",
+      info: t("Wat de huidige bandregeling zou kiezen, omgerekend naar procent van High (Low 40%, Medium 60%, High 100%).") },
+    { key: "base", name: t("Basisvermogen"), symbol: "u_vast", bypassed: !hasLearning, path: "decision.base",
+      value: hasLearning ? fmt(d.base, 0, "%") : t("nog niet actief"),
+      formula: hasLearning ? T`Basisvermogen = ${val(d.base, 1, "%")}` : "",
       source: esc(d.base_source || ""),
-      info: "Geleerd vermogen dat het doel vasthoudt bij deze buitentemperatuur." },
-    { key: "correction", name: "Bijsturing", symbol: "Kp × tekort", bypassed: !hasLearning, path: "decision.correction",
-      value: hasLearning ? fmt(d.correction, 1, "%") : "nog niet actief",
-      formula: hasLearning ? `Bijsturing = ${val(d.correction, 1, "%")} voor tekort ${val(shortfall, 2, " °C")}` : "",
-      info: "Extra vermogen voor het huidige tekort." },
-    { key: "slow", name: "Trage correctie", symbol: "integrator", bypassed: !hasLearning, path: "decision.slow",
-      value: hasLearning ? fmt(d.slow, 1, "%") : "nog niet actief",
-      formula: hasLearning ? `Trage correctie = ${val(d.slow, 1, "%")}` : "",
-      info: "Werkt kleine blijvende fouten langzaam weg en loopt terug naar het basisvermogen." },
-    { key: "learned", name: "Lerend advies", symbol: "u_lerend", result: true, bypassed: !hasLearning, path: "decision.learned",
-      value: hasLearning ? fmt(learned, 0, "%") : "nog niet actief",
+      info: t("Geleerd vermogen dat het doel vasthoudt bij deze buitentemperatuur.") },
+    { key: "correction", name: t("Bijsturing"), symbol: "Kp × tekort", bypassed: !hasLearning, path: "decision.correction",
+      value: hasLearning ? fmt(d.correction, 1, "%") : t("nog niet actief"),
+      formula: hasLearning ? T`Bijsturing = ${val(d.correction, 1, "%")} voor tekort ${val(shortfall, 2, " °C")}` : "",
+      info: t("Extra vermogen voor het huidige tekort.") },
+    { key: "slow", name: t("Trage correctie"), symbol: "integrator", bypassed: !hasLearning, path: "decision.slow",
+      value: hasLearning ? fmt(d.slow, 1, "%") : t("nog niet actief"),
+      formula: hasLearning ? T`Trage correctie = ${val(d.slow, 1, "%")}` : "",
+      info: t("Werkt kleine blijvende fouten langzaam weg en loopt terug naar het basisvermogen.") },
+    { key: "learned", name: t("Lerend advies"), symbol: "u_lerend", result: true, bypassed: !hasLearning, path: "decision.learned",
+      value: hasLearning ? fmt(learned, 0, "%") : t("nog niet actief"),
       formula: hasLearning
-        ? `Lerend advies = basisvermogen ${val(d.base, 1, "%")} + bijsturing ${val(d.correction, 1, "%")} + trage correctie ${val(d.slow, 1, "%")} = ${val(learned, 1, "%")}`
-        : "Lerende regelaar nog niet actief, gebruikt: bandadvies",
-      source: hasLearning ? `Verschil met band: ${fmt(d.learned_minus_band, 1, "%")}` : "",
-      info: "Wat de lerende regelaar zou vragen, zonder afronding." },
+        ? T`Lerend advies = basisvermogen ${val(d.base, 1, "%")} + bijsturing ${val(d.correction, 1, "%")} + trage correctie ${val(d.slow, 1, "%")} = ${val(learned, 1, "%")}`
+        : t("Lerende regelaar nog niet actief, gebruikt: bandadvies"),
+      source: hasLearning ? T`Verschil met band: ${fmt(d.learned_minus_band, 1, "%")}` : "",
+      info: t("Wat de lerende regelaar zou vragen, zonder afronding.") },
   ];
 
   const mix = [
-    { key: "intervention", name: "Ingrijpfactor", symbol: "I", bypassed: !hasLearning, value: fmt(I, 0, "%"),
-      formula: `Ingrijpfactor = ${val(I, 0, "%")}`, source: "Ingesteld",
-      info: "Hoeveel het lerend advies meetelt. 0% is alleen de bandregeling, 100% alleen de lerende regeling." },
-    { key: "requested", name: "Gevraagd vermogen", symbol: "u", result: true, path: "decision.requested",
+    { key: "intervention", name: t("Ingrijpfactor"), symbol: "I", bypassed: !hasLearning, value: fmt(I, 0, "%"),
+      formula: T`Ingrijpfactor = ${val(I, 0, "%")}`, source: t("Ingesteld"),
+      info: t("Hoeveel het lerend advies meetelt. 0% is alleen de bandregeling, 100% alleen de lerende regeling.") },
+    { key: "requested", name: t("Gevraagd vermogen"), symbol: "u", result: true, path: "decision.requested",
       value: fmt(requested, 0, "%"),
       formula: hasLearning
-        ? `Gevraagd = (1 − ${fmt(I, 0, "%")}) × bandadvies ${val(bandPct, 0, "%")} + ${fmt(I, 0, "%")} × lerend advies ${val(learned, 1, "%")} = ${val(requested, 1, "%")}`
-        : `Gevraagd = bandadvies ${val(bandPct, 0, "%")}`,
+        ? T`Gevraagd = (1 − ${fmt(I, 0, "%")}) × bandadvies ${val(bandPct, 0, "%")} + ${fmt(I, 0, "%")} × lerend advies ${val(learned, 1, "%")} = ${val(requested, 1, "%")}`
+        : T`Gevraagd = bandadvies ${val(bandPct, 0, "%")}`,
       source: esc(d.mix_reason || ""),
-      info: "De mix van bandadvies en lerend advies. Kiezen de banden uit, dan blijft de kachel uit." },
+      info: t("De mix van bandadvies en lerend advies. Kiezen de banden uit, dan blijft de kachel uit.") },
   ];
 
   const execute = [
-    { key: "manual", name: "Handmatige stand", bypassed: !manual, value: manual ? stage(s.manual_power) : "automatisch",
-      formula: manual ? `Handmatige stand ${stage(s.manual_power)} gaat voor` : "Geen handmatige stand",
-      info: "Een stand die je zelf kiest gaat voor op de regeling, tot hij verloopt." },
-    { key: "plan", name: "Blokplan", bypassed: !d.plan, value: d.plan ? esc(d.plan) : "direct",
-      formula: d.plan ? `Plan: ${esc(d.plan)}; rest naar volgend blok ${fmt(d.rest_seconds, 0, " s")}` : "Geen blokken: stand direct uit het bandadvies",
-      info: "Zet het gevraagde vermogen om in rustige blokken van twee naburige standen." },
-    { key: "stage", name: "Gekozen stand", result: true, path: "commanded",
+    { key: "manual", name: t("Handmatige stand"), bypassed: !manual, value: manual ? stage(s.manual_power) : t("automatisch"),
+      formula: manual ? T`Handmatige stand ${stage(s.manual_power)} gaat voor` : t("Geen handmatige stand"),
+      info: t("Een stand die je zelf kiest gaat voor op de regeling, tot hij verloopt.") },
+    { key: "plan", name: t("Blokplan"), bypassed: !d.plan, value: d.plan ? esc(d.plan) : t("direct"),
+      formula: d.plan ? T`Plan: ${esc(d.plan)}; rest naar volgend blok ${fmt(d.rest_seconds, 0, " s")}` : t("Geen blokken: stand direct uit het bandadvies"),
+      info: t("Zet het gevraagde vermogen om in rustige blokken van twee naburige standen.") },
+    { key: "stage", name: t("Gekozen stand"), result: true, path: "commanded",
       value: stage(d.stage ?? (s.pending || s.commanded)),
-      formula: `Verstuurd: ${stage(s.pending || s.commanded)}${s.pending ? `, wacht ${s.remaining} s op bevestiging` : ""}`,
-      source: `Regeling: ${esc(d.applied === "learning" ? "lerend" : "band")} · ${esc(MODE_NAMES[s.operating_mode] || s.operating_mode)}`,
-      info: "De stand die naar de Eurom gaat." },
+      formula: T`Verstuurd: ${stage(s.pending || s.commanded)}${s.pending ? T`, wacht ${s.remaining} s op bevestiging` : ""}`,
+      source: T`Regeling: ${esc(d.applied === "learning" ? t("lerend") : t("band"))} · ${esc(modeName(s.operating_mode))}`,
+      info: t("De stand die naar de Eurom gaat.") },
   ];
 
   const effect = [
-    { key: "actual", name: "Bevestiging Eurom", result: true, path: "actual_power", value: stage(s.actual_power),
-      formula: `Eurom meldt ${stage(s.actual_power)}`, source: esc(s.feedback?.status ? `Terugmelding: ${s.feedback.status}` : ""),
-      info: "Wat de Eurom zelf terugmeldt. Wijkt die af van de gekozen stand, dan probeert VCC het opnieuw of neemt een handbediening over." },
+    { key: "actual", name: t("Bevestiging Eurom"), result: true, path: "actual_power", value: stage(s.actual_power),
+      formula: T`Eurom meldt ${stage(s.actual_power)}`, source: esc(s.feedback?.status ? T`Terugmelding: ${s.feedback.status}` : ""),
+      info: t("Wat de Eurom zelf terugmeldt. Wijkt die af van de gekozen stand, dan probeert VCC het opnieuw of neemt een handbediening over.") },
   ];
 
   return [
@@ -1609,8 +1648,8 @@ const CL = 44, CR = 10;
 
 function timeLabel(t, span) {
   const d = new Date(t);
-  if (span > 36 * 3600 * 1000) return d.toLocaleDateString("nl-NL", { weekday: "short", day: "numeric" }) + " " + d.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" });
-  return d.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" });
+  if (span > 36 * 3600 * 1000) return d.toLocaleDateString(LOC, { weekday: "short", day: "numeric" }) + " " + d.toLocaleTimeString(LOC, { hour: "2-digit", minute: "2-digit" });
+  return d.toLocaleTimeString(LOC, { hour: "2-digit", minute: "2-digit" });
 }
 
 function niceStep(span) {
@@ -1684,16 +1723,16 @@ function renderTimeChart(spec, hidden, below = "") {
     const lines = visible.map((ser) => `<path d="${path(ser)}" fill="none" stroke="${ser.color}" stroke-width="${ser.width || 2}"
       ${ser.dash ? `stroke-dasharray="${ser.dash}"` : ""} stroke-linejoin="round" stroke-linecap="round"/>`).join("");
     const nowLine = now > t0 && now < t1 ? `<line x1="${x(now)}" x2="${x(now)}" y1="${T}" y2="${H - B}" stroke="currentColor" stroke-opacity="0.35" stroke-dasharray="2 2"/>` : "";
-    svgs += `<svg viewBox="0 0 ${CW} ${H}" data-panel="${pi}" aria-label="${esc(panel.label || "")}">${bands}${g}${ghosts}${lines}${nowLine}
+    svgs += `<svg viewBox="0 0 ${CW} ${H}" data-panel="${pi}" aria-label="${esc(t(panel.label || ""))}">${bands}${g}${ghosts}${lines}${nowLine}
       <line class="cursor" x1="-10" x2="-10" y1="${T}" y2="${H - B}" stroke="currentColor" stroke-opacity="0.5"/></svg>`;
   });
   const legend = [];
   spec.panels.forEach((panel) => {
     panel.series.forEach((ser) => legend.push(`<button data-series="${ser.key}" aria-pressed="${!hidden.has(ser.key)}">
-      <i style="background:${ser.color}"></i>${esc(ser.label)}</button>`));
+      <i style="background:${ser.color}"></i>${esc(t(ser.label))}</button>`));
     if (panel.ghosts && panel.ghosts.length) legend.push(`<button data-series="ghosts" aria-pressed="${!hidden.has("ghosts")}">
-      <i style="background:currentColor;opacity:.35"></i>Eerdere verwachtingen</button>`);
-    (panel.bandLegend || []).forEach((b) => legend.push(`<span><i style="background:${b.color};height:10px"></i>${esc(b.label)}</span>`));
+      <i style="background:currentColor;opacity:.35"></i>${t("Eerdere verwachtingen")}</button>`);
+    (panel.bandLegend || []).forEach((b) => legend.push(`<span><i style="background:${b.color};height:10px"></i>${esc(t(b.label))}</span>`));
   });
   return `<div class="tchart" data-chart="${spec.id}">${svgs}<div class="sel" hidden></div><div class="tip" hidden></div></div>${below}
     <div class="legend">${legend.join("")}</div>`;
@@ -1713,7 +1752,7 @@ function renderNav(spec, room) {
     line = `<path d="${pts.map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)},${y(p.v).toFixed(1)}`).join("")}" fill="none" stroke="var(--vcc-room)" stroke-width="1" stroke-opacity=".7"/>`;
   }
   const a = x(t0), b = x(t1);
-  return `<div class="nav" data-chart="${spec.id}" title="Sleep het venster om te verschuiven"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+  return `<div class="nav" data-chart="${spec.id}" title="${t("Sleep het venster om te verschuiven")}"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
     <rect x="0" y="0" width="${W}" height="${H}" fill="currentColor" fill-opacity=".04" rx="4"/>${line}
     <rect x="0" y="0" width="${a.toFixed(1)}" height="${H}" fill="currentColor" fill-opacity=".10"/>
     <rect x="${b.toFixed(1)}" y="0" width="${(W - b).toFixed(1)}" height="${H}" fill="currentColor" fill-opacity=".10"/>
@@ -1722,7 +1761,7 @@ function renderNav(spec, room) {
 }
 
 function periodLabel(t0, t1) {
-  const d = (t) => new Date(t).toLocaleString("nl-NL", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  const d = (t) => new Date(t).toLocaleString(LOC, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   return `${d(t0)} – ${d(t1)}`;
 }
 
@@ -1765,3 +1804,166 @@ function forecastErrors(records, room, now) {
 }
 
 customElements.define("vcc-panel", VccPanel);
+
+// English for every Dutch text on the page. Keys are the Dutch source text; {} marks a value.
+const EN = {
+  // tabs, names, constant tables
+  "Overzicht": "Overview", "Regelpad": "Control path", "Leren": "Learning", "Sensoren": "Sensors", "Instellingen": "Settings",
+  "SHC-koppeling": "SHC link", "Uit": "Off", "Automatisch": "Automatic", "Onbekend": "Unknown", "uit": "off", "automatisch": "automatic",
+  "Lerende regeling": "Learning control", "Bandregeling": "Band control", "Eco van de Eurom": "Eurom Eco", "1-op-1 doorgeven": "1:1 passthrough",
+  "Stand": "Stage", "Veiligheid": "Safety", "SHC": "SHC", "Handbediening": "Hand control", "Kachelmodel": "Heater model",
+  "Bediening en terugmelding": "Operation and feedback", "Overig": "Other",
+  "Meten": "Measure", "Beslissen": "Decide", "Mengen": "Mix", "Uitvoeren": "Execute", "Effect": "Effect",
+  "Temperatuur": "Temperature", "Kamer": "Room", "Doel": "Target", "Kamer en verwachting": "Room and forecast",
+  "Kamer (echt)": "Room (actual)", "Verwachting nu": "Forecast now", "Zonder ingreep": "Without intervention", "Vermogen": "Power",
+  "Gevraagd vermogen": "Requested power", "Geleverde stand": "Delivered stage", "Eurom-meting": "Eurom reading",
+  "Ingrijpfactor": "Intervention factor", "Bijstuurkracht": "Correction strength", "Trage correctie": "Slow correction",
+  "Kachelvoorsprong Low": "Heater lead Low", "Kachelvoorsprong Medium": "Heater lead Medium", "Kachelvoorsprong High": "Heater lead High",
+  "Naijltijd": "Lead lag", "Drempel Medium": "Medium threshold", "Drempel High": "High threshold", "Opnieuw aan vanaf": "Switch on again from",
+  "Stabiliteitsvertraging": "Stability delay", "Maximale overshoot": "Maximum overshoot", "Harde grens Eurom-meting": "Hard limit on Eurom reading",
+  "Handmatige stand en handbediening duren": "Manual power and hand control duration", "Wachttijd terugmelding": "Feedback delay",
+  "sensorgroep": "sensor group", "schatting": "estimate", "Eurom-meting min voorsprong": "Eurom reading minus lead", "geen": "none",
+  "geleerd": "learned", "verzamelt een rustige periode": "collecting a calm period", "start": "starting", "andere warmtebron": "other heat source",
+  "kamer niet stabiel": "room not steady", "te warm buiten": "too warm outside", "thermostaat uit": "thermostat off",
+  "VCC kiest de stand niet": "VCC does not choose the stage", "handmatige stand": "manual stage", "kachel onbereikbaar": "heater unavailable",
+  "gebruiker": "user", "automatisering": "automation", "integratie": "integration",
+  // general
+  "7 dagen": "7 days", "{} uur": "{} h", "Eigen periode": "Custom period", "van": "from", "tot": "to", "Toepassen": "Apply", "Annuleren": "Cancel",
+  "Opgeslagen": "Saved", "Opgeslagen.": "Saved.", "Geleerde waarden gewist.": "Learned values reset.", "Alle kachels": "All heaters", "Kachel": "Heater",
+  "Vul een begin en een eind in.": "Fill in a start and an end.", "Het begin moet voor het eind liggen.": "The start must be before the end.",
+  "Het begin ligt in de toekomst.": "The start is in the future.", "Gewicht": "Weight", "Correctie": "Correction",
+  "Kies eerst een sensor.": "Choose a sensor first.", "Weerbron opgeslagen": "Weather source saved", "Buitensensor opgeslagen": "Outdoor sensor saved",
+  "Nog geen kachel ingesteld.": "No heater set up yet.", "Laden…": "Loading…",
+  "{}. De kachel herlaadt met de nieuwe sensoren; dit blijft bewaard na een herstart.": "{}. The heater reloads with the new sensors; this is kept after a restart.",
+  "Niet opgeslagen: {}": "Not saved: {}", "{} moet tussen {} en {} liggen.": "{} must be between {} and {}.",
+  "{} aangepast": "{} changed", "{} verwijderd": "{} removed", "{} toegevoegd": "{} added", "Fout: {}": "Error: {}", "Niet gelukt: {}": "Failed: {}",
+  // heater fold and control panel
+  "kachel {}": "heater {}", "handmatig {}": "manual {}", "Thermostaat": "Thermostat", "doel": "target", "Regeling": "Control",
+  "Hoe VCC het vermogen kiest. Wordt bewaard en komt in het Regelpad.": "How VCC chooses the power. Kept, and logged in the Control path.",
+  "Handmatige stand": "Manual power",
+  "Automatisch laat VCC kiezen. Een vaste stand loopt na de ingestelde tijd af.": "Automatic lets VCC choose. A fixed stage ends after the set duration.",
+  "Data": "Data", "Zeker weten? Klik nogmaals om te wissen": "Sure? Click again to reset", "Leerdata wissen": "Reset learned data",
+  "Alleen een beheerder kan dit.": "Only an administrator can do this.",
+  "Wist de geleerde warmteverliezen. De kachel regelt daarna weer op de band tot er genoeg geleerd is.": "Discards the learned heat losses. The heater then uses band control until enough is learned again.",
+  "Geen virtuele thermostaat gevonden.": "No virtual thermostat found.", "Thermostaat:": "Thermostat:", "Kachel:": "Heater:",
+  "Eurom-apparaat": "Eurom device", "VCC-apparaat": "VCC device", "onbereikbaar": "unavailable",
+  "Kachel op <b>{}</b>": "Heater on <b>{}</b>", "{} kachels. Klik op een kachel voor de details.": "{} heaters. Click a heater for its details.",
+  "{} komt in een volgende versie.": "{} comes in a later version.",
+  // overview
+  "geschat": "estimated", "Eurom-meting (nog geen kamerschatting)": "Eurom reading (no room estimate yet)",
+  "De thermostaat staat uit. Kamer {}, kachel {}.": "The thermostat is off. Room {}, heater {}.",
+  "Kamer <b>{}</b>, doel <b>{}</b>.": "Room <b>{}</b>, target <b>{}</b>.", ", {} is gevraagd": ", {} requested",
+  "Nog {} te gaan.": "{} to go.", "Het doel is bereikt.": "The target is reached.", "Kamertemperatuur": "Room temperature",
+  "Thermostaat staat uit": "Thermostat is off", "Tekort {}": "Shortfall {}", "Bandadvies": "Band advice", "Lerend advies": "Learned advice",
+  "Nog niet actief": "Not active yet", "Verschil met band {}": "Difference from band {}", "Gevraagd {}": "Requested {}",
+  ", wacht nog {} s": ", waiting {} s", "Blok: {}": "Block: {}", "Waarom": "Why", "Handmatig {}": "Manual {}", "Kachel onbereikbaar": "Heater unavailable",
+  "Band: {}": "Band: {}", "Laatste actie: {}": "Last action: {}", "Terugmelding Eurom: {}": "Eurom feedback: {}", "Temperatuur en stand": "Temperature and stage",
+  // control path tab
+  "Regelpad niet beschikbaar: {}": "Control path not available: {}", "Meer tonen ({} oudere)": "Show more ({} older)",
+  "Geen beslissingen met dit filter in deze periode.": "No decisions with this filter in this period.", "Rekenpad nu": "Calculation path now",
+  "Verwacht en gedaan": "Expected and done", "Beslissingen": "Decisions", "Download als JSON voor diagnose": "Download as JSON for diagnosis",
+  "Exporteren": "Export", "door {}": "by {}", "overgeslagen": "skipped", "Uitleg": "Explanation", "Berekening": "Calculation",
+  // settings
+  "Opslaan": "Save", "{} tot {}": "{} to {}", "Je kunt de instellingen bekijken. Alleen een beheerder kan ze wijzigen.": "You can view the settings. Only an administrator can change them.",
+  "Werkwijze": "Operating mode", "Elke wijziging komt in het Regelpad.": "Every change is logged in the Control path.",
+  // sensors
+  "telt niet mee": "not included", "geen waarde": "no value", "wijkt af, tijdelijk uitgesloten": "deviates, temporarily excluded",
+  "gebruikt": "used", "niet gebruikt": "not used", "wordt opgeslagen…": "saving…", "niet gevonden": "not found", "ja": "yes", "nee": "no",
+  "Verwijderen": "Remove", "Je kunt de sensoren bekijken. Alleen een beheerder kan ze wijzigen.": "You can view the sensors. Only an administrator can change them.",
+  "Kamersensoren": "Room sensors", "Sensor": "Sensor", "Waarde": "Value", "Gecorrigeerd": "Corrected", "Telt mee": "Included", "Status": "Status",
+  "Geen kamersensoren. VCC schat de kamer uit de Eurom-meting min de kachelvoorsprong.": "No room sensors. VCC estimates the room from the Eurom reading minus the heater lead.",
+  "Kamertemperatuur nu: <b>{}</b> ({}).": "Room temperature now: <b>{}</b> ({}).",
+  "Een sensor zonder waarde valt weg en de andere gewichten schalen mee.": "A sensor without a value drops out and the other weights scale along.",
+  "Kies een temperatuursensor…": "Choose a temperature sensor…", "Toevoegen": "Add", "Buitentemperatuur": "Outdoor temperature",
+  "Weerbron (eerst)": "Weather source (first)", "Een weerdienst, bijvoorbeeld Buienradar": "A weather service", "Geen": "None",
+  "Buitensensor (daarna)": "Outdoor sensor (then)", "Gebruikt als de weerbron geen waarde heeft": "Used when the weather source has no value",
+  "Nu: {}": "Now: {}", "uit {}": "from {}",
+  "Elke wijziging hier wordt meteen opgeslagen in de integratie-instellingen (dezelfde als via Configureren) en blijft bewaard na een herstart. De kachel herlaadt kort.": "Every change here is saved at once in the integration settings (the same as Configure) and is kept after a restart. The heater reloads briefly.",
+  "Integratie-instellingen openen": "Open integration settings",
+  // learning
+  "De lerende regelaar zit nog niet in deze versie. Zodra hij er is, zie je hier wat VCC leert.": "This version has no learning controller yet. Once it has, this tab shows what VCC learns.",
+  "zonder buitentemperatuur": "without outdoor temperature", "{} tot {} °C buiten": "{} to {} °C outdoor", "nu": "now", "buiten grenzen": "out of bounds",
+  "{} periodes (telt af met halfwaardetijd 7 dagen)": "{} periods (fading with a 7-day half-life)", "Leerstatus": "Learning status",
+  "{} bruikbare periodes geleerd": "{} usable periods learned", "lerende regelaar stuurt mee": "learning controller is steering", "alleen meekijken": "watching only",
+  "Meting naast schatting": "Reading next to estimate", "Eurom-meting → kamer ({}), voorsprong nu {}": "Eurom reading → room ({}), lead now {}",
+  "Voorspelfout na een uur": "Forecast error after an hour", "gemiddeld over {} verwachtingen": "average over {} forecasts",
+  "nog geen verwachtingen die een uur oud zijn": "no forecasts an hour old yet", "Basisvermogen: verliesgetal per buitentemperatuur": "Base power: loss factor per outdoor temperature",
+  "Nog niets geleerd. VCC gebruikt het startgetal (4 %/°C, Low houdt 18 °C bij 8 °C buiten).": "Nothing learned yet. VCC uses the starting value (4 %/°C, Low holds 18 °C at 8 °C outdoor).",
+  "Basisvermogen = verliesgetal × (doel − buiten). Geleerd uit rustige periodes van 30 minuten. Grenzen: 0 tot 100%.": "Base power = loss factor × (target − outdoor). Learned from calm 30-minute periods. Bounds: 0 to 100%.",
+  "Wat lerend zou doen bij elke ingrijpfactor": "What learning would do at each intervention factor", "Ongeveer per blok van 30 min": "Roughly per 30-minute block",
+  "Kachelmodel (instellingen)": "Heater model (settings)", "Aanpassen kan in Instellingen.": "Change these in Settings.", "Overgeslagen periodes": "Skipped periods",
+  "Geleerde waarden wissen": "Reset learned values",
+  // SHC
+  "<b>{}</b> <span class=\"muted\">({})</span> stuurt {}": "<b>{}</b> <span class=\"muted\">({})</span> controls {}", "in kamer <b>{}</b>": "in room <b>{}</b>",
+  "Smart Heating Control (<b>{}</b>) is geïnstalleerd, maar geen kamer noemt {}.": "Smart Heating Control (<b>{}</b>) is installed, but no room uses {}.",
+  "Kies deze thermostaat in een kamer van SHC als SHC hem moet sturen.": "Choose this thermostat in an SHC room if SHC should control it.",
+  "SHC niet gevonden. Er is geen Smart Heating Control geïnstalleerd en geen andere integratie noemt {}.": "SHC not found. Smart Heating Control is not installed and no other integration uses {}.",
+  "doel {} → <b>{}</b>": "target {} → <b>{}</b>",
+  "Alleen lezen. VCC stuurt SHC nooit: SHC bepaalt doel en schema, VCC hoe de Eurom dat doel vasthoudt.": "Read only. VCC never controls SHC: SHC sets the target and schedule, VCC how the Eurom holds that target.",
+  "Koppeling": "Link", "Doel van de thermostaat": "Thermostat target", "Waarschuwingen (24 uur)": "Warnings (24 hours)",
+  "VCC verwacht een doel, Uit of Automatisch en eventueel een handmatige stand. Een verzoek om Verwarmen telt als Automatisch.": "VCC expects a target, Off or Auto and optionally a manual stage. A Heat request counts as Auto.",
+  "Wijzigingen van doel en modus (7 dagen)": "Changes of target and mode (7 days)", "Tijd": "Time", "Wijziging": "Change", "Door": "By",
+  "Nog geen wijzigingen vastgelegd. VCC legt ze vast vanaf deze versie, ook over herstarts heen.": "No changes recorded yet. VCC records them from this version on, across restarts.",
+  "Opdrachten aan de thermostaat": "Commands to the thermostat", "Opdracht": "Command", "Waarden": "Values", "Nog geen opdrachten vastgelegd.": "No commands recorded yet.",
+  // charts
+  "Inzoomen": "Zoom in", "Uitzoomen": "Zoom out", "Eerder": "Earlier", "Later": "Later", "Hele periode": "Whole period", "In beeld: {}": "In view: {}",
+  "Sleep over de grafiek om in te zoomen": "Drag across the chart to zoom in", "Sleep het venster om te verschuiven": "Drag the window to move it",
+  "Stand kachel": "Heater stage", "Beslissing van {}": "Decision of {}", "Gevraagd {} (band {}, lerend {})": "Requested {} (band {}, learned {})",
+  "Rekenpad openen": "Open calculation path", "Sluiten": "Close", "Klik om vast te zetten": "Click to pin", "Historie laden…": "Loading history…",
+  "Historie niet beschikbaar: {}": "History not available: {}", "Eerdere verwachtingen": "Earlier forecasts",
+  "Nog geen verwachtingen. Zodra de lerende regelaar een kamertemperatuur en buitentemperatuur heeft, legt VCC per blok vast wat het verwacht. Die verwachtingen blijven 7 dagen staan.": "No forecasts yet. Once the learning controller has a room and an outdoor temperature, VCC records what it expects per block. Forecasts are kept for 7 days.",
+  "Voorspelfout na een uur: {}": "Forecast error after an hour: {}", "nog niet te bepalen (de eerste verwachting moet een uur oud zijn)": "not known yet (the first forecast must be an hour old)",
+  "gemiddeld {} over {} verwachtingen; de kamer was gemiddeld {} warmer dan verwacht": "average {} over {} forecasts; the room was on average {} warmer than expected",
+  "gemiddeld {} over {} verwachtingen; de kamer was gemiddeld {} kouder dan verwacht": "average {} over {} forecasts; the room was on average {} colder than expected",
+  // calculation path
+  "Eurom-meting = {}": "Eurom reading = {}", "Gemeten door {} (hele graden)": "Measured by {} (whole degrees)",
+  "De temperatuur die de Eurom zelf meldt. Die sensor zit bij de kachel en leest hoger dan de kamer zolang de kachel aan staat.": "The temperature the Eurom reports itself. Its sensor sits at the heater and reads higher than the room while the heater is on.",
+  "Sensorgroep": "Sensor group", "Gewogen gemiddelde van {} sensoren": "Weighted average of {} sensors",
+  "Sensorgroep uit, kamer = Eurom-meting − kachelvoorsprong": "Sensor group off, room = Eurom reading − heater lead", "Niet meegeteld: {}": "Not counted: {}",
+  "Optionele groep kamersensoren met per sensor een correctie en gewicht. Een sensor die meer dan 2 °C van de rest afwijkt telt tijdelijk niet mee.": "Optional group of room sensors, each with a correction and weight. A sensor more than 2 °C away from the rest is left out for a while.",
+  "Kachelvoorsprong": "Heater lead", "nog niet geleerd": "not learned yet", "Nog geen geleerde voorsprong, gebruikt: 0 °C": "No learned lead yet, using 0 °C",
+  "Kachelvoorsprong = {}": "Heater lead = {}", "Geleerd uit uitschakelmomenten": "Learned from switch-off moments",
+  "Hoeveel de Eurom-meting boven de kamer ligt. Bouwt op als de kachel aan staat en zakt in ongeveer 20 tot 30 minuten weg na uitzetten.": "How far the Eurom reading is above the room. It builds up while the heater runs and fades in about 20 to 30 minutes after switching off.",
+  "Kamertemperatuur = Eurom-meting {} (nog geen schatting)": "Room temperature = Eurom reading {} (no estimate yet)",
+  "Kamertemperatuur = sensorgroep {}": "Room temperature = sensor group {}",
+  "Kamertemperatuur = Eurom-meting {} − voorsprong {} = {}": "Room temperature = Eurom reading {} − lead {} = {}", "Bron: {}": "Source: {}",
+  "De temperatuur waarop VCC regelt.": "The temperature VCC regulates on.", "geen bron": "no source",
+  "Geen buitenbron: één basisvermogen voor alle weer": "No outdoor source: one base power for all weather", "Buiten = {}": "Outdoor = {}",
+  "Kiest welk geleerd basisvermogen geldt (per band van 2 °C).": "Chooses which learned base power applies (per 2 °C band).",
+  "Tekort": "Shortfall", "Tekort = doel {} − kamer {} = {}": "Shortfall = target {} − room {} = {}", "Doel ingesteld via de thermostaat (SHC)": "Target set on the thermostat (SHC)",
+  "Hoeveel graden de kamer onder het doel zit. Negatief is te warm.": "How many degrees the room is below the target. Negative is too warm.",
+  "Tekort {} tegen drempels: Medium vanaf {}, ": "Shortfall {} against thresholds: Medium from {}, ",
+  "High vanaf {}, opnieuw aan vanaf {}": "High from {}, on again from {}",
+  "Wat de huidige bandregeling zou kiezen, omgerekend naar procent van High (Low 40%, Medium 60%, High 100%).": "What band control would choose, as a percentage of High (Low 40%, Medium 60%, High 100%).",
+  "Basisvermogen": "Base power", "nog niet actief": "not active yet", "Basisvermogen = {}": "Base power = {}",
+  "Geleerd vermogen dat het doel vasthoudt bij deze buitentemperatuur.": "Learned power that holds the target at this outdoor temperature.",
+  "Bijsturing": "Correction", "Bijsturing = {} voor tekort {}": "Correction = {} for shortfall {}", "Extra vermogen voor het huidige tekort.": "Extra power for the current shortfall.",
+  "Trage correctie = {}": "Slow correction = {}",
+  "Werkt kleine blijvende fouten langzaam weg en loopt terug naar het basisvermogen.": "Slowly removes small lasting errors and returns to the base power.",
+  "Lerend advies = basisvermogen {} + bijsturing {} + trage correctie {} = {}": "Learned advice = base power {} + correction {} + slow correction {} = {}",
+  "Lerende regelaar nog niet actief, gebruikt: bandadvies": "Learning controller not active yet, using band advice", "Verschil met band: {}": "Difference from band: {}",
+  "Wat de lerende regelaar zou vragen, zonder afronding.": "What the learning controller would request, unrounded.",
+  "Ingrijpfactor = {}": "Intervention factor = {}", "Ingesteld": "Set",
+  "Hoeveel het lerend advies meetelt. 0% is alleen de bandregeling, 100% alleen de lerende regeling.": "How much the learned advice counts. 0% is band control only, 100% learning control only.",
+  "Gevraagd = (1 − {}) × bandadvies {} + {} × lerend advies {} = {}": "Requested = (1 − {}) × band advice {} + {} × learned advice {} = {}",
+  "Gevraagd = bandadvies {}": "Requested = band advice {}",
+  "De mix van bandadvies en lerend advies. Kiezen de banden uit, dan blijft de kachel uit.": "The mix of band advice and learned advice. If the bands choose off, the heater stays off.",
+  "Handmatige stand {} gaat voor": "Manual power {} takes precedence", "Geen handmatige stand": "No manual power",
+  "Een stand die je zelf kiest gaat voor op de regeling, tot hij verloopt.": "A stage you choose yourself takes precedence over the control until it expires.",
+  "Blokplan": "Block plan", "direct": "direct", "Plan: {}; rest naar volgend blok {}": "Plan: {}; remainder to next block {}",
+  "Geen blokken: stand direct uit het bandadvies": "No blocks: stage straight from the band advice",
+  "Zet het gevraagde vermogen om in rustige blokken van twee naburige standen.": "Turns the requested power into calm blocks of two adjacent stages.",
+  "Gekozen stand": "Chosen stage", "Verstuurd: {}{}": "Sent: {}{}", ", wacht {} s op bevestiging": ", waiting {} s for confirmation",
+  "Regeling: {} · {}": "Control: {} · {}", "lerend": "learning", "band": "band", "De stand die naar de Eurom gaat.": "The stage sent to the Eurom.",
+  "Bevestiging Eurom": "Eurom confirmation", "Eurom meldt {}": "Eurom reports {}", "Terugmelding: {}": "Feedback: {}",
+  "Wat de Eurom zelf terugmeldt. Wijkt die af van de gekozen stand, dan probeert VCC het opnieuw of neemt een handbediening over.": "What the Eurom reports back. If it differs from the chosen stage, VCC tries again or takes over a hand control.",
+  "Regeling: hoe VCC de kachel stuurt": "Control: how VCC drives the heater",
+  "Werkt meteen. De oude en nieuwe regeling, en wie het wijzigde, komen in het Regelpad.": "Takes effect at once. The old and new control, and who changed it, are logged in the Control path.",
+  "VCC mengt de bandregeling met wat het over je kamer geleerd heeft, volgens de ingrijpfactor. Bij 0% werkt het precies als de bandregeling.": "VCC mixes band control with what it has learned about your room, by the intervention factor. At 0% it works exactly like band control.",
+  "VCC kiest Low, Medium of High uit het verschil tussen doel en kamer, en zet de kachel uit op het doel. Er wordt niets geleerd dat meestuurt.": "VCC picks Low, Medium or High from the difference between target and room, and switches off at the target. Nothing learned is used.",
+  "VCC zet de Eurom in zijn eigen Eco-stand en laat de stand aan de Eurom. VCC zet hem alleen uit als de thermostaat uit staat of het te warm wordt.": "VCC puts the Eurom in its own Eco preset and leaves the stage to the Eurom. VCC only switches it off when the thermostat is off or it gets too warm.",
+  "VCC stuurt Uit/Aan en het doel 1-op-1 door; de Eurom regelt zelf (en kan naar zijn eigen Auto gaan).": "VCC forwards Off/On and the target as they are; the Eurom regulates itself (and may go to its own Auto).",
+  "{} · {}": "{} · {}", " → {} = {}": " → {} = {}", "Low": "Low", "Medium": "Medium", "High": "High",
+  // notes written by the integration
+  "Geleerde waarden gewist": "Learned values reset",
+};

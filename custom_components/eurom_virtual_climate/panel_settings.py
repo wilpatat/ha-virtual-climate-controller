@@ -150,4 +150,4 @@ async def ws_reset_learning(hass, connection, msg):
         return
     await reset()
     panel_ws.decision_log(hass, ctrl).note("Geleerde waarden gewist", _user(connection))
-    connection.send_result(msg["id"])
+    connection.send_result(msg["id"], {"reset": True})

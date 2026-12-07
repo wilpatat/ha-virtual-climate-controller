@@ -116,7 +116,7 @@ The thermostat shows the room temperature, and band and learning control regulat
 
 ## The VCC sidebar page
 
-After installation a **VCC** entry appears in the sidebar. Every user can view it; only administrators can change settings there. With more than one heater, pick the heater at the top, or see them all side by side.
+After installation a **VCC** entry appears in the sidebar. It follows your Home Assistant language: Dutch for Dutch, English otherwise. (The tab names below are the Dutch ones; in English they are Overview, Control path, Learning, Sensors, Settings and SHC link.) Every user can view it; only administrators can change settings there. With more than one heater, pick the heater at the top, or see them all side by side.
 
 At the top of every tab is a fold per heater. Closed, it is one line: room → target, the stage, the operating mode and the status. Opened, it is the **control panel**: thermostat Off/Auto and the target, the operating mode, manual power, and *Leerdata wissen* (with a confirmation), plus links to the thermostat, the heater and both devices. The five layers of the calculation path fold the same way, each with a one-line summary.
 
