@@ -147,14 +147,14 @@ async def test_eco_firmware_setpoint_is_not_a_manual_change(hass, eurom, control
 async def test_firmware_setpoint_after_own_fan_command_is_ignored(hass, eurom, controller, freezer):
     """Live 2026-12-07 (0.8.0b3): VCC sent fan low, the Eurom left Eco and its
     firmware restored the Comfort setpoint 21; VCC adopted 21 as the target."""
-    eurom._attr_target_temperature = 16
+    eurom._attr_target_temperature, eurom._attr_preset_mode = 16, "eco"
     eurom.set_room(15)
     await controller.set_climate_request(hvac_mode="heat", temperature=17)
     await _advance(hass, freezer, 11)
     assert eurom.fan_mode in ("medium", "high")
-    # The cloud reports the restored setpoint a moment after the fan.
+    # The cloud reports the firmware leaving Eco, with its Comfort setpoint.
     await _advance(hass, freezer, 1)
-    eurom._attr_target_temperature = 21
+    eurom._attr_target_temperature, eurom._attr_preset_mode = 21, "comfort"
     eurom._report()
     await hass.async_block_till_done()
     for _ in range(3):
@@ -174,3 +174,79 @@ async def test_setpoint_dial_change_is_still_adopted(hass, eurom, controller, fr
     await _advance(hass, freezer, 5)
     await _advance(hass, freezer, 5)
     assert controller.target == 19
+
+
+
+async def test_dial_right_after_a_vcc_command_is_adopted(hass, eurom, controller, freezer):
+    """Live 2026-12-07 (0.8.0b4): the dial was turned to 17 seconds after VCC
+    sent Off; b4 ignored it as a firmware side effect."""
+    eurom.set_room(15)
+    await controller.set_climate_request(hvac_mode="heat", temperature=18)
+    await _advance(hass, freezer, 11)
+    await _advance(hass, freezer, 1)
+    eurom._attr_target_temperature = 19
+    eurom._report()
+    await hass.async_block_till_done()
+    for _ in range(3):
+        await _advance(hass, freezer, 5)
+    assert controller.target == 19
+
+
+async def test_same_stage_on_the_device_later_is_not_an_echo(hass, eurom, controller, freezer):
+    eurom.set_room(15)
+    await controller.set_climate_request(hvac_mode="heat", temperature=17)
+    await _advance(hass, freezer, 11)
+    await _advance(hass, freezer, 11)
+    assert eurom.fan_mode == "high"
+    await _advance(hass, freezer, 60)
+    for stage in ("medium", "high"):  # down and up again on the device
+        eurom._attr_fan_mode = stage
+        eurom._report()
+        await hass.async_block_till_done()
+        await _advance(hass, freezer, 3)
+    assert controller.fan == "high"
+
+
+async def test_switching_on_at_the_device_ends_manual_off(hass, eurom, controller, freezer):
+    """Live 2026-12-07 (0.8.0b4): with Manual power Off, switching the Eurom
+    on again at the device was answered by VCC sending Off, again and again."""
+    MANUAL = _id(hass, "manual_power")
+    eurom.set_room(15)
+    await controller.set_climate_request(hvac_mode="heat", temperature=17)
+    await _select(hass, MANUAL, "off")
+    await _advance(hass, freezer, 11)
+    assert eurom.hvac_mode == "off"
+    await _advance(hass, freezer, 30)
+    # Power button: the cloud reports Heat first, the fan stage a moment later.
+    off_calls = sum(1 for c in eurom.calls if c == ("hvac_mode", "off"))
+    eurom._attr_hvac_mode = "heat"
+    eurom._report()
+    await hass.async_block_till_done()
+    await _advance(hass, freezer, 1)
+    assert sum(1 for c in eurom.calls if c == ("hvac_mode", "off")) == off_calls  # no fight
+    eurom._attr_fan_mode = "low"
+    eurom._report()
+    await hass.async_block_till_done()
+    for _ in range(4):
+        await _advance(hass, freezer, 3)
+    assert controller.fan == "low"
+    assert eurom.hvac_mode != "off"
+
+
+async def test_setpoint_on_the_device_only_moves_the_target(hass, eurom, controller, freezer):
+    """The owner's rule: a setpoint on the Eurom moves only the virtual target;
+    the firmware Auto that comes with it is overridden by VCC's own stage."""
+    eurom.set_room(15)
+    await controller.set_climate_request(hvac_mode="heat", temperature=17)
+    await _advance(hass, freezer, 11)
+    await _advance(hass, freezer, 60)
+    fan_calls = sum(1 for c in eurom.calls if c[0] == "fan_mode")
+    eurom._attr_target_temperature, eurom._attr_hvac_mode = 19, "auto"
+    eurom._report()
+    await hass.async_block_till_done()
+    for _ in range(4):
+        await _advance(hass, freezer, 5)
+    assert controller.target == 19
+    assert controller.fan == "auto"
+    assert sum(1 for c in eurom.calls if c[0] == "fan_mode") > fan_calls  # VCC took over again
+    assert not [c for c in eurom.calls if c[0] == "temperature"]  # never writes the setpoint
