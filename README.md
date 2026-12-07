@@ -92,7 +92,7 @@ This is experimental software, **not an independent safety device**. If Home Ass
 
 Please include your Home Assistant version, underlying climate integration, supported `hvac_modes`, `fan_modes`, `preset_modes`, steps to reproduce and sanitized Basis/Detail logs in bug reports. Never post access tokens, public tunnel addresses, private IPs or personal identifiers.
 
-Report problems as a [GitHub issue](https://github.com/wilpatat/ha-virtual-climate-controller/issues/new?template=bug_report.md). See [CHANGELOG.md](CHANGELOG.md) for what changed per version, and [docs/TESTING.md](docs/TESTING.md) for the automated tests and the hardware checklist.
+Report problems as a [GitHub issue](https://github.com/wilpatat/ha-virtual-climate-controller/issues/new?template=bug_report.md). See [CHANGELOG.md](CHANGELOG.md) for what changed per version, [docs/TESTING.md](docs/TESTING.md) for the automated tests and the hardware checklist, and [docs/RELEASING.md](docs/RELEASING.md) for the branches, beta versions and releases.
 
 ## License
 
