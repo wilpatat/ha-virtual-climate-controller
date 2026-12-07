@@ -31,7 +31,7 @@ async def _select(hass, entity_id, option):
 
 async def test_operating_mode_select(hass, eurom, controller):
     MODE = _id(hass, "operating_mode")
-    assert hass.states.get(MODE).state == "band"
+    assert hass.states.get(MODE).state == "learning"  # default since 0.8.0
     await _select(hass, MODE, "eco")
     assert controller.preset == "eco" and controller.power_control_enabled
     await _select(hass, MODE, "passthrough")
@@ -39,6 +39,9 @@ async def test_operating_mode_select(hass, eurom, controller):
     await _select(hass, MODE, "band")
     assert controller.preset == "comfort" and controller.power_control_enabled
     assert hass.states.get(MODE).state == "band"
+    await _select(hass, MODE, "learning")
+    assert controller.strategy == "learning"
+    assert hass.states.get(MODE).state == "learning"
 
 
 async def test_manual_power_expires(hass, eurom, controller, freezer):

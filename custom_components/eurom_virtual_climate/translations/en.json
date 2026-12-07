@@ -18,6 +18,7 @@
       "operating_mode": {
         "name": "Operating mode",
         "state": {
+          "learning": "Learning control",
           "band": "Band control",
           "eco": "Eurom Eco",
           "passthrough": "1:1 passthrough"
@@ -32,6 +33,11 @@
           "medium": "Medium",
           "high": "High"
         }
+      }
+    },
+    "button": {
+      "reset_learning": {
+        "name": "Reset learned values"
       }
     }
   },

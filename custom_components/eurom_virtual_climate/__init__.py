@@ -4,7 +4,7 @@ from .const import DOMAIN
 from .controller import Controller
 from .panel import async_setup_panel, async_start_heater, async_unload_heater
 
-PLATFORMS = ["climate", "number", "sensor", "select", "switch"]
+PLATFORMS = ["button", "climate", "number", "sensor", "select", "switch"]
 
 # Entities that no longer exist. Power Control Enabled became the
 # Operating mode select in 0.7.0.

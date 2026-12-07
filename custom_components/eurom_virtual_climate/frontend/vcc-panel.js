@@ -13,7 +13,7 @@ const TABS = [
 ];
 
 const STAGE_NAMES = { off: "Uit", low: "Low", medium: "Medium", high: "High", auto: "Automatisch", unknown: "Onbekend" };
-const MODE_NAMES = { band: "Bandregeling", eco: "Eco van de Eurom", passthrough: "1-op-1 doorgeven" };
+const MODE_NAMES = { learning: "Lerende regeling", band: "Bandregeling", eco: "Eco van de Eurom", passthrough: "1-op-1 doorgeven" };
 
 const fmt = (v, digits = 1, unit = "") =>
   v === null || v === undefined || Number.isNaN(Number(v))

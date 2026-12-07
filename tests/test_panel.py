@@ -32,7 +32,7 @@ async def test_state_has_overview_fields(hass: HomeAssistant, controller, hass_w
         assert key in state
     assert state["source"] == PHYSICAL
     assert state["eurom_reading"] == 17
-    assert state["decision"] is None  # until the learning phase adds it
+    assert not state["decision"]  # empty until there is a room and Eurom value
 
 
 async def test_unknown_heater_is_an_error(hass: HomeAssistant, controller, hass_ws_client):
@@ -170,6 +170,7 @@ async def test_forecasts_stored_per_block(hass: HomeAssistant, controller, hass_
     await client.send_json({"id": 1, "type": f"{DOMAIN}/panel/forecasts", "entry_id": controller.entry.entry_id})
     assert len((await client.receive_json())["result"]["records"]) == 2
     freezer.tick(timedelta(minutes=panel_forecast.BLOCK_MINUTES + 1))
+    controller.decision = {"forecast": fc, "forecast_without": fc, "stage": "medium", "requested": 45.0}
     controller.notify()
     assert len(log.records) == 3
     controller.decision = {"forecast": None}
