@@ -19,7 +19,7 @@ async def test_settings_readable_by_everyone(hass: HomeAssistant, controller, ha
     assert msg["success"]
     specs = {s["key"]: s for s in msg["result"]["specs"]}
     assert specs["medium"]["value"] == 0.5 and specs["medium"]["min"] == 0.5
-    assert msg["result"]["room_sensors"] == []
+    assert [s["entity_id"] for s in msg["result"]["room_sensors"]] == ["sensor.test_room"]
 
 
 async def test_non_admin_cannot_change(hass: HomeAssistant, controller, hass_ws_client, hass_read_only_access_token):

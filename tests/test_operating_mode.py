@@ -121,3 +121,21 @@ async def test_manual_stage_without_expiry_gets_one_at_start(hass, eurom):
     await hass.async_block_till_done()
     ctrl = hass.data[DOMAIN][entry.entry_id]
     assert ctrl.fan == "off" and ctrl.fan_expires is not None
+
+
+async def test_eco_firmware_setpoint_is_not_a_manual_change(hass, eurom, controller, freezer):
+    """On Eco the Eurom sets its own setpoint (16) and stops the fan; that is
+    not the user turning the dial, so the thermostat target must stay."""
+    MODE = _id(hass, "operating_mode")
+    eurom.set_room(15)
+    await controller.set_climate_request(hvac_mode="heat", temperature=17)
+    await _advance(hass, freezer, 11)
+    await _select(hass, MODE, "eco")
+    eurom._attr_hvac_mode, eurom._attr_target_temperature, eurom._attr_fan_mode = "auto", 16, "off"
+    eurom._report()
+    await hass.async_block_till_done()
+    await _advance(hass, freezer, 5)
+    await _advance(hass, freezer, 5)
+    assert controller.target == 17
+    assert controller.fan == "auto"
+    assert hass.states.get(VIRTUAL).attributes["temperature"] == 17

@@ -119,7 +119,7 @@ class LearningControl:
             self.decision = {}
             return self.decision
         outdoor = self.measurement.outdoor_temperature
-        delta = float(self.target) - float(eurom)
+        delta = float(self.target) - float(room)
         band = band_advice(delta, self.commanded, self.fan, BandSettings.from_values(self.values))
         learned = self.advisor.advise(self.learner, self.target, room, outdoor)
         requested, why = mix(band.percent, learned.percent, self.intervention, self.target - room)
@@ -159,7 +159,6 @@ class LearningControl:
         if outdoor is None or room is None:
             return None, None
         settings = BandSettings.from_values(self.values)
-        leads = self.measurement.estimator.lead_per_stage
         target, factor = float(self.target), self.intervention
 
         def controller(share):
@@ -168,8 +167,7 @@ class LearningControl:
             def power(temp):
                 if self.mode == "off":
                     return 0.0
-                reading = temp + leads.get(state["stage"], 0.0)
-                band = band_advice(target - reading, state["stage"], self.fan, settings)
+                band = band_advice(target - temp, state["stage"], self.fan, settings)
                 learned = self.advisor.advise(self.learner, target, temp, outdoor).percent
                 percent, _ = mix(band.percent, learned, share, target - temp)
                 state["stage"] = band.stage

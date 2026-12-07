@@ -24,6 +24,14 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
 - SHC-koppeling tab (read only): the thermostat's target and mode, other integrations that name the virtual thermostat in their configuration with their entities (otherwise "SHC niet gevonden"), the last 50 climate commands to the virtual thermostat with who sent them, and warnings when presets, fan modes or HVAC modes other than Off/Heat arrive (`/panel/shc`).
 - Overzicht: admins can slide the intervention factor once the learning controller offers it.
 
+### Changed (0.8.0b3)
+- **Band control (and learning control at 0 %) regulates on the room temperature the thermostat shows**, instead of the Eurom's own reading, which runs 2–6 °C ahead while heating. Before, the heater stopped when the Eurom read the target while the room was still about 2 °C colder; Smart Heating Control then saw "idle below target" and reported *Verwarmt niet: binnen tolerantie*. The overshoot limit also uses the room now.
+- The **Maximum heater reading** (default 30 °C) applies in every operating mode except 1:1 passthrough.
+- A change of a room sensor triggers control directly, without waiting for the next Eurom update.
+
+### Fixed (0.8.0b3)
+- On Eurom Eco the firmware sets its own setpoint (16) and stops the fan. VCC adopted that as a manual target change, which Smart Heating Control saw as a manual override. Setpoint and fan changes within 15 seconds of VCC's own preset command are now ignored as side effects.
+
 ### Changed (panel review)
 - Names instead of entity ids everywhere in the panel; a click on a name opens the Home Assistant details window, and buttons lead to the Eurom and VCC device pages. Cards no longer scroll sideways; only wide tables do.
 - With more than one heater the panel opens on a card per heater; the heater picker has "Alle kachels".

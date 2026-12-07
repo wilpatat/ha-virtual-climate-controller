@@ -15,6 +15,9 @@ FIELDS = ("temperature", "fan_mode", "hvac_mode", "preset_mode")
 # grouping window plus this margin, even if its verification is lost.
 PENDING_GRACE_SECONDS = 5
 
+PRESET_SIDE_EFFECT_SECONDS = 15  # cloud delay for firmware side effects of a preset
+
+
 @dataclass
 class Command:
     expected: object
@@ -132,6 +135,11 @@ class FeedbackMonitor:
         rec = self._recent.get(field)
         return bool(rec and (dt_util.utcnow() - rec[1]).total_seconds() <= self.ctrl.values["feedback_delay"] + 1)
 
+    def _recent_own_preset(self):
+        rec = self._recent.get("preset_mode")
+        return bool(rec and (dt_util.utcnow() - rec[1]).total_seconds()
+                    <= self.ctrl.values["feedback_delay"] + PRESET_SIDE_EFFECT_SECONDS)
+
     def _recent_own_off(self):
         """Whether the controller itself requested HVAC off very recently."""
         rec = self._recent.get("hvac_mode")
@@ -157,6 +165,11 @@ class FeedbackMonitor:
             # Firmware mode changes accompanying a physical setpoint or fan change
             # are not equivalent to virtual HVAC changes.
             if field == "preset_mode" or (field == "hvac_mode" and value in ("heat", "auto")):
+                continue
+            if field in ("temperature", "fan_mode") and self._recent_own_preset():
+                # Eurom firmware on a preset change: Eco sets its own setpoint
+                # (16) and stops the fan. Not a manual change on the device.
+                self.ctrl.log(f"{field}={value} after own preset command ignored (side effect)", "detail")
                 continue
             if field == "fan_mode" and self.ctrl.preset == "eco":
                 continue

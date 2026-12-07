@@ -62,7 +62,10 @@ async def test_watching_phase_changes_nothing(hass, eurom, controller, freezer):
     await _run(hass, freezer, eurom, room, 2 * 3600, trace, "sensor.kamer")
     assert ctrl.decision["applied"] == "band"
     assert ctrl.decision["learned"] > 0
-    assert _switches(trace) > 50  # band control keeps cycling on the Eurom reading
+    # Since 0.8.0b3 band control regulates on the room, not the Eurom reading:
+    # it heats steadily towards the target instead of cycling on the reading.
+    assert _switches(trace) < 10
+    assert trace[-1][1] > 17.5
 
 
 async def test_full_intervention_holds_the_room(hass, eurom, controller, freezer):
