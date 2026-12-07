@@ -82,9 +82,9 @@ New versions then appear under **Settings → Updates**, with their release note
 
 In every mode VCC switches the heater **off** when the temperature is the *Maximum overshoot* above the target. It also switches off when the heater's own reading reaches the *Maximum heater reading* (except in 1:1 passthrough), because that reading runs ahead of the room.
 
-**Hand control on the Eurom.** When someone changes the stage or switches the Eurom on or off on the device or in its app, VCC follows the device instead of correcting it: the thermostat shows the change (the stage, or Off) and VCC sends no commands for the *Manual power expiry* time (120 minutes), except the safety Offs. Any change on the virtual thermostat (a mode, a target, a fan button, or Smart Heating Control) ends hand control at once; choosing **Auto** hands everything back to VCC. A setpoint changed on the Eurom moves the virtual target and also ends hand control: VCC regulates to the new target again after the stability delay and overrides the Eurom's own Auto that comes with it. When hand control ends, a stage that was set on the Eurom is dropped; a stage chosen on the card stays.
+**Hand control on the Eurom.** When someone changes the stage or switches the Eurom on or off on the device or in its app, VCC follows the device instead of correcting it: the thermostat shows the change (the stage, or Off) and VCC sends no commands for the *Manual power and hand control duration* (120 minutes, the same as Smart Heating Control's default manual change), except the safety Offs. Any change on the virtual thermostat (a mode, a target, a fan button, or Smart Heating Control) ends hand control at once; choosing **Auto** hands everything back to VCC. A setpoint changed on the Eurom moves the virtual target and also ends hand control: VCC regulates to the new target again after the stability delay and overrides the Eurom's own Auto that comes with it. When hand control ends, a stage that was set on the Eurom is dropped; a stage chosen on the card stays.
 
-**Manual power** is Automatic by default. It is also the thermostat's fan mode, so the normal thermostat card shows it as fan buttons (Auto, Off, Low, Medium, High). Choosing Low, Medium, High or Off fixes the stage until the *Manual power expiry* (120 minutes, 0 = never); then it returns to Automatic. A stage changed on the heater itself is adopted as Manual power in the same way. Manual power changes the power, not the temperature cutoff.
+**Manual power** is Automatic by default. It is also the thermostat's fan mode, so the normal thermostat card shows it as fan buttons (Auto, Off, Low, Medium, High). Choosing Low, Medium, High or Off fixes the stage until the *Manual power and hand control duration* (120 minutes, 0 = never); then it returns to Automatic. A stage changed on the heater itself is adopted as Manual power in the same way. Manual power changes the power, not the temperature cutoff.
 
 **Why no setpoint is sent:** on the tested Eurom, `climate.set_temperature` moves the heater into its own Auto mode. In Learning control, Band control and Eurom Eco VCC therefore never writes the heater's setpoint; it switches stages, the Eco preset and Off. As a result the heater's own setpoint is **not** a fallback cutoff.
 
@@ -141,7 +141,7 @@ All settings are entities of the device (the *Configuration* section) and are al
 | Operating mode | Learning control | See [Operating modes](#operating-modes) |
 | Intervention factor | 0 % | Share of the learned advice in learning control |
 | Manual power | Automatic | Temporary fixed stage |
-| Manual power expiry | 120 min | When a manual stage returns to Automatic (0 = never) |
+| Manual power and hand control duration | 120 min | When a manual stage returns to Automatic (0 = never) and how long hand control on the Eurom lasts (0 = 120 min) |
 | Medium threshold | 2 °C | Band control: Medium from this difference |
 | High threshold | 3 °C | Band control: High from this difference |
 | Minimum temperature change | 0.5 °C | Hysteresis |
