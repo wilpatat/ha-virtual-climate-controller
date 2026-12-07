@@ -56,6 +56,7 @@ class Measurement:
         self._unsubs = []
         self._timer = None
         self._started = False
+        self.saved_lead = None  # {"lead", "stage", "at"} from before a restart
         self._last_tick = None
 
     # --- lifecycle -------------------------------------------------------
@@ -107,10 +108,24 @@ class Measurement:
         if reading is None:
             return
         if not self._started:
-            self.estimator.start(reading, self.stage)
+            self.estimator.start(reading, self.stage, self._restored_lead())
             self._started = True
         else:
             self.estimator.observe(reading)
+
+    def _restored_lead(self):
+        saved, self.saved_lead = self.saved_lead, None
+        if not saved or not saved.get("at"):
+            return None
+        at = dt_util.parse_datetime(saved["at"])
+        if at is None:
+            return None
+        return self.estimator.restored_lead(saved, (dt_util.utcnow() - at).total_seconds())
+
+    def lead_snapshot(self):
+        if not self._started:
+            return None
+        return {"lead": self.estimator.lead, "stage": self.stage, "at": dt_util.utcnow().isoformat()}
 
     def _refresh_inputs(self):
         if self.group:

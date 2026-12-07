@@ -85,3 +85,39 @@ async def test_migrates_063_storage(hass, eurom, hass_storage):
     assert hass.states.get(MODE).state == "eco"
     assert hass.states.get(MANUAL).state == "low"
     assert registry.async_get(old.entity_id) is None
+
+
+async def test_mode_switching_does_not_leave_manual_off(hass, eurom, controller, freezer):
+    """Live 2026-12-07 (0.8.0b1): band, eco, passthrough, eco, learning in a few
+    seconds. Eco made the Eurom report fan off; passthrough copied that into
+    Manual power, and back in learning the heater stayed off for good."""
+    MODE, MANUAL = _id(hass, "operating_mode"), _id(hass, "manual_power")
+    eurom.set_room(15)
+    await controller.set_climate_request(hvac_mode="heat", temperature=17)
+    await _advance(hass, freezer, 11)
+    await _select(hass, MODE, "band")
+    await _select(hass, MODE, "eco")
+    # Eurom firmware on Eco: Auto, setpoint 16, fan off.
+    eurom._attr_hvac_mode, eurom._attr_target_temperature, eurom._attr_fan_mode = "auto", 16, "off"
+    eurom._report()
+    await hass.async_block_till_done()
+    await _select(hass, MODE, "passthrough")
+    await _select(hass, MODE, "eco")
+    await _select(hass, MODE, "learning")
+    await _advance(hass, freezer, 11)
+    await _advance(hass, freezer, 11)
+    assert hass.states.get(MANUAL).state == "auto"
+    assert eurom.hvac_mode != "off" and eurom.fan_mode in ("low", "medium", "high")
+
+
+async def test_manual_stage_without_expiry_gets_one_at_start(hass, eurom):
+    """A manual stage saved without expiry (0.8.0b1) no longer sticks forever."""
+    from homeassistant.helpers.storage import Store
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_HEATER_ENTITY: PHYSICAL}, title="Virtual Eurom")
+    entry.add_to_hass(hass)
+    store = Store(hass, 1, f"{DOMAIN}_{entry.entry_id}", minor_version=2)
+    await store.async_save({"target": 17, "mode": "heat", "fan": "off", "fan_expires": None})
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    ctrl = hass.data[DOMAIN][entry.entry_id]
+    assert ctrl.fan == "off" and ctrl.fan_expires is not None

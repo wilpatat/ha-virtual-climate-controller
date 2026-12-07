@@ -162,6 +162,8 @@ class Controller(EuromCommands, LearningControl):
                 self.fan = "auto"
             else:
                 self._schedule_fan_expiry(expires)
+        elif self.fan != "auto" and self.power_control_enabled:
+            self._update_fan_expiry()  # a manual stage without expiry (older versions)
         if self.log_level not in LEVELS:
             self.log_level = "basis"
         self._unsub_source = async_track_state_change_event(self.hass, [self.source], self._changed)
@@ -292,9 +294,9 @@ class Controller(EuromCommands, LearningControl):
         preset = state.attributes.get("preset_mode")
         if preset in ("comfort", "eco"):
             self.preset = preset
-        fan = state.attributes.get("fan_mode")
-        if fan in ("auto", "off", "low", "medium", "high"):
-            self.fan = fan
+        # Manual power is VCC's own choice and is not mirrored: in passthrough the
+        # Eurom's fan follows its firmware (Eco turns it off), and copying that
+        # would leave a manual Off behind when VCC takes control again.
         target = state.attributes.get("temperature")
         if target is not None:
             self.target = float(target)
@@ -664,6 +666,7 @@ class Controller(EuromCommands, LearningControl):
         self._awaiting_fan = None
         if not enabled:
             self._mirror_physical()
+        self._update_fan_expiry()
         await self.save()
         self.log(f"Power Control Enabled -> {enabled}")
         if enabled:
