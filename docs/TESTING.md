@@ -17,6 +17,12 @@ pytest
 | Test file | What it covers |
 |---|---|
 | `tests/test_core_band.py` | The band adviser in `core/` (pure Python, no Home Assistant). |
+| `tests/test_core_learn.py` | Learning core: learner, advice, mixing by the intervention factor, 30-minute blocks. |
+| `tests/test_core_measure.py` | Measuring core: heater lead estimate, sensor group, held outdoor value. |
+| `tests/test_measuring.py` | Room temperature, sensor group and outdoor temperature inside Home Assistant, including the Configure dialog. |
+| `tests/test_learning_control.py` | Learning control in a closed loop with the simulated room. |
+| `tests/test_panel.py` | Sidebar page registration and its read-only websocket data. |
+| `tests/test_panel_settings.py` | Sidebar settings: everyone reads, only admins change, every change is logged. |
 | `tests/test_thermostat_contract.py` | What a scheduler such as Smart Heating Control sees: only Off and Heat, target, turn on/off, Auto refused, VCC never changes its own target or mode. |
 | `tests/test_operating_mode.py` | The Operating mode select, Manual power expiry, and migrating settings stored by 0.6.3. |
 | `tests/test_restart_after_off.py` | Heating restarts after the controller's own OFF (the 0.6.3 stall). |
@@ -45,7 +51,12 @@ Run the items that relate to the change. Set the logging level to **Detail** fir
 | H09 | Change the setpoint on the Eurom or in its app (Physical Setpoint Override on) | Virtual target follows; Operating mode is unchanged. |
 | H10 | Switch the Eurom off on the device | Virtual thermostat goes Off and stays Off until it is turned on again. |
 | H11 | Restart Home Assistant, and separately reload only the integration | No commands before Home Assistant has started and the Eurom is available; then normal control. |
-| H12 | Run the Smart Heating Control schedule for a day | SHC only sets Heat and a target; no manual override is reported because of VCC. |
+| H12 | Run the Smart Heating Control schedule for a day | SHC only sets Heat and a target; no manual override is reported because of VCC. The SHC-koppeling tab shows no warnings. |
+| H13 | Add room sensors and an outdoor source in Configure | Thermostat shows the room temperature; Sensoren tab lists every sensor as used. |
+| H14 | Learning control at intervention factor 0 % for a few days | Heater is switched as in Band control; Learning status and the Leren tab show learned bands. |
+| H15 | Raise the intervention factor step by step (for example 25, 50 %) | Stages follow the block plan; no off-on flapping within 5 minutes; room stays near target. |
+| H16 | Let the heater reading reach the Maximum heater reading in learning control | Immediate Off. |
+| H17 | Open the VCC sidebar page as a non-admin user | All tabs visible, nothing can be changed. |
 
 For each test, record: the version, the Operating mode and Manual power, what VCC requested, what Home Assistant reported for the Eurom, what the heater actually did, and pass, fail or unverified.
 

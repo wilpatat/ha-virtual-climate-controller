@@ -1,6 +1,6 @@
 # Known issues and limitations (alpha)
 
-Last reviewed for v0.7.1.
+Last reviewed for v0.8.0 (beta).
 
 This file lists what is known to be limited or unverified **in the current version**. Fixed problems are described in the [changelog](CHANGELOG.md), not here. Open work that someone can pick up (a bug to reproduce, a hardware test to run) belongs in [GitHub issues](https://github.com/wilpatat/ha-virtual-climate-controller/issues).
 
@@ -10,11 +10,13 @@ This file lists what is known to be limited or unverified **in the current versi
 
 | ID | Limitation | What to do |
 |---|---|---|
-| KI-07 | In Band control and Eurom Eco VCC never writes the physical setpoint (see KI-06). The Eurom's own thermostat is therefore **not** a fallback cutoff when Home Assistant stops. | Keep the heater's built-in thermal protection and do not run unattended during testing. |
+| KI-07 | In Learning control, Band control and Eurom Eco VCC never writes the physical setpoint (see KI-06). The Eurom's own thermostat is therefore **not** a fallback cutoff when Home Assistant stops. | Keep the heater's built-in thermal protection and do not run unattended during testing. |
 | KI-06 | On the tested Eurom, `climate.set_temperature` moves the device to its firmware Auto mode. Fan and preset commands can also change the HVAC mode as a side effect. | This is why VCC controls power with fan stages. In 1:1 passthrough the setpoint is forwarded and this side effect applies. |
 | KI-08 | Band control assumes `fan_mode` values `low`, `medium` and `high`; Eurom Eco assumes a preset `eco`. Only the Eurom setup of the developer has been tested. | Check the supported attributes and the real behavior before using another device. |
 | KI-10 | `hvac_action` is derived from the reported fan stage (the Eurom has no `hvac_action` of its own). It says the heater was asked to heat, not that it produced heat. | Compare with measured power if you have a power plug. |
 | KI-11 | The linked physical thermostat cannot be opened from the standard climate dialog. | Use the dashboard button in the README. |
+| KI-13 | Without room sensors the room temperature is an estimate (heater reading minus a modelled lead). In the simulator it stays within about 0.8 °C, but another heater or room can differ. | Add at least one room sensor; learning control needs room and outdoor values anyway. |
+| KI-14 | The forecast in *Verwacht en gedaan* uses a rough room model (one time constant of 10 hours). It shows direction, not an exact prediction. | Judge it by the average forecast error on the Regelpad tab. |
 
 ## Open or unverified
 
@@ -25,6 +27,8 @@ This file lists what is known to be limited or unverified **in the current versi
 | KI-04 | Unverified | Startup waits until Home Assistant has started and the Eurom is available. A full restart with a late Eurom, and a reload of only the integration, have not been checked step by step on hardware. |
 | KI-05 | Open | A successful OFF service call does not prove the heater switched off. VCC retries OFF every 10 seconds until the Eurom reports it; a cloud delay can make this take several attempts. |
 | KI-12 | Unverified | Changing several settings at once while a manual change is being grouped has not been exercised on hardware. |
+| KI-15 | Unverified | Learning control above 0 % intervention has only run in the simulator. How quickly it learns a real room, and how it copes with sun, open doors or other heat sources, is not yet known. |
+| KI-16 | Open | The decision log in the Regelpad keeps the last 500 decisions in memory: it survives a reload of the integration, but not a restart of Home Assistant. Forecasts are stored for 7 days. Older history is only in Home Assistant's own history. |
 
 ## Resolved items from earlier versions
 

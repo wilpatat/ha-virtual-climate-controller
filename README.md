@@ -1,120 +1,186 @@
 # Virtual Climate Controller for Home Assistant
 
 [![Release](https://img.shields.io/github/v/release/wilpatat/ha-virtual-climate-controller)](https://github.com/wilpatat/ha-virtual-climate-controller/releases/latest)
+[![Pre-release](https://img.shields.io/github/v/release/wilpatat/ha-virtual-climate-controller?include_prereleases&label=beta)](https://github.com/wilpatat/ha-virtual-climate-controller/releases)
+[![Tests](https://github.com/wilpatat/ha-virtual-climate-controller/actions/workflows/tests.yml/badge.svg)](https://github.com/wilpatat/ha-virtual-climate-controller/actions/workflows/tests.yml)
 
-> **Experimental alpha. Not suitable as an unattended heating safety controller.** The current version and its changes are listed under [Releases](https://github.com/wilpatat/ha-virtual-climate-controller/releases) and in the [changelog](CHANGELOG.md).
+> **Experimental alpha.** Not a safety device and not meant for unattended heating. Keep the heater's own thermal protection, and test under supervision.
 
-A configurable virtual `climate` entity that wraps an existing Home Assistant climate entity. It can either mirror the underlying device or manage heating power using temperature difference, hysteresis and a stability delay. The first development and hardware experiments use a Eurom heater through Home Assistant; support for other climate devices has **not** been validated.
+Virtual Climate Controller (VCC) puts a plain, well-behaved thermostat in front of a heater that is awkward to control directly. Schedulers and dashboards talk to the virtual thermostat; VCC decides how the real heater is switched.
 
-**Repository/project name:** Virtual Climate Controller  
-**Current integration domain:** `eurom_virtual_climate` (kept for compatibility with existing installations). This is **not** a renamed integration and changing the folder/domain will break the existing config entry.
+It was built for, and has only been tested with, a **Eurom** heater in Home Assistant. That heater has no reliable setpoint control (a setpoint switches it to its own Auto mode), reports its temperature in whole degrees from a sensor in the warm air stream, and has three power stages. VCC turns that into a normal room thermostat.
 
-## What it does
+## Contents
 
-- Select a physical climate entity from the integration setup UI. No device entity ID is hardcoded.
-- Create a virtual climate entity that behaves like a plain heating thermostat: **Off** and **Heat**, a target temperature, the current temperature and `hvac_action`. Schedulers such as Smart Heating Control see nothing Eurom-specific.
-- **Operating mode** (configuration select): **Learning control** (default) learns how much power the room needs and mixes that with band control by the *Intervention factor*; **Band control** calculates a Low/Medium/High stage; **Eurom Eco** requests the physical Eco preset and leaves power selection to the device; **1:1 passthrough** forwards the thermostat to the physical device, subject to the software overshoot guard.
-- **Manual power** (configuration select): Automatic, or a fixed Low/Medium/High/Off stage that returns to Automatic after the *Manual power expiry* time (default 120 minutes).
-- Configure Medium and High thresholds, hysteresis, stability delay, maximum overshoot and command feedback delay per heater.
-- Log decisions and expose feedback/diagnostic entities, with Basis / Detail / Debug levels.
-- Experimental detection of physical/app changes, including setpoint, fan mode and external Off.
+- [What you get](#what-you-get)
+- [Installation](#installation)
+- [First setup](#first-setup)
+- [Operating modes](#operating-modes)
+- [Learning control](#learning-control)
+- [Room and outdoor temperature](#room-and-outdoor-temperature)
+- [The VCC sidebar page](#the-vcc-sidebar-page)
+- [Using it with Smart Heating Control](#using-it-with-smart-heating-control)
+- [Settings](#settings)
+- [Diagnostic entities](#diagnostic-entities)
+- [Device compatibility](#device-compatibility)
+- [Safety](#safety)
+- [Known issues, feedback and development](#known-issues-feedback-and-development)
 
-## How power control works
+## What you get
 
-In Band control, `delta = virtual target - current temperature`. Default thresholds are Medium at 2 °C, High at 3 °C, hysteresis 0.5 °C and stability delay 60 seconds. Manual power `auto` uses the calculated band; selecting Low/Medium/High overrides the chosen power, **not** the temperature cutoff. At/above the virtual target, the integration requests physical HVAC Off. An additional configurable overshoot threshold requests Off, including during Eco.
+Per heater, one device **Eurom Virtual Climate** with:
 
-**Important Eurom finding:** `climate.set_temperature` on the tested heater can switch the physical device into its firmware Auto mode. In Band control and Eurom Eco this integration therefore **does not send a physical setpoint**. It sends fan-mode stages in Band control, the Eco preset in Eurom Eco, and HVAC Off when needed. Consequently, the physical thermostat setpoint is **not** a fallback safety limit.
+- **A virtual thermostat** (`climate`): only **Off** and **Heat**, a target temperature (steps of 0.5 °C, except in 1:1 passthrough), the room temperature to a tenth of a degree, and `hvac_action` (Heating / Idle / Off). Nothing Eurom-specific is visible to a scheduler.
+- **Operating mode** and **Manual power** selects that decide *how* the heater reaches the target (see below).
+- **Learning control**: learns how much power your room needs and can gradually take over from simple band control.
+- **Room sensor group and outdoor temperature**: the thermostat shows the real room temperature instead of the heater's warm air reading.
+- **A sidebar page "VCC"** with an overview, the full calculation path of every decision, what was expected versus what happened, the sensors, the learning state, the settings and the link with Smart Heating Control.
+- **Diagnostic sensors** and a decision log at Basis, Detail or Debug level.
+- **Physical change detection**: a stage, setpoint or Off chosen on the heater itself or in its app is recognised and handled.
 
-## Installation via HACS (recommended)
+The integration domain is `eurom_virtual_climate`. It keeps that name so existing installations keep their config entry and entity IDs.
+
+## Installation
+
+### Via HACS (recommended)
 
 1. In Home Assistant open **HACS → ⋮ → Custom repositories**.
 2. Add `https://github.com/wilpatat/ha-virtual-climate-controller` with type **Integration**.
-3. Search for **Eurom Virtual Climate** in HACS, open it and choose **Download**. If you already installed it by hand, HACS takes over the existing `custom_components/eurom_virtual_climate` folder; the config entry and entity IDs are kept.
+3. Search for **Eurom Virtual Climate**, open it and choose **Download**.
 4. Restart Home Assistant.
 
-New versions then appear under **Settings → Updates** and in HACS, with their version number and release notes.
+New versions then appear under **Settings → Updates**, with their release notes. If you installed by hand before, HACS takes over the existing folder; settings and entity IDs are kept.
 
-## Installation (manual)
+**Beta versions** (for example `0.8.0b1`) are published as GitHub pre-releases. HACS only offers them when the **Pre-release** switch of this repository is on. That switch is disabled by default: enable it first under the repository's entities in HACS, then turn it on. See [docs/RELEASING.md](docs/RELEASING.md) for how versions are made.
 
-1. Back up your Home Assistant configuration and the existing integration folder.
-2. Copy `custom_components/eurom_virtual_climate/` into `/config/custom_components/eurom_virtual_climate/`.
+### Manual
+
+1. Back up your configuration.
+2. Copy `custom_components/eurom_virtual_climate/` into `/config/custom_components/`.
 3. Restart Home Assistant.
-4. Go to **Settings → Devices & services → Add integration**, search for **Eurom Virtual Climate**, and select the physical `climate` entity.
-5. Inspect the device's virtual climate, settings, Operating mode and diagnostics.
-6. Test under direct supervision. Begin with Operating mode **1:1 passthrough** and verify the physical device's supported modes before enabling Band control.
 
-If upgrading an existing installation, **do not delete and re-add the integration**. Preserve its config entry and entity IDs.
+**Upgrading:** never delete and re-add the integration to upgrade; just install the new version and restart. Settings are migrated, and an older version can still read them if you roll back.
 
-## Open the linked physical thermostat
+## First setup
 
-The integration exposes the linked physical climate entity as a diagnostic sensor. In a standard Home Assistant dashboard, add a button pointing to that entity (replace the example ID with your actual physical entity):
+1. **Settings → Devices & services → Add integration → Eurom Virtual Climate**, and pick the physical `climate` entity of the heater.
+2. Open **Configure** on the integration to add room temperature sensors and an outdoor source (optional, but needed for learning control; see [Room and outdoor temperature](#room-and-outdoor-temperature)).
+3. Point your scheduler or dashboard at the **virtual** thermostat, not at the heater.
+4. For a first test, choose Operating mode **1:1 passthrough** or **Band control**, check that the heater responds as expected, and only then use **Learning control**.
+
+## Operating modes
+
+| Operating mode | What VCC does with the heater |
+|---|---|
+| **Learning control** (default) | Mixes band control with the learned power advice, by the **Intervention factor**. At 0 % (the default) it behaves exactly like band control. |
+| **Band control** | Chooses Low, Medium or High from the difference between target and heater reading (Medium from 2 °C, High from 3 °C), with hysteresis and a stability delay. Off at the target. |
+| **Eurom Eco** | Requests the heater's own Eco preset and leaves the stage to the heater. |
+| **1:1 passthrough** | Forwards Off/Heat and the target to the heater. The heater then regulates itself (and may go to its Auto mode). |
+
+In every mode VCC switches the heater **off** when the temperature is the *Maximum overshoot* above the target. In learning control it also switches off when the heater reading reaches the *Maximum heater reading*.
+
+**Manual power** is Automatic by default. Choosing Low, Medium, High or Off fixes the stage until the *Manual power expiry* (120 minutes, 0 = never); then it returns to Automatic. A stage changed on the heater itself is adopted as Manual power in the same way. Manual power changes the power, not the temperature cutoff.
+
+**Why no setpoint is sent:** on the tested Eurom, `climate.set_temperature` moves the heater into its own Auto mode. In Learning control, Band control and Eurom Eco VCC therefore never writes the heater's setpoint; it switches stages, the Eco preset and Off. As a result the heater's own setpoint is **not** a fallback cutoff.
+
+## Learning control
+
+Learning control watches calm 30-minute periods while the heater runs and learns how much power the room needs per °C of difference between room and outdoor, separately for each 2 °C band of outdoor temperature. Older data fades with a 7-day half-life. Periods with another heat source (for example central heating) or without room or outdoor values are skipped.
+
+Its advice is that base power, plus a correction for the remaining shortfall and a slow integrator. The **Intervention factor** (0–100 %) sets how much of the advice is used: 0 % is band control only, 100 % is the learned advice only. Start at 0 %, watch the *Learned advice* sensor or the Leren tab, and raise the factor step by step once the advice looks sensible.
+
+The requested percentage is carried out in 30-minute blocks between two adjacent stages (for example 20 minutes Medium and 10 minutes Low), at least 5 minutes per stage. The remainder carries over to the next block.
+
+The learned values survive restarts. **Reset learned values** (button, or the Leren tab) discards them.
+
+## Room and outdoor temperature
+
+Open **Settings → Devices & services → Eurom Virtual Climate → Configure**:
+
+- **Room temperature sensors**: one or more sensors; per sensor *include*, *weight* and *correction* (°C). The room temperature is their weighted average. Sensors without a value drop out.
+- Without room sensors, VCC **estimates** the room as the heater reading minus the heater lead. The heater's sensor runs ahead of the room while it heats (about 2.3 / 3.5 / 5.9 °C on Low / Medium / High, building up over about 22 minutes).
+- **Weather entity** and **Outdoor temperature sensor**: the weather entity is used first; the last good value is kept for at most 3 hours.
+
+The thermostat shows the room temperature. Band control still uses the heater reading; learning control uses the room and outdoor values.
+
+## The VCC sidebar page
+
+After installation a **VCC** entry appears in the sidebar. Every user can view it; only administrators can change settings there. With more than one heater, pick the heater at the top.
+
+| Tab | What you see |
+|---|---|
+| **Overzicht** | Room temperature, target, band advice, learned advice, requested power, stage, the reason for the last decision and a 24-hour chart. Admins can slide the intervention factor here. |
+| **Regelpad** | The live calculation path in five layers (Meten, Beslissen, Mengen, Uitvoeren, Effect), each with its formula and current values; the last 500 decisions with filters; *Verwacht en gedaan*: forecasts of the past 7 days next to the real room temperature, and the average forecast error. Decisions can be exported as JSON for a bug report. |
+| **Leren** | Learning status, heater reading next to the room estimate, the learned loss factor per outdoor band, what each intervention factor would request, and the skipped periods. Admins can reset the learned values. |
+| **Sensoren** | The room sensor group with value, correction, weight and status, and the outdoor sources. |
+| **Instellingen** | Operating mode and all number settings, grouped and explained. Changes are logged in the Regelpad with who made them. |
+| **SHC-koppeling** | Read only: which integration (such as Smart Heating Control) controls the virtual thermostat, the last 50 commands it sent, and warnings when it sends something the thermostat does not support. |
+
+## Using it with Smart Heating Control
+
+VCC is designed to sit behind Smart Heating Control or any other scheduler:
+
+- Select the **virtual** thermostat in the scheduler.
+- Use the scheduler's **temperature** command mode: it only needs to send Heat and a target. Presets, fan modes and Auto are not offered.
+- VCC never changes its own target or Off/Heat, so the scheduler does not see "manual overrides" caused by VCC.
+- `hvac_action` reports Heating only while the heater is running a stage, so a scheduler that reads it sees real demand.
+
+The **SHC-koppeling** tab shows what the scheduler sends.
+
+## Settings
+
+All settings are entities of the device (the *Configuration* section) and are also on the Instellingen tab.
+
+| Setting | Default | Purpose |
+|---|---:|---|
+| Operating mode | Learning control | See [Operating modes](#operating-modes) |
+| Intervention factor | 0 % | Share of the learned advice in learning control |
+| Manual power | Automatic | Temporary fixed stage |
+| Manual power expiry | 120 min | When a manual stage returns to Automatic (0 = never) |
+| Medium threshold | 2 °C | Band control: Medium from this difference |
+| High threshold | 3 °C | Band control: High from this difference |
+| Minimum temperature change | 0.5 °C | Hysteresis |
+| Stability delay | 60 s | Demand must be stable this long before the stage changes |
+| Maximum overshoot | 1 °C | Off when the temperature is this far above target |
+| Maximum heater reading | 30 °C | Learning control: Off at or above this heater reading |
+| Command feedback delay | 2 s | Wait before checking that the heater followed a command |
+| Physical Setpoint Override Enabled | On | Adopt changes made on the heater itself or in its app |
+| Logging level | Basis | Basis / Detail / Debug |
+| Learning response to shortfall, slow correction | 30 %/°C, 10 %/°C/h | Tuning of the learned advice (entities disabled by default) |
+| Heater lead on Low / Medium / High, lead lag | 2.3 / 3.5 / 5.9 °C, 22 min | Heater model for the room estimate (entities disabled by default) |
+
+## Diagnostic entities
+
+The device's *Diagnostic* section shows, among others: Room temperature and its source, Heater lead, Outdoor temperature, Band advice, Learned advice, Requested power percent (with every step of the calculation as attributes), Block plan, Learning status, Control status, Last decision reason, Command feedback status, Last change source, and the linked physical climate entity.
+
+The physical thermostat is not reachable from the standard climate dialog. To open it from a dashboard, add a button:
 
 ```yaml
 type: button
-name: Open physical climate
+name: Open heater
 icon: mdi:open-in-new
-entity: climate.example_heater
+entity: climate.your_heater
 tap_action:
   action: more-info
 ```
 
-This is a dashboard shortcut, not an embedded button in the native climate dialog.
-
-## How learning control works
-
-Learning control watches calm 30-minute periods with the heater running and learns how much power the room needs per °C between room and outdoor, separately per 2 °C outdoor band, with older data fading over a 7-day half-life. Periods with another heat source or missing values are skipped. Its advice is that base power plus a correction for the remaining shortfall and a slow integrator.
-
-The **Intervention factor** (0–100 %, default 0 %) decides how much of that advice is used: 0 % behaves exactly like band control, 100 % uses only the learned advice. The requested percentage is carried out in 30-minute blocks between two adjacent stages (for example 20 minutes Medium and 10 minutes Low), with at least 5 minutes per stage.
-
-With learning active, VCC also switches off when the room is the maximum overshoot above target, or when the Eurom reading reaches the **Maximum heater reading** (default 30 °C). The **Reset learned values** button discards what was learned. Diagnostic sensors show the band advice, learned advice, requested power percent (with every step of the calculation as attributes), the block plan and the learning status.
-
-## Settings
-
-| Setting | Default | Purpose |
-|---|---:|---|
-| Medium threshold | 2 °C | Medium power band |
-| High threshold | 3 °C | High power band |
-| Minimum temperature change | 0.5 °C | Hysteresis |
-| Stability delay | 60 s | Required stable demand before changing power |
-| Maximum overshoot | 1 °C | Software request for physical Off |
-| Command feedback delay | 2 s | Delay before checking state feedback |
-| Operating mode | Learning control | Learning control, Band control, Eurom Eco or 1:1 passthrough |
-| Intervention factor | 0 % | Share of the learned advice in learning control |
-| Maximum heater reading | 30 °C | Learning control switches off at or above this Eurom reading |
-| Learning response to shortfall / slow correction | 30 %/°C, 10 %/°C/h | Tuning of the learned advice (disabled entities by default) |
-| Heater lead on Low / Medium / High, lead lag | 2.3 / 3.5 / 5.9 °C, 22 min | Heater model for the room estimate (disabled entities by default) |
-| Manual power | Automatic | Temporary fixed stage |
-| Manual power expiry | 120 min | When a manual stage returns to Automatic (0 = never) |
-| Physical Setpoint Override Enabled | ON for new configs | Experimental adoption of physical/app changes |
-| Logging level | Basis | Basis / Detail / Debug |
-
-## Measuring (Options)
-
-Open **Settings → Devices & services → Eurom Virtual Climate → Configure**:
-
-- **Room temperature sensors**: one or more sensors; per sensor *include*, *weight* and *correction* (°C). The thermostat shows their weighted average.
-- Without room sensors VCC estimates the room as the Eurom reading minus the heater lead, which builds up while the Eurom heats.
-- **Weather** and **Outdoor temperature sensor**: the weather entity is used first; the last value is kept for at most 3 hours.
-
-Band control still uses the Eurom reading. Learning control uses the room and outdoor values.
+The integration's icon and logo are in `custom_components/eurom_virtual_climate/brand/`; Home Assistant 2026.3 and later shows them.
 
 ## Device compatibility
 
-This is a **generic wrapper design**, not a universal climate controller. Custom power control assumes the underlying entity reports usable temperature and supports `fan_mode` values `low`, `medium`, `high`; Eco additionally assumes a `preset_mode` of `eco`. Device firmware may change HVAC modes as a side effect of setting a fan mode or preset. Only the observed Eurom setup has been exercised by the developer; other brands and integrations need separate validation.
-
-## Current limitations and known issues
-
-See [KNOWN_ISSUES.md](KNOWN_ISSUES.md). In short: the physical setpoint is not a fallback cutoff, only the developer's Eurom has been tested, and some physical-change and restart scenarios have passed automated tests but not a dedicated hardware test.
+VCC is written as a generic wrapper, but power control assumes a heater entity that reports a temperature and offers `fan_mode` values `low`, `medium` and `high`; Eurom Eco assumes a preset `eco`. Heater firmware may change its mode as a side effect of a stage or preset command. Only the developer's Eurom has been tested; other heaters need their own careful test.
 
 ## Safety
 
-This is experimental software, **not an independent safety device**. If Home Assistant, the network, device integration, or heater fails, the controller may be unable to stop heating. Retain the heater's built-in thermal protection, avoid unattended operation during testing, and never rely on this integration as the sole temperature cutoff.
+This is experimental software, **not a safety device**. If Home Assistant, the network, the heater's integration or its cloud fails, VCC may be unable to switch the heater off, and the heater's own setpoint is not a fallback (see above). Keep the heater's built-in thermal protection, do not run it unattended while testing, and never rely on this integration as the only temperature cutoff.
 
-## Development and feedback
+## Known issues, feedback and development
 
-Please include your Home Assistant version, underlying climate integration, supported `hvac_modes`, `fan_modes`, `preset_modes`, steps to reproduce and sanitized Basis/Detail logs in bug reports. Never post access tokens, public tunnel addresses, private IPs or personal identifiers.
-
-Report problems as a [GitHub issue](https://github.com/wilpatat/ha-virtual-climate-controller/issues/new?template=bug_report.md). See [CHANGELOG.md](CHANGELOG.md) for what changed per version, [docs/TESTING.md](docs/TESTING.md) for the automated tests and the hardware checklist, and [docs/RELEASING.md](docs/RELEASING.md) for the branches, beta versions and releases.
+- [KNOWN_ISSUES.md](KNOWN_ISSUES.md): current limitations and what has not been tested on hardware.
+- [CHANGELOG.md](CHANGELOG.md): what changed in each version; also shown as release notes in Home Assistant.
+- [Report a problem](https://github.com/wilpatat/ha-virtual-climate-controller/issues/new?template=bug_report.md): include the version, Operating mode, and a Regelpad export or Detail logs. Never post tokens, IP addresses, hostnames or personal identifiers.
+- [docs/TESTING.md](docs/TESTING.md): the automated tests and the hardware checklist.
+- [docs/RELEASING.md](docs/RELEASING.md): branches, beta versions and releases.
 
 ## License
 
