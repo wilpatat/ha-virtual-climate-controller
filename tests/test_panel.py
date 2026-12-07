@@ -256,6 +256,7 @@ def test_shc_warnings():
     assert warning_for("set_temperature", {"temperature": 19}) is None
     assert warning_for("set_hvac_mode", {"hvac_mode": "auto"}) == "stuurt hvac_mode auto"
     assert warning_for("set_preset_mode", {"preset_mode": "eco"}) == "stuurt set_preset_mode"
+    assert warning_for("set_fan_mode", {"fan_mode": "low"}) is None
 
 
 async def test_regelpad_throttles_routine_changes_and_persists(hass: HomeAssistant, controller, freezer):

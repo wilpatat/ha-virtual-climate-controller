@@ -7,7 +7,8 @@ VCC never steers Smart Heating Control. This only looks:
 - every change of the target or HVAC mode of the virtual climate, with who
   caused it (from the state change's context and the matching service call),
   kept for KEEP_DAYS so the list is not empty after a restart;
-- warnings when presets, fan modes or HVAC modes other than Off/Heat arrive.
+- warnings when presets or HVAC modes other than Off/Heat arrive (fan mode is
+  the manual power stage and is allowed).
 """
 from __future__ import annotations
 
@@ -31,7 +32,8 @@ MAX_CHANGES = 300
 MAX_ENTITIES = 20
 KEEP_DAYS = 7
 SAVE_DELAY = 30
-PLAIN_SERVICES = ("set_temperature", "set_hvac_mode", "turn_on", "turn_off", "toggle")
+# set_fan_mode is the manual power stage of the virtual thermostat (0.8.0b4).
+PLAIN_SERVICES = ("set_temperature", "set_hvac_mode", "set_fan_mode", "turn_on", "turn_off", "toggle")
 
 
 def _mentions(blob, entity_id):
