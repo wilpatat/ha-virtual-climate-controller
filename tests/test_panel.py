@@ -254,7 +254,8 @@ async def test_shc_history_survives_reload(hass: HomeAssistant, controller):
 def test_shc_warnings():
     from custom_components.eurom_virtual_climate.panel_shc import warning_for
     assert warning_for("set_temperature", {"temperature": 19}) is None
-    assert warning_for("set_hvac_mode", {"hvac_mode": "auto"}) == "stuurt hvac_mode auto"
+    assert warning_for("set_hvac_mode", {"hvac_mode": "auto"}) is None  # Auto is a mode since 0.8.0b6
+    assert warning_for("set_hvac_mode", {"hvac_mode": "cool"}) == "stuurt hvac_mode cool"
     assert warning_for("set_preset_mode", {"preset_mode": "eco"}) == "stuurt set_preset_mode"
     assert warning_for("set_fan_mode", {"fan_mode": "low"}) is None
 

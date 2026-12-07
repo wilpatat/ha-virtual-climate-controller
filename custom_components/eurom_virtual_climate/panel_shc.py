@@ -91,7 +91,7 @@ def warning_for(service, data):
     if service not in PLAIN_SERVICES:
         return f"stuurt {service}"
     mode = data.get("hvac_mode")
-    if mode is not None and str(mode) not in ("heat", "off"):
+    if mode is not None and str(mode) not in ("heat", "auto", "off"):
         return f"stuurt hvac_mode {mode}"
     return None
 

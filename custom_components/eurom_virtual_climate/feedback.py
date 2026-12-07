@@ -177,10 +177,11 @@ class FeedbackMonitor:
                 continue
             # Firmware mode changes accompanying a physical setpoint or fan change
             # are not equivalent to virtual HVAC changes.
-            if field == "hvac_mode" and value in ("heat", "auto") and self.ctrl.fan == "off" \
+            if field == "hvac_mode" and value in ("heat", "auto") \
+                    and (self.ctrl.fan == "off" or self.ctrl.mode == "off") \
                     and not self._recent_own("hvac_mode") and not self._recent_own("fan_mode"):
-                # Manual power is Off and someone switched the Eurom on at the
-                # device: that ends the manual Off instead of VCC fighting it.
+                # Manual power or the thermostat is Off and someone switched the
+                # Eurom on at the device: follow it instead of fighting it.
                 self._candidate[POWER_ON] = value
                 candidate_updated = True
                 self.ctrl.log(f"Physical switch-on candidate (hvac_mode={value}); grouping", "detail")
@@ -261,8 +262,9 @@ class FeedbackMonitor:
                 if self.ctrl.physical_value("hvac_mode") in (None, "off"):
                     self.ctrl.log("Physical switch-on rejected: Eurom is off again", "detail")
                     continue
+                accepted[POWER_ON] = True
                 fan = self.ctrl.physical_value("fan_mode")
-                accepted["fan_mode"] = fan if fan in ("low", "medium", "high") else "auto"
+                accepted.setdefault("fan_mode", fan if fan in ("low", "medium", "high") else "auto")
                 continue
             actual = self.ctrl.physical_value(field)
             if actual != value:
@@ -284,12 +286,17 @@ class FeedbackMonitor:
         self.ctrl.log(self.status)
         self.ctrl.notify()
         try:
+            # Stage or power operated on the Eurom by hand: VCC follows the
+            # device for a while instead of correcting it straight away. A
+            # setpoint alone only moves the target; VCC keeps regulating and
+            # overrides the firmware Auto that comes with it.
+            if set(accepted) - {"temperature"}:
+                self.ctrl.start_hold(", ".join(f"{k}={v}" for k, v in accepted.items()))
             # Setpoint first; firmware may switch physical Auto as a side effect.
-            for field in ("temperature", "fan_mode", "hvac_mode"):
+            for field in (POWER_ON, "temperature", "fan_mode", "hvac_mode"):
                 if field in accepted:
                     await self.ctrl.apply_external(field, accepted[field], defer_evaluate=True)
-            if self.ctrl.mode != "off":
-                await self.ctrl.evaluate()
+            await self.ctrl.evaluate()
         except Exception as exc:
             self.status = f"Physical change apply failed: {type(exc).__name__}"
             _LOGGER.exception("Failed applying grouped physical changes")

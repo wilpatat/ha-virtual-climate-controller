@@ -24,6 +24,10 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
 - SHC-koppeling tab (read only): the thermostat's target and mode, other integrations that name the virtual thermostat in their configuration with their entities (otherwise "SHC niet gevonden"), the last 50 climate commands to the virtual thermostat with who sent them, and warnings when presets, fan modes or HVAC modes other than Off/Heat arrive (`/panel/shc`).
 - Overzicht: admins can slide the intervention factor once the learning controller offers it.
 
+### Changed (0.8.0b6)
+- **Auto is back on the thermostat**, with a defined meaning: **Auto** = VCC regulates entirely by itself (automatic stage; a manual stage and hand control are cleared); **Heat** = also heats to the target, but keeps a manual stage or hand control while one is active. A manual stage or hand control turns Auto into Heat, and when it ends the thermostat returns to Auto. Smart Heating Control's Heat behaves like Auto when nothing manual is active.
+- **Hand control on the Eurom**: a stage change, or switching the Eurom off or on at the device or in its app, makes VCC follow the device for the Manual power expiry time (120 minutes) instead of correcting it; only the safety Offs remain. Any request on the virtual thermostat ends it at once. A setpoint change on the Eurom alone still only moves the target and VCC keeps regulating. Live on 0.8.0b5 VCC kept switching the Eurom off while it was operated by hand.
+
 ### Fixed (0.8.0b5)
 - **Setpoint on the Eurom**: only the temperature moves to the virtual thermostat; the firmware Auto that comes with it is overridden by VCC's own stage. A setpoint is treated as a firmware side effect only when it comes with an Eco/Comfort switch (0.8.0b4 ignored every setpoint within 15 seconds of any VCC command, including a real turn of the dial).
 - Choosing the stage VCC itself sent earlier (for example High) on the Eurom is adopted; an "echo" of VCC's own command is only recognised within 15 seconds of it.

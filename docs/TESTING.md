@@ -23,7 +23,7 @@ pytest
 | `tests/test_learning_control.py` | Learning control in a closed loop with the simulated room. |
 | `tests/test_panel.py` | Sidebar page registration and its read-only websocket data. |
 | `tests/test_panel_settings.py` | Sidebar settings: everyone reads, only admins change, every change is logged. |
-| `tests/test_thermostat_contract.py` | What a scheduler such as Smart Heating Control sees: only Off and Heat, target, turn on/off, Auto refused, VCC never changes its own target or mode. |
+| `tests/test_thermostat_contract.py` | What a scheduler such as Smart Heating Control sees: Off, Heat and Auto, fan modes as Manual power, target, turn on/off; VCC never changes its own target or mode by itself. |
 | `tests/test_operating_mode.py` | The Operating mode select, Manual power expiry, and migrating settings stored by 0.6.3. |
 | `tests/test_restart_after_off.py` | Heating restarts after the controller's own OFF (the 0.6.3 stall). |
 | `tests/test_late_feedback.py` | A late OFF report from the Eurom is not adopted as a manual change. |
@@ -56,6 +56,8 @@ Run the items that relate to the change. Set the logging level to **Detail** fir
 | H14 | Learning control at intervention factor 0 % for a few days | Heater is switched as in Band control; Learning status and the Leren tab show learned bands. |
 | H15 | Raise the intervention factor step by step (for example 25, 50 %) | Stages follow the block plan; no off-on flapping within 5 minutes; room stays near target. |
 | H16 | Let the heater reading reach the Maximum heater reading in learning control | Immediate Off. |
+| H18 | Change the stage on the Eurom, switch it off and on again on the device | VCC sends nothing and follows the device (thermostat Heat or Off, the stage as fan mode, *hand_control_until* set); after the Manual power expiry, or when Auto is chosen on the card, VCC regulates again. |
+| H19 | Choose Auto on the thermostat card after a manual stage | Fan back to Auto, hand control ended, VCC chooses the stage. |
 | H17 | Open the VCC sidebar page as a non-admin user | All tabs visible, nothing can be changed. |
 
 For each test, record: the version, the Operating mode and Manual power, what VCC requested, what Home Assistant reported for the Eurom, what the heater actually did, and pass, fail or unverified.
