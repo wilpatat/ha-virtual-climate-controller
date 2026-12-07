@@ -270,8 +270,10 @@ class VccPanel extends HTMLElement {
       if (reload || res.reloading) {
         this._notice = { text: "Opgeslagen. De kachel herlaadt met de nieuwe sensoren." };
         setTimeout(() => { this._start(); this._loadSettings(); }, 2500);
-      } else {
+      } else if (res && res.specs) {
         this._settings = res; this._drafts = {};
+        this._notice = { text: "Opgeslagen." };
+      } else {
         this._notice = { text: "Opgeslagen." };
       }
     } catch (err) {
@@ -373,6 +375,11 @@ class VccPanel extends HTMLElement {
           weight: Number(x.weight), correction: Number(x.correction) })),
         outdoor_weather: d.outdoor_weather || null, outdoor_sensor: d.outdoor_sensor || null }, true);
     });
+    const wipe = root.querySelector("button.reset-learning");
+    if (wipe) wipe.addEventListener("click", () => {
+      if (this._confirmWipe) { this._confirmWipe = false; this._save({ type: `${DOMAIN}/panel/reset_learning` }, false); }
+      else { this._confirmWipe = true; this._render(); }
+    });
     const exp = root.querySelector("button.export");
     if (exp) exp.addEventListener("click", () => this._export());
     root.querySelector(".menu").addEventListener("click", () =>
@@ -387,6 +394,7 @@ class VccPanel extends HTMLElement {
     if (this._tab === "path") return this._pathTab();
     if (this._tab === "settings") return this._settingsTab();
     if (this._tab === "sensors") return this._sensorsTab();
+    if (this._tab === "learning") return this._learningTab();
     const tab = TABS.find((t) => t.id === this._tab);
     return `<div class="soon">${esc(tab ? tab.label : "")} komt in een volgende versie.</div>`;
   }
@@ -619,6 +627,72 @@ class VccPanel extends HTMLElement {
         <span class="muted" style="font-size:12px;margin-left:8px">Opslaan herlaadt de kachel, net als bij Configureren.</span>` : ""}`;
   }
 
+  _learningTab() {
+    const s = this._state;
+    const L = s.learner;
+    const d = s.decision || {};
+    const m = s.measurement || {};
+    const v = s.values || {};
+    const admin = this._isAdmin;
+    if (!L) {
+      return `<div class="soon">De lerende regelaar zit nog niet in deze versie. Zodra hij er is, zie je hier wat VCC leert.</div>`;
+    }
+    const sums = L.sums || {};
+    const bands = Object.keys(sums).sort((a, b) => (a === "none" ? 1 : b === "none" ? -1 : Number(a) - Number(b)));
+    const outdoorBand = m.outdoor_temperature == null ? "none" : String(Math.floor(m.outdoor_temperature / 2) * 2);
+    const bandRows = bands.map((k) => {
+      const [w, wq] = sums[k];
+      const q = w > 0 ? wq / w : null;
+      const label = k === "none" ? "zonder buitentemperatuur" : `${k} tot ${Number(k) + 2} °C buiten`;
+      const pct = Math.min(100, (w / 5) * 100);
+      const value = k === "none" ? fmt(q, 0, "%") : `${fmt(q, 2)} %/°C`;
+      const inRange = q === null || (k === "none" ? q >= 0 && q <= 100 : q >= 0 && q <= 20);
+      return `<tr ${k === outdoorBand ? `style="font-weight:500"` : ""}><td>${esc(label)}${k === outdoorBand ? ` <span class="badge">nu</span>` : ""}</td>
+        <td>${value}${inRange ? "" : ` <span class="badge">buiten grenzen</span>`}</td>
+        <td><div style="background:var(--vcc-line);border-radius:4px;height:6px;width:120px"><div style="background:rgb(110,170,140);height:6px;border-radius:4px;width:${pct}%"></div></div>
+          <span class="desc">${fmt(w, 1)} periodes (telt af met halfwaardetijd 7 dagen)</span></td></tr>`;
+    }).join("");
+    const REASONS = { learned: "geleerd", collecting: "verzamelt een rustige periode", starting: "start", "other heat source": "andere warmtebron",
+      "room not steady": "kamer niet stabiel", "too warm outside": "te warm buiten", "thermostat off": "thermostaat uit",
+      "VCC does not choose the stage": "VCC kiest de stand niet", "manual stage": "handmatige stand", "heater unavailable": "kachel onbereikbaar" };
+    const skipped = Object.entries(L.skipped || {}).sort((a, b) => b[1] - a[1])
+      .map(([r, n]) => `<tr><td>${esc(REASONS[r] || r)}</td><td>${n}×</td></tr>`).join("");
+    const band = num(d.band ?? s.band?.percent);
+    const learned = num(d.learned);
+    const what = [0, 25, 50, 75, 100].map((I) => {
+      const u = learned === null ? null : (1 - I / 100) * (band ?? 0) + (I / 100) * learned;
+      const cur = Math.round(num(d.intervention ?? v.intervention) ?? 0) === I;
+      return `<tr ${cur ? `style="font-weight:500"` : ""}><td>${I}%${cur ? ` <span class="badge">nu</span>` : ""}</td><td>${fmt(u, 0, "%")}</td>
+        <td>${u === null ? "–" : blockStages(u)}</td></tr>`;
+    }).join("");
+    const errs = this._history && !this._history.error && this._forecasts
+      ? forecastErrors(this._forecasts, chartSeries(this._history.data, this._history.heater).room, Date.now()) : [];
+    const mae = errs.length ? errs.reduce((a, e) => a + Math.abs(e.error), 0) / errs.length : null;
+    const leadRow = (k, label) => v[k] === undefined ? "" : `<tr><td>${label}</td><td>${fmt(v[k], 1, " °C")}</td></tr>`;
+    return `
+      ${this._notes()}
+      <div class="grid section">
+        <div class="card layer-decide"><h3>Leerstatus</h3><div class="big" style="font-size:20px">${esc(REASONS[L.last_reason] || L.last_reason || "–")}</div>
+          <div class="sub">${L.samples ?? 0} bruikbare periodes geleerd · ${s.learning_active ? "lerende regelaar stuurt mee" : "alleen meekijken"}</div></div>
+        <div class="card layer-measure"><h3>Meting naast schatting</h3>
+          <div class="big">${fmt(s.eurom_reading, 0, " °C")} → ${fmt(m.room_temperature, 1, " °C")}</div>
+          <div class="sub">Eurom-meting → kamer (${esc(SOURCE_NAMES[m.room_source] || m.room_source || "–")}), voorsprong nu ${fmt(m.lead, 2, " °C")}</div></div>
+        <div class="card layer-effect"><h3>Voorspelfout na een uur</h3><div class="big">${mae === null ? "–" : fmt(mae, 2, " °C")}</div>
+          <div class="sub">${errs.length ? `gemiddeld over ${errs.length} verwachtingen` : "nog geen verwachtingen die een uur oud zijn"}</div></div>
+      </div>
+      <div class="card section"><h3>Basisvermogen: verliesgetal per buitentemperatuur</h3>
+        ${bandRows ? `<table class="form">${bandRows}</table>` : `<div class="muted">Nog niets geleerd. VCC gebruikt het startgetal (4 %/°C, Low houdt 18 °C bij 8 °C buiten).</div>`}
+        <p class="sub">Basisvermogen = verliesgetal × (doel − buiten). Geleerd uit rustige periodes van 30 minuten. Grenzen: 0 tot 100%.</p></div>
+      <div class="card section"><h3>Wat lerend zou doen bij elke ingrijpfactor</h3>
+        <table class="form"><tr><th>Ingrijpfactor</th><th>Gevraagd vermogen</th><th>Ongeveer per blok van 30 min</th></tr>${what}</table></div>
+      <div class="card section"><h3>Kachelmodel (instellingen)</h3>
+        <table class="form">${leadRow("lead_low", "Kachelvoorsprong Low")}${leadRow("lead_medium", "Kachelvoorsprong Medium")}
+          ${leadRow("lead_high", "Kachelvoorsprong High")}${v.lag_minutes === undefined ? "" : `<tr><td>Naijltijd</td><td>${fmt(v.lag_minutes, 0, " min")}</td></tr>`}</table>
+        <p class="sub">Aanpassen kan in Instellingen.</p></div>
+      ${skipped ? `<div class="card section"><h3>Overgeslagen periodes</h3><table class="form">${skipped}</table></div>` : ""}
+      ${admin ? `<button class="btn ${this._confirmWipe ? "primary" : ""} reset-learning">${this._confirmWipe ? "Zeker weten? Klik nogmaals om te wissen" : "Geleerde waarden wissen"}</button>` : ""}`;
+  }
+
   _export() {
     const heater = this._heaters.find((h) => h.entry_id === this._entry) || {};
     const blob = new Blob([JSON.stringify({ heater, exported: new Date().toISOString(), state: this._state,
@@ -673,6 +747,23 @@ const SPEC_NAMES = {
   max_overshoot: "Maximale overshoot", heater_limit: "Harde grens Eurom-meting", manual_expiry: "Handmatige stand verloopt na",
   feedback_delay: "Wachttijd terugmelding",
 };
+
+// Rough split of a requested percent over two adjacent stages in 30 minutes.
+function blockStages(u) {
+  const steps = [["off", 0], ["low", 40], ["medium", 60], ["high", 100]];
+  if (u <= 0) return "uit";
+  for (let i = 1; i < steps.length; i++) {
+    const [lo, plo] = steps[i - 1], [hi, phi] = steps[i];
+    if (u <= phi) {
+      const share = (u - plo) / (phi - plo);
+      const minHi = Math.round(share * 30);
+      if (minHi <= 0) return `${STAGE_NAMES[lo]} 30 min`;
+      if (minHi >= 30) return `${STAGE_NAMES[hi]} 30 min`;
+      return `${STAGE_NAMES[hi]} ${minHi} min, ${STAGE_NAMES[lo]} ${30 - minHi} min`;
+    }
+  }
+  return "High 30 min";
+}
 
 function toggle(set, key) { if (set.has(key)) set.delete(key); else set.add(key); }
 

@@ -107,5 +107,6 @@ def panel_state(hass, ctrl):
         "measurement": _optional(measurement, "room_temperature", "room_source", "lead",
                                  "outdoor_temperature", "group_result"),
         "outdoor": _optional(getattr(measurement, "outdoor", None), "source", "age"),
-        "learner": _optional(learner, "samples", "last_reason", "skipped"),
+        "learner": _optional(learner, "samples", "last_reason", "skipped", "sums"),
+        "learning_active": json_safe(getattr(ctrl, "learning_active", None)),
     }

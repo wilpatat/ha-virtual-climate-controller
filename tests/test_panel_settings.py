@@ -83,3 +83,26 @@ async def test_set_options_rejects_bad_input(hass: HomeAssistant, controller, ha
     bad = await _call(client, {"type": f"{DOMAIN}/panel/set_options", "entry_id": controller.entry.entry_id,
                                "room_sensors": [{"entity_id": "light.a"}]}, 2)
     assert not dup["success"] and not bad["success"]
+
+
+async def test_reset_learning_admin_only(hass: HomeAssistant, controller, hass_ws_client, hass_read_only_access_token):
+    calls = []
+
+    async def reset():
+        calls.append(True)
+    controller.reset_learning = reset
+    viewer = await hass_ws_client(hass, hass_read_only_access_token)
+    msg = await _call(viewer, {"type": f"{DOMAIN}/panel/reset_learning", "entry_id": controller.entry.entry_id})
+    assert not msg["success"] and not calls
+    admin = await hass_ws_client(hass)
+    msg = await _call(admin, {"type": f"{DOMAIN}/panel/reset_learning", "entry_id": controller.entry.entry_id})
+    assert msg["success"] and calls == [True]
+    assert decision_log(hass, controller).records[-1]["note"] == "Geleerde waarden gewist"
+
+
+async def test_reset_learning_without_learner(hass: HomeAssistant, controller, hass_ws_client):
+    if hasattr(controller, "reset_learning"):
+        return
+    admin = await hass_ws_client(hass)
+    msg = await _call(admin, {"type": f"{DOMAIN}/panel/reset_learning", "entry_id": controller.entry.entry_id})
+    assert msg["error"]["code"] == "not_supported"
