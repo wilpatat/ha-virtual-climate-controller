@@ -37,14 +37,17 @@ class LearningControl:
     async def load_learning(self):
         self._learn_store = Store(self.hass, 1, f"eurom_virtual_climate_{self.entry.entry_id}_learned")
         try:
-            self.learner = Learner.from_dict(await self._learn_store.async_load())
+            data = await self._learn_store.async_load()
+            self.learner = Learner.from_dict(data)
+            self.measurement.saved_lead = (data or {}).get("heater_lead")
         except Exception as exc:  # broken learned data never breaks control
             self.log(f"Learned values unreadable, starting fresh: {exc}", error=True)
             self.learner = Learner()
 
     async def save_learning(self):
         if self._learn_store:
-            await self._learn_store.async_save(self.learner.to_dict())
+            await self._learn_store.async_save({**self.learner.to_dict(),
+                                                "heater_lead": self.measurement.lead_snapshot()})
 
     async def reset_learning(self):
         self.learner.reset()
