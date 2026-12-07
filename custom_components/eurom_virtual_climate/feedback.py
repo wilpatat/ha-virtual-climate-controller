@@ -171,6 +171,12 @@ class FeedbackMonitor:
                 # Our own OFF, possibly reported late by the cloud.
                 self.ctrl.log("HVAC off matches own OFF request; not a manual change", "detail")
                 continue
+            own = self._recent.get(field)
+            if field != "temperature" and own and own[0] == value:
+                # The value VCC itself last sent (an echo, possibly late):
+                # adopting it as a manual choice would make no sense.
+                self.ctrl.log(f"Echo of own command ignored {field}={value}", "detail")
+                continue
             if field != "temperature" and self._recent_own(field):
                 self.ctrl.log(f"Recent command side effect ignored {field}={value}", "detail")
                 continue

@@ -4,7 +4,19 @@ Experimental development history. No stable release has been declared. Entries d
 
 Each `## <version>` section becomes the release notes of the GitHub release `v<version>`. Home Assistant and HACS show those notes under "Read release announcement".
 
-## 0.7.2 - Room temperature, sensor group and outdoor temperature (alpha)
+## 0.8.0 - Self-learning control (unreleased)
+
+### Added
+- **Learning control** operating mode, now the default. It learns the power the room needs per °C between room and outdoor, per 2 °C outdoor band, from calm 30-minute periods (7-day half-life). Periods with another heat source, or without room or outdoor values, are skipped.
+- **Intervention factor** (0–100 %, default 0 %): the share of the learned advice. At 0 % the heater is switched exactly as in band control; at 100 % only the learned advice is used.
+- The requested percentage is carried out in 30-minute blocks between two adjacent stages, at least 5 minutes per stage; the remainder carries over to the next block.
+- **Maximum heater reading** (default 30 °C) and the room overshoot limit switch the heater off while learning control is active.
+- **Reset learned values** button, and diagnostic sensors Band advice, Learned advice, Requested power percent (with the full calculation as attributes), Block plan and Learning status.
+- The learned data is kept across restarts.
+- `forecast` and `forecast_without` in the decision (attributes of Requested power percent): the expected room temperature every 5 minutes for the next hour, with the current intervention factor and with band control only. A rough model (one time constant of 10 hours), meant for the sidebar's "expected vs. done" view.
+- Tuning settings, disabled by default: Learning response to shortfall (30 %/°C), Learning slow correction (10 %/°C/h), Heater lead on Low / Medium / High (2.3 / 3.5 / 5.9 °C) and Heater lead lag (22 min).
+
+Room temperature, sensor group and outdoor temperature (alpha)
 
 ### Changed
 - The thermostat's current temperature is now the room temperature as VCC sees it, to a tenth of a degree, instead of the Eurom reading. Smart Heating Control sees the room, not the warm air stream.
