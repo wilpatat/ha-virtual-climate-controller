@@ -4,6 +4,12 @@ Experimental development history. No stable release has been declared. Entries d
 
 Each `## <version>` section becomes the release notes of the GitHub release `v<version>`. Home Assistant and HACS show those notes under "Read release announcement".
 
+## 0.8.0 - Sidebar panel and learning control (unreleased)
+
+### Added
+- Sidebar page **VCC** (all users may view): heater picker, the tabs Overzicht, Regelpad, Leren, Sensoren, Instellingen and SHC-koppeling. Overzicht shows room temperature, target, band advice, learned advice, requested power, stage, the reason of the last decision and a 24-hour chart from HA history. The other tabs follow in later steps.
+- Read-only websocket commands `eurom_virtual_climate/panel/heaters`, `/panel/state` and `/panel/subscribe` (live updates). They pass through the learning controller's `decision` data once it exists.
+
 ## 0.7.1 - Control core split out, replay and simulator tests (alpha)
 
 ### Fixed
