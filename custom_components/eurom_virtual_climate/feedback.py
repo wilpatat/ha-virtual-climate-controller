@@ -140,6 +140,12 @@ class FeedbackMonitor:
         return bool(rec and (dt_util.utcnow() - rec[1]).total_seconds()
                     <= self.ctrl.values["feedback_delay"] + PRESET_SIDE_EFFECT_SECONDS)
 
+    def _recent_own_command(self):
+        now = dt_util.utcnow()
+        limit = self.ctrl.values["feedback_delay"] + PRESET_SIDE_EFFECT_SECONDS
+        return any(field != "temperature" and (now - rec[1]).total_seconds() <= limit
+                   for field, rec in self._recent.items())
+
     def _recent_own_off(self):
         """Whether the controller itself requested HVAC off very recently."""
         rec = self._recent.get("hvac_mode")
@@ -170,6 +176,13 @@ class FeedbackMonitor:
                 # Eurom firmware on a preset change: Eco sets its own setpoint
                 # (16) and stops the fan. Not a manual change on the device.
                 self.ctrl.log(f"{field}={value} after own preset command ignored (side effect)", "detail")
+                continue
+            if field == "temperature" and self._recent_own_command():
+                # Live 2026-12-07 (0.8.0b3): our fan command took the Eurom out
+                # of Eco and its firmware restored the Comfort setpoint (21).
+                # VCC never sends a setpoint, so a setpoint change right after
+                # one of its own commands is firmware, not the dial.
+                self.ctrl.log(f"temperature={value} after own command ignored (side effect)", "detail")
                 continue
             if field == "fan_mode" and self.ctrl.preset == "eco":
                 continue

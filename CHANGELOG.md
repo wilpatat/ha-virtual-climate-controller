@@ -29,6 +29,7 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
 
 ### Fixed (0.8.0b4)
 - A manual stage that got its end time at start-up did not store it, so every restart pushed the end time two hours further.
+- A fan command from VCC can take the Eurom out of Eco, and its firmware then restores the Comfort setpoint (21). VCC adopted that as a new target, which Smart Heating Control sees as a manual change. A setpoint change within 15 seconds of any VCC command is now treated as a firmware side effect; turning the dial later is still adopted.
 
 ### Changed (0.8.0b3)
 - **Band control (and learning control at 0 %) regulates on the room temperature the thermostat shows**, instead of the Eurom's own reading, which runs 2–6 °C ahead while heating. Before, the heater stopped when the Eurom read the target while the room was still about 2 °C colder; Smart Heating Control then saw "idle below target" and reported *Verwarmt niet: binnen tolerantie*. The overshoot limit also uses the room now.
