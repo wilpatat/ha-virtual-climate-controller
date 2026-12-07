@@ -2,6 +2,17 @@
 
 Experimental development history. No stable release has been declared. Entries describe implemented code, not guaranteed device behavior.
 
+## 0.6.2 - Standard climate interface consistency (alpha)
+
+### Changed
+- Public HVAC Off / Auto / Heat is never derived from the physical Eurom; Heat and Auto both permit the internal power regulation.
+- A combined `climate.set_temperature` call with `temperature` and `hvac_mode` is applied as one virtual update and one evaluation.
+- `hvac_action` uses the physical `hvac_action` when reported, otherwise an estimate from fan and command.
+- Extra attributes: `control_strategy`, `heating_permitted`, `physical_hvac_mode`, `heating_feedback_source`.
+
+### Validation status
+- Python syntax and isolated service tests only. Not validated on hardware or with Smart Heating Control.
+
 ## 0.6.0 - Grouped physical changes and startup coordination (alpha)
 
 ### Added

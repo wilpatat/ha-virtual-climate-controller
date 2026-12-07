@@ -38,10 +38,36 @@ class VirtualClimate(ClimateEntity):
 
     @property
     def hvac_action(self):
-        if self.ctrl.mode == "off": return HVACAction.OFF
+        # Public HVAC mode is an external request; physical firmware mode is not.
+        if not self.ctrl.heating_permitted:
+            return HVACAction.OFF
+        physical = self.ctrl.physical
+        if not self.ctrl.available or not physical or physical.state == "off":
+            return HVACAction.IDLE
+        action = physical.attributes.get("hvac_action")
+        if action in ("heating", "idle", "off"):
+            return HVACAction.HEATING if action == "heating" else HVACAction.IDLE
+        # Fallback is an estimate, not measured electrical power.
         if self.ctrl.preset == "eco":
-            return HVACAction.HEATING if self.ctrl.physical and self.ctrl.physical.attributes.get("hvac_action") == "heating" else HVACAction.IDLE
-        return HVACAction.HEATING if self.ctrl.available and self.ctrl.actual_power in ("low", "medium", "high") else HVACAction.IDLE
+            return HVACAction.IDLE
+        return HVACAction.HEATING if (
+            self.ctrl.actual_power in ("low", "medium", "high")
+            and self.ctrl.commanded in ("low", "medium", "high")
+        ) else HVACAction.IDLE
+
+    @property
+    def extra_state_attributes(self):
+        physical = self.ctrl.physical
+        reported = physical.attributes.get("hvac_action") if physical else None
+        return {
+            "control_strategy": self.ctrl.control_strategy,
+            "heating_permitted": self.ctrl.heating_permitted,
+            "physical_hvac_mode": physical.state if physical else None,
+            "heating_feedback_source": (
+                "physical_hvac_action" if reported in ("heating", "idle", "off")
+                else "estimated_from_fan_and_command"
+            ),
+        }
 
     @property
     def preset_mode(self): return self.ctrl.preset
@@ -75,10 +101,14 @@ class VirtualClimate(ClimateEntity):
         return self._physical_attr("max_temp", 35)
 
     async def async_set_temperature(self, **kwargs):
-        if "temperature" in kwargs:
-            await self.ctrl.set_target(kwargs["temperature"])
-        if "hvac_mode" in kwargs:
-            await self.ctrl.set_mode(str(kwargs["hvac_mode"]))
+        temperature = kwargs.get("temperature")
+        mode = kwargs.get("hvac_mode")
+        if temperature is None and mode is None:
+            return
+        await self.ctrl.set_climate_request(
+            temperature=temperature,
+            hvac_mode=str(mode) if mode is not None else None,
+        )
 
     async def async_set_hvac_mode(self, hvac_mode): await self.ctrl.set_mode(str(hvac_mode))
     async def async_set_preset_mode(self, preset_mode): await self.ctrl.set_preset(preset_mode)

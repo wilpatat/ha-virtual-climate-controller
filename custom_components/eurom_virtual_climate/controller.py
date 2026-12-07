@@ -74,6 +74,16 @@ class Controller:
         return max(0, round((self.deadline - dt_util.utcnow()).total_seconds())) if self.deadline else 0
 
     @property
+    def control_strategy(self):
+        """Internal automatic power strategy independent of public HVAC mode."""
+        return "automatic_temperature_control" if self.power_control_enabled else "passthrough"
+
+    @property
+    def heating_permitted(self):
+        """Public Heat/Auto allow regulation; Off disables output."""
+        return self.mode in ("heat", "auto")
+
+    @property
     def actual_power(self):
         if not self.available:
             return "unknown"
@@ -395,8 +405,8 @@ class Controller:
                 if float(self.current) >= self.target + self.values["max_overshoot"]:
                     await self._apply_off(f"Overshoot safety: {self.current} >= {self.target} + {self.values['max_overshoot']} C")
                     return
-                if self.mode == "off":
-                    await self._apply_off("Virtual HVAC off")
+                if not self.heating_permitted:
+                    await self._apply_off("Virtual HVAC off / heating not permitted")
                     return
                 if self.preset == "eco":
                     self._cancel()
@@ -509,6 +519,35 @@ class Controller:
         self.log(f"Physical Setpoint Override Enabled -> {enabled}")
         self.notify()
 
+    async def set_climate_request(self, *, hvac_mode=None, temperature=None):
+        """Apply a combined standard climate request as one virtual state change.
+
+        Public HVAC state is never derived from the physical Eurom. Internal
+        Comfort power selection remains the same for public Heat and Auto.
+        """
+        if hvac_mode is not None and hvac_mode not in ("off", "auto", "heat"):
+            raise ValueError(hvac_mode)
+        if temperature is None and hvac_mode is None:
+            return
+        if hvac_mode is not None:
+            self.feedback.cancel_external()
+            self.mode = hvac_mode
+            self._external_off_latched = False
+            self._resync = True
+        if temperature is not None:
+            self.target = float(temperature)
+        self._cancel()
+        await self.save()
+        self.log(f"Virtual climate request: HVAC={self.mode}, target={self.target}")
+        self.notify()
+        if not self.power_control_enabled:
+            if hvac_mode is not None:
+                await self._forward_passthrough("set_hvac_mode", hvac_mode=hvac_mode)
+            if temperature is not None:
+                await self._forward_passthrough("set_temperature", temperature=self.target)
+        else:
+            await self.evaluate()
+
     async def set_mode(self, value):
         if value not in ("off", "auto", "heat"):
             raise ValueError(value)
@@ -519,6 +558,7 @@ class Controller:
         self._cancel()
         await self.save()
         self.log(f"Virtual HVAC -> {value}")
+        self.notify()
         if not self.power_control_enabled:
             await self._forward_passthrough("set_hvac_mode", hvac_mode=value)
         else:
@@ -556,6 +596,7 @@ class Controller:
         self.target = float(value)
         self._cancel()
         await self.save()
+        self.notify()
         if not self.power_control_enabled:
             await self._forward_passthrough("set_temperature", temperature=self.target)
         else:
