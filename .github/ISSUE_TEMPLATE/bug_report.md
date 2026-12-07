@@ -10,7 +10,8 @@ assignees: ""
 **Home Assistant version:**
 **Physical climate integration / device:**
 **Supported `hvac_modes`, `fan_modes`, `preset_modes` of the physical entity:**
-**Operating mode** (Band control / Eurom Eco / 1:1 passthrough):
+**Operating mode** (Learning control / Band control / Eurom Eco / 1:1 passthrough) and **Intervention factor**:
+**Room sensors / outdoor source configured:** yes / no
 **Manual power** (Automatic / Low / Medium / High / Off):
 **Physical Setpoint Override Enabled:** on / off
 **Scheduler in use** (for example Smart Heating Control, an automation, none):
@@ -31,6 +32,6 @@ assignees: ""
 - What the heater actually did:
 
 **Diagnostics and logs:**
-Set the logging level to Detail, reproduce the problem and paste the relevant lines. The *Control status*, *Last decision reason* and *Command feedback status* sensors help too.
+If you can, add a JSON export from the Regelpad tab of the VCC sidebar page. Otherwise set the logging level to Detail, reproduce the problem and paste the relevant lines. The *Control status*, *Last decision reason* and *Command feedback status* sensors help too.
 
 Please remove hostnames, IP addresses, account identifiers, access tokens and context IDs.
