@@ -8,7 +8,7 @@ from homeassistant.components import frontend, panel_custom
 from homeassistant.components.http import StaticPathConfig
 
 from .const import DOMAIN
-from . import panel_ws
+from . import panel_settings, panel_ws
 
 PANEL_URL = "vcc"
 STATIC_URL = f"/{DOMAIN}_panel"
@@ -29,6 +29,7 @@ async def async_setup_panel(hass):
     if not hass.data.get(_STATIC_DONE):
         # Static routes and commands cannot be removed; register them once per run.
         panel_ws.async_register(hass)
+        panel_settings.async_register(hass)
         if hass.http is not None:
             await hass.http.async_register_static_paths(
                 [StaticPathConfig(STATIC_URL, str(FRONTEND_DIR), False)])

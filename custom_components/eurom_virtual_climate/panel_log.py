@@ -43,9 +43,10 @@ def classify(state, previous):
 
 
 class DecisionLog:
-    def __init__(self, hass, ctrl):
+    def __init__(self, hass, ctrl, records=None):
         self.hass, self.ctrl = hass, ctrl
-        self.records = deque(maxlen=MAX_RECORDS)
+        # Shared across reloads of the same heater (an options change reloads it).
+        self.records = records if records is not None else deque(maxlen=MAX_RECORDS)
         self._last_sig = None
         self._last_state = None
         self._listeners = []
@@ -61,13 +62,23 @@ class DecisionLog:
         return lambda: self._listeners.remove(listener) if listener in self._listeners else None
 
     @callback
+    def note(self, text, user=None):
+        """A settings change made in the panel; shown in the Regelpad."""
+        state = panel_state(self.hass, self.ctrl)
+        record = {"time": state["updated"], "kind": "settings", "note": text, "user": user, "state": state}
+        self._add(record, state)
+
+    @callback
+    def _add(self, record, state):
+        self._last_sig, self._last_state = _signature(state), state
+        self.records.append(record)
+        for listener in list(self._listeners):
+            listener(record)
+
+    @callback
     def _changed(self):
         state = panel_state(self.hass, self.ctrl)
         sig = _signature(state)
         if sig == self._last_sig:
             return
-        record = {"time": state["updated"], "kind": classify(state, self._last_state), "state": state}
-        self._last_sig, self._last_state = sig, state
-        self.records.append(record)
-        for listener in list(self._listeners):
-            listener(record)
+        self._add({"time": state["updated"], "kind": classify(state, self._last_state), "state": state}, state)

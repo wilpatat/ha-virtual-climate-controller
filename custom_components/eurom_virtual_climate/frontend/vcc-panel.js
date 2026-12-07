@@ -44,6 +44,7 @@ const STYLE = `
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; }
   .card { background: var(--card-background-color); border-radius: 12px; padding: 14px 16px;
     border: 1px solid var(--vcc-line); }
+  .card { overflow-x: auto; }
   .card h3 { margin: 0 0 6px; font-size: 13px; font-weight: 500; color: var(--vcc-muted); }
   .big { font-size: 28px; font-weight: 300; }
   .sub { font-size: 13px; color: var(--vcc-muted); margin-top: 4px; }
@@ -88,6 +89,22 @@ const STYLE = `
   .row .what { flex: 1; }
   .row .kind { font-size: 11px; color: var(--vcc-muted); }
   .row .open { padding: 0 12px 12px; }
+  table.form { width: 100%; border-collapse: collapse; font-size: 14px; }
+  table.form td, table.form th { padding: 8px 6px; border-bottom: 1px solid var(--vcc-line); text-align: left; vertical-align: middle; }
+  table.form th { font-weight: 500; color: var(--vcc-muted); font-size: 12px; }
+  table.form .desc { font-size: 12px; color: var(--vcc-muted); }
+  input[type=number], input[type=text], select.in { font: inherit; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--vcc-line);
+    background: var(--card-background-color); color: var(--primary-text-color); }
+  input[type=number] { width: 80px; }
+  input[type=text] { width: 100%; box-sizing: border-box; }
+  .btn { font: inherit; font-size: 13px; padding: 5px 12px; border-radius: 8px; border: 1px solid var(--vcc-line); cursor: pointer;
+    background: var(--card-background-color); color: var(--primary-text-color); }
+  .btn.primary { background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); border-color: transparent; }
+  .btn[disabled] { opacity: .5; cursor: default; }
+  .note { font-size: 13px; margin-top: 8px; }
+  .note.err { color: var(--error-color, #db4437); }
+  .section { margin-bottom: 14px; }
+  input[type=range] { width: 100%; }
   .flash { animation: flash 1.2s ease-out; }
   @keyframes flash { from { background: rgba(255, 210, 120, 0.35); } to { background: transparent; } }
 `;
@@ -145,7 +162,11 @@ class VccPanel extends HTMLElement {
     const entry = this._entry;
     try {
       this._unsub = await this._hass.connection.subscribeMessage(
-        (state) => { if (entry === this._entry) { this._prev = this._state; this._state = state; this._render(); } },
+        (state) => {
+          if (entry !== this._entry) return;
+          this._prev = this._state; this._state = state;
+          if (!this._editing()) this._render();
+        },
         { type: `${DOMAIN}/panel/subscribe`, entry_id: entry },
       );
     } catch (err) {
@@ -154,6 +175,8 @@ class VccPanel extends HTMLElement {
     }
     this._records = null;
     this._forecasts = null;
+    this._settings = null;
+    this._loadSettings();
     this._startPath();
     this._startForecasts();
     this._loadHistory();
@@ -221,7 +244,45 @@ class VccPanel extends HTMLElement {
     this._render();
   }
 
+  _editing() {
+    const a = this.shadowRoot.activeElement;
+    return !!a && ["INPUT", "SELECT"].includes(a.tagName) && this._tab !== "overview";
+  }
+
+  async _loadSettings() {
+    const entry = this._entry;
+    try {
+      const res = await this._hass.callWS({ type: `${DOMAIN}/panel/settings`, entry_id: entry });
+      if (entry !== this._entry) return;
+      this._settings = res;
+      this._drafts = {};
+      this._sensorDraft = null;
+    } catch (err) {
+      this._settings = { error: err.message || String(err) };
+    }
+    this._render();
+  }
+
+  async _save(payload, reload = false) {
+    this._notice = null;
+    try {
+      const res = await this._hass.callWS({ ...payload, entry_id: this._entry });
+      if (reload || res.reloading) {
+        this._notice = { text: "Opgeslagen. De kachel herlaadt met de nieuwe sensoren." };
+        setTimeout(() => { this._start(); this._loadSettings(); }, 2500);
+      } else {
+        this._settings = res; this._drafts = {};
+        this._notice = { text: "Opgeslagen." };
+      }
+    } catch (err) {
+      this._notice = { text: err.message || String(err), error: true };
+    }
+    this._render();
+  }
+
   _selectTab(id) {
+    if (["settings", "sensors", "overview"].includes(id) && !this._settings) this._loadSettings();
+    this._notice = null;
     this._tab = id;
     history.replaceState(null, "", `#${id}`);
     this._render();
@@ -265,6 +326,53 @@ class VccPanel extends HTMLElement {
     root.querySelectorAll(".row > button").forEach((b) => b.addEventListener("click", () => {
       toggle(this._openRows, b.dataset.time); this._render();
     }));
+    root.querySelectorAll("[data-spec]").forEach((el) => el.addEventListener("input", () => {
+      this._drafts[el.dataset.spec] = el.value;
+      const btn = root.querySelector(`button[data-save="${el.dataset.spec}"]`);
+      if (btn) btn.disabled = false;
+      const out = root.querySelector(`[data-show="${el.dataset.spec}"]`);
+      if (out) out.textContent = `${el.value}%`;
+    }));
+    root.querySelectorAll("button[data-save]").forEach((b) => b.addEventListener("click", () => {
+      const key = b.dataset.save;
+      if (this._drafts[key] !== undefined) this._save({ type: `${DOMAIN}/panel/set_value`, key, value: Number(this._drafts[key]) });
+    }));
+    root.querySelectorAll("input[type=range][data-spec]").forEach((el) => el.addEventListener("change", () => {
+      this._save({ type: `${DOMAIN}/panel/set_value`, key: el.dataset.spec, value: Number(el.value) });
+    }));
+    const mode = root.querySelector("select[data-mode]");
+    if (mode) mode.addEventListener("change", () => this._save({ type: `${DOMAIN}/panel/set_operating_mode`, operating_mode: mode.value }));
+    root.querySelectorAll("[data-sensor]").forEach((el) => el.addEventListener(el.type === "checkbox" ? "change" : "input", () => {
+      const [i, field] = el.dataset.sensor.split("|");
+      const d = this._sensorDraftGet();
+      d.room_sensors[i][field] = el.type === "checkbox" ? el.checked : el.value;
+      d.dirty = true;
+      root.querySelector("button.save-sensors").disabled = false;
+    }));
+    root.querySelectorAll("button[data-remove]").forEach((b) => b.addEventListener("click", () => {
+      const d = this._sensorDraftGet(); d.room_sensors.splice(Number(b.dataset.remove), 1); d.dirty = true; this._render();
+    }));
+    const add = root.querySelector("button.add-sensor");
+    if (add) add.addEventListener("click", () => {
+      const inp = root.querySelector("input.new-sensor");
+      const id = (inp.value || "").trim();
+      if (!/^sensor\.[a-z0-9_]+$/.test(id)) { this._notice = { text: "Kies een sensor (sensor.…).", error: true }; this._render(); return; }
+      const d = this._sensorDraftGet();
+      if (!d.room_sensors.some((x) => x.entity_id === id)) d.room_sensors.push({ entity_id: id, include: true, weight: 1, correction: 0 });
+      d.dirty = true; this._render();
+    });
+    root.querySelectorAll("input[data-outdoor]").forEach((el) => el.addEventListener("input", () => {
+      const d = this._sensorDraftGet(); d[el.dataset.outdoor] = el.value.trim(); d.dirty = true;
+      root.querySelector("button.save-sensors").disabled = false;
+    }));
+    const saveS = root.querySelector("button.save-sensors");
+    if (saveS) saveS.addEventListener("click", () => {
+      const d = this._sensorDraftGet();
+      this._save({ type: `${DOMAIN}/panel/set_options`,
+        room_sensors: d.room_sensors.map((x) => ({ entity_id: x.entity_id, include: !!x.include,
+          weight: Number(x.weight), correction: Number(x.correction) })),
+        outdoor_weather: d.outdoor_weather || null, outdoor_sensor: d.outdoor_sensor || null }, true);
+    });
     const exp = root.querySelector("button.export");
     if (exp) exp.addEventListener("click", () => this._export());
     root.querySelector(".menu").addEventListener("click", () =>
@@ -277,6 +385,8 @@ class VccPanel extends HTMLElement {
     if (!this._state) return `<div class="soon">Laden…</div>`;
     if (this._tab === "overview") return this._overview();
     if (this._tab === "path") return this._pathTab();
+    if (this._tab === "settings") return this._settingsTab();
+    if (this._tab === "sensors") return this._sensorsTab();
     const tab = TABS.find((t) => t.id === this._tab);
     return `<div class="soon">${esc(tab ? tab.label : "")} komt in een volgende versie.</div>`;
   }
@@ -319,7 +429,9 @@ class VccPanel extends HTMLElement {
           <div class="sub">${learned == null ? "Nog niet actief" : `Verschil met band ${fmt(d.learned_minus_band, 0, "%")}`}</div></div>
         <div class="card layer-mix"><h3>Gevraagd vermogen</h3>
           <div class="big">${requested == null ? fmt(bandPct, 0, "%") : fmt(requested, 0, "%")}</div>
-          <div class="sub">Ingrijpfactor ${intervention == null ? "0%" : fmt(intervention, 0, "%")}</div></div>
+          <div class="sub">Ingrijpfactor <span data-show="intervention">${intervention == null ? "0%" : fmt(intervention, 0, "%")}</span></div>
+          ${this._isAdmin && this._spec("intervention") ? `<input type="range" data-spec="intervention" min="0" max="100" step="5"
+            value="${esc(intervention ?? 0)}" aria-label="Ingrijpfactor">` : ""}</div>
         <div class="card layer-execute"><h3>Stand</h3>
           <div class="big ${this._changed("actual_power")}">${stage(s.actual_power)}</div>
           <div class="sub">Gevraagd ${stage(shown)}${s.pending ? `, wacht nog ${s.remaining} s` : ""}
@@ -366,8 +478,10 @@ class VccPanel extends HTMLElement {
     const kind = (KINDS.find((k) => k.id === r.kind) || {}).label || r.kind;
     return `<div class="row"><button data-time="${esc(r.time)}" aria-expanded="${open}">
         <span class="when" title="${esc(day)}">${when}</span>
-        <span class="what"><b>${stage(s.pending || s.commanded)}</b> · ${esc(s.status)}<br>
-          <span class="muted">${esc(s.reason || s.last_action || "")}</span></span>
+        <span class="what">${r.note
+          ? `<b>${esc(r.note)}</b>${r.user ? ` <span class="muted">door ${esc(r.user)}</span>` : ""}`
+          : `<b>${stage(s.pending || s.commanded)}</b> · ${esc(s.status)}<br>
+          <span class="muted">${esc(s.reason || s.last_action || "")}</span>`}</span>
         <span class="kind">${esc(kind)}</span></button>
       ${open ? `<div class="open">${this._calcView(s, r.time)}</div>` : ""}</div>`;
   }
@@ -393,6 +507,116 @@ class VccPanel extends HTMLElement {
         ${b.source ? `<div class="src">${b.source}</div>` : ""}</details>` : ""}
       ${info ? `<div class="info">${b.info}${b.symbol ? ` <span class="sym">(${esc(b.symbol)})</span>` : ""}</div>` : ""}
     </div>`;
+  }
+
+  _spec(key) { return (this._settings?.specs || []).find((x) => x.key === key); }
+
+  _notes() {
+    return this._notice ? `<div class="note ${this._notice.error ? "err" : ""}">${esc(this._notice.text)}</div>` : "";
+  }
+
+  _settingsTab() {
+    const st = this._settings;
+    if (!st) return `<div class="soon">Laden…</div>`;
+    if (st.error) return `<div class="card">Fout: ${esc(st.error)}</div>`;
+    const admin = this._isAdmin;
+    const used = new Set();
+    const groups = SETTING_GROUPS.map((g) => {
+      const specs = g.keys.map((k) => this._spec(k)).filter(Boolean);
+      specs.forEach((x) => used.add(x.key));
+      return { ...g, specs };
+    });
+    const rest = (st.specs || []).filter((x) => !used.has(x.key));
+    if (rest.length) groups.push({ label: "Overig", specs: rest });
+    const row = (x) => {
+      const draft = this._drafts?.[x.key];
+      const input = admin
+        ? `<input type="number" data-spec="${x.key}" min="${x.min}" max="${x.max}" step="${x.step}" value="${esc(draft ?? x.value)}">
+           <span class="muted">${esc(x.unit)}</span>
+           <button class="btn" data-save="${x.key}" ${draft === undefined ? "disabled" : ""}>Opslaan</button>`
+        : `<b>${fmt(x.value, String(x.step).includes(".") ? 1 : 0)}</b> <span class="muted">${esc(x.unit)}</span>`;
+      return `<tr><td>${esc(SPEC_NAMES[x.key] || x.name)}<div class="desc">${esc(x.description || "")}
+        <span class="sym">(${esc(x.min)} tot ${esc(x.max)} ${esc(x.unit)})</span></div></td><td style="white-space:nowrap">${input}</td></tr>`;
+    };
+    const modes = (st.operating_modes || []).map((m) =>
+      `<option value="${m}" ${m === st.operating_mode ? "selected" : ""}>${esc(MODE_NAMES[m] || m)}</option>`).join("");
+    return `
+      ${admin ? "" : `<div class="card section muted">Je kunt de instellingen bekijken. Alleen een beheerder kan ze wijzigen.</div>`}
+      ${this._notes()}
+      <div class="card section"><h3>Werkwijze</h3>
+        ${admin ? `<select class="in" data-mode>${modes}</select>` : `<b>${esc(MODE_NAMES[st.operating_mode] || st.operating_mode)}</b>`}
+        <div class="desc muted" style="font-size:12px;margin-top:6px">Elke wijziging komt in het Regelpad.</div></div>
+      ${groups.filter((g) => g.specs.length).map((g) => `<div class="card section"><h3>${g.label}</h3>
+        <table class="form">${g.specs.map(row).join("")}</table></div>`).join("")}`;
+  }
+
+  _sensorDraftGet() {
+    if (!this._sensorDraft) {
+      const st = this._settings || {};
+      this._sensorDraft = {
+        room_sensors: (st.room_sensors || []).map((x) => ({ include: true, weight: 1, correction: 0, ...x })),
+        outdoor_weather: st.outdoor_weather || "", outdoor_sensor: st.outdoor_sensor || "", dirty: false,
+      };
+    }
+    return this._sensorDraft;
+  }
+
+  _sensorsTab() {
+    const st = this._settings;
+    if (!st) return `<div class="soon">Laden…</div>`;
+    if (st.error) return `<div class="card">Fout: ${esc(st.error)}</div>`;
+    const admin = this._isAdmin;
+    const d = this._sensorDraftGet();
+    const m = this._state?.measurement || {};
+    const group = m.group_result || {};
+    const used = new Set(group.used || []);
+    const skipped = Object.fromEntries((group.skipped || []).map((x) => (Array.isArray(x) ? x : [x, ""])));
+    const SKIP = { "not included": "telt niet mee", "no value": "geen waarde", outlier: "wijkt af, tijdelijk uitgesloten" };
+    const states = this._hass.states || {};
+    const rows = d.room_sensors.map((x, i) => {
+      const raw = num(states[x.entity_id]?.state);
+      const name = states[x.entity_id]?.attributes?.friendly_name || x.entity_id;
+      const status = used.has(x.entity_id) ? "gebruikt"
+        : skipped[x.entity_id] !== undefined ? (SKIP[skipped[x.entity_id]] || skipped[x.entity_id] || "niet gebruikt")
+        : (d.dirty ? "nog niet opgeslagen" : "–");
+      const corr = num(x.correction) ?? 0;
+      return `<tr><td>${esc(name)}<div class="desc">${esc(x.entity_id)}</div></td>
+        <td>${fmt(raw, 1, " °C")}</td>
+        <td>${admin ? `<input type="number" step="0.1" min="-10" max="10" data-sensor="${i}|correction" value="${esc(x.correction)}">` : fmt(corr, 1, " °C")}</td>
+        <td>${fmt(raw === null ? null : raw + corr, 1, " °C")}</td>
+        <td>${admin ? `<input type="checkbox" data-sensor="${i}|include" ${x.include ? "checked" : ""}>` : (x.include ? "ja" : "nee")}</td>
+        <td>${admin ? `<input type="number" step="0.1" min="0" max="10" data-sensor="${i}|weight" value="${esc(x.weight)}">` : fmt(x.weight, 1)}</td>
+        <td>${esc(status)}</td>
+        <td>${admin ? `<button class="btn" data-remove="${i}" title="Verwijderen">✕</button>` : ""}</td></tr>`;
+    }).join("");
+    const temps = Object.keys(states).filter((id) => id.startsWith("sensor.") && states[id].attributes?.device_class === "temperature");
+    const weathers = Object.keys(states).filter((id) => id.startsWith("weather."));
+    const room = m.room_temperature;
+    return `
+      ${admin ? "" : `<div class="card section muted">Je kunt de sensoren bekijken. Alleen een beheerder kan ze wijzigen.</div>`}
+      ${this._notes()}
+      <div class="card section"><h3>Kamersensoren</h3>
+        ${d.room_sensors.length ? `<table class="form"><tr><th>Sensor</th><th>Waarde</th><th>Correctie</th><th>Gecorrigeerd</th>
+          <th>Telt mee</th><th>Gewicht</th><th>Status</th><th></th></tr>${rows}</table>`
+          : `<div class="muted">Geen kamersensoren. VCC schat de kamer uit de Eurom-meting min de kachelvoorsprong.</div>`}
+        <p class="sub">Kamertemperatuur nu: <b>${fmt(room, 2, " °C")}</b> (${esc(SOURCE_NAMES[m.room_source] || m.room_source || "–")}).
+          Een sensor zonder waarde valt weg en de andere gewichten schalen mee.</p>
+        ${admin ? `<div style="display:flex;gap:8px;margin-top:8px"><input type="text" class="new-sensor" list="vcc-temps" placeholder="sensor.…">
+          <datalist id="vcc-temps">${temps.map((t) => `<option value="${esc(t)}">${esc(states[t].attributes.friendly_name || "")}</option>`).join("")}</datalist>
+          <button class="btn add-sensor">Toevoegen</button></div>` : ""}
+      </div>
+      <div class="card section"><h3>Buitentemperatuur</h3>
+        <table class="form">
+          <tr><td>Weerbron (eerst)<div class="desc">Bijvoorbeeld weather.buienradar</div></td>
+            <td>${admin ? `<input type="text" data-outdoor="outdoor_weather" list="vcc-weather" value="${esc(d.outdoor_weather)}">
+              <datalist id="vcc-weather">${weathers.map((w) => `<option value="${esc(w)}">`).join("")}</datalist>` : esc(d.outdoor_weather || "–")}</td></tr>
+          <tr><td>Buitensensor (daarna)</td>
+            <td>${admin ? `<input type="text" data-outdoor="outdoor_sensor" list="vcc-temps" value="${esc(d.outdoor_sensor)}">` : esc(d.outdoor_sensor || "–")}</td></tr>
+        </table>
+        <p class="sub">Nu: ${fmt(m.outdoor_temperature, 1, " °C")}${this._state?.outdoor?.source ? ` uit ${esc(this._state.outdoor.source)}` : ""}.</p>
+      </div>
+      ${admin ? `<button class="btn primary save-sensors" ${d.dirty ? "" : "disabled"}>Opslaan</button>
+        <span class="muted" style="font-size:12px;margin-left:8px">Opslaan herlaadt de kachel, net als bij Configureren.</span>` : ""}`;
   }
 
   _export() {
@@ -432,7 +656,23 @@ const KINDS = [
   { id: "shc", label: "SHC" },
   { id: "manual", label: "Handbediening" },
   { id: "learning", label: "Leren" },
+  { id: "settings", label: "Instellingen" },
 ];
+
+const SETTING_GROUPS = [
+  { label: "Lerende regeling", keys: ["intervention", "kp", "ki"] },
+  { label: "Kachelmodel", keys: ["lead_low", "lead_medium", "lead_high", "lag_minutes"] },
+  { label: "Bandregeling", keys: ["medium", "high", "hysteresis", "delay"] },
+  { label: "Veiligheid", keys: ["max_overshoot", "heater_limit"] },
+  { label: "Bediening en terugmelding", keys: ["manual_expiry", "feedback_delay"] },
+];
+const SPEC_NAMES = {
+  intervention: "Ingrijpfactor", kp: "Bijstuurkracht", ki: "Trage correctie", lead_low: "Kachelvoorsprong Low",
+  lead_medium: "Kachelvoorsprong Medium", lead_high: "Kachelvoorsprong High", lag_minutes: "Naijltijd",
+  medium: "Drempel Medium", high: "Drempel High", hysteresis: "Opnieuw aan vanaf", delay: "Stabiliteitsvertraging",
+  max_overshoot: "Maximale overshoot", heater_limit: "Harde grens Eurom-meting", manual_expiry: "Handmatige stand verloopt na",
+  feedback_delay: "Wachttijd terugmelding",
+};
 
 function toggle(set, key) { if (set.has(key)) set.delete(key); else set.add(key); }
 

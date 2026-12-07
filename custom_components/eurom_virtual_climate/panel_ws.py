@@ -14,6 +14,7 @@ from .panel_data import heater_list, panel_state
 from .panel_log import DecisionLog
 
 LOGS = f"{DOMAIN}_panel_logs"
+RECORDS = f"{DOMAIN}_panel_records"
 FORECASTS = f"{DOMAIN}_panel_forecasts"
 
 WS_LIST = f"{DOMAIN}/panel/heaters"
@@ -82,7 +83,9 @@ def decision_log(hass, ctrl):
     if log is None or log.ctrl is not ctrl:
         if log is not None:
             log.stop()
-        log = logs[ctrl.entry.entry_id] = DecisionLog(hass, ctrl)
+        records = hass.data.setdefault(RECORDS, {}).get(ctrl.entry.entry_id)
+        log = logs[ctrl.entry.entry_id] = DecisionLog(hass, ctrl, records)
+        hass.data[RECORDS][ctrl.entry.entry_id] = log.records
     return log
 
 
