@@ -27,7 +27,12 @@ const STYLE = `
     font-family: var(--paper-font-body1_-_font-family, Roboto, sans-serif);
     --vcc-measure: rgba(120, 160, 200, 0.12); --vcc-decide: rgba(150, 130, 190, 0.12);
     --vcc-mix: rgba(200, 170, 110, 0.13); --vcc-execute: rgba(110, 170, 140, 0.13); --vcc-effect: rgba(190, 130, 130, 0.11);
-    --vcc-line: var(--divider-color, rgba(127,127,127,0.25)); --vcc-muted: var(--secondary-text-color); }
+    --vcc-line: var(--divider-color, rgba(127,127,127,0.25)); --vcc-muted: var(--secondary-text-color);
+    --vcc-room: var(--vcc-color-room, #d9774f); --vcc-eurom: var(--vcc-color-eurom, #b9a08c);
+    --vcc-target: var(--vcc-color-target, #6f93c7); --vcc-forecast: var(--vcc-color-forecast, #5b9bd5);
+    --vcc-without: var(--vcc-color-without, #9a86c4); --vcc-requested: var(--vcc-color-requested, #c9a15a);
+    --vcc-delivered: var(--vcc-color-delivered, #5fae8a);
+    --vcc-low: rgba(230, 160, 90, 0.28); --vcc-medium: rgba(225, 130, 70, 0.45); --vcc-high: rgba(215, 95, 55, 0.65); }
   header { display: flex; align-items: center; gap: 12px; padding: 0 16px; height: 56px;
     background: var(--app-header-background-color, var(--primary-color, #03a9f4)); color: var(--app-header-text-color, #fff); }
   header h1 { font-size: 20px; font-weight: 400; margin: 0; flex: 1; }
@@ -44,7 +49,31 @@ const STYLE = `
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; }
   .card { background: var(--card-background-color); border-radius: 12px; padding: 14px 16px;
     border: 1px solid var(--vcc-line); }
-  .card { overflow-x: auto; }
+  .scroll { overflow-x: auto; }
+  .big, .sub, .why p { overflow-wrap: anywhere; }
+  a.ent { color: inherit; text-decoration: none; border-bottom: 1px dotted currentColor; cursor: pointer; }
+  a.ent:hover { color: var(--primary-color, #03a9f4); }
+  .devbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; font-size: 13px; }
+  .summary { font-size: 16px; margin: 0 0 12px; line-height: 1.4; }
+  .heaters { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
+  .heater { cursor: pointer; }
+  .heater:hover { border-color: var(--primary-color, #03a9f4); }
+  .ranges { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+  .ranges input[type=datetime-local] { font: inherit; font-size: 12px; padding: 3px 4px; border-radius: 6px; border: 1px solid var(--vcc-line);
+    background: var(--card-background-color); color: var(--primary-text-color); }
+  .tchart { position: relative; }
+  .tchart svg { width: 100%; height: auto; display: block; touch-action: pan-y; }
+  .tip { position: absolute; top: 4px; pointer-events: none; z-index: 2; min-width: 180px; max-width: 260px;
+    background: var(--card-background-color, var(--primary-background-color, #fff)); border: 1px solid var(--vcc-line); border-radius: 10px; padding: 8px 10px;
+    font-size: 12px; box-shadow: 0 2px 8px rgba(0,0,0,.15); }
+  .tip.pinned { pointer-events: auto; }
+  .tip .t { font-weight: 500; margin-bottom: 4px; }
+  .tip .r { display: flex; gap: 6px; align-items: center; }
+  .tip .r i { width: 10px; height: 3px; border-radius: 2px; display: inline-block; }
+  .tip .r span:last-child { margin-left: auto; font-variant-numeric: tabular-nums; }
+  .tip .dec { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--vcc-line); }
+  .legend button { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
+  .legend button[aria-pressed="false"] { opacity: .4; text-decoration: line-through; }
   .card h3 { margin: 0 0 6px; font-size: 13px; font-weight: 500; color: var(--vcc-muted); }
   .big { font-size: 28px; font-weight: 300; }
   .sub { font-size: 13px; color: var(--vcc-muted); margin-top: 4px; }
@@ -126,6 +155,11 @@ class VccPanel extends HTMLElement {
     this._openCalc = new Set();
     this._openRows = new Set();
     this._filters = new Set(KINDS.map((k) => k.id));
+    this._range = { hours: 24 };
+    this._hidden = new Set();
+    this._pin = null;
+    this._rowLimit = 200;
+    this._all = {};
   }
 
   set hass(hass) {
@@ -147,8 +181,9 @@ class VccPanel extends HTMLElement {
       this._heaters = res.heaters || [];
       this._isAdmin = !!res.is_admin;
       const saved = localStorage.getItem("vcc-panel-entry");
-      const pick = this._heaters.find((h) => h.entry_id === saved) || this._heaters[0];
-      if (pick) { this._entry = pick.entry_id; this._start(); }
+      const pick = this._heaters.find((h) => h.entry_id === saved);
+      if (this._heaters.length > 1 && !pick) this._showAll();
+      else if (pick || this._heaters[0]) { this._entry = (pick || this._heaters[0]).entry_id; this._start(); }
     } catch (err) {
       this._error = err.message || String(err);
     }
@@ -184,6 +219,84 @@ class VccPanel extends HTMLElement {
     this._loadHistory();
   }
 
+  _heater() { return this._heaters.find((h) => h.entry_id === this._entry) || {}; }
+
+  // Overview of all heaters (only when there is more than one).
+  async _showAll() {
+    this._stop();
+    this._entry = null;
+    this._state = null;
+    localStorage.removeItem("vcc-panel-entry");
+    const load = async () => {
+      if (this._entry) return;
+      await Promise.all(this._heaters.map(async (h) => {
+        try { this._all[h.entry_id] = await this._hass.callWS({ type: `${DOMAIN}/panel/state`, entry_id: h.entry_id }); }
+        catch (err) { this._all[h.entry_id] = { error: err.message || String(err) }; }
+      }));
+      if (!this._entry) this._render();
+    };
+    clearInterval(this._allTimer);
+    this._allTimer = setInterval(load, 30000);
+    this._render();
+    load();
+  }
+
+  _openHeater(entryId) {
+    clearInterval(this._allTimer);
+    this._entry = entryId;
+    localStorage.setItem("vcc-panel-entry", entryId);
+    this._start();
+    this._render();
+  }
+
+  _name(entityId) {
+    const st = entityId && this._hass?.states?.[entityId];
+    return st?.attributes?.friendly_name || entityId || "–";
+  }
+
+  _link(entityId, label) {
+    if (!entityId) return esc(label || "–");
+    return `<a class="ent" data-entity="${esc(entityId)}" title="${esc(entityId)}">${esc(label || this._name(entityId))}</a>`;
+  }
+
+  _rangeBounds() {
+    const now = Date.now();
+    if (this._range.start && this._range.end) return [Date.parse(this._range.start), Math.min(now, Date.parse(this._range.end))];
+    return [now - this._range.hours * 3600 * 1000, now];
+  }
+
+  _rangeBar() {
+    const chips = [6, 12, 24, 168].map((h) =>
+      `<button class="chip" data-hours="${h}" aria-pressed="${!this._range.start && this._range.hours === h}">${h === 168 ? "7 dagen" : `${h} uur`}</button>`).join("");
+    const local = (ms) => { const d = new Date(ms - new Date().getTimezoneOffset() * 60000); return d.toISOString().slice(0, 16); };
+    const [t0, t1] = this._rangeBounds();
+    return `<div class="ranges">${chips}
+      <button class="chip" data-custom aria-pressed="${!!this._range.start}">Eigen periode</button>
+      ${this._range.custom || this._range.start ? `<input type="datetime-local" data-from value="${local(t0)}"> tot <input type="datetime-local" data-to value="${local(t1)}">` : ""}
+      </div>`;
+  }
+
+  _setRange(range) {
+    this._range = range;
+    this._pin = null;
+    this._loadHistory();
+    this._loadRecords();
+    this._render();
+  }
+
+  async _loadRecords() {
+    const entry = this._entry;
+    if (!entry) return;
+    const [t0, t1] = this._rangeBounds();
+    try {
+      const res = await this._hass.callWS({ type: `${DOMAIN}/panel/path`, entry_id: entry,
+        since: new Date(t0 - 3600 * 1000).toISOString(), until: new Date(t1).toISOString(), limit: 5000 });
+      if (entry === this._entry) { this._records = res.records || []; this._render(); }
+    } catch (err) {
+      this._pathError = err.message || String(err);
+    }
+  }
+
   _stop() {
     if (this._unsub) { this._unsub(); this._unsub = null; }
     if (this._unsubPath) { this._unsubPath(); this._unsubPath = null; }
@@ -209,15 +322,17 @@ class VccPanel extends HTMLElement {
   async _startPath() {
     const entry = this._entry;
     try {
-      const res = await this._hass.callWS({ type: `${DOMAIN}/panel/path`, entry_id: entry });
+      const [t0, t1] = this._rangeBounds();
+      const res = await this._hass.callWS({ type: `${DOMAIN}/panel/path`, entry_id: entry,
+        since: new Date(t0 - 3600 * 1000).toISOString(), until: new Date(t1).toISOString(), limit: 5000 });
       if (entry !== this._entry) return;
       this._records = res.records || [];
       this._unsubPath = await this._hass.connection.subscribeMessage(
         (rec) => {
           if (entry !== this._entry) return;
+          if (this._range.start) return; // a fixed period in the past does not grow
           this._records.push(rec);
-          if (this._records.length > 500) this._records.shift();
-          if (this._tab === "path") this._render();
+          if (this._tab === "path" && !this._editing()) this._render();
         },
         { type: `${DOMAIN}/panel/path/subscribe`, entry_id: entry },
       );
@@ -232,12 +347,15 @@ class VccPanel extends HTMLElement {
     const heater = this._heaters.find((h) => h.entry_id === this._entry);
     if (!heater) return;
     const ids = [heater.source, heater.climate].filter(Boolean);
-    const start = new Date(Date.now() - 24 * 3600 * 1000);
+    const [t0, t1] = this._rangeBounds();
+    const start = new Date(t0);
+    const entry = this._entry;
     try {
       const res = await this._hass.callWS({
-        type: "history/history_during_period", start_time: start.toISOString(), entity_ids: ids,
-        minimal_response: false, no_attributes: false, significant_changes_only: false,
+        type: "history/history_during_period", start_time: start.toISOString(), end_time: new Date(t1).toISOString(),
+        entity_ids: ids, minimal_response: false, no_attributes: false, significant_changes_only: false,
       });
+      if (entry !== this._entry) return;
       this._history = { start, heater, data: res };
       this._historyAt = Date.now();
     } catch (err) {
@@ -305,11 +423,12 @@ class VccPanel extends HTMLElement {
   }
 
   _render() {
-    if (this._history && !this._history.error && Date.now() - this._historyAt > 5 * 60 * 1000) {
+    if (this._entry && !this._range.start && this._history && !this._history.error && Date.now() - this._historyAt > 5 * 60 * 1000) {
       this._historyAt = Date.now();
       this._loadHistory();
     }
-    const heaters = this._heaters.map((h) =>
+    const heaters = (this._heaters.length > 1 ? `<option value="" ${this._entry ? "" : "selected"}>Alle kachels</option>` : "")
+      + this._heaters.map((h) =>
       `<option value="${esc(h.entry_id)}" ${h.entry_id === this._entry ? "selected" : ""}>${esc(h.name)}</option>`).join("");
     const tabs = TABS.map((t) =>
       `<button role="tab" data-tab="${t.id}" aria-selected="${t.id === this._tab}">${t.label}</button>`).join("");
@@ -320,16 +439,42 @@ class VccPanel extends HTMLElement {
         <h1>VCC</h1>
         ${this._heaters.length > 1 ? `<select aria-label="Kachel">${heaters}</select>` : ""}
       </header>
-      <nav role="tablist">${tabs}</nav>
+      ${this._entry || this._heaters.length <= 1 ? `<nav role="tablist">${tabs}</nav>` : ""}
       <main>${this._body()}</main>`;
     const root = this.shadowRoot;
     root.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => this._selectTab(b.dataset.tab)));
     const sel = root.querySelector("header select");
-    if (sel) sel.addEventListener("change", () => {
-      this._entry = sel.value;
-      localStorage.setItem("vcc-panel-entry", sel.value);
-      this._start();
-    });
+    if (sel) sel.addEventListener("change", () => (sel.value ? this._openHeater(sel.value) : this._showAll()));
+    root.querySelectorAll(".heater[data-open]").forEach((c) => c.addEventListener("click", () => this._openHeater(c.dataset.open)));
+    root.querySelectorAll("a.ent[data-entity]").forEach((a) => a.addEventListener("click", (ev) => {
+      ev.preventDefault(); ev.stopPropagation();
+      this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId: a.dataset.entity } }));
+    }));
+    root.querySelectorAll("a[data-device]").forEach((a) => a.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      history.pushState(null, "", `/config/devices/device/${a.dataset.device}`);
+      window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+    }));
+    root.querySelectorAll(".chip[data-hours]").forEach((b) => b.addEventListener("click", () => this._setRange({ hours: Number(b.dataset.hours) })));
+    const custom = root.querySelector(".chip[data-custom]");
+    if (custom) custom.addEventListener("click", () => { this._range = { ...this._range, custom: true }; this._render(); });
+    const from = root.querySelector("input[data-from]"), to = root.querySelector("input[data-to]");
+    const applyCustom = () => {
+      if (from.value && to.value && Date.parse(from.value) < Date.parse(to.value))
+        this._setRange({ start: new Date(from.value).toISOString(), end: new Date(to.value).toISOString(), custom: true });
+    };
+    if (from) { from.addEventListener("change", applyCustom); to.addEventListener("change", applyCustom); }
+    root.querySelectorAll(".legend button[data-series]").forEach((b) => b.addEventListener("click", () => {
+      toggle(this._hidden, b.dataset.series); this._render();
+    }));
+    root.querySelectorAll(".tchart").forEach((c) => this._wireChart(c));
+    if (this._scrollTo) {
+      const row = root.querySelector(`.row > button[data-time="${CSS.escape(this._scrollTo)}"]`);
+      this._scrollTo = null;
+      if (row) row.scrollIntoView({ block: "center" });
+    }
+    const more = root.querySelector("button.more-rows");
+    if (more) more.addEventListener("click", () => { this._rowLimit += 200; this._render(); });
     root.querySelectorAll("button.i").forEach((b) => b.addEventListener("click", () => {
       toggle(this._openInfo, b.dataset.key); this._render();
     }));
@@ -370,14 +515,13 @@ class VccPanel extends HTMLElement {
     }));
     const add = root.querySelector("button.add-sensor");
     if (add) add.addEventListener("click", () => {
-      const inp = root.querySelector("input.new-sensor");
-      const id = (inp.value || "").trim();
-      if (!/^sensor\.[a-z0-9_]+$/.test(id)) { this._notice = { text: "Kies een sensor (sensor.…).", error: true }; this._render(); return; }
+      const id = root.querySelector("select.new-sensor").value;
+      if (!id) { this._notice = { text: "Kies eerst een sensor.", error: true }; this._render(); return; }
       const d = this._sensorDraftGet();
       if (!d.room_sensors.some((x) => x.entity_id === id)) d.room_sensors.push({ entity_id: id, include: true, weight: 1, correction: 0 });
       d.dirty = true; this._render();
     });
-    root.querySelectorAll("input[data-outdoor]").forEach((el) => el.addEventListener("input", () => {
+    root.querySelectorAll("[data-outdoor]").forEach((el) => el.addEventListener("change", () => {
       const d = this._sensorDraftGet(); d[el.dataset.outdoor] = el.value.trim(); d.dirty = true;
       root.querySelector("button.save-sensors").disabled = false;
     }));
@@ -403,7 +547,38 @@ class VccPanel extends HTMLElement {
   _body() {
     if (this._error) return `<div class="card">Fout: ${esc(this._error)}</div>`;
     if (!this._heaters.length && this._hass) return `<div class="soon">Nog geen kachel ingesteld.</div>`;
+    if (!this._entry && this._heaters.length > 1) return this._allView();
     if (!this._state) return `<div class="soon">Laden…</div>`;
+    const body = this._tabBody();
+    return this._devBar() + body;
+  }
+
+  _devBar() {
+    const h = this._heater();
+    const dev = h.devices || {};
+    return `<div class="devbar"><b>${esc(h.name || "")}</b>
+      <span class="muted">Thermostaat:</span> ${this._link(h.climate, h.climate_name)}
+      <span class="muted">Kachel:</span> ${this._link(h.source, h.source_name)}
+      ${dev.eurom ? `<a class="chip" href="#" data-device="${esc(dev.eurom)}">Eurom-apparaat ↗</a>` : ""}
+      ${dev.vcc ? `<a class="chip" href="#" data-device="${esc(dev.vcc)}">VCC-apparaat ↗</a>` : ""}</div>`;
+  }
+
+  _allView() {
+    const cards = this._heaters.map((h) => {
+      const s = this._all[h.entry_id];
+      if (!s) return `<div class="card heater" data-open="${esc(h.entry_id)}"><h3>${esc(h.name)}</h3><div class="muted">Laden…</div></div>`;
+      if (s.error) return `<div class="card heater" data-open="${esc(h.entry_id)}"><h3>${esc(h.name)}</h3><div class="muted">${esc(s.error)}</div></div>`;
+      const room = s.decision?.room ?? s.measurement?.room_temperature ?? s.eurom_reading;
+      return `<div class="card heater" data-open="${esc(h.entry_id)}" role="button" tabindex="0">
+        <h3>${esc(h.name)}</h3>
+        <div class="big">${fmt(room, 1, " °C")} <span class="muted" style="font-size:16px">→ ${s.mode === "off" ? "uit" : fmt(s.target, 1, " °C")}</span></div>
+        <div class="sub">Kachel op <b>${stage(s.actual_power)}</b> · ${esc(MODE_NAMES[s.operating_mode] || s.operating_mode)}</div>
+        <div class="sub">${esc(s.status)}${s.available ? "" : " · onbereikbaar"}</div></div>`;
+    }).join("");
+    return `<p class="summary">${this._heaters.length} kachels. Klik op een kachel voor de details.</p><div class="heaters">${cards}</div>`;
+  }
+
+  _tabBody() {
     if (this._tab === "overview") return this._overview();
     if (this._tab === "path") return this._pathTab();
     if (this._tab === "settings") return this._settingsTab();
@@ -433,17 +608,27 @@ class VccPanel extends HTMLElement {
     const shown = s.pending || s.commanded;
     const roomCard = room !== undefined && room !== null
       ? `<div class="big ${this._changed("decision.room")}">${fmt(room, 1, " °C")}</div>
-         <div class="sub">${esc(SOURCE_NAMES[roomSource] || roomSource || "geschat")} · Eurom-meting ${fmt(s.eurom_reading, 0, " °C")}</div>`
+         <div class="sub">${esc(SOURCE_NAMES[roomSource] || roomSource || "geschat")} · ${this._link(s.source, "Eurom-meting")} ${fmt(s.eurom_reading, 0, " °C")}</div>`
       : `<div class="big ${this._changed("eurom_reading")}">${fmt(s.eurom_reading, 0, " °C")}</div>
          <div class="sub">Eurom-meting (nog geen kamerschatting)</div>`;
     const off = s.mode === "off";
+    const h = this._heater();
+    const roomNow = room ?? s.eurom_reading;
+    const summary = off
+      ? `De thermostaat staat uit. Kamer ${fmt(roomNow, 1, " °C")}, kachel ${stage(s.actual_power).toLowerCase()}.`
+      : `Kamer <b>${fmt(roomNow, 1, " °C")}</b>, doel <b>${fmt(s.target, 1, " °C")}</b>. `
+        + `Kachel op <b>${stage(s.actual_power)}</b>${s.pending ? `, ${stage(s.pending)} is gevraagd` : ""}. `
+        + (num(s.target) !== null && num(roomNow) !== null
+          ? (num(roomNow) < num(s.target) ? `Nog ${fmt(num(s.target) - num(roomNow), 1, " °C")} te gaan.` : "Het doel is bereikt.")
+          : "");
     return `
+      <p class="summary">${summary}</p>
       <div class="grid">
         <div class="card layer-measure"><h3>Kamertemperatuur</h3>${roomCard}</div>
         <div class="card layer-measure"><h3>Doel</h3>
           <div class="big ${this._changed("target")}">${fmt(s.target, 1, " °C")}</div>
           <div class="sub">${off ? "Thermostaat staat uit" : `Tekort ${fmt(s.delta, 1, " °C")}`}
-          ${s.climate ? ` · ${esc(s.climate)}` : ""}</div></div>
+          · ${this._link(h.climate, h.climate_name)}</div></div>
         <div class="card layer-decide"><h3>Bandadvies</h3>
           <div class="big ${this._changed("band")}">${fmt(bandPct, 0, "%")}</div>
           <div class="sub">${stage(d.band_stage ?? band.stage)}</div></div>
@@ -470,7 +655,7 @@ class VccPanel extends HTMLElement {
         ${s.last_action ? `<p class="muted">Laatste actie: ${esc(s.last_action)}</p>` : ""}
         ${s.feedback?.status ? `<p class="muted">Terugmelding Eurom: ${esc(s.feedback.status)}</p>` : ""}
       </div>
-      <div class="card chart"><h3>Afgelopen 24 uur</h3>${this._chart()}</div>`;
+      <div class="card chart"><h3>Temperatuur en stand</h3>${this._rangeBar()}${this._chart()}</div>`;
   }
 
   _pathTab() {
@@ -480,13 +665,16 @@ class VccPanel extends HTMLElement {
     else if (!this._records) timeline = `<div class="muted">Laden…</div>`;
     else {
       const rows = this._records.filter((r) => this._filters.has(r.kind)).slice().reverse();
-      timeline = rows.length ? rows.map((r) => this._row(r)).join("") : `<div class="muted">Geen beslissingen met dit filter.</div>`;
+      timeline = rows.length
+        ? rows.slice(0, this._rowLimit).map((r) => this._row(r)).join("")
+          + (rows.length > this._rowLimit ? `<button class="btn more-rows">Meer tonen (${rows.length - this._rowLimit} oudere)</button>` : "")
+        : `<div class="muted">Geen beslissingen met dit filter in deze periode.</div>`;
     }
     const chips = KINDS.map((k) =>
       `<button class="chip" data-kind="${k.id}" aria-pressed="${this._filters.has(k.id)}">${k.label}</button>`).join("");
     return `
       <div class="card"><h3>Rekenpad nu</h3>${live}</div>
-      <div class="card chart"><h3>Verwacht en gedaan</h3>${this._expectedChart()}</div>
+      <div class="card chart"><h3>Verwacht en gedaan</h3>${this._rangeBar()}${this._expectedChart()}</div>
       <div class="toolbar"><b>Beslissingen</b><span class="spacer"></span>${chips}
         <button class="chip export" title="Download als JSON voor diagnose">Exporteren</button></div>
       <div class="timeline">${timeline}</div>`;
@@ -570,7 +758,7 @@ class VccPanel extends HTMLElement {
         ${admin ? `<select class="in" data-mode>${modes}</select>` : `<b>${esc(MODE_NAMES[st.operating_mode] || st.operating_mode)}</b>`}
         <div class="desc muted" style="font-size:12px;margin-top:6px">Elke wijziging komt in het Regelpad.</div></div>
       ${groups.filter((g) => g.specs.length).map((g) => `<div class="card section"><h3>${g.label}</h3>
-        <table class="form">${g.specs.map(row).join("")}</table></div>`).join("")}`;
+        <div class="scroll"><table class="form">${g.specs.map(row).join("")}</table></div></div>`).join("")}`;
   }
 
   _sensorDraftGet() {
@@ -603,7 +791,7 @@ class VccPanel extends HTMLElement {
         : skipped[x.entity_id] !== undefined ? (SKIP[skipped[x.entity_id]] || skipped[x.entity_id] || "niet gebruikt")
         : (d.dirty ? "nog niet opgeslagen" : "–");
       const corr = num(x.correction) ?? 0;
-      return `<tr><td>${esc(name)}<div class="desc">${esc(x.entity_id)}</div></td>
+      return `<tr><td>${this._link(x.entity_id, name)}${states[x.entity_id] ? "" : `<div class="desc">niet gevonden</div>`}</td>
         <td>${fmt(raw, 1, " °C")}</td>
         <td>${admin ? `<input type="number" step="0.1" min="-10" max="10" data-sensor="${i}|correction" value="${esc(x.correction)}">` : fmt(corr, 1, " °C")}</td>
         <td>${fmt(raw === null ? null : raw + corr, 1, " °C")}</td>
@@ -612,29 +800,32 @@ class VccPanel extends HTMLElement {
         <td>${esc(status)}</td>
         <td>${admin ? `<button class="btn" data-remove="${i}" title="Verwijderen">✕</button>` : ""}</td></tr>`;
     }).join("");
-    const temps = Object.keys(states).filter((id) => id.startsWith("sensor.") && states[id].attributes?.device_class === "temperature");
+    const temps = Object.keys(states).filter((id) => id.startsWith("sensor.")
+      && (states[id].attributes?.device_class === "temperature" || ["°C", "°F"].includes(states[id].attributes?.unit_of_measurement)));
     const weathers = Object.keys(states).filter((id) => id.startsWith("weather."));
     const room = m.room_temperature;
     return `
       ${admin ? "" : `<div class="card section muted">Je kunt de sensoren bekijken. Alleen een beheerder kan ze wijzigen.</div>`}
       ${this._notes()}
       <div class="card section"><h3>Kamersensoren</h3>
-        ${d.room_sensors.length ? `<table class="form"><tr><th>Sensor</th><th>Waarde</th><th>Correctie</th><th>Gecorrigeerd</th>
-          <th>Telt mee</th><th>Gewicht</th><th>Status</th><th></th></tr>${rows}</table>`
+        ${d.room_sensors.length ? `<div class="scroll"><table class="form"><tr><th>Sensor</th><th>Waarde</th><th>Correctie</th><th>Gecorrigeerd</th>
+          <th>Telt mee</th><th>Gewicht</th><th>Status</th><th></th></tr>${rows}</table></div>`
           : `<div class="muted">Geen kamersensoren. VCC schat de kamer uit de Eurom-meting min de kachelvoorsprong.</div>`}
         <p class="sub">Kamertemperatuur nu: <b>${fmt(room, 2, " °C")}</b> (${esc(SOURCE_NAMES[m.room_source] || m.room_source || "–")}).
           Een sensor zonder waarde valt weg en de andere gewichten schalen mee.</p>
-        ${admin ? `<div style="display:flex;gap:8px;margin-top:8px"><input type="text" class="new-sensor" list="vcc-temps" placeholder="sensor.…">
-          <datalist id="vcc-temps">${temps.map((t) => `<option value="${esc(t)}">${esc(states[t].attributes.friendly_name || "")}</option>`).join("")}</datalist>
+        ${admin ? `<div style="display:flex;gap:8px;margin-top:8px">
+          <select class="in new-sensor" style="flex:1"><option value="">Kies een temperatuursensor…</option>
+            ${pickList(temps.filter((t) => !d.room_sensors.some((x) => x.entity_id === t)), states)}</select>
           <button class="btn add-sensor">Toevoegen</button></div>` : ""}
       </div>
       <div class="card section"><h3>Buitentemperatuur</h3>
         <table class="form">
-          <tr><td>Weerbron (eerst)<div class="desc">Bijvoorbeeld weather.buienradar</div></td>
-            <td>${admin ? `<input type="text" data-outdoor="outdoor_weather" list="vcc-weather" value="${esc(d.outdoor_weather)}">
-              <datalist id="vcc-weather">${weathers.map((w) => `<option value="${esc(w)}">`).join("")}</datalist>` : esc(d.outdoor_weather || "–")}</td></tr>
-          <tr><td>Buitensensor (daarna)</td>
-            <td>${admin ? `<input type="text" data-outdoor="outdoor_sensor" list="vcc-temps" value="${esc(d.outdoor_sensor)}">` : esc(d.outdoor_sensor || "–")}</td></tr>
+          <tr><td>Weerbron (eerst)<div class="desc">Een weerdienst, bijvoorbeeld Buienradar</div></td>
+            <td>${admin ? `<select class="in" data-outdoor="outdoor_weather"><option value="">Geen</option>
+              ${pickList(weathers, states, d.outdoor_weather)}</select>` : this._link(d.outdoor_weather || null)}</td></tr>
+          <tr><td>Buitensensor (daarna)<div class="desc">Gebruikt als de weerbron geen waarde heeft</div></td>
+            <td>${admin ? `<select class="in" data-outdoor="outdoor_sensor"><option value="">Geen</option>
+              ${pickList(temps, states, d.outdoor_sensor)}</select>` : this._link(d.outdoor_sensor || null)}</td></tr>
         </table>
         <p class="sub">Nu: ${fmt(m.outdoor_temperature, 1, " °C")}${this._state?.outdoor?.source ? ` uit ${esc(this._state.outdoor.source)}` : ""}.</p>
       </div>
@@ -696,7 +887,7 @@ class VccPanel extends HTMLElement {
           <div class="sub">${errs.length ? `gemiddeld over ${errs.length} verwachtingen` : "nog geen verwachtingen die een uur oud zijn"}</div></div>
       </div>
       <div class="card section"><h3>Basisvermogen: verliesgetal per buitentemperatuur</h3>
-        ${bandRows ? `<table class="form">${bandRows}</table>` : `<div class="muted">Nog niets geleerd. VCC gebruikt het startgetal (4 %/°C, Low houdt 18 °C bij 8 °C buiten).</div>`}
+        ${bandRows ? `<div class="scroll"><table class="form">${bandRows}</table></div>` : `<div class="muted">Nog niets geleerd. VCC gebruikt het startgetal (4 %/°C, Low houdt 18 °C bij 8 °C buiten).</div>`}
         <p class="sub">Basisvermogen = verliesgetal × (doel − buiten). Geleerd uit rustige periodes van 30 minuten. Grenzen: 0 tot 100%.</p></div>
       <div class="card section"><h3>Wat lerend zou doen bij elke ingrijpfactor</h3>
         <table class="form"><tr><th>Ingrijpfactor</th><th>Gevraagd vermogen</th><th>Ongeveer per blok van 30 min</th></tr>${what}</table></div>
@@ -713,26 +904,134 @@ class VccPanel extends HTMLElement {
     if (!x) return `<div class="soon">Laden…</div>`;
     if (x.error) return `<div class="card">Fout: ${esc(x.error)}</div>`;
     const BY = { user: "gebruiker", automation: "automatisering", integration: "integratie" };
-    const links = x.links.length ? x.links.map((l) => `<div class="section"><b>${esc(l.title)}</b> <span class="muted">(${esc(l.domain)})</span>
-        ${l.entities.length ? `<table class="form">${l.entities.map((e) => `<tr><td>${esc(e.name || e.entity_id)}<div class="desc">${esc(e.entity_id)}</div></td>
-          <td>${esc(e.state ?? "–")} ${esc(e.unit || "")}</td></tr>`).join("")}</table>` : ""}</div>`).join("")
-      : `<div class="muted">SHC niet gevonden: geen andere integratie noemt ${esc(x.climate || "de virtuele thermostaat")} in haar instellingen.</div>`;
-    const calls = x.calls.slice().reverse().map((c) => `<tr><td>${new Date(c.time).toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}</td>
+    const who = (c) => (c.user ? esc(c.user) : esc(BY[c.by] || c.by)) + (c.service ? ` <span class="muted">(${esc(c.service)})</span>` : "");
+    const when = (t) => new Date(t).toLocaleString("nl-NL", { weekday: "short", hour: "2-digit", minute: "2-digit" });
+    const shc = x.links.find((l) => l.is_shc);
+    const managing = x.links.filter((l) => l.manages);
+    let status;
+    if (managing.length) {
+      const l = managing[0];
+      status = `<b>${esc(l.title)}</b> <span class="muted">(${esc(l.domain)})</span> stuurt ${this._link(x.climate, x.climate_name)}`
+        + (l.rooms.length ? ` in kamer <b>${esc(l.rooms.map((r) => r.title).join(", "))}</b>` : "") + ".";
+    } else if (shc) {
+      status = `Smart Heating Control (<b>${esc(shc.title)}</b>) is geïnstalleerd, maar geen kamer noemt ${this._link(x.climate, x.climate_name)}.`
+        + ` Kies deze thermostaat in een kamer van SHC als SHC hem moet sturen.`;
+    } else {
+      status = `SHC niet gevonden. Er is geen Smart Heating Control geïnstalleerd en geen andere integratie noemt ${this._link(x.climate, x.climate_name)}.`;
+    }
+    const link = managing[0] || shc;
+    const entities = link && link.entities.length ? `<div class="scroll"><table class="form">${link.entities.map((e) =>
+      `<tr><td>${this._link(e.entity_id, e.name)}</td><td>${esc(e.state ?? "–")} ${esc(e.unit || "")}</td></tr>`).join("")}</table></div>` : "";
+    const changes = x.changes.slice().reverse().slice(0, 50).map((c) => {
+      const what = [];
+      if (c.target_from !== c.target) what.push(`doel ${fmt(c.target_from, 1)} → <b>${fmt(c.target, 1, " °C")}</b>`);
+      if (c.mode_from !== c.mode) what.push(`${c.mode_from ? esc(c.mode_from) + " → " : ""}<b>${esc(c.mode === "off" ? "uit" : c.mode === "heat" ? "verwarmen" : c.mode)}</b>`);
+      return `<tr><td>${when(c.time)}</td><td>${what.join(", ") || "–"}</td><td>${who(c)}</td></tr>`;
+    }).join("");
+    const calls = x.calls.slice().reverse().slice(0, 30).map((c) => `<tr><td>${when(c.time)}</td>
       <td>${esc(c.service)}</td><td>${esc(Object.entries(c.data).map(([k, v]) => `${k} ${v}`).join(", "))}</td>
-      <td>${esc(BY[c.by] || c.by)}</td><td>${c.warning ? `<span class="badge">${esc(c.warning)}</span>` : ""}</td></tr>`).join("");
+      <td>${who({ ...c, service: null })}</td><td>${c.warning ? `<span class="badge">${esc(c.warning)}</span>` : ""}</td></tr>`).join("");
     return `
       <div class="card section muted">Alleen lezen. VCC stuurt SHC nooit: SHC bepaalt doel en schema, VCC hoe de Eurom dat doel vasthoudt.</div>
+      <div class="card section"><h3>Koppeling</h3><p>${status}</p>${entities}</div>
       <div class="grid section">
-        <div class="card layer-measure"><h3>Doel van de thermostaat</h3><div class="big">${fmt(x.target, 1, " °C")}</div>
-          <div class="sub">${x.mode === "off" ? "uit" : "verwarmen"} · ${esc(x.climate || "")}</div></div>
-        <div class="card ${x.warnings.length ? "layer-effect" : "layer-execute"}"><h3>Waarschuwingen</h3>
+        <div class="card layer-measure"><h3>Doel van de thermostaat</h3><div class="big">${x.mode === "off" ? "uit" : fmt(x.target, 1, " °C")}</div>
+          <div class="sub">${this._link(x.climate, x.climate_name)}</div></div>
+        <div class="card ${x.warnings.length ? "layer-effect" : "layer-execute"}"><h3>Waarschuwingen (24 uur)</h3>
           <div class="big" style="font-size:20px">${x.warnings.length ? esc(x.warnings.join(", ")) : "geen"}</div>
           <div class="sub">VCC verwacht alleen een doel en Uit/Verwarmen.</div></div>
       </div>
-      <div class="card section"><h3>Gekoppelde integratie</h3>${links}</div>
-      <div class="card section"><h3>Laatste opdrachten aan de thermostaat</h3>
-        ${calls ? `<table class="form"><tr><th>Tijd</th><th>Opdracht</th><th>Waarden</th><th>Door</th><th></th></tr>${calls}</table>`
-          : `<div class="muted">Nog geen opdrachten sinds de laatste herstart.</div>`}</div>`;
+      <div class="card section"><h3>Wijzigingen van doel en modus (7 dagen)</h3>
+        ${changes ? `<div class="scroll"><table class="form"><tr><th>Tijd</th><th>Wijziging</th><th>Door</th></tr>${changes}</table></div>`
+          : `<div class="muted">Nog geen wijzigingen vastgelegd. VCC legt ze vast vanaf deze versie, ook over herstarts heen.</div>`}</div>
+      <div class="card section"><h3>Opdrachten aan de thermostaat</h3>
+        ${calls ? `<div class="scroll"><table class="form"><tr><th>Tijd</th><th>Opdracht</th><th>Waarden</th><th>Door</th><th></th></tr>${calls}</table></div>`
+          : `<div class="muted">Nog geen opdrachten vastgelegd.</div>`}</div>`;
+  }
+
+  _wireChart(el) {
+    const spec = this._specs?.[el.dataset.chart];
+    if (!spec) return;
+    const CW = spec.cw || 800;
+    const tip = el.querySelector(".tip");
+    const svgs = [...el.querySelectorAll("svg")];
+    const show = (t, pinned) => {
+      const span = spec.t1 - spec.t0;
+      const frac = (t - spec.t0) / span;
+      const px = CL + frac * (CW - CL - CR);
+      svgs.forEach((svg) => { const c = svg.querySelector(".cursor"); c.setAttribute("x1", px); c.setAttribute("x2", px); });
+      tip.innerHTML = this._tipHtml(spec, t, pinned);
+      tip.hidden = false;
+      tip.classList.toggle("pinned", !!pinned);
+      const w = el.clientWidth;
+      const left = (px / CW) * w;
+      tip.style.left = `${Math.max(0, Math.min(w - 200, left + (left > w / 2 ? -212 : 12)))}px`;
+      const open = tip.querySelector("button[data-open-record]");
+      if (open) open.addEventListener("click", () => this._openRecord(open.dataset.openRecord));
+      const close = tip.querySelector("button.close-tip");
+      if (close) close.addEventListener("click", () => { this._pin = null; tip.hidden = true; });
+    };
+    const timeAt = (ev) => {
+      const r = svgs[0].getBoundingClientRect();
+      const vx = ((ev.clientX - r.left) / r.width) * CW;
+      const frac = Math.min(1, Math.max(0, (vx - CL) / (CW - CL - CR)));
+      return spec.t0 + frac * (spec.t1 - spec.t0);
+    };
+    svgs.forEach((svg) => {
+      svg.addEventListener("mousemove", (ev) => { if (!this._pin) show(timeAt(ev), false); });
+      svg.addEventListener("mouseleave", () => { if (!this._pin) tip.hidden = true; });
+      svg.addEventListener("click", (ev) => {
+        const t = timeAt(ev);
+        this._pin = { chart: spec.id, t };
+        show(t, true);
+      });
+    });
+    if (this._pin && this._pin.chart === spec.id) show(this._pin.t, true);
+  }
+
+  _recordAt(t) {
+    const recs = this._records || [];
+    let best = null;
+    for (const r of recs) { const rt = Date.parse(r.time); if (rt <= t) best = r; else break; }
+    return best;
+  }
+
+  _tipHtml(spec, t, pinned) {
+    const rows = [];
+    spec.panels.forEach((panel) => panel.series.forEach((ser) => {
+      if (this._hidden.has(ser.key)) return;
+      const v = seriesAt(ser, t);
+      if (v === null || v === undefined) return;
+      rows.push(`<div class="r"><i style="background:${ser.color}"></i><span>${esc(ser.label)}</span><span>${fmt(v, ser.digits ?? 1, ser.unit ?? "")}</span></div>`);
+    }));
+    const heat = spec.heating ? spec.heating.filter((p) => p.t <= t).slice(-1)[0] : null;
+    if (heat) rows.push(`<div class="r"><span>Stand kachel</span><span>${stage(heat.on ? heat.fan : "off")}</span></div>`);
+    const rec = t <= Date.now() ? this._recordAt(t) : null;
+    let dec = "";
+    if (rec) {
+      const s = rec.state || {};
+      const d = s.decision || {};
+      dec = `<div class="dec"><div class="muted">Beslissing van ${new Date(rec.time).toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}</div>
+        ${rec.note ? `<b>${esc(rec.note)}</b>` : `<b>${stage(d.stage ?? (s.pending || s.commanded))}</b> · ${esc(s.status || "")}
+        ${d.requested != null ? `<div>Gevraagd ${fmt(d.requested, 0, "%")} (band ${fmt(d.band, 0, "%")}, lerend ${fmt(d.learned, 0, "%")})</div>` : ""}
+        <div class="muted">${esc((s.reason || "").slice(0, 140))}</div>`}
+        ${pinned ? `<div style="margin-top:6px;display:flex;gap:6px"><button class="btn" data-open-record="${esc(rec.time)}">Rekenpad openen</button>
+          <button class="btn close-tip">Sluiten</button></div>` : `<div class="muted" style="margin-top:4px">Klik om vast te zetten</div>`}</div>`;
+    } else if (pinned) {
+      dec = `<div class="dec"><button class="btn close-tip">Sluiten</button></div>`;
+    }
+    return `<div class="t">${new Date(t).toLocaleString("nl-NL", { weekday: "short", hour: "2-digit", minute: "2-digit" })}</div>${rows.join("")}${dec}`;
+  }
+
+  _openRecord(time) {
+    const rec = (this._records || []).find((r) => r.time === time);
+    if (rec) this._filters.add(rec.kind);
+    const rows = (this._records || []).filter((r) => this._filters.has(r.kind)).reverse();
+    this._rowLimit = Math.max(this._rowLimit, rows.findIndex((r) => r.time === time) + 20);
+    this._openRows.add(time);
+    this._pin = null;
+    this._scrollTo = time;
+    this._selectTab("path");
   }
 
   _export() {
@@ -746,23 +1045,77 @@ class VccPanel extends HTMLElement {
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
 
-  _expectedChart() {
+  // Drawing width follows the screen, so text stays readable on a phone.
+  _chartWidth() {
+    const w = (this.clientWidth || 900) - 66;
+    return Math.max(340, Math.min(1000, w));
+  }
+
+  _series() {
     const h = this._history;
-    const fc = this._forecasts;
-    if (!fc || !h) return `<div class="muted">Laden…</div>`;
-    if (!fc.length) {
-      return `<div class="muted">Nog geen verwachtingen. Zodra de lerende regelaar een kamertemperatuur en buitentemperatuur heeft, legt VCC per blok vast wat het verwacht. Die verwachtingen blijven 7 dagen staan.</div>`;
-    }
-    const room = h.error ? [] : chartSeries(h.data, h.heater).room;
-    return renderExpected(fc, room, h.error ? [] : chartSeries(h.data, h.heater).heating, Date.now());
+    if (!h || h.error) return null;
+    return chartSeries(h.data, h.heater);
   }
 
   _chart() {
     const h = this._history;
     if (!h) return `<div class="muted">Historie laden…</div>`;
     if (h.error) return `<div class="muted">Historie niet beschikbaar: ${esc(h.error)}</div>`;
-    const series = chartSeries(h.data, h.heater);
-    return renderChart(series, h.start.getTime(), Date.now());
+    const ser = this._series();
+    const [t0, t1] = this._rangeBounds();
+    const spec = {
+      id: "overview", t0, t1, heating: ser.heating, cw: this._chartWidth(),
+      panels: [
+        { height: 210, unit: "°C", label: "Temperatuur", series: [
+          { key: "room", label: "Kamer", color: "var(--vcc-room)", points: ser.room, width: 2.2, unit: " °C" },
+          { key: "eurom", label: "Eurom-meting", color: "var(--vcc-eurom)", points: ser.eurom, step: true, width: 1.4, unit: " °C", digits: 0 },
+          { key: "target", label: "Doel", color: "var(--vcc-target)", points: ser.target, step: true, dash: "6 4", width: 1.6, unit: " °C" },
+        ] },
+        { height: 58, min: 0, max: 1, label: "Stand", series: [], bands: stageBands(ser.heating, t1, 8, 22), bandLegend: STAGE_LEGEND },
+      ],
+    };
+    (this._specs ||= {}).overview = spec;
+    return renderTimeChart(spec, this._hidden);
+  }
+
+  _expectedChart() {
+    const h = this._history;
+    const fc = this._forecasts;
+    if (!fc || !h) return `<div class="muted">Laden…</div>`;
+    if (h.error) return `<div class="muted">Historie niet beschikbaar: ${esc(h.error)}</div>`;
+    const ser = this._series();
+    let [t0, t1] = this._rangeBounds();
+    if (!this._range.start) t1 += 3600 * 1000; // room for the forecast from now
+    const line = (r, key) => (r[key] || []).map(([m, v]) => ({ t: Date.parse(r.time) + m * 60000, v }));
+    const shown = fc.filter((r) => Date.parse(r.time) + 3600e3 >= t0 && Date.parse(r.time) <= t1);
+    const latest = this._range.start ? null : fc[fc.length - 1];
+    const requested = (this._records || []).filter((r) => r.state?.decision?.requested != null)
+      .map((r) => ({ t: Date.parse(r.time), v: Number(r.state.decision.requested) }));
+    const delivered = ser.heating.map((p) => ({ t: p.t, v: p.on ? (STAGE_PCT[p.fan] ?? 0) : 0 }));
+    const spec = {
+      id: "expected", t0, t1, heating: ser.heating, cw: this._chartWidth(),
+      panels: [
+        { height: 210, unit: "°C", label: "Kamer en verwachting", ghosts: shown.filter((r) => r !== latest).map((r) => ({ points: line(r, "forecast") })),
+          series: [
+            { key: "room", label: "Kamer (echt)", color: "var(--vcc-room)", points: ser.room, width: 2.2, unit: " °C" },
+            { key: "forecast", label: "Verwachting nu", color: "var(--vcc-forecast)", points: latest ? line(latest, "forecast") : [], width: 2, unit: " °C", future: true },
+            { key: "without", label: "Zonder ingreep", color: "var(--vcc-without)", points: latest ? line(latest, "forecast_without") : [], dash: "2 4", width: 1.8, unit: " °C", future: true },
+          ] },
+        { height: 110, min: 0, max: 100, unit: "%", label: "Vermogen", series: [
+          { key: "requested", label: "Gevraagd vermogen", color: "var(--vcc-requested)", points: requested, step: true, dash: "5 3", width: 1.6, unit: "%", digits: 0 },
+          { key: "delivered", label: "Geleverde stand", color: "var(--vcc-delivered)", points: delivered, step: true, width: 2, unit: "%", digits: 0 },
+        ] },
+      ],
+    };
+    (this._specs ||= {}).expected = spec;
+    const errs = forecastErrors(fc, ser.room, Date.now());
+    const mae = errs.length ? errs.reduce((a, e) => a + Math.abs(e.error), 0) / errs.length : null;
+    const bias = errs.length ? errs.reduce((a, e) => a + e.error, 0) / errs.length : null;
+    const note = !fc.length
+      ? `<p class="sub">Nog geen verwachtingen. Zodra de lerende regelaar een kamertemperatuur en buitentemperatuur heeft, legt VCC per blok vast wat het verwacht. Die verwachtingen blijven 7 dagen staan.</p>`
+      : `<p class="sub">Voorspelfout na een uur: ${mae === null ? "nog niet te bepalen (de eerste verwachting moet een uur oud zijn)" :
+        `gemiddeld ${fmt(mae, 2, " °C")} over ${errs.length} verwachtingen; de kamer was gemiddeld ${fmt(Math.abs(bias), 2, " °C")} ${bias >= 0 ? "warmer" : "kouder"} dan verwacht`}.</p>`;
+    return renderTimeChart(spec, this._hidden) + note;
   }
 }
 
@@ -805,6 +1158,14 @@ function blockStages(u) {
     }
   }
   return "High 30 min";
+}
+
+// Options for a native select: friendly names, sorted, current value kept even if it no longer exists.
+function pickList(ids, states, current) {
+  const list = [...new Set([...(current && !ids.includes(current) ? [current] : []), ...ids])];
+  const name = (id) => states[id]?.attributes?.friendly_name || id;
+  return list.sort((a, b) => name(a).localeCompare(name(b), "nl"))
+    .map((id) => `<option value="${esc(id)}" ${id === current ? "selected" : ""}>${esc(name(id))}${states[id] ? "" : " (niet gevonden)"}</option>`).join("");
 }
 
 function toggle(set, key) { if (set.has(key)) set.delete(key); else set.add(key); }
@@ -961,50 +1322,117 @@ function chartSeries(data, heater) {
   return { eurom, target, heating, room };
 }
 
-function renderChart(series, t0, t1) {
-  const W = 800, H = 220, L = 34, R = 8, T = 8, B = 22;
-  const all = [...series.eurom, ...series.target].map((p) => p.v);
-  if (!all.length) return `<div class="muted">Geen historie in de afgelopen 24 uur.</div>`;
-  let lo = Math.floor(Math.min(...all) - 1), hi = Math.ceil(Math.max(...all) + 1);
-  if (hi - lo < 4) hi = lo + 4;
-  const x = (t) => L + ((Math.max(t0, t) - t0) / (t1 - t0)) * (W - L - R);
-  const y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
-  const step = (pts) => {
-    if (!pts.length) return "";
-    let d = `M${x(pts[0].t).toFixed(1)},${y(pts[0].v).toFixed(1)}`;
-    for (let i = 1; i < pts.length; i++) d += `H${x(pts[i].t).toFixed(1)}V${y(pts[i].v).toFixed(1)}`;
-    return d + `H${x(t1).toFixed(1)}`;
-  };
-  const shades = { low: 0.10, medium: 0.17, high: 0.26 };
-  let bands = "";
-  series.heating.forEach((p, i) => {
-    if (!p.on) return;
-    const end = i + 1 < series.heating.length ? series.heating[i + 1].t : t1;
-    bands += `<rect x="${x(p.t).toFixed(1)}" y="${T}" width="${Math.max(0.5, x(end) - x(p.t)).toFixed(1)}" height="${H - T - B}"
-      fill="rgb(220,140,90)" fill-opacity="${shades[p.fan] || 0.1}"><title>${esc(p.fan)}</title></rect>`;
-  });
-  let grid = "";
-  for (let v = lo; v <= hi; v += Math.max(1, Math.round((hi - lo) / 5))) {
-    grid += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="currentColor" stroke-opacity="0.1"/>
-      <text x="${L - 4}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="currentColor" fill-opacity="0.6">${v}</text>`;
-  }
-  for (let hr = 0; hr <= 24; hr += 6) {
-    const t = t1 - (24 - hr) * 3600 * 1000;
-    const label = new Date(t).toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" });
-    grid += `<text x="${x(t)}" y="${H - 6}" text-anchor="middle" font-size="11" fill="currentColor" fill-opacity="0.6">${label}</text>`;
-  }
-  return `
-    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Temperatuur afgelopen 24 uur">
-      ${bands}${grid}
-      <path d="${step(series.target)}" fill="none" stroke="rgb(120,150,200)" stroke-width="1.5" stroke-dasharray="5 4"/>
-      <path d="${step(series.eurom)}" fill="none" stroke="rgb(200,110,80)" stroke-width="2"/>
-    </svg>
-    <div class="legend"><span><i style="background:rgb(200,110,80)"></i>Eurom-meting</span>
-      <span><i style="background:rgb(120,150,200)"></i>Doel</span>
-      <span><i style="background:rgba(220,140,90,0.3);height:10px"></i>Kachel aan (donkerder is hogere stand)</span></div>`;
+const STAGE_PCT = { off: 0, low: 40, medium: 60, high: 100 };
+const STAGE_FILL = { low: "var(--vcc-low)", medium: "var(--vcc-medium)", high: "var(--vcc-high)" };
+const CL = 44, CR = 10;
+
+function timeLabel(t, span) {
+  const d = new Date(t);
+  if (span > 36 * 3600 * 1000) return d.toLocaleDateString("nl-NL", { weekday: "short", day: "numeric" }) + " " + d.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" });
+  return d.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" });
 }
 
-const STAGE_PCT = { off: 0, low: 40, medium: 60, high: 100 };
+function niceStep(span) {
+  const steps = [15, 30, 60, 120, 180, 360, 720, 1440].map((m) => m * 60000);
+  return steps.find((st) => span / st <= 7) || steps[steps.length - 1];
+}
+
+// Value at time t: last point at or before t (step) or interpolated (line).
+function seriesAt(ser, t) {
+  const pts = ser.points;
+  if (!pts.length || t < pts[0].t) return null;
+  let i = 0;
+  while (i + 1 < pts.length && pts[i + 1].t <= t) i++;
+  if (ser.step || i + 1 >= pts.length) return ser.future && i + 1 >= pts.length && t > pts[i].t + 6e5 ? null : pts[i].v;
+  const a = pts[i], b = pts[i + 1];
+  return a.v + ((b.v - a.v) * (t - a.t)) / (b.t - a.t);
+}
+
+// A chart with one or more panels sharing a time axis.
+// spec: { id, t0, t1, panels: [{ height, unit, min, max, series: [...], bands: [...], ghosts: [...] }] }
+function renderTimeChart(spec, hidden) {
+  const { t0, t1 } = spec;
+  const CW = spec.cw || 800;
+  const span = t1 - t0;
+  const x = (t) => CL + ((Math.min(t1, Math.max(t0, t)) - t0) / span) * (CW - CL - CR);
+  const now = Date.now();
+  let svgs = "";
+  spec.panels.forEach((panel, pi) => {
+    const H = panel.height, T = 8, B = pi === spec.panels.length - 1 ? 24 : 6;
+    const visible = panel.series.filter((ser) => !hidden.has(ser.key));
+    let lo = panel.min, hi = panel.max;
+    if (lo === undefined || hi === undefined) {
+      const vals = [...visible, ...(hidden.has("ghosts") ? [] : (panel.ghosts || []))]
+        .flatMap((ser) => ser.points.filter((p) => p.t >= t0 - 3600e3 && p.t <= t1).map((p) => p.v));
+      if (!vals.length) vals.push(15, 20);
+      lo = Math.floor(Math.min(...vals) - 0.5); hi = Math.ceil(Math.max(...vals) + 0.5);
+      if (hi - lo < 3) hi = lo + 3;
+    }
+    const y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
+    const path = (ser) => {
+      const pts = ser.points.filter((p, i, a) => p.t <= t1 && (p.t >= t0 || (a[i + 1] && a[i + 1].t >= t0)));
+      if (!pts.length) return "";
+      let d = `M${x(pts[0].t).toFixed(1)},${y(pts[0].v).toFixed(1)}`;
+      for (let i = 1; i < pts.length; i++) {
+        d += ser.step ? `H${x(pts[i].t).toFixed(1)}V${y(pts[i].v).toFixed(1)}` : `L${x(pts[i].t).toFixed(1)},${y(pts[i].v).toFixed(1)}`;
+      }
+      if (ser.step && !ser.future) d += `H${x(Math.min(t1, now)).toFixed(1)}`;
+      return d;
+    };
+    let g = "";
+    const ystep = Math.max(panel.unit === "%" ? 50 : 1, Math.round((hi - lo) / 4));
+    for (let v = lo; panel.series.length && v <= hi; v += ystep) {
+      g += `<line x1="${CL}" x2="${CW - CR}" y1="${y(v)}" y2="${y(v)}" stroke="currentColor" stroke-opacity="0.08"/>
+        <text x="${CL - 6}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="currentColor" fill-opacity="0.55">${v}${panel.unit === "%" ? "%" : ""}</text>`;
+    }
+    if (panel.unit && panel.unit !== "%") g += `<text x="4" y="${T + 10}" font-size="11" fill="currentColor" fill-opacity="0.55">${panel.unit}</text>`;
+    if (B > 10) {
+      const st = niceStep(span);
+      for (let t = Math.ceil(t0 / st) * st; t <= t1; t += st) {
+        g += `<line x1="${x(t)}" x2="${x(t)}" y1="${T}" y2="${H - B}" stroke="currentColor" stroke-opacity="0.05"/>
+          <text x="${x(t)}" y="${H - 7}" text-anchor="middle" font-size="11" fill="currentColor" fill-opacity="0.55">${esc(timeLabel(t, span))}</text>`;
+      }
+    }
+    const bands = (panel.bands || []).filter((b) => b.t1 > t0 && b.t0 < t1).map((b) => {
+      const w = Math.max(0.5, x(b.t1) - x(b.t0));
+      return `<rect x="${x(b.t0).toFixed(1)}" y="${b.y ?? T}" width="${w.toFixed(1)}" height="${b.h ?? H - T - B}" fill="${b.color}" rx="${b.rx ?? 0}"/>
+        ${b.label && w > 34 ? `<text x="${(x(b.t0) + w / 2).toFixed(1)}" y="${(b.y ?? T) + (b.h ?? 0) / 2 + 4}" text-anchor="middle" font-size="10" fill="currentColor" fill-opacity="0.75">${esc(b.label)}</text>` : ""}`;
+    }).join("");
+    const ghosts = hidden.has("ghosts") ? "" : (panel.ghosts || []).map((ser) =>
+      `<path d="${path(ser)}" fill="none" stroke="currentColor" stroke-opacity="0.28" stroke-width="1" stroke-dasharray="3 3"/>`).join("");
+    const lines = visible.map((ser) => `<path d="${path(ser)}" fill="none" stroke="${ser.color}" stroke-width="${ser.width || 2}"
+      ${ser.dash ? `stroke-dasharray="${ser.dash}"` : ""} stroke-linejoin="round" stroke-linecap="round"/>`).join("");
+    const nowLine = now > t0 && now < t1 ? `<line x1="${x(now)}" x2="${x(now)}" y1="${T}" y2="${H - B}" stroke="currentColor" stroke-opacity="0.35" stroke-dasharray="2 2"/>` : "";
+    svgs += `<svg viewBox="0 0 ${CW} ${H}" data-panel="${pi}" aria-label="${esc(panel.label || "")}">${bands}${g}${ghosts}${lines}${nowLine}
+      <line class="cursor" x1="-10" x2="-10" y1="${T}" y2="${H - B}" stroke="currentColor" stroke-opacity="0.5"/></svg>`;
+  });
+  const legend = [];
+  spec.panels.forEach((panel) => {
+    panel.series.forEach((ser) => legend.push(`<button data-series="${ser.key}" aria-pressed="${!hidden.has(ser.key)}">
+      <i style="background:${ser.color}"></i>${esc(ser.label)}</button>`));
+    if (panel.ghosts && panel.ghosts.length) legend.push(`<button data-series="ghosts" aria-pressed="${!hidden.has("ghosts")}">
+      <i style="background:currentColor;opacity:.35"></i>Eerdere verwachtingen</button>`);
+    (panel.bandLegend || []).forEach((b) => legend.push(`<span><i style="background:${b.color};height:10px"></i>${esc(b.label)}</span>`));
+  });
+  return `<div class="tchart" data-chart="${spec.id}">${svgs}<div class="tip" hidden></div></div>
+    <div class="legend">${legend.join("")}</div>`;
+}
+
+function stageBands(heating, t1, y, h) {
+  // Merge consecutive history rows with the same stage into one block.
+  const blocks = [];
+  heating.forEach((p, i) => {
+    const st = p.on && STAGE_FILL[p.fan] ? p.fan : null;
+    const end = i + 1 < heating.length ? heating[i + 1].t : t1;
+    const last = blocks[blocks.length - 1];
+    if (last && last.stage === st) last.t1 = end;
+    else blocks.push({ stage: st, t0: p.t, t1: end });
+  });
+  return blocks.filter((b) => b.stage)
+    .map((b) => ({ t0: b.t0, t1: b.t1, color: STAGE_FILL[b.stage], label: STAGE_NAMES[b.stage], y, h, rx: 3 }));
+}
+
+const STAGE_LEGEND = ["low", "medium", "high"].map((k) => ({ color: STAGE_FILL[k], label: STAGE_NAMES[k] }));
 
 // Value of a step series at time t (last point at or before t).
 function valueAt(pts, t) {
@@ -1026,81 +1454,6 @@ function forecastErrors(records, room, now) {
     if (actual !== null) out.push({ t: t0, error: actual - last[1] });
   }
   return out;
-}
-
-function renderExpected(records, room, heating, now) {
-  const W = 800, H = 220, L = 34, R = 8, T = 8, B = 22, P = 90;
-  const t0 = now - 12 * 3600 * 1000, t1 = now + 3600 * 1000;
-  const x = (t) => L + ((Math.min(t1, Math.max(t0, t)) - t0) / (t1 - t0)) * (W - L - R);
-  const shown = records.filter((r) => Date.parse(r.time) + 3600 * 1000 >= t0);
-  const line = (r, key) => (r[key] || []).map(([m, v]) => ({ t: Date.parse(r.time) + m * 60000, v }));
-  const roomShown = room.filter((p) => p.t >= t0 - 3600 * 1000);
-  const vals = [...roomShown.map((p) => p.v), ...shown.flatMap((r) => [...line(r, "forecast"), ...line(r, "forecast_without")].map((p) => p.v))];
-  if (!vals.length) return `<div class="muted">Geen gegevens in de afgelopen 12 uur.</div>`;
-  let lo = Math.floor(Math.min(...vals) - 0.5), hi = Math.ceil(Math.max(...vals) + 0.5);
-  if (hi - lo < 3) hi = lo + 3;
-  const y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
-  const path = (pts) => pts.map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)},${y(p.v).toFixed(1)}`).join("");
-  const stepPath = (pts) => {
-    if (!pts.length) return "";
-    let d = `M${x(pts[0].t).toFixed(1)},${y(pts[0].v).toFixed(1)}`;
-    for (let i = 1; i < pts.length; i++) d += `H${x(pts[i].t).toFixed(1)}V${y(pts[i].v).toFixed(1)}`;
-    return d + `H${x(now).toFixed(1)}`;
-  };
-  const latest = records[records.length - 1];
-  const old = shown.filter((r) => r !== latest).map((r) =>
-    `<path d="${path(line(r, "forecast"))}" fill="none" stroke="currentColor" stroke-opacity="0.35" stroke-width="1" stroke-dasharray="3 3"><title>Verwachting van ${new Date(r.time).toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}</title></path>`).join("");
-  let grid = "";
-  for (let v = lo; v <= hi; v += Math.max(1, Math.round((hi - lo) / 5))) {
-    grid += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="currentColor" stroke-opacity="0.1"/>
-      <text x="${L - 4}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="currentColor" fill-opacity="0.6">${v}</text>`;
-  }
-  for (let hr = -12; hr <= 0; hr += 3) {
-    const t = now + hr * 3600 * 1000;
-    grid += `<text x="${x(t)}" y="${H - 6}" text-anchor="middle" font-size="11" fill="currentColor" fill-opacity="0.6">${hr ? `${hr} u` : "nu"}</text>`;
-  }
-  grid += `<line x1="${x(now)}" x2="${x(now)}" y1="${T}" y2="${H - B}" stroke="currentColor" stroke-opacity="0.3"/>`;
-
-  // Power: requested per block (from the stored forecasts) and delivered stage.
-  const py = (v) => 6 + (1 - v / 100) * (P - 24);
-  const reqPts = records.filter((r) => r.requested !== null && r.requested !== undefined)
-    .map((r) => ({ t: Date.parse(r.time), v: Number(r.requested) }));
-  const delPts = heating.map((p) => ({ t: p.t, v: p.on ? (STAGE_PCT[p.fan] ?? 0) : 0 }));
-  const pstep = (pts) => {
-    const vis = pts.filter((p, i) => p.t >= t0 || (pts[i + 1] && pts[i + 1].t >= t0));
-    if (!vis.length) return "";
-    let d = `M${x(vis[0].t).toFixed(1)},${py(vis[0].v).toFixed(1)}`;
-    for (let i = 1; i < vis.length; i++) d += `H${x(vis[i].t).toFixed(1)}V${py(vis[i].v).toFixed(1)}`;
-    return d + `H${x(now).toFixed(1)}`;
-  };
-
-  const errs = forecastErrors(records, room, now);
-  const mae = errs.length ? errs.reduce((a, e) => a + Math.abs(e.error), 0) / errs.length : null;
-  const bias = errs.length ? errs.reduce((a, e) => a + e.error, 0) / errs.length : null;
-  return `
-    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Verwachte en echte kamertemperatuur">
-      ${grid}${old}
-      <path d="${stepPath(roomShown)}" fill="none" stroke="rgb(200,110,80)" stroke-width="2"/>
-      ${latest ? `<path d="${path(line(latest, "forecast_without"))}" fill="none" stroke="rgb(150,130,190)" stroke-width="1.5" stroke-dasharray="1 3"/>
-      <path d="${path(line(latest, "forecast"))}" fill="none" stroke="rgb(110,150,200)" stroke-width="2"/>` : ""}
-    </svg>
-    <svg viewBox="0 0 ${W} ${P}" role="img" aria-label="Gevraagd en geleverd vermogen">
-      <text x="${L - 4}" y="${py(100) + 4}" text-anchor="end" font-size="11" fill="currentColor" fill-opacity="0.6">100%</text>
-      <text x="${L - 4}" y="${py(0) + 4}" text-anchor="end" font-size="11" fill="currentColor" fill-opacity="0.6">0%</text>
-      <line x1="${L}" x2="${W - R}" y1="${py(0)}" y2="${py(0)}" stroke="currentColor" stroke-opacity="0.15"/>
-      <path d="${pstep(delPts)}" fill="none" stroke="rgb(110,170,140)" stroke-width="2"/>
-      <path d="${pstep(reqPts)}" fill="none" stroke="rgb(200,170,110)" stroke-width="1.5" stroke-dasharray="4 3"/>
-    </svg>
-    <div class="legend">
-      <span><i style="background:rgb(200,110,80)"></i>Kamer (echt)</span>
-      <span><i style="background:rgb(110,150,200)"></i>Verwachting nu</span>
-      <span><i style="background:rgb(150,130,190)"></i>Zonder ingreep</span>
-      <span><i style="background:currentColor;opacity:.35"></i>Eerdere verwachtingen</span>
-      <span><i style="background:rgb(200,170,110)"></i>Gevraagd vermogen</span>
-      <span><i style="background:rgb(110,170,140)"></i>Geleverde stand</span>
-    </div>
-    <p class="sub">Voorspelfout na een uur: ${mae === null ? "nog niet te bepalen" :
-      `gemiddeld ${fmt(mae, 2, " °C")} over ${errs.length} verwachtingen (kamer ${bias >= 0 ? "warmer" : "kouder"} dan verwacht: ${fmt(bias, 2, " °C")})`}.</p>`;
 }
 
 customElements.define("vcc-panel", VccPanel);

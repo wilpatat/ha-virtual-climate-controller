@@ -16,8 +16,12 @@ async def test_heaters_lists_configured_heater(hass: HomeAssistant, controller, 
     msg = await client.receive_json()
     assert msg["success"]
     heaters = msg["result"]["heaters"]
-    assert heaters == [{"entry_id": controller.entry.entry_id, "name": "Virtual Eurom",
-                        "source": PHYSICAL, "climate": VIRTUAL}]
+    assert len(heaters) == 1
+    heater = heaters[0]
+    assert {k: heater[k] for k in ("entry_id", "name", "source", "climate")} == {
+        "entry_id": controller.entry.entry_id, "name": "Virtual Eurom", "source": PHYSICAL, "climate": VIRTUAL}
+    assert heater["climate_name"] == "Virtual Eurom"
+    assert heater["devices"]["vcc"]  # the VCC device exists
     assert msg["result"]["is_admin"] is True
 
 
@@ -201,9 +205,13 @@ def test_forecast_points_are_validated():
     assert _points(None) is None and _points([]) is None
 
 
-async def test_shc_tab_sees_calls_and_links(hass: HomeAssistant, controller, hass_ws_client):
+async def test_shc_tab_sees_calls_changes_and_rooms(hass: HomeAssistant, controller, hass_ws_client):
+    from homeassistant.config_entries import ConfigSubentryData
     from pytest_homeassistant_custom_component.common import MockConfigEntry
-    MockConfigEntry(domain="smart_heating_control", title="Huis", data={"zones": [{"climate": VIRTUAL}]}).add_to_hass(hass)
+    shc = MockConfigEntry(domain="advanced_climate", title="Huis", data={},
+                          subentries_data=[ConfigSubentryData(data={"thermostats": [VIRTUAL]}, subentry_type="room",
+                                                              title="Bijkeuken", unique_id="room1")])
+    shc.add_to_hass(hass)
     MockConfigEntry(domain="other", title="Niets", data={"x": "climate.elders"}).add_to_hass(hass)
     await hass.services.async_call("climate", "set_temperature", {"entity_id": VIRTUAL, "temperature": 19}, blocking=True)
     await hass.services.async_call("climate", "set_hvac_mode", {"entity_id": VIRTUAL, "hvac_mode": "heat"}, blocking=True)
@@ -213,9 +221,34 @@ async def test_shc_tab_sees_calls_and_links(hass: HomeAssistant, controller, has
     await client.send_json({"id": 1, "type": f"{DOMAIN}/panel/shc", "entry_id": controller.entry.entry_id})
     result = (await client.receive_json())["result"]
     assert [l["title"] for l in result["links"]] == ["Huis"]
+    assert result["links"][0]["manages"] and result["links"][0]["rooms"][0]["title"] == "Bijkeuken"
     assert [c["service"] for c in result["calls"]] == ["set_temperature", "set_hvac_mode"]
     assert result["calls"][0]["data"] == {"temperature": 19}
     assert result["warnings"] == []
+    targets = [c["target"] for c in result["changes"]]
+    assert 19 in targets
+    change = next(c for c in result["changes"] if c["target"] == 19)
+    assert change["service"] == "set_temperature" and change["by"] == "integration"
+
+
+async def test_shc_found_by_domain_without_mention(hass: HomeAssistant, controller):
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from custom_components.eurom_virtual_climate.panel_shc import find_links
+    MockConfigEntry(domain="advanced_climate", title="Huis", data={}).add_to_hass(hass)
+    links = find_links(hass, VIRTUAL)
+    assert len(links) == 1 and links[0]["is_shc"] and not links[0]["manages"]
+
+
+async def test_shc_history_survives_reload(hass: HomeAssistant, controller):
+    from custom_components.eurom_virtual_climate.panel_ws import WATCHES
+    await hass.services.async_call("climate", "set_temperature", {"entity_id": VIRTUAL, "temperature": 18}, blocking=True)
+    await hass.async_block_till_done()
+    entry_id = controller.entry.entry_id
+    await hass.config_entries.async_reload(entry_id)
+    await hass.async_block_till_done()
+    watch = hass.data[WATCHES][entry_id]
+    assert any(c["service"] == "set_temperature" for c in watch.calls)
+    assert any(c["target"] == 18 for c in watch.changes)
 
 
 def test_shc_warnings():
@@ -223,3 +256,43 @@ def test_shc_warnings():
     assert warning_for("set_temperature", {"temperature": 19}) is None
     assert warning_for("set_hvac_mode", {"hvac_mode": "auto"}) == "stuurt hvac_mode auto"
     assert warning_for("set_preset_mode", {"preset_mode": "eco"}) == "stuurt set_preset_mode"
+
+
+async def test_regelpad_throttles_routine_changes_and_persists(hass: HomeAssistant, controller, freezer):
+    from datetime import timedelta
+    from custom_components.eurom_virtual_climate import panel_log
+    from custom_components.eurom_virtual_climate.panel_ws import decision_log
+    log = decision_log(hass, controller)
+    base = dict(controller.decision or {})
+    controller.decision = {**base, "stage": "low", "requested": 40.0, "room": 16.0}
+    controller.notify()
+    count = len(log.records)
+    controller.decision = {**controller.decision, "requested": 41.3, "room": 16.2}
+    controller.notify()  # only numbers changed, within 5 minutes: no record
+    assert len(log.records) == count
+    freezer.tick(timedelta(minutes=panel_log.ROUTINE_MINUTES + 1))
+    controller.decision = {**controller.decision, "requested": 43.0}
+    controller.notify()  # numbers changed after 5 minutes: one record
+    assert len(log.records) == count + 1
+    controller.decision = {**controller.decision, "stage": "medium"}
+    controller.notify()  # stage change: always a record
+    assert len(log.records) == count + 2
+    assert "learner" not in log.records[-1]["state"]
+
+    entry_id = controller.entry.entry_id
+    await hass.config_entries.async_unload(entry_id)
+    await hass.async_block_till_done()
+    # A fresh start (as after a restart) loads the stored records.
+    from custom_components.eurom_virtual_climate.panel_ws import RECORDS
+    hass.data[RECORDS].pop(entry_id, None)
+    await hass.config_entries.async_setup(entry_id)
+    await hass.async_block_till_done()
+    reloaded = decision_log(hass, hass.data[DOMAIN][entry_id])
+    assert len(reloaded.records) >= count + 2
+
+
+async def test_regelpad_period_query(hass: HomeAssistant, controller, hass_ws_client):
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": f"{DOMAIN}/panel/path", "entry_id": controller.entry.entry_id,
+                            "since": "2000-01-01T00:00:00+00:00", "until": "2000-01-02T00:00:00+00:00"})
+    assert (await client.receive_json())["result"]["records"] == []

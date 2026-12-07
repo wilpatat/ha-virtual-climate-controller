@@ -11,7 +11,7 @@ from datetime import date, datetime
 from enum import Enum
 import math
 
-from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
@@ -58,14 +58,28 @@ def virtual_entity_id(hass, ctrl):
     return registry.async_get_entity_id("climate", DOMAIN, f"{DOMAIN}_{ctrl.source}")
 
 
+def device_ids(hass, ctrl):
+    """Device of the virtual climate (VCC) and of the physical Eurom, for links."""
+    vcc = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, ctrl.entry.entry_id)})
+    reg = er.async_get(hass).async_get(ctrl.source)
+    return {"vcc": vcc.id if vcc else None, "eurom": reg.device_id if reg else None}
+
+
+def friendly_name(hass, entity_id):
+    state = hass.states.get(entity_id) if entity_id else None
+    return state.attributes.get("friendly_name") if state else None
+
+
 def heater_list(hass):
     """All configured heaters, for the heater picker."""
     out = []
     for entry_id, ctrl in hass.data.get(DOMAIN, {}).items():
         if not hasattr(ctrl, "source"):
             continue
+        climate = virtual_entity_id(hass, ctrl)
         out.append({"entry_id": entry_id, "name": ctrl.name, "source": ctrl.source,
-                    "climate": virtual_entity_id(hass, ctrl)})
+                    "source_name": friendly_name(hass, ctrl.source), "climate": climate,
+                    "climate_name": friendly_name(hass, climate), "devices": device_ids(hass, ctrl)})
     return sorted(out, key=lambda h: str(h["name"]).lower())
 
 
