@@ -17,6 +17,8 @@ PENDING_GRACE_SECONDS = 5
 
 POWER_ON = "power_on"  # candidate key: the Eurom was switched on at the device
 PRESET_SIDE_EFFECT_SECONDS = 15  # cloud delay for firmware side effects of a preset
+# A setpoint turned on the Eurom: VCC waits this long before it regulates.
+SETPOINT_SETTLE_SECONDS = 10
 
 
 @dataclass
@@ -293,6 +295,10 @@ class FeedbackMonitor:
             # firmware Auto that comes with it after the stability delay.
             if "temperature" in accepted and POWER_ON not in accepted:
                 self.ctrl.end_hold("setpoint on the Eurom")
+                # Live 0.8.0b8: while the dial is turned the Eurom flips to
+                # its own Auto every few seconds; answering each with Off
+                # fought the user. Wait a short settle time first.
+                self.ctrl.start_hold("setpoint on the Eurom", seconds=SETPOINT_SETTLE_SECONDS)
             elif set(accepted) - {"temperature"}:
                 self.ctrl.start_hold(", ".join(f"{k}={v}" for k, v in accepted.items()))
             # Setpoint first; firmware may switch physical Auto as a side effect.
