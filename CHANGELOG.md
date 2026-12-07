@@ -24,6 +24,12 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
 - SHC-koppeling tab (read only): the thermostat's target and mode, other integrations that name the virtual thermostat in their configuration with their entities (otherwise "SHC niet gevonden"), the last 50 climate commands to the virtual thermostat with who sent them, and warnings when presets, fan modes or HVAC modes other than Off/Heat arrive (`/panel/shc`).
 - Overzicht: admins can slide the intervention factor once the learning controller offers it.
 
+### Changed (0.8.0b4)
+- The thermostat has fan modes again: **Auto, Off, Low, Medium, High** are Manual power, so the standard thermostat card shows them as buttons. Smart Heating Control does not use fan modes; presets stay off the thermostat because SHC reads and sets presets itself.
+
+### Fixed (0.8.0b4)
+- A manual stage that got its end time at start-up did not store it, so every restart pushed the end time two hours further.
+
 ### Changed (0.8.0b3)
 - **Band control (and learning control at 0 %) regulates on the room temperature the thermostat shows**, instead of the Eurom's own reading, which runs 2–6 °C ahead while heating. Before, the heater stopped when the Eurom read the target while the room was still about 2 °C colder; Smart Heating Control then saw "idle below target" and reported *Verwarmt niet: binnen tolerantie*. The overshoot limit also uses the room now.
 - The **Maximum heater reading** (default 30 °C) applies in every operating mode except 1:1 passthrough.

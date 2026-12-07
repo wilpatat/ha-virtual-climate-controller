@@ -52,8 +52,8 @@ async def test_manual_power_expires(hass, eurom, controller, freezer):
     await _advance(hass, freezer, 11)
     assert eurom.fan_mode == "low"
     assert hass.states.get(MANUAL).attributes["expires"] is not None
-    # Thermostat stays plain while a manual stage is active.
-    assert "fan_mode" not in hass.states.get(VIRTUAL).attributes
+    # The thermostat's fan mode shows the manual stage.
+    assert hass.states.get(VIRTUAL).attributes["fan_mode"] == "low"
 
     await _advance(hass, freezer, 120 * 60)
     await _advance(hass, freezer, 11)

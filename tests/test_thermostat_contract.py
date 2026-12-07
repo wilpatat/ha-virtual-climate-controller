@@ -38,10 +38,30 @@ async def test_only_plain_thermostat_attributes(hass, eurom, controller):
         ClimateEntityFeature.TARGET_TEMPERATURE
         | ClimateEntityFeature.TURN_ON
         | ClimateEntityFeature.TURN_OFF
+        | ClimateEntityFeature.FAN_MODE
     )
-    assert set(state.attributes) <= STANDARD_ATTRIBUTES | VCC_ATTRIBUTES
-    for eurom_specific in ("fan_mode", "fan_modes", "preset_mode", "preset_modes"):
-        assert eurom_specific not in state.attributes
+    assert set(state.attributes) <= STANDARD_ATTRIBUTES | VCC_ATTRIBUTES | {"fan_mode", "fan_modes"}
+    # Fan mode is Manual power, the way a normal thermostat shows its fan
+    # buttons. SHC does not use fan modes. Presets stay off the thermostat:
+    # SHC reads and sets presets itself.
+    assert state.attributes["fan_modes"] == ["auto", "off", "low", "medium", "high"]
+    assert state.attributes["fan_mode"] == "auto"
+    for shc_relevant in ("preset_mode", "preset_modes"):
+        assert shc_relevant not in state.attributes
+
+
+async def test_fan_mode_is_manual_power(hass, eurom, controller, freezer):
+    eurom.set_room(15)
+    await controller.set_climate_request(hvac_mode="heat", temperature=17)
+    await hass.services.async_call("climate", "set_fan_mode",
+                                   {"entity_id": VIRTUAL, "fan_mode": "low"}, blocking=True)
+    await _advance(hass, freezer, 11)
+    assert controller.fan == "low" and controller.fan_expires is not None
+    assert eurom.fan_mode == "low"
+    assert hass.states.get(VIRTUAL).attributes["fan_mode"] == "low"
+    await hass.services.async_call("climate", "set_fan_mode",
+                                   {"entity_id": VIRTUAL, "fan_mode": "auto"}, blocking=True)
+    assert controller.fan == "auto" and controller.fan_expires is None
 
 
 async def test_shc_schedule_drives_the_heater(hass, eurom, controller, shc, freezer):

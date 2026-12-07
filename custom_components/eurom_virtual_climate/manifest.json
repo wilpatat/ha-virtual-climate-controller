@@ -18,5 +18,5 @@
   "iot_class": "local_push",
   "issue_tracker": "https://github.com/wilpatat/ha-virtual-climate-controller/issues",
   "requirements": [],
-  "version": "0.8.0b3"
+  "version": "0.8.0b4"
 }

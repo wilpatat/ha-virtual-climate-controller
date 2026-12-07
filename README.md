@@ -79,7 +79,7 @@ New versions then appear under **Settings → Updates**, with their release note
 
 In every mode VCC switches the heater **off** when the temperature is the *Maximum overshoot* above the target. It also switches off when the heater's own reading reaches the *Maximum heater reading* (except in 1:1 passthrough), because that reading runs ahead of the room.
 
-**Manual power** is Automatic by default. Choosing Low, Medium, High or Off fixes the stage until the *Manual power expiry* (120 minutes, 0 = never); then it returns to Automatic. A stage changed on the heater itself is adopted as Manual power in the same way. Manual power changes the power, not the temperature cutoff.
+**Manual power** is Automatic by default. It is also the thermostat's fan mode, so the normal thermostat card shows it as fan buttons (Auto, Off, Low, Medium, High). Choosing Low, Medium, High or Off fixes the stage until the *Manual power expiry* (120 minutes, 0 = never); then it returns to Automatic. A stage changed on the heater itself is adopted as Manual power in the same way. Manual power changes the power, not the temperature cutoff.
 
 **Why no setpoint is sent:** on the tested Eurom, `climate.set_temperature` moves the heater into its own Auto mode. In Learning control, Band control and Eurom Eco VCC therefore never writes the heater's setpoint; it switches stages, the Eco preset and Off. As a result the heater's own setpoint is **not** a fallback cutoff.
 
