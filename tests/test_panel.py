@@ -198,3 +198,27 @@ def test_forecast_points_are_validated():
     from custom_components.eurom_virtual_climate.panel_forecast import _points
     assert _points([[0, "17.04"], ["x", 1], [5]]) == [[0.0, 17.04]]
     assert _points(None) is None and _points([]) is None
+
+
+async def test_shc_tab_sees_calls_and_links(hass: HomeAssistant, controller, hass_ws_client):
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    MockConfigEntry(domain="smart_heating_control", title="Huis", data={"zones": [{"climate": VIRTUAL}]}).add_to_hass(hass)
+    MockConfigEntry(domain="other", title="Niets", data={"x": "climate.elders"}).add_to_hass(hass)
+    await hass.services.async_call("climate", "set_temperature", {"entity_id": VIRTUAL, "temperature": 19}, blocking=True)
+    await hass.services.async_call("climate", "set_hvac_mode", {"entity_id": VIRTUAL, "hvac_mode": "heat"}, blocking=True)
+    await hass.services.async_call("climate", "set_temperature", {"entity_id": PHYSICAL, "temperature": 30}, blocking=True)
+    await hass.async_block_till_done()
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": f"{DOMAIN}/panel/shc", "entry_id": controller.entry.entry_id})
+    result = (await client.receive_json())["result"]
+    assert [l["title"] for l in result["links"]] == ["Huis"]
+    assert [c["service"] for c in result["calls"]] == ["set_temperature", "set_hvac_mode"]
+    assert result["calls"][0]["data"] == {"temperature": 19}
+    assert result["warnings"] == []
+
+
+def test_shc_warnings():
+    from custom_components.eurom_virtual_climate.panel_shc import warning_for
+    assert warning_for("set_temperature", {"temperature": 19}) is None
+    assert warning_for("set_hvac_mode", {"hvac_mode": "auto"}) == "stuurt hvac_mode auto"
+    assert warning_for("set_preset_mode", {"preset_mode": "eco"}) == "stuurt set_preset_mode"

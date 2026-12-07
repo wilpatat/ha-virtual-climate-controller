@@ -16,12 +16,14 @@ from .panel_log import DecisionLog
 LOGS = f"{DOMAIN}_panel_logs"
 RECORDS = f"{DOMAIN}_panel_records"
 FORECASTS = f"{DOMAIN}_panel_forecasts"
+WATCHES = f"{DOMAIN}_panel_shc_watch"
 
 WS_LIST = f"{DOMAIN}/panel/heaters"
 WS_STATE = f"{DOMAIN}/panel/state"
 WS_SUBSCRIBE = f"{DOMAIN}/panel/subscribe"
 WS_PATH = f"{DOMAIN}/panel/path"
 WS_PATH_SUBSCRIBE = f"{DOMAIN}/panel/path/subscribe"
+WS_SHC = f"{DOMAIN}/panel/shc"
 WS_FORECASTS = f"{DOMAIN}/panel/forecasts"
 WS_FORECASTS_SUBSCRIBE = f"{DOMAIN}/panel/forecasts/subscribe"
 
@@ -34,6 +36,7 @@ def async_register(hass):
     websocket_api.async_register_command(hass, ws_path)
     websocket_api.async_register_command(hass, ws_path_subscribe)
     websocket_api.async_register_command(hass, ws_forecasts)
+    websocket_api.async_register_command(hass, ws_shc)
     websocket_api.async_register_command(hass, ws_forecasts_subscribe)
 
 
@@ -165,3 +168,27 @@ def ws_forecasts_subscribe(hass, connection, msg):
 
     connection.subscriptions[msg["id"]] = log.subscribe(_send) if log else (lambda: None)
     connection.send_result(msg["id"])
+
+
+@callback
+def start_call_watch(hass, ctrl):
+    from .panel_data import virtual_entity_id
+    from .panel_shc import CallWatch
+    stop_call_watch(hass, ctrl.entry.entry_id)
+    hass.data.setdefault(WATCHES, {})[ctrl.entry.entry_id] = CallWatch(hass, ctrl, virtual_entity_id(hass, ctrl))
+
+
+@callback
+def stop_call_watch(hass, entry_id):
+    watch = hass.data.get(WATCHES, {}).pop(entry_id, None)
+    if watch is not None:
+        watch.stop()
+
+
+@websocket_api.websocket_command({vol.Required("type"): WS_SHC, vol.Required("entry_id"): str})
+@callback
+def ws_shc(hass, connection, msg):
+    from .panel_shc import shc_state
+    ctrl = _controller(hass, connection, msg)
+    if ctrl is not None:
+        connection.send_result(msg["id"], shc_state(hass, ctrl, hass.data.get(WATCHES, {}).get(ctrl.entry.entry_id)))

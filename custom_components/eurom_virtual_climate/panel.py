@@ -55,12 +55,14 @@ async def async_start_heater(hass, ctrl):
     """Start recording the heater's decisions and forecasts for the panel."""
     panel_ws.decision_log(hass, ctrl)
     await panel_ws.start_forecast_log(hass, ctrl)
+    panel_ws.start_call_watch(hass, ctrl)
 
 
 async def async_unload_heater(hass, entry_id):
     """Stop the heater's logs; drop the sidebar entry after the last heater."""
     panel_ws.stop_decision_log(hass, entry_id)
     await panel_ws.stop_forecast_log(hass, entry_id)
+    panel_ws.stop_call_watch(hass, entry_id)
     async_remove_panel_if_unused(hass)
 
 

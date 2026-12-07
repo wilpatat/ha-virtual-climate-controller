@@ -176,6 +176,8 @@ class VccPanel extends HTMLElement {
     this._records = null;
     this._forecasts = null;
     this._settings = null;
+    this._shc = null;
+    if (this._tab === "shc") this._loadShc();
     this._loadSettings();
     this._startPath();
     this._startForecasts();
@@ -282,7 +284,19 @@ class VccPanel extends HTMLElement {
     this._render();
   }
 
+  async _loadShc() {
+    const entry = this._entry;
+    try {
+      const res = await this._hass.callWS({ type: `${DOMAIN}/panel/shc`, entry_id: entry });
+      if (entry === this._entry) this._shc = res;
+    } catch (err) {
+      this._shc = { error: err.message || String(err) };
+    }
+    this._render();
+  }
+
   _selectTab(id) {
+    if (id === "shc") this._loadShc();
     if (["settings", "sensors", "overview"].includes(id) && !this._settings) this._loadSettings();
     this._notice = null;
     this._tab = id;
@@ -395,6 +409,7 @@ class VccPanel extends HTMLElement {
     if (this._tab === "settings") return this._settingsTab();
     if (this._tab === "sensors") return this._sensorsTab();
     if (this._tab === "learning") return this._learningTab();
+    if (this._tab === "shc") return this._shcTab();
     const tab = TABS.find((t) => t.id === this._tab);
     return `<div class="soon">${esc(tab ? tab.label : "")} komt in een volgende versie.</div>`;
   }
@@ -691,6 +706,33 @@ class VccPanel extends HTMLElement {
         <p class="sub">Aanpassen kan in Instellingen.</p></div>
       ${skipped ? `<div class="card section"><h3>Overgeslagen periodes</h3><table class="form">${skipped}</table></div>` : ""}
       ${admin ? `<button class="btn ${this._confirmWipe ? "primary" : ""} reset-learning">${this._confirmWipe ? "Zeker weten? Klik nogmaals om te wissen" : "Geleerde waarden wissen"}</button>` : ""}`;
+  }
+
+  _shcTab() {
+    const x = this._shc;
+    if (!x) return `<div class="soon">Laden…</div>`;
+    if (x.error) return `<div class="card">Fout: ${esc(x.error)}</div>`;
+    const BY = { user: "gebruiker", automation: "automatisering", integration: "integratie" };
+    const links = x.links.length ? x.links.map((l) => `<div class="section"><b>${esc(l.title)}</b> <span class="muted">(${esc(l.domain)})</span>
+        ${l.entities.length ? `<table class="form">${l.entities.map((e) => `<tr><td>${esc(e.name || e.entity_id)}<div class="desc">${esc(e.entity_id)}</div></td>
+          <td>${esc(e.state ?? "–")} ${esc(e.unit || "")}</td></tr>`).join("")}</table>` : ""}</div>`).join("")
+      : `<div class="muted">SHC niet gevonden: geen andere integratie noemt ${esc(x.climate || "de virtuele thermostaat")} in haar instellingen.</div>`;
+    const calls = x.calls.slice().reverse().map((c) => `<tr><td>${new Date(c.time).toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}</td>
+      <td>${esc(c.service)}</td><td>${esc(Object.entries(c.data).map(([k, v]) => `${k} ${v}`).join(", "))}</td>
+      <td>${esc(BY[c.by] || c.by)}</td><td>${c.warning ? `<span class="badge">${esc(c.warning)}</span>` : ""}</td></tr>`).join("");
+    return `
+      <div class="card section muted">Alleen lezen. VCC stuurt SHC nooit: SHC bepaalt doel en schema, VCC hoe de Eurom dat doel vasthoudt.</div>
+      <div class="grid section">
+        <div class="card layer-measure"><h3>Doel van de thermostaat</h3><div class="big">${fmt(x.target, 1, " °C")}</div>
+          <div class="sub">${x.mode === "off" ? "uit" : "verwarmen"} · ${esc(x.climate || "")}</div></div>
+        <div class="card ${x.warnings.length ? "layer-effect" : "layer-execute"}"><h3>Waarschuwingen</h3>
+          <div class="big" style="font-size:20px">${x.warnings.length ? esc(x.warnings.join(", ")) : "geen"}</div>
+          <div class="sub">VCC verwacht alleen een doel en Uit/Verwarmen.</div></div>
+      </div>
+      <div class="card section"><h3>Gekoppelde integratie</h3>${links}</div>
+      <div class="card section"><h3>Laatste opdrachten aan de thermostaat</h3>
+        ${calls ? `<table class="form"><tr><th>Tijd</th><th>Opdracht</th><th>Waarden</th><th>Door</th><th></th></tr>${calls}</table>`
+          : `<div class="muted">Nog geen opdrachten sinds de laatste herstart.</div>`}</div>`;
   }
 
   _export() {
