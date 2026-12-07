@@ -211,7 +211,7 @@ async def test_shc_tab_sees_calls_changes_and_rooms(hass: HomeAssistant, control
     from pytest_homeassistant_custom_component.common import MockConfigEntry
     shc = MockConfigEntry(domain="advanced_climate", title="Huis", data={},
                           subentries_data=[ConfigSubentryData(data={"thermostats": [VIRTUAL]}, subentry_type="room",
-                                                              title="Bijkeuken", unique_id="room1")])
+                                                              title="Kamer 1", unique_id="room1")])
     shc.add_to_hass(hass)
     MockConfigEntry(domain="other", title="Niets", data={"x": "climate.elders"}).add_to_hass(hass)
     await hass.services.async_call("climate", "set_temperature", {"entity_id": VIRTUAL, "temperature": 19}, blocking=True)
@@ -222,7 +222,7 @@ async def test_shc_tab_sees_calls_changes_and_rooms(hass: HomeAssistant, control
     await client.send_json({"id": 1, "type": f"{DOMAIN}/panel/shc", "entry_id": controller.entry.entry_id})
     result = (await client.receive_json())["result"]
     assert [l["title"] for l in result["links"]] == ["Huis"]
-    assert result["links"][0]["manages"] and result["links"][0]["rooms"][0]["title"] == "Bijkeuken"
+    assert result["links"][0]["manages"] and result["links"][0]["rooms"][0]["title"] == "Kamer 1"
     assert [c["service"] for c in result["calls"]] == ["set_temperature", "set_hvac_mode"]
     assert result["calls"][0]["data"] == {"temperature": 19}
     assert result["warnings"] == []
