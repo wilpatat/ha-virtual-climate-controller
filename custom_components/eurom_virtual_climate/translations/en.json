@@ -1,0 +1,38 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Eurom Virtual Climate",
+        "description": "Choose the physical heater to control.",
+        "data": {
+          "heater_entity": "Physical heater"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "This heater is already configured."
+    }
+  },
+  "entity": {
+    "select": {
+      "operating_mode": {
+        "name": "Operating mode",
+        "state": {
+          "band": "Band control",
+          "eco": "Eurom Eco",
+          "passthrough": "1:1 passthrough"
+        }
+      },
+      "manual_power": {
+        "name": "Manual power",
+        "state": {
+          "auto": "Automatic",
+          "off": "Off",
+          "low": "Low",
+          "medium": "Medium",
+          "high": "High"
+        }
+      }
+    }
+  }
+}

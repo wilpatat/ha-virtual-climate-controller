@@ -1,6 +1,6 @@
 # Virtual Climate Controller for Home Assistant
 
-> **Experimental alpha, v0.6.0. Not suitable as an unattended heating safety controller.**
+> **Experimental alpha, v0.7.0. Not suitable as an unattended heating safety controller.**
 
 A configurable virtual `climate` entity that wraps an existing Home Assistant climate entity. It can either mirror the underlying device or manage heating power using temperature difference, hysteresis and a stability delay. The first development and hardware experiments use a Eurom heater through Home Assistant; support for other climate devices has **not** been validated.
 
@@ -10,18 +10,18 @@ A configurable virtual `climate` entity that wraps an existing Home Assistant cl
 ## What it does
 
 - Select a physical climate entity from the integration setup UI. No device entity ID is hardcoded.
-- Create a virtual climate entity with Off / Auto / Heat, Eco / Comfort, and fan Auto / Off / Low / Medium / High.
-- **Power Control Enabled OFF:** one-to-one forwarding/mirroring of physical climate status and user commands, subject to the software overshoot guard.
-- **Power Control Enabled ON:** Comfort calculates a requested Low/Medium/High fan mode; Eco requests the physical Eco preset and leaves power selection to the physical device.
+- Create a virtual climate entity that behaves like a plain heating thermostat: **Off** and **Heat**, a target temperature, the current temperature and `hvac_action`. Schedulers such as Smart Heating Control see nothing Eurom-specific.
+- **Operating mode** (configuration select): **Band control** calculates a Low/Medium/High stage; **Eurom Eco** requests the physical Eco preset and leaves power selection to the device; **1:1 passthrough** forwards the thermostat to the physical device, subject to the software overshoot guard.
+- **Manual power** (configuration select): Automatic, or a fixed Low/Medium/High/Off stage that returns to Automatic after the *Manual power expiry* time (default 120 minutes).
 - Configure Medium and High thresholds, hysteresis, stability delay, maximum overshoot and command feedback delay per heater.
 - Log decisions and expose feedback/diagnostic entities, with Basis / Detail / Debug levels.
 - Experimental detection of physical/app changes, including setpoint, fan mode and external Off.
 
 ## How power control works
 
-For Comfort, `delta = virtual target - current temperature`. Default thresholds are Medium at 2 °C, High at 3 °C, hysteresis 0.5 °C and stability delay 60 seconds. The virtual fan setting `auto` uses the calculated band; selecting Low/Medium/High overrides the chosen power, **not** the temperature cutoff. At/above the virtual target, the integration requests physical HVAC Off. An additional configurable overshoot threshold requests Off, including during Eco.
+In Band control, `delta = virtual target - current temperature`. Default thresholds are Medium at 2 °C, High at 3 °C, hysteresis 0.5 °C and stability delay 60 seconds. Manual power `auto` uses the calculated band; selecting Low/Medium/High overrides the chosen power, **not** the temperature cutoff. At/above the virtual target, the integration requests physical HVAC Off. An additional configurable overshoot threshold requests Off, including during Eco.
 
-**Important Eurom finding:** `climate.set_temperature` on the tested heater can switch the physical device into automatic operation. With Power Control ON, this integration intentionally **does not send a physical setpoint**. It sends fan-mode commands in Comfort, an Eco preset request in Eco, and HVAC Off when needed. Consequently, the physical thermostat setpoint is **not** a fallback safety limit for custom power control.
+**Important Eurom finding:** `climate.set_temperature` on the tested heater can switch the physical device into automatic operation. In Band control and Eurom Eco, this integration intentionally **does not send a physical setpoint**. It sends fan-mode commands in Comfort, an Eco preset request in Eco, and HVAC Off when needed. Consequently, the physical thermostat setpoint is **not** a fallback safety limit for custom power control.
 
 ## Installation via HACS (recommended)
 
@@ -38,8 +38,8 @@ New versions then appear under **Settings → Updates** and in HACS.
 2. Copy `custom_components/eurom_virtual_climate/` into `/config/custom_components/eurom_virtual_climate/`.
 3. Restart Home Assistant.
 4. Go to **Settings → Devices & services → Add integration**, search for **Eurom Virtual Climate**, and select the physical `climate` entity.
-5. Inspect the device's virtual climate, settings, Power Control Enabled switch and diagnostics.
-6. Test under direct supervision. Begin with Power Control **OFF** (one-to-one) and verify the physical device's supported modes before enabling custom control.
+5. Inspect the device's virtual climate, settings, Operating mode and diagnostics.
+6. Test under direct supervision. Begin with Operating mode **1:1 passthrough** and verify the physical device's supported modes before enabling Band control.
 
 If upgrading an existing installation, **do not delete and re-add the integration**. Preserve its config entry and entity IDs.
 
@@ -68,7 +68,9 @@ This is a dashboard shortcut, not an embedded button in the native climate dialo
 | Stability delay | 60 s | Required stable demand before changing power |
 | Maximum overshoot | 1 °C | Software request for physical Off |
 | Command feedback delay | 2 s | Delay before checking state feedback |
-| Power Control Enabled | ON for new configs | Custom power or one-to-one mirror |
+| Operating mode | Band control | Band control, Eurom Eco or 1:1 passthrough |
+| Manual power | Automatic | Temporary fixed stage |
+| Manual power expiry | 120 min | When a manual stage returns to Automatic (0 = never) |
 | Physical Setpoint Override Enabled | ON for new configs | Experimental adoption of physical/app changes |
 | Logging level | Basis | Basis / Detail / Debug |
 

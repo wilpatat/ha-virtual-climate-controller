@@ -116,3 +116,42 @@ async def controller(hass: HomeAssistant, eurom: FakeEurom):
     ctrl.values.update({"medium": 0.5, "high": 1.5, "hysteresis": 0.5, "delay": 10.0,
                         "max_overshoot": 2.0, "feedback_delay": 2.0})
     return ctrl
+
+
+VIRTUAL = "climate.virtual_eurom"
+
+
+class FakeSHC:
+    """Calls the virtual thermostat the way Smart Heating Control does.
+
+    Observed in the live history (2026-12-06/07): SHC only uses
+    climate.set_hvac_mode with heat and climate.set_temperature with a
+    schedule level (for example 7, 17 or 19). It never uses presets, fan
+    modes or Auto.
+    """
+
+    def __init__(self, hass: HomeAssistant) -> None:
+        self.hass = hass
+
+    async def heat(self) -> None:
+        await self.hass.services.async_call(
+            "climate", "set_hvac_mode", {"entity_id": VIRTUAL, "hvac_mode": "heat"}, blocking=True
+        )
+
+    async def level(self, temperature: float) -> None:
+        await self.hass.services.async_call(
+            "climate", "set_temperature", {"entity_id": VIRTUAL, "temperature": temperature}, blocking=True
+        )
+
+    async def heat_to(self, temperature: float) -> None:
+        await self.hass.services.async_call(
+            "climate",
+            "set_temperature",
+            {"entity_id": VIRTUAL, "temperature": temperature, "hvac_mode": "heat"},
+            blocking=True,
+        )
+
+
+@pytest.fixture
+def shc(hass: HomeAssistant) -> FakeSHC:
+    return FakeSHC(hass)

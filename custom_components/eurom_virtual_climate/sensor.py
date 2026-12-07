@@ -37,7 +37,7 @@ class Diagnosis(SensorEntity):
             "actual": c.actual_power, "status": c.status,
             "remaining": c.remaining, "reason": c.reason[:255],
             "last_action": c.last_action[:255],
-            "strategy": "Off" if c.mode == "off" else ("Eurom Eco passthrough" if c.preset == "eco" else "Custom power control"),
+            "strategy": "Off" if c.mode == "off" else {"band": "Custom power control", "eco": "Eurom Eco passthrough", "passthrough": "1:1 passthrough"}[c.operating_mode],
             "feedback": c.feedback.status, "source": c.feedback.last_source,
             "physical_link": c.source,
         }[self.key]

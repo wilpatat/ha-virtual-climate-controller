@@ -12,6 +12,22 @@ from .feedback import FeedbackMonitor, PENDING_GRACE_SECONDS
 
 _LOGGER = logging.getLogger(__name__)
 LEVELS = {"basis": 0, "detail": 1, "debug": 2}
+OPERATING_MODES = ("band", "eco", "passthrough")
+MANUAL_POWERS = ("auto", "off", "low", "medium", "high")
+
+
+def public_mode(value):
+    """Map a requested HVAC mode to the two public modes (Off, Heat).
+
+    Auto is accepted from stored state or old callers and means Heat: in VCC
+    both always allowed the same internal power regulation.
+    """
+    value = str(value)
+    if value in ("heat", "auto"):
+        return "heat"
+    if value == "off":
+        return "off"
+    raise ValueError(value)
 
 class Controller:
     def __init__(self, hass, entry):
@@ -48,6 +64,8 @@ class Controller:
         self._startup_ready = False
         self._external_off_latched = False
         self._deferred_timer = None
+        self.fan_expires = None
+        self._fan_expiry_timer = None
 
     @property
     def physical(self):
@@ -81,8 +99,15 @@ class Controller:
 
     @property
     def heating_permitted(self):
-        """Public Heat/Auto allow regulation; Off disables output."""
-        return self.mode in ("heat", "auto")
+        """Public Heat allows regulation; Off disables output."""
+        return self.mode == "heat"
+
+    @property
+    def operating_mode(self):
+        """Internal way of reaching the target, hidden from the thermostat."""
+        if not self.power_control_enabled:
+            return "passthrough"
+        return "eco" if self.preset == "eco" else "band"
 
     @property
     def actual_power(self):
@@ -105,18 +130,25 @@ class Controller:
         physical = self.physical
         initial = physical.attributes.get("temperature") if physical else None
         self.target = float(saved.get("target") if saved.get("target") is not None else (initial if initial is not None else 20))
-        self.mode = saved.get("mode", "off")
+        try:
+            self.mode = public_mode(saved.get("mode", "off"))
+        except ValueError:
+            self.mode = "off"
         self.preset = saved.get("preset", "comfort")
         self.fan = saved.get("fan", "auto")
         self.log_level = saved.get("log_level", "basis")
         self.power_control_enabled = bool(saved.get("power_control_enabled", True))
         self.physical_override_enabled = bool(saved.get("physical_override_enabled", True))
-        if self.mode not in ("off", "auto", "heat"):
-            self.mode = "off"
         if self.preset not in ("comfort", "eco"):
             self.preset = "comfort"
-        if self.fan not in ("auto", "off", "low", "medium", "high"):
+        if self.fan not in MANUAL_POWERS:
             self.fan = "auto"
+        expires = dt_util.parse_datetime(saved["fan_expires"]) if saved.get("fan_expires") else None
+        if self.fan != "auto" and expires is not None:
+            if expires <= dt_util.utcnow():
+                self.fan = "auto"
+            else:
+                self._schedule_fan_expiry(expires)
         if self.log_level not in LEVELS:
             self.log_level = "basis"
         self._unsub_source = async_track_state_change_event(self.hass, [self.source], self._changed)
@@ -141,10 +173,11 @@ class Controller:
         self._unsub_timer = async_call_later(self.hass, 0.5, self._on_timer)
 
     async def save(self):
-        await self.store.async_save({"target": self.target, "mode": self.mode, "preset": self.preset, "fan": self.fan, "log_level": self.log_level, "power_control_enabled": self.power_control_enabled, "physical_override_enabled": self.physical_override_enabled, **self.values})
+        await self.store.async_save({"target": self.target, "mode": self.mode, "preset": self.preset, "fan": self.fan, "log_level": self.log_level, "power_control_enabled": self.power_control_enabled, "physical_override_enabled": self.physical_override_enabled, "fan_expires": self.fan_expires.isoformat() if self.fan_expires else None, **self.values})
 
     def stop(self):
         self.feedback.stop()
+        self._cancel_fan_expiry()
         if self._startup_unsub:
             self._startup_unsub()
             self._startup_unsub = None
@@ -232,7 +265,7 @@ class Controller:
             return
         state = self.physical
         if state.state in ("off", "auto", "heat"):
-            self.mode = state.state
+            self.mode = public_mode(state.state)
         preset = state.attributes.get("preset_mode")
         if preset in ("comfort", "eco"):
             self.preset = preset
@@ -515,6 +548,7 @@ class Controller:
             if value == self.fan:
                 return
             self.fan = value
+            self._update_fan_expiry()
             await self.save()
             self.log(f"Physical fan override adopted: {value}")
             if not defer_evaluate:
@@ -545,10 +579,10 @@ class Controller:
         Public HVAC state is never derived from the physical Eurom. Internal
         Comfort power selection remains the same for public Heat and Auto.
         """
-        if hvac_mode is not None and hvac_mode not in ("off", "auto", "heat"):
-            raise ValueError(hvac_mode)
         if temperature is None and hvac_mode is None:
             return
+        if hvac_mode is not None:
+            hvac_mode = public_mode(hvac_mode)
         if hvac_mode is not None:
             self.feedback.cancel_external()
             self.mode = hvac_mode
@@ -569,8 +603,7 @@ class Controller:
             await self.evaluate()
 
     async def set_mode(self, value):
-        if value not in ("off", "auto", "heat"):
-            raise ValueError(value)
+        value = public_mode(value)
         self.feedback.cancel_external()
         self.mode = value
         self._external_off_latched = False
@@ -601,9 +634,10 @@ class Controller:
             await self.evaluate()
 
     async def set_fan(self, value):
-        if value not in ("auto", "off", "low", "medium", "high"):
+        if value not in MANUAL_POWERS:
             raise ValueError(value)
         self.fan = value
+        self._update_fan_expiry()
         self._cancel()
         await self.save()
         self.log(f"Virtual fan -> {value}")
@@ -611,6 +645,50 @@ class Controller:
             await self._forward_passthrough("set_fan_mode", fan_mode=value)
         else:
             await self.evaluate()
+
+    def _update_fan_expiry(self):
+        """A manual power stage is temporary: it falls back to automatic."""
+        self._cancel_fan_expiry()
+        minutes = self.values.get("manual_expiry", 0)
+        if self.fan == "auto" or not minutes or not self.power_control_enabled:
+            self.fan_expires = None
+            return
+        self._schedule_fan_expiry(dt_util.utcnow() + timedelta(minutes=minutes))
+
+    def _schedule_fan_expiry(self, when):
+        self._cancel_fan_expiry()
+        self.fan_expires = when
+        delay = max(0.05, (when - dt_util.utcnow()).total_seconds())
+        self._fan_expiry_timer = async_call_later(self.hass, delay, self._on_fan_expired)
+
+    def _cancel_fan_expiry(self):
+        if self._fan_expiry_timer:
+            self._fan_expiry_timer()
+            self._fan_expiry_timer = None
+
+    @callback
+    def _on_fan_expired(self, now):
+        self._fan_expiry_timer = None
+        self.fan_expires = None
+        if self.fan == "auto":
+            return
+        self.log(f"Manual power {self.fan} expired; back to automatic")
+        self.hass.async_create_task(self.set_fan("auto"))
+
+    async def set_operating_mode(self, value):
+        """Band (custom power), Eco of the Eurom, or 1:1 passthrough."""
+        if value not in OPERATING_MODES:
+            raise ValueError(value)
+        if value == self.operating_mode:
+            return
+        if value == "passthrough":
+            await self.set_power_control(False)
+            return
+        if not self.power_control_enabled:
+            await self.set_power_control(True)
+        wanted = "eco" if value == "eco" else "comfort"
+        if self.preset != wanted:
+            await self.set_preset(wanted)
 
     async def set_target(self, value):
         self.target = float(value)
@@ -637,6 +715,10 @@ class Controller:
             return
         if key == "feedback_delay":
             return  # Affects future monitor windows; does not restart active ones.
+        if key == "manual_expiry":
+            self._update_fan_expiry()
+            await self.save()
+            return
         if self._settings_timer:
             self._settings_timer()
         self._settings_timer = async_call_later(self.hass, 1.5, self._settings_due)
