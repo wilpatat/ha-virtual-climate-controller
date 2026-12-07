@@ -160,9 +160,16 @@ class FeedbackMonitor:
                 continue
             if field == "fan_mode" and self.ctrl.preset == "eco":
                 continue
-            if field == "fan_mode" and value == "off" and self._recent_own_off():
-                # The Eurom reports fan off together with our own HVAC off.
-                self.ctrl.log("Fan off after own OFF command ignored (side effect)", "detail")
+            if field == "fan_mode" and value == "off" and (
+                self._recent_own_off() or new.get("hvac_mode") == "off"
+            ):
+                # The Eurom reports fan off together with HVAC off; with the
+                # heater off it is never a separate manual fan choice.
+                self.ctrl.log("Fan off with HVAC off ignored (side effect)", "detail")
+                continue
+            if field == "hvac_mode" and value == "off" and self.ctrl.commanded == "off":
+                # Our own OFF, possibly reported late by the cloud.
+                self.ctrl.log("HVAC off matches own OFF request; not a manual change", "detail")
                 continue
             if field != "temperature" and self._recent_own(field):
                 self.ctrl.log(f"Recent command side effect ignored {field}={value}", "detail")
