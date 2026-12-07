@@ -56,7 +56,7 @@ Run the items that relate to the change. Set the logging level to **Detail** fir
 | H05 | Operating mode Eurom Eco | Eurom gets the Eco preset; no physical setpoint is sent. | Not yet tested |
 | H06 | Operating mode 1:1 passthrough | Target and Off/Auto (as Heat) are forwarded to the Eurom. | Not yet tested |
 | H07 | Manual power Medium | Eurom runs Medium and returns to Automatic after the expiry time. | Passed (0.8.0b8) |
-| H08 | Change the stage on the Eurom or in its app | Adopted as Manual power; shown in *Last change source*. | Not yet tested |
+| H08 | Change the stage on the Eurom or in its app | Adopted as Manual power; shown in the Regelpad (Handbediening) and in the *last_change_source* attribute of Control status. | Not yet tested |
 | H09 | Change the setpoint on the Eurom or in its app (Physical Setpoint Override on) | Virtual target follows; Operating mode is unchanged. | Not yet tested |
 | H10 | Switch the Eurom off on the device | Virtual thermostat goes Off and stays Off until it is turned on again. | Not yet tested |
 | H11 | Restart Home Assistant, and separately reload only the integration | No commands before Home Assistant has started and the Eurom is available; then normal control. | Not yet tested |

@@ -4,6 +4,17 @@ Experimental development history. No stable release has been declared. Entries d
 
 Each `## <version>` section becomes the release notes of the GitHub release `v<version>`. Home Assistant and HACS show those notes under "Read release announcement".
 
+## 0.8.1 - Fewer diagnostic entities (unreleased)
+
+### Changed
+- **Most diagnostic sensors are removed**: the VCC sidebar page shows the same information, and better. Removed: Temperature difference, Requested power, Physical power, Remaining delay, Last decision reason, Last control action, Control strategy, Command feedback status, Physical climate entity, Last change source, Room temperature source, Block plan and Learning status.
+- **Kept**, now in the device's *Diagnostic* section: Room temperature (now with its source and the sensors used as attributes), Outdoor temperature, Control status (with the last reason, action, feedback and change source as attributes) and Requested power percent. Heater lead, Band advice and Learned advice stay available but are disabled by default for new installations; existing ones keep their setting.
+- The forecasts in the attributes of Requested power percent are no longer stored in the recorder (the sidebar keeps its own copy for 7 days).
+
+### Upgrading
+- The removed sensors are deleted from the entity registry automatically when the integration starts; nothing to do by hand. Their old history stays in the recorder until it is purged. If a dashboard card or automation used one of them, it shows the entity as unavailable: use the VCC page, or the attributes of Control status or Room temperature instead.
+- The decision log in Home Assistant's logbook is unchanged.
+
 ## 0.8.0 - Self-learning control and sidebar panel
 
 > **Still in test.** This is the first release in which the main functions have been tested reasonably well on real hardware, but it is not finished: development continues and behaviour can still change. Use it under supervision and keep the heater's own protection. What has and has not been tested is in [docs/TESTING.md](https://github.com/wilpatat/ha-virtual-climate-controller/blob/main/docs/TESTING.md#hardware-status-for-080) and [KNOWN_ISSUES.md](https://github.com/wilpatat/ha-virtual-climate-controller/blob/main/KNOWN_ISSUES.md).

@@ -44,7 +44,7 @@ Per heater, one device **Eurom Virtual Climate** with:
 - **Learning control**: learns how much power your room needs and can gradually take over from simple band control.
 - **Room sensor group and outdoor temperature**: the thermostat shows the real room temperature instead of the heater's warm air reading.
 - **A sidebar page "VCC"** with an overview, the full calculation path of every decision, what was expected versus what happened, the sensors, the learning state, the settings and the link with Smart Heating Control.
-- **Diagnostic sensors** and a decision log at Basis, Detail or Debug level.
+- **A few diagnostic sensors** for dashboards and history, and a decision log at Basis, Detail or Debug level.
 - **Physical change detection**: a stage, setpoint or Off chosen on the heater itself or in its app is recognised and handled.
 
 The integration domain is `eurom_virtual_climate`. It keeps that name so existing installations keep their config entry and entity IDs.
@@ -170,7 +170,15 @@ All settings are entities of the device (the *Configuration* section) and are al
 
 ## Diagnostic entities
 
-The device's *Diagnostic* section shows, among others: Room temperature and its source, Heater lead, Outdoor temperature, Band advice, Learned advice, Requested power percent (with every step of the calculation as attributes), Block plan, Learning status, Control status, Last decision reason, Command feedback status, Last change source, and the linked physical climate entity.
+The VCC sidebar page shows every detail of a decision. The device keeps only a few sensors, in its *Diagnostic* section, for dashboards, history graphs and automations:
+
+| Sensor | Enabled | Notes |
+|---|---|---|
+| Room temperature | yes | Attributes: the source and, with a sensor group, which sensors were used or skipped. |
+| Outdoor temperature | yes | Attributes: the source and its age. |
+| Control status | yes | Attributes: the last decision reason, the last action, the command feedback and the last change source. |
+| Requested power percent | yes | Attributes: every step of the calculation (the forecasts are not stored in the recorder). |
+| Heater lead, Band advice, Learned advice | no | Enable them under the device's entities if you want their history. |
 
 The physical thermostat is not reachable from the standard climate dialog. To open it from a dashboard, add a button:
 
