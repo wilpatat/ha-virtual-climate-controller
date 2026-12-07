@@ -2,10 +2,7 @@
 
 Experimental development history. No stable release has been declared. Entries describe implemented code, not guaranteed device behavior.
 
-## Unreleased
-
-### Added
-- Brand images (icon and logo) in `custom_components/eurom_virtual_climate/brand/`. Home Assistant 2026.3 and later shows them for the integration; older versions ignore the folder.
+Each `## <version>` section becomes the release notes of the GitHub release `v<version>`. Home Assistant and HACS show those notes under "Read release announcement".
 
 ## 0.6.3 - Control no longer stalls after OFF (alpha)
 
@@ -18,9 +15,13 @@ Experimental development history. No stable release has been declared. Entries d
 
 ### Added
 - Automated tests with `pytest-homeassistant-custom-component` and a fake Eurom that mimics the observed device behavior, plus a GitHub Actions workflow (tests and hassfest).
+- Installation and updates through HACS as a custom repository (`hacs.json`, HACS validation in CI).
+- Brand images (icon and logo) in `custom_components/eurom_virtual_climate/brand/`. Home Assistant 2026.3 and later shows them for the integration; older versions ignore the folder.
+- GitHub releases are created automatically from this changelog when the version in `manifest.json` changes on `main`.
 
 ### Validation status
-- Tests pass against Home Assistant 2026.2.3 in the test harness. Not yet validated on the physical Eurom.
+- Tests pass against Home Assistant 2026.2.3 in the test harness.
+- Hardware check on 2026-12-07 (20:02 to 20:32): heating restarted on its own twice after OFF at the setpoint, without changing the HVAC mode.
 
 ## 0.6.2 - Standard climate interface consistency (alpha)
 

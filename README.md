@@ -1,6 +1,8 @@
 # Virtual Climate Controller for Home Assistant
 
-> **Experimental alpha, v0.6.0. Not suitable as an unattended heating safety controller.**
+[![Release](https://img.shields.io/github/v/release/wilpatat/ha-virtual-climate-controller)](https://github.com/wilpatat/ha-virtual-climate-controller/releases/latest)
+
+> **Experimental alpha. Not suitable as an unattended heating safety controller.** The current version and its changes are listed under [Releases](https://github.com/wilpatat/ha-virtual-climate-controller/releases) and in the [changelog](CHANGELOG.md).
 
 A configurable virtual `climate` entity that wraps an existing Home Assistant climate entity. It can either mirror the underlying device or manage heating power using temperature difference, hysteresis and a stability delay. The first development and hardware experiments use a Eurom heater through Home Assistant; support for other climate devices has **not** been validated.
 
@@ -30,7 +32,7 @@ For Comfort, `delta = virtual target - current temperature`. Default thresholds 
 3. Search for **Eurom Virtual Climate** in HACS, open it and choose **Download**. If you already installed it by hand, HACS takes over the existing `custom_components/eurom_virtual_climate` folder; the config entry and entity IDs are kept.
 4. Restart Home Assistant.
 
-New versions then appear under **Settings → Updates** and in HACS.
+New versions then appear under **Settings → Updates** and in HACS, with their version number and release notes.
 
 ## Installation (manual)
 
