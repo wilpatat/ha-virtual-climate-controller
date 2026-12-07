@@ -71,14 +71,17 @@ class LearningControl:
             and self.strategy == "learning"
             and self.intervention > 0
             and self.fan == "auto"
-            and self.mode == "heat"
+            and self.mode != "off"
+            and not self.hold_active
         )
 
     @property
     def learning_usable(self):
         """Whether the current period may be learned from."""
-        if self.mode != "heat":
+        if self.mode == "off":
             return False, "thermostat off"
+        if self.hold_active:
+            return False, "hand control on the Eurom"
         if not self.power_control_enabled or self.preset != "comfort":
             return False, "VCC does not choose the stage"
         if self.fan != "auto":

@@ -250,3 +250,52 @@ async def test_setpoint_on_the_device_only_moves_the_target(hass, eurom, control
     assert controller.fan == "auto"
     assert sum(1 for c in eurom.calls if c[0] == "fan_mode") > fan_calls  # VCC took over again
     assert not [c for c in eurom.calls if c[0] == "temperature"]  # never writes the setpoint
+
+
+async def test_hand_control_on_the_eurom_is_followed_not_fought(hass, eurom, controller, freezer):
+    """Live 2026-12-07 (0.8.0b5): stage and power buttons on the Eurom were
+    answered by VCC switching it off again and again. Now a stage or power
+    change on the device starts hand control: VCC follows the device for the
+    manual expiry time, then regulates again."""
+    eurom.set_room(15)
+    await controller.set_climate_request(hvac_mode="heat", temperature=17)
+    await _advance(hass, freezer, 11)
+    await _advance(hass, freezer, 60)
+    commands = len(eurom.calls)
+    # Stage down to off on the device, then power off, then on again on Low.
+    for change in ({"_attr_fan_mode": "low"}, {"_attr_fan_mode": "off"},
+                   {"_attr_hvac_mode": "off"}, {"_attr_hvac_mode": "heat", "_attr_fan_mode": "low"}):
+        for attr, value in change.items():
+            setattr(eurom, attr, value)
+        eurom._report()
+        await hass.async_block_till_done()
+        await _advance(hass, freezer, 4)
+    assert controller.hold_active
+    assert eurom.hvac_mode == "heat" and eurom.fan_mode == "low"
+    assert len(eurom.calls) == commands  # VCC sent nothing while the user operated the Eurom
+    assert hass.states.get(VIRTUAL).state == "heat"
+    assert hass.states.get(VIRTUAL).attributes["hand_control_until"] is not None
+    # After the hold VCC regulates again (manual stage expired at the same time).
+    await _advance(hass, freezer, 121 * 60)
+    await _advance(hass, freezer, 11)
+    await _advance(hass, freezer, 11)
+    assert not controller.hold_active
+    assert controller.fan == "auto"
+    assert eurom.fan_mode in ("medium", "high")
+
+
+async def test_thermostat_request_ends_hand_control(hass, eurom, controller, freezer):
+    eurom.set_room(15)
+    await controller.set_climate_request(hvac_mode="heat", temperature=17)
+    await _advance(hass, freezer, 11)
+    await _advance(hass, freezer, 60)
+    eurom._attr_fan_mode = "low"
+    eurom._report()
+    await hass.async_block_till_done()
+    await _advance(hass, freezer, 4)
+    assert controller.hold_active
+    await hass.services.async_call("climate", "set_hvac_mode",
+                                   {"entity_id": VIRTUAL, "hvac_mode": "auto"}, blocking=True)
+    await _advance(hass, freezer, 11)
+    assert not controller.hold_active and controller.fan == "auto"
+    assert eurom.fan_mode in ("medium", "high")

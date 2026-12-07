@@ -21,7 +21,7 @@ STANDARD_ATTRIBUTES = {
 }
 VCC_ATTRIBUTES = {
     "operating_mode", "manual_power", "physical_hvac_mode", "heating_feedback_source",
-    "room_temperature_source", "heater_reading",
+    "room_temperature_source", "heater_reading", "hand_control_until",
 }
 
 
@@ -33,7 +33,7 @@ async def _advance(hass: HomeAssistant, freezer, seconds: float) -> None:
 
 async def test_only_plain_thermostat_attributes(hass, eurom, controller):
     state = hass.states.get(VIRTUAL)
-    assert state.attributes["hvac_modes"] == ["off", "heat"]
+    assert state.attributes["hvac_modes"] == ["off", "heat", "auto"]
     assert state.attributes["supported_features"] == (
         ClimateEntityFeature.TARGET_TEMPERATURE
         | ClimateEntityFeature.TURN_ON
@@ -105,14 +105,24 @@ async def test_turn_on_and_off(hass, eurom, controller, freezer):
     assert eurom.hvac_mode == "off"
 
 
-async def test_auto_is_not_offered(hass, eurom, controller):
-    with pytest.raises(ServiceValidationError):
-        await hass.services.async_call(
-            "climate", "set_hvac_mode", {"entity_id": VIRTUAL, "hvac_mode": "auto"}, blocking=True
-        )
-    # Old internal callers that still say auto get heat.
-    await controller.set_mode("auto")
+async def test_auto_hands_control_back_to_vcc(hass, eurom, controller, freezer):
+    """0.8.0b6 (owner's choice): Auto is VCC's own regulation. A manual stage
+    shows as Heat; Auto clears it. SHC's Heat with nothing manual behaves the same."""
+    eurom.set_room(15)
+    await hass.services.async_call("climate", "set_hvac_mode",
+                                   {"entity_id": VIRTUAL, "hvac_mode": "auto"}, blocking=True)
+    await controller.set_climate_request(temperature=17)
+    await _advance(hass, freezer, 11)
+    assert hass.states.get(VIRTUAL).state == "auto"
+    assert eurom.fan_mode in ("medium", "high")
+    await hass.services.async_call("climate", "set_fan_mode",
+                                   {"entity_id": VIRTUAL, "fan_mode": "low"}, blocking=True)
     assert hass.states.get(VIRTUAL).state == "heat"
+    await hass.services.async_call("climate", "set_hvac_mode",
+                                   {"entity_id": VIRTUAL, "hvac_mode": "auto"}, blocking=True)
+    await _advance(hass, freezer, 11)
+    assert hass.states.get(VIRTUAL).state == "auto"
+    assert controller.fan == "auto"
 
 
 async def test_vcc_never_changes_target_or_mode_itself(hass, eurom, controller, shc, freezer):
