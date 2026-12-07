@@ -151,16 +151,22 @@ class FakeSHC:
 
     Observed in the live history (2026-12-06/07): SHC only uses
     climate.set_hvac_mode with heat and climate.set_temperature with a
-    schedule level (for example 7, 17 or 19). It never uses presets, fan
-    modes or Auto.
+    schedule level (for example 7, 17 or 19). It never uses presets or fan
+    modes. Its on-mode comes from SHC's util.heat_mode (v2.7.1): Heat when the
+    thermostat offers it, else Auto. Since 0.8.0b8 VCC offers only Off and
+    Auto, so SHC sends Auto.
     """
 
     def __init__(self, hass: HomeAssistant) -> None:
         self.hass = hass
 
+    def on_mode(self) -> str:
+        modes = self.hass.states.get(VIRTUAL).attributes.get("hvac_modes", [])
+        return "heat" if "heat" in modes else "auto"
+
     async def heat(self) -> None:
         await self.hass.services.async_call(
-            "climate", "set_hvac_mode", {"entity_id": VIRTUAL, "hvac_mode": "heat"}, blocking=True
+            "climate", "set_hvac_mode", {"entity_id": VIRTUAL, "hvac_mode": self.on_mode()}, blocking=True
         )
 
     async def level(self, temperature: float) -> None:
@@ -172,7 +178,7 @@ class FakeSHC:
         await self.hass.services.async_call(
             "climate",
             "set_temperature",
-            {"entity_id": VIRTUAL, "temperature": temperature, "hvac_mode": "heat"},
+            {"entity_id": VIRTUAL, "temperature": temperature, "hvac_mode": self.on_mode()},
             blocking=True,
         )
 

@@ -81,7 +81,7 @@ async def test_migrates_063_storage(hass, eurom, hass_storage):
     await hass.async_block_till_done()
 
     MODE, MANUAL = _id(hass, "operating_mode"), _id(hass, "manual_power")
-    assert hass.states.get(VIRTUAL).state == "heat"
+    assert hass.states.get(VIRTUAL).state == "auto"
     assert hass.states.get(MODE).state == "eco"
     assert hass.states.get(MANUAL).state == "low"
     assert registry.async_get(old.entity_id) is None
@@ -273,7 +273,7 @@ async def test_hand_control_on_the_eurom_is_followed_not_fought(hass, eurom, con
     assert controller.hold_active
     assert eurom.hvac_mode == "heat" and eurom.fan_mode == "low"
     assert len(eurom.calls) == commands  # VCC sent nothing while the user operated the Eurom
-    assert hass.states.get(VIRTUAL).state == "heat"
+    assert hass.states.get(VIRTUAL).state == "auto"
     assert hass.states.get(VIRTUAL).attributes["hand_control_until"] is not None
     # After the hold VCC regulates again (manual stage expired at the same time).
     await _advance(hass, freezer, 121 * 60)
@@ -336,7 +336,7 @@ async def test_setpoint_on_the_device_ends_hand_control(hass, eurom, controller,
     assert controller.fan == "auto"  # the hand stage belonged to hand control
     await _advance(hass, freezer, 11)
     assert eurom.fan_mode in ("medium", "high")
-    assert hass.states.get(VIRTUAL).state == "heat"
+    assert hass.states.get(VIRTUAL).state == "auto"
 
 
 async def test_hand_off_stage_does_not_outlive_hand_control(hass, eurom, controller, freezer):

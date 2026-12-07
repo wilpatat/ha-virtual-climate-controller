@@ -32,7 +32,7 @@ class VirtualClimate(ClimateEntity):
         | ClimateEntityFeature.TURN_OFF
         | ClimateEntityFeature.FAN_MODE
     )
-    _attr_hvac_modes = [HVACMode.OFF, HVACMode.HEAT, HVACMode.AUTO]
+    _attr_hvac_modes = [HVACMode.OFF, HVACMode.AUTO]
     _attr_fan_modes = list(MANUAL_POWERS)
     _attr_temperature_unit = UnitOfTemperature.CELSIUS
 
@@ -61,7 +61,7 @@ class VirtualClimate(ClimateEntity):
 
     @property
     def hvac_mode(self):
-        return {"heat": HVACMode.HEAT, "auto": HVACMode.AUTO}.get(self.ctrl.mode, HVACMode.OFF)
+        return HVACMode.OFF if self.ctrl.mode == "off" else HVACMode.AUTO
 
     @property
     def hvac_action(self):
@@ -149,7 +149,7 @@ class VirtualClimate(ClimateEntity):
         await self.ctrl.set_mode(str(hvac_mode))
 
     async def async_turn_on(self):
-        await self.ctrl.set_mode("heat")
+        await self.ctrl.set_mode("auto")
 
     async def async_turn_off(self):
         await self.ctrl.set_mode("off")

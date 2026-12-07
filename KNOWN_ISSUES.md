@@ -35,7 +35,7 @@ This file lists what is known to be limited or unverified **in the current versi
 These IDs appeared in older versions of this file. They are kept here only so old references still make sense.
 
 - **KI-02** (physical fan change not adopted by the virtual fan): since 0.7.0 a physical stage change is adopted as Manual power, which is the thermostat's fan mode again since 0.8.0b4.
-- **KI-03** (Smart Heating Control saw VCC changes as manual overrides, Auto/Heat confusion): since 0.7.0 VCC never changes its own target or mode except to follow a change made on the Eurom itself. Since 0.8.0b6 the thermostat offers Off, Heat and Auto again, now with a defined meaning (Auto: VCC regulates by itself; Heat: also keeps manual stages and hand control). Contract tests cover this.
+- **KI-03** (Smart Heating Control saw VCC changes as manual overrides, Auto/Heat confusion): since 0.7.0 VCC never changes its own target or mode except to follow a change made on the Eurom itself. Since 0.8.0b8 the thermostat offers only Off and Auto: Smart Heating Control (v2.7.1, `util.heat_mode`) picks Heat whenever a thermostat offers it and turns Auto back into Heat, so offering Heat made Auto useless. Contract tests cover this.
 - **Control stalled after OFF** (never listed, found 2026-12-07): fixed in 0.6.3 and confirmed live the same day.
 - **Late OFF feedback adopted as a manual Off stage**: fixed in 0.7.1.
 

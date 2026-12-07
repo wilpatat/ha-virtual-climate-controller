@@ -22,17 +22,25 @@ MANUAL_POWERS = ("auto", "off", "low", "medium", "high")
 
 
 def public_mode(value):
-    """The thermostat's modes (0.8.0b6): Off, Heat and Auto.
+    """The thermostat's modes (0.8.0b8): Off and Auto.
 
-    Auto: VCC regulates fully by itself (automatic stage, no manual stage, no
-    hand control on the Eurom). Heat: VCC heats to the target too, but keeps a
-    manual stage or hand control on the Eurom while one is active. Smart
-    Heating Control sends Heat; with nothing manual active it behaves as Auto.
+    Auto: VCC regulates to the target by itself; a manual stage is chosen
+    with the fan buttons, or by hand on the Eurom. There is no Heat on
+    purpose: Smart Heating Control always picks Heat when a thermostat offers
+    it (and turns Auto back into Heat), and only sends Auto when Heat is
+    missing. A Heat request (an old automation, turn_on) is taken as Auto.
     """
     value = str(value)
-    if value in ("heat", "auto", "off"):
+    if value in ("heat", "auto"):
+        return "auto"
+    if value == "off":
         return value
     raise ValueError(value)
+
+
+def device_mode(value):
+    """1:1 passthrough lets the Eurom heat to its own setpoint."""
+    return "heat" if value == "auto" else value
 
 class Controller(EuromCommands, LearningControl):
     def __init__(self, hass, entry):
@@ -74,7 +82,7 @@ class Controller(EuromCommands, LearningControl):
         self.hold_until = None
         self._hold_timer = None
         self._fan_from_device = False
-        self._mode_before_off = "heat"
+        self._mode_before_off = "auto"
         self.advice = None
         self.measurement = Measurement(self, entry.options)
         self.init_learning()
@@ -486,7 +494,7 @@ class Controller(EuromCommands, LearningControl):
         elif field == "power_on":
             # Switched on at the device during hand control: the thermostat follows.
             if self.mode == "off":
-                self.mode = self._mode_before_off or "heat"
+                self.mode = self._mode_before_off or "auto"
                 self._external_off_latched = False
                 await self.save()
                 self.log(f"Eurom switched on at the device; virtual HVAC -> {self.mode}")
@@ -524,10 +532,14 @@ class Controller(EuromCommands, LearningControl):
             hvac_mode = public_mode(hvac_mode)
         if hvac_mode is not None:
             self.feedback.cancel_external()
+            switched = hvac_mode != self.mode
             self.mode = hvac_mode
             self._external_off_latched = False
             self._resync = True
-            self._mode_requested(hvac_mode)
+            if switched:
+                # A scheduler sends the mode with every target; only a real
+                # switch resets a manual stage chosen on the card.
+                self._mode_requested(hvac_mode)
         if temperature is not None:
             self.target = float(temperature)
         self.end_hold("thermostat request")
@@ -537,7 +549,7 @@ class Controller(EuromCommands, LearningControl):
         self.notify()
         if not self.power_control_enabled:
             if hvac_mode is not None:
-                await self._forward_passthrough("set_hvac_mode", hvac_mode=hvac_mode)
+                await self._forward_passthrough("set_hvac_mode", hvac_mode=device_mode(hvac_mode))
             if temperature is not None:
                 await self._forward_passthrough("set_temperature", temperature=self.target)
         else:
@@ -556,7 +568,7 @@ class Controller(EuromCommands, LearningControl):
         self.log(f"Virtual HVAC -> {value}")
         self.notify()
         if not self.power_control_enabled:
-            await self._forward_passthrough("set_hvac_mode", hvac_mode=value)
+            await self._forward_passthrough("set_hvac_mode", hvac_mode=device_mode(value))
         else:
             await self.evaluate()
 

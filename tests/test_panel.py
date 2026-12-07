@@ -215,7 +215,7 @@ async def test_shc_tab_sees_calls_changes_and_rooms(hass: HomeAssistant, control
     shc.add_to_hass(hass)
     MockConfigEntry(domain="other", title="Niets", data={"x": "climate.elders"}).add_to_hass(hass)
     await hass.services.async_call("climate", "set_temperature", {"entity_id": VIRTUAL, "temperature": 19}, blocking=True)
-    await hass.services.async_call("climate", "set_hvac_mode", {"entity_id": VIRTUAL, "hvac_mode": "heat"}, blocking=True)
+    await hass.services.async_call("climate", "set_hvac_mode", {"entity_id": VIRTUAL, "hvac_mode": "auto"}, blocking=True)
     await hass.services.async_call("climate", "set_temperature", {"entity_id": PHYSICAL, "temperature": 30}, blocking=True)
     await hass.async_block_till_done()
     client = await hass_ws_client(hass)
