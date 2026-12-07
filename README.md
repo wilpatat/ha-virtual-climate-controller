@@ -73,11 +73,11 @@ New versions then appear under **Settings → Updates**, with their release note
 | Operating mode | What VCC does with the heater |
 |---|---|
 | **Learning control** (default) | Mixes band control with the learned power advice, by the **Intervention factor**. At 0 % (the default) it behaves exactly like band control. |
-| **Band control** | Chooses Low, Medium or High from the difference between target and heater reading (Medium from 2 °C, High from 3 °C), with hysteresis and a stability delay. Off at the target. |
+| **Band control** | Chooses Low, Medium or High from the difference between target and room temperature, the same value the thermostat shows (Medium from 2 °C, High from 3 °C), with hysteresis and a stability delay. Off at the target. |
 | **Eurom Eco** | Requests the heater's own Eco preset and leaves the stage to the heater. |
 | **1:1 passthrough** | Forwards Off/Heat and the target to the heater. The heater then regulates itself (and may go to its Auto mode). |
 
-In every mode VCC switches the heater **off** when the temperature is the *Maximum overshoot* above the target. In learning control it also switches off when the heater reading reaches the *Maximum heater reading*.
+In every mode VCC switches the heater **off** when the temperature is the *Maximum overshoot* above the target. It also switches off when the heater's own reading reaches the *Maximum heater reading* (except in 1:1 passthrough), because that reading runs ahead of the room.
 
 **Manual power** is Automatic by default. Choosing Low, Medium, High or Off fixes the stage until the *Manual power expiry* (120 minutes, 0 = never); then it returns to Automatic. A stage changed on the heater itself is adopted as Manual power in the same way. Manual power changes the power, not the temperature cutoff.
 
@@ -101,7 +101,7 @@ Open **Settings → Devices & services → Eurom Virtual Climate → Configure**
 - Without room sensors, VCC **estimates** the room as the heater reading minus the heater lead. The heater's sensor runs ahead of the room while it heats (about 2.3 / 3.5 / 5.9 °C on Low / Medium / High, building up over about 22 minutes).
 - **Weather entity** and **Outdoor temperature sensor**: the weather entity is used first; the last good value is kept for at most 3 hours.
 
-The thermostat shows the room temperature. Band control still uses the heater reading; learning control uses the room and outdoor values.
+The thermostat shows the room temperature, and band and learning control regulate on that same value. Learning control also uses the outdoor value.
 
 ## The VCC sidebar page
 
@@ -142,7 +142,7 @@ All settings are entities of the device (the *Configuration* section) and are al
 | Minimum temperature change | 0.5 °C | Hysteresis |
 | Stability delay | 60 s | Demand must be stable this long before the stage changes |
 | Maximum overshoot | 1 °C | Off when the temperature is this far above target |
-| Maximum heater reading | 30 °C | Learning control: Off at or above this heater reading |
+| Maximum heater reading | 30 °C | Off at or above this heater reading (all modes except 1:1 passthrough) |
 | Command feedback delay | 2 s | Wait before checking that the heater followed a command |
 | Physical Setpoint Override Enabled | On | Adopt changes made on the heater itself or in its app |
 | Logging level | Basis | Basis / Detail / Debug |

@@ -26,6 +26,9 @@ def auto_enable_custom_integrations(enable_custom_integrations):
     yield
 
 
+ROOM_SENSOR = "sensor.test_room"
+
+
 class FakeEurom(ClimateEntity):
     """Mimics the Eurom as observed in Home Assistant on 2026-12-07.
 
@@ -76,7 +79,12 @@ class FakeEurom(ClimateEntity):
 
         async_call_later(self.hass, self.report_delay, _write)
 
-    def set_room(self, value: float) -> None:
+    def set_room(self, value: float, *, sensor: bool = True) -> None:
+        """Set the Eurom reading; by default the test room sensor follows it,
+        so tests that are not about the heater lead see reading == room."""
+        if sensor:
+            self.hass.states.async_set(ROOM_SENSOR, str(value),
+                                       {"device_class": "temperature", "unit_of_measurement": "°C"})
         self._attr_current_temperature = value
         self.async_write_ha_state()
 
@@ -121,7 +129,10 @@ async def eurom(hass: HomeAssistant) -> FakeEurom:
 
 @pytest.fixture
 async def controller(hass: HomeAssistant, eurom: FakeEurom):
-    entry = MockConfigEntry(domain=DOMAIN, data={CONF_HEATER_ENTITY: PHYSICAL}, title="Virtual Eurom")
+    hass.states.async_set(ROOM_SENSOR, str(eurom.current_temperature),
+                          {"device_class": "temperature", "unit_of_measurement": "°C"})
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_HEATER_ENTITY: PHYSICAL}, title="Virtual Eurom",
+                            options={"room_sensors": [{"entity_id": ROOM_SENSOR}]})
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()

@@ -27,7 +27,7 @@ DESCRIPTIONS = {
     "max_overshoot": "Additional software OFF threshold above virtual target. Not independent hardware protection.",
     "feedback_delay": "Time to group physical changes and verify HA-reported command feedback. Does not delay safety OFF.",
     "intervention": "How much the learned advice counts, 0 to 100 %. At 0 % VCC only watches and learns; band control alone switches the heater.",
-    "heater_limit": "Hard limit on the Eurom's own reading while learning control steers (its reading runs ahead of the room). At or above it the heater goes off.",
+    "heater_limit": "Hard limit on the Eurom's own reading (it runs ahead of the room while heating). At or above it the heater goes off, in every operating mode except 1:1 passthrough.",
     "kp": "Learning control: extra percent of power per °C the room is below target.",
     "ki": "Learning control: how fast the slow correction builds up, in percent per °C per hour (limited to ±20 %).",
     "lead_low": "How far the Eurom's own reading runs ahead of the room after a while on Low.",

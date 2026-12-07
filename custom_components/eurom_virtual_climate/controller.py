@@ -91,8 +91,10 @@ class Controller(EuromCommands, LearningControl):
 
     @property
     def delta(self):
+        """Target minus the room temperature that the thermostat shows (and SHC sees)."""
         try:
-            return round(float(self.target) - float(self.current), 3)
+            room = self.room_temperature
+            return round(float(self.target) - float(room if room is not None else self.current), 3)
         except (TypeError, ValueError):
             return None
 
@@ -304,6 +306,13 @@ class Controller(EuromCommands, LearningControl):
         self.reason = "Physical heater state mirrored"
 
     @callback
+    @callback
+    def room_changed(self):
+        """Control follows the room as the thermostat shows it."""
+        self.notify()
+        if self._startup_ready:
+            self.hass.async_create_task(self.evaluate())
+
     def _on_timer(self, now):
         self._unsub_timer = None
         self.hass.async_create_task(self.evaluate())
@@ -368,21 +377,18 @@ class Controller(EuromCommands, LearningControl):
                     else:
                         self.status = "1:1 passthrough"
                     return
-                if self.learning_active:
-                    # The Eurom reading runs ahead of the room while heating, so
-                    # learning control guards the room and a hard heater limit.
-                    room = self.room_temperature
-                    if room is not None and room >= self.target + self.values["max_overshoot"]:
-                        await self._apply_off(f"Overshoot safety: room {room:.1f} >= {self.target} + {self.values['max_overshoot']} C")
-                        return
-                    if float(self.current) >= self.values["heater_limit"]:
-                        await self._apply_off(f"Heater reading {self.current} at the limit {self.values['heater_limit']} C")
-                        return
-                    await self._run_learning()
+                # Control works on the room as the thermostat shows it; the Eurom
+                # reading runs ahead of the room while heating, so a hard limit
+                # on that reading guards the heater itself. Both come before any
+                # mode, preset or fan command.
+                if d <= -self.values["max_overshoot"]:
+                    await self._apply_off(f"Overshoot safety: room {self.target - d:.1f} >= {self.target} + {self.values['max_overshoot']} C")
                     return
-                # Overshoot is checked before any mode/preset or fan command.
-                if float(self.current) >= self.target + self.values["max_overshoot"]:
-                    await self._apply_off(f"Overshoot safety: {self.current} >= {self.target} + {self.values['max_overshoot']} C")
+                if float(self.current) >= self.values["heater_limit"]:
+                    await self._apply_off(f"Heater reading {self.current} at the limit {self.values['heater_limit']} C")
+                    return
+                if self.learning_active:
+                    await self._run_learning()
                     return
                 if not self.heating_permitted:
                     await self._apply_off("Virtual HVAC off / heating not permitted")
