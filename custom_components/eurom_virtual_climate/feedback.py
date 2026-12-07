@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 import logging
 from homeassistant.core import callback
-from homeassistant.helpers.event import async_call_later
+from .timers import call_later as async_call_later
 from homeassistant.util import dt as dt_util
 
 _LOGGER = logging.getLogger(__name__)
