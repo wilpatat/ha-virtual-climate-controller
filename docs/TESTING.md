@@ -1,64 +1,52 @@
-# v0.6.0 test protocol
+# Testing
 
-> **Experimental heating controller. Test only under direct supervision. Keep physical OFF access available. Do not rely on HA software as an independent safety cutoff.**
+Virtual Climate Controller is tested in two ways: automated tests that run on every pull request, and a short hardware checklist for changes that affect how the heater is controlled.
 
-## Preparation
+> **Experimental heating controller.** Test on hardware only under direct supervision, keep the physical Off button within reach, and do not rely on Home Assistant as a safety cutoff.
 
-1. Back up the working v0.5.2 integration and HA configuration; note entity IDs and settings.
-2. Install v0.6.0 over the existing `custom_components/eurom_virtual_climate` folder, then restart HA without deleting the config entry.
-3. Record Home Assistant and underlying climate integration versions; note supported `hvac_modes`, `fan_modes`, `preset_modes`, temperature precision and target step.
-4. Enable **Detail** logging and record the physical and virtual entity states before each test.
-5. Set Power Control Enabled **ON**, Physical Setpoint Override Enabled **ON**, Command feedback delay **2 s**, and a known stability delay. Test one scenario at a time unless testing grouping explicitly.
+## Automated tests
 
-## Test cases
+The tests use [`pytest-homeassistant-custom-component`](https://github.com/MatthewFlamm/pytest-homeassistant-custom-component), which runs a real Home Assistant core in memory. No heater or Home Assistant installation is needed.
 
-| ID | Action | Expected outcome | Evidence to record |
-|---|---|---|---|
-| T01 | Power Control OFF; change virtual target, HVAC, preset and fan | One-to-one forwarding; physical changes mirror back | Before/after both entities and service calls |
-| T02 | Power Control ON + Comfort; set virtual target above current temperature | Auto fan selects Low/Medium/High according to thresholds and stability delay | Delta, desired power, physical fan, confirmation |
-| T03 | With heating active, lower virtual target to or below measured temperature | Immediate physical HVAC OFF request; no normal debounce delay | OFF request time, HA confirmation, actual heater behavior |
-| T04 | Trigger maximum overshoot condition | Immediate physical OFF request even in Eco | Threshold, temperature, request/confirmation times |
-| T05 | Select Eco while Power Control ON | Physical Eco preset requested; no repeated conflicting physical HVAC Auto command | Service log, preset and physical HVAC feedback |
-| T06 | Change only physical setpoint once; wait >2 s | Virtual target adopts physical value; virtual Eco/Comfort and HVAC remain unchanged | Group candidate, acceptance, virtual target |
-| T07 | Change only physical fan to Low, Medium or High; wait >2 s | Virtual fan override adopts selected value | Physical fan and virtual fan, feedback status |
-| T08 | Change physical setpoint; observe firmware Auto/fan changes in same 2-s group | Setpoint adopted, virtual HVAC and preset preserved; side-effect fan not automatically adopted | All physical attribute changes with timestamps |
-| T09 | Turn physical heater OFF without a pending own OFF request | Virtual HVAC becomes OFF after verification and stays OFF until new virtual/SHC command | HA state, virtual HVAC, command history |
-| T10 | Switch physical HVAC Heat/Auto without turning Off | Virtual HVAC should not automatically mirror Heat/Auto | Physical and virtual HVAC history |
-| T11 | Change Medium, High and hysteresis settings quickly | One normal reevaluation after 1.5 s idle; stability delay still applies | Settings timestamps, evaluations, commands |
-| T12 | Change settings while measured temperature requires OFF | OFF must not be delayed by settings debounce | OFF request latency |
-| T13 | Disconnect physical climate, then reconnect | Commands pause while unavailable; recovery triggers resynchronization | Offline/online status, pending commands, physical feedback |
-| T14 | Full HA restart with physical heater delayed | No physical control before HA started; synchronization after availability | Startup logs and command timestamps |
-| T15 | Reload only the integration while HA is running | Initialization proceeds without waiting for a future global start event | Reload time and synchronization logs |
-| T16 | Let Smart Heating Control run its schedule; clear override | SHC `heat` command is accepted as virtual Heat; no erroneous Auto/Heat reversal | SHC `call_service`, virtual state, manual override sensor |
-| T17 | Change physical setpoint while SHC is active | Virtual target changes as designed; SHC override behavior recorded separately, not assumed | SHC decision, override state, virtual target |
-| T18 | Request same physical fan repeatedly or supersede it quickly | No stale command overwrites newer desired state | Command IDs/status, actual physical fan |
-| T19 | Open linked physical entity from dashboard example | Physical climate More Info opens | UI confirmation |
-| T20 | Review number/switch entities | Descriptions and current setting values visible | Entity attributes/screenshots with private data redacted |
-
-## Acceptance criteria
-
-- No regression in Comfort temperature cutoff, hysteresis, Eco, or 1:1 mode.
-- Physical setpoint, independent fan, and physical OFF changes are either adopted or produce an explicit, explainable rejection.
-- Own command feedback is not misclassified as manual input.
-- OFF requests are not blocked by the 1.5-s settings debounce or 2-s physical-change grouping.
-- Offline behavior does not create uncontrolled retry loops.
-- SHC schedule and manual override behavior are explicitly tested, not inferred from labels.
-
-## Record each test
-
-```text
-Test ID:
-Date/time:
-Integration version / physical device:
-Power Control / Physical Override:
-Virtual HVAC / preset / fan / target:
-Physical HVAC / preset / fan / target / measured temperature:
-Command sent:
-HA-reported feedback:
-Actual heater behavior:
-Feedback/Control status:
-Pass / Fail / Unverified:
-Notes:
+```bash
+python3.13 -m venv .venv && . .venv/bin/activate
+pip install -r requirements_test.txt
+pytest
 ```
 
-Do not publish identifying entity names, hostnames, IP addresses, tokens, account identifiers or raw context IDs.
+| Test file | What it covers |
+|---|---|
+| `tests/test_core_band.py` | The band adviser in `core/` (pure Python, no Home Assistant). |
+| `tests/test_thermostat_contract.py` | What a scheduler such as Smart Heating Control sees: only Off and Heat, target, turn on/off, Auto refused, VCC never changes its own target or mode. |
+| `tests/test_operating_mode.py` | The Operating mode select, Manual power expiry, and migrating settings stored by 0.6.3. |
+| `tests/test_restart_after_off.py` | Heating restarts after the controller's own OFF (the 0.6.3 stall). |
+| `tests/test_late_feedback.py` | A late OFF report from the Eurom is not adopted as a manual change. |
+| `tests/test_replay.py` | Real readings of 2026-12-07 (`tests/data/`) replayed through the controller; commands must match the recorded ones. |
+| `tests/test_simulator.py` | Closed-loop scenarios with a room and sensor model (`tests/sim/room.py`): cold start, no stall, central heating. |
+
+`tests/conftest.py` contains a fake Eurom that behaves like the real device: no setpoint without firmware Auto, fan off together with HVAC off, Medium and High switch it on, and optionally late state reports.
+
+GitHub Actions (`.github/workflows/tests.yml`) runs pytest, hassfest and the HACS validation on every push and pull request.
+
+## Hardware checklist
+
+Run the items that relate to the change. Set the logging level to **Detail** first and write down the time of each step.
+
+| ID | Action | Expected |
+|---|---|---|
+| H01 | Thermostat Heat, target 2 °C or more above the room, Band control | Eurom starts on the stage that matches the difference (Low, Medium from 2 °C, High from 3 °C) after the stability delay. |
+| H02 | Let the room reach the target | VCC requests HVAC Off at the target; the Eurom reports Off. |
+| H03 | Let the room cool below the target after H02 | Heating restarts by itself (no stall). |
+| H04 | Raise the room above target plus maximum overshoot while heating | Immediate Off, also in Eurom Eco. |
+| H05 | Operating mode Eurom Eco | Eurom gets the Eco preset; no physical setpoint is sent. |
+| H06 | Operating mode 1:1 passthrough | Target and Off/Heat are forwarded to the Eurom. |
+| H07 | Manual power Medium | Eurom runs Medium and returns to Automatic after the expiry time. |
+| H08 | Change the stage on the Eurom or in its app | Adopted as Manual power; shown in *Last change source*. |
+| H09 | Change the setpoint on the Eurom or in its app (Physical Setpoint Override on) | Virtual target follows; Operating mode is unchanged. |
+| H10 | Switch the Eurom off on the device | Virtual thermostat goes Off and stays Off until it is turned on again. |
+| H11 | Restart Home Assistant, and separately reload only the integration | No commands before Home Assistant has started and the Eurom is available; then normal control. |
+| H12 | Run the Smart Heating Control schedule for a day | SHC only sets Heat and a target; no manual override is reported because of VCC. |
+
+For each test, record: the version, the Operating mode and Manual power, what VCC requested, what Home Assistant reported for the Eurom, what the heater actually did, and pass, fail or unverified.
+
+Report a failure as a [GitHub issue](https://github.com/wilpatat/ha-virtual-climate-controller/issues) with the bug report template. Do not publish entity names that identify you, hostnames, IP addresses, tokens or context IDs.
