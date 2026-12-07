@@ -121,6 +121,9 @@ async def test_manual_stage_without_expiry_gets_one_at_start(hass, eurom):
     await hass.async_block_till_done()
     ctrl = hass.data[DOMAIN][entry.entry_id]
     assert ctrl.fan == "off" and ctrl.fan_expires is not None
+    # The end time is stored, so a restart does not push it back again.
+    saved = await Store(hass, 1, f"{DOMAIN}_{entry.entry_id}", minor_version=2).async_load()
+    assert saved["fan_expires"] == ctrl.fan_expires.isoformat()
 
 
 async def test_eco_firmware_setpoint_is_not_a_manual_change(hass, eurom, controller, freezer):

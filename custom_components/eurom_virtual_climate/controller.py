@@ -166,6 +166,7 @@ class Controller(EuromCommands, LearningControl):
                 self._schedule_fan_expiry(expires)
         elif self.fan != "auto" and self.power_control_enabled:
             self._update_fan_expiry()  # a manual stage without expiry (older versions)
+            await self.save()  # keep that end time, so a restart does not push it back
         if self.log_level not in LEVELS:
             self.log_level = "basis"
         self._unsub_source = async_track_state_change_event(self.hass, [self.source], self._changed)
