@@ -1,0 +1,38 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Eurom Virtual Climate",
+        "description": "Kies de fysieke kachel die je wilt aansturen.",
+        "data": {
+          "heater_entity": "Fysieke kachel"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "Deze kachel is al ingesteld."
+    }
+  },
+  "entity": {
+    "select": {
+      "operating_mode": {
+        "name": "Werkwijze",
+        "state": {
+          "band": "Bandregeling",
+          "eco": "Eco van de Eurom",
+          "passthrough": "1-op-1 doorgeven"
+        }
+      },
+      "manual_power": {
+        "name": "Handmatige stand",
+        "state": {
+          "auto": "Automatisch",
+          "off": "Uit",
+          "low": "Low",
+          "medium": "Medium",
+          "high": "High"
+        }
+      }
+    }
+  }
+}

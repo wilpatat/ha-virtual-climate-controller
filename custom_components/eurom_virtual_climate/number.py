@@ -9,6 +9,7 @@ SPECS = {
     "delay": ("Stability delay", 0, 600, 10, "s"),
     "max_overshoot": ("Maximum overshoot", 0, 5, 0.1, "°C"),
     "feedback_delay": ("Command feedback delay", 0.5, 10, 0.5, "s"),
+    "manual_expiry": ("Manual power expiry", 0, 1440, 15, "min"),
 }
 DESCRIPTIONS = {
     "medium": "Temperature difference at which medium heating power becomes eligible. Hysteresis and stability delay also apply.",
@@ -17,6 +18,7 @@ DESCRIPTIONS = {
     "delay": "Time that a new power demand must remain stable before a normal power change. OFF is immediate.",
     "max_overshoot": "Additional software OFF threshold above virtual target. Not independent hardware protection.",
     "feedback_delay": "Time to group physical changes and verify HA-reported command feedback. Does not delay safety OFF.",
+    "manual_expiry": "How long a manual power stage (Low, Medium, High, Off) stays active before VCC returns to automatic. 0 keeps it until changed.",
 }
 
 async def async_setup_entry(hass, entry, async_add_entities):

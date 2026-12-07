@@ -4,6 +4,25 @@ Experimental development history. No stable release has been declared. Entries d
 
 Each `## <version>` section becomes the release notes of the GitHub release `v<version>`. Home Assistant and HACS show those notes under "Read release announcement".
 
+## 0.7.0 - A plain thermostat for Smart Heating Control (alpha)
+
+### Changed (breaking)
+- The virtual climate entity is now a plain heating thermostat: HVAC modes **Off** and **Heat**, target temperature, turn on and turn off. Presets, fan modes and the Auto mode are no longer on the thermostat. Smart Heating Control only ever used Heat and a target temperature (live history 2026-12-06/07) and set Heat again whenever Auto was chosen.
+- Auto stored by 0.6.x, or requested by internal callers, is treated as Heat. A `climate.set_hvac_mode` call with `auto` is now refused by Home Assistant.
+- The **Power Control Enabled** switch is replaced by the **Operating mode** select (Band control, Eurom Eco, 1:1 passthrough). The old switch entity is removed from the entity registry.
+- The virtual Eco/Comfort preset moved to Operating mode; the virtual fan mode moved to the **Manual power** select.
+- `hvac_action` is Off when the thermostat is off, Heating while the Eurom reports a heating stage, and Idle otherwise.
+- Target step is 0.5 °C in Band control and Eurom Eco (the target never goes to the Eurom); in passthrough it follows the Eurom.
+
+### Added
+- **Manual power expiry** (default 120 minutes): a manual stage, chosen in VCC or adopted from the Eurom, returns to Automatic after this time.
+- Dutch and English translations for the new selects.
+- Contract tests with a fake Smart Heating Control: only standard thermostat attributes, schedule levels, combined requests, turn on/off, Auto refused, and VCC never changing target or mode by itself.
+- Tests for migrating a 0.6.3 store and for the manual power expiry.
+
+### Unchanged
+- Band control, Eco passthrough, overshoot safety, physical change detection and the 0.6.3 fixes behave as before.
+
 ## 0.6.3 - Control no longer stalls after OFF (alpha)
 
 ### Fixed

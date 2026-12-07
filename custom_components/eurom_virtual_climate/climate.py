@@ -1,24 +1,47 @@
-from homeassistant.components.climate import ClimateEntity, ClimateEntityFeature, HVACMode, HVACAction
-from homeassistant.const import UnitOfTemperature, PRECISION_WHOLE, PRECISION_TENTHS
+"""Virtual climate entity: a plain heating thermostat for Smart Heating Control.
+
+Only Off and Heat, a target temperature, the current temperature and an honest
+hvac_action are exposed. How the target is reached (power stage, Eco,
+passthrough) is internal and lives in separate configuration entities.
+"""
+from homeassistant.components.climate import (
+    ClimateEntity,
+    ClimateEntityFeature,
+    HVACAction,
+    HVACMode,
+)
+from homeassistant.const import PRECISION_TENTHS, PRECISION_WHOLE, UnitOfTemperature
 from homeassistant.core import callback
+
 from .const import DOMAIN
+
+HEATING_STAGES = ("low", "medium", "high")
+
 
 async def async_setup_entry(hass, entry, async_add_entities):
     async_add_entities([VirtualClimate(hass.data[DOMAIN][entry.entry_id])])
 
+
 class VirtualClimate(ClimateEntity):
     _attr_should_poll = False
-    _attr_supported_features = ClimateEntityFeature.TARGET_TEMPERATURE | ClimateEntityFeature.PRESET_MODE | ClimateEntityFeature.FAN_MODE
-    _attr_hvac_modes = [HVACMode.OFF, HVACMode.AUTO, HVACMode.HEAT]
-    _attr_preset_modes = ["comfort", "eco"]
-    _attr_fan_modes = ["auto", "off", "low", "medium", "high"]
+    _attr_supported_features = (
+        ClimateEntityFeature.TARGET_TEMPERATURE
+        | ClimateEntityFeature.TURN_ON
+        | ClimateEntityFeature.TURN_OFF
+    )
+    _attr_hvac_modes = [HVACMode.OFF, HVACMode.HEAT]
     _attr_temperature_unit = UnitOfTemperature.CELSIUS
 
     def __init__(self, ctrl):
         self.ctrl = ctrl
         self._attr_name = ctrl.name
         self._attr_unique_id = f"{DOMAIN}_{ctrl.source}"
-        self._attr_device_info = {"identifiers": {(DOMAIN, ctrl.entry.entry_id)}, "name": ctrl.name, "manufacturer": "Custom", "model": "Virtual Climate"}
+        self._attr_device_info = {
+            "identifiers": {(DOMAIN, ctrl.entry.entry_id)},
+            "name": ctrl.name,
+            "manufacturer": "Custom",
+            "model": "Virtual Climate",
+        }
 
     async def async_added_to_hass(self):
         self.async_on_remove(self.ctrl.subscribe(self._updated))
@@ -29,68 +52,64 @@ class VirtualClimate(ClimateEntity):
 
     @property
     def available(self):
-        # Virtual intent remains visible when physical device is unavailable.
+        # The thermostat stays operable; an offline Eurom is shown in diagnostics.
         return True
 
     @property
     def hvac_mode(self):
-        return HVACMode(self.ctrl.mode)
+        return HVACMode.HEAT if self.ctrl.mode == "heat" else HVACMode.OFF
 
     @property
     def hvac_action(self):
-        # Public HVAC mode is an external request; physical firmware mode is not.
-        if not self.ctrl.heating_permitted:
+        """Off when switched off; Heating only while the Eurom reports a heating stage."""
+        if self.ctrl.mode != "heat":
             return HVACAction.OFF
         physical = self.ctrl.physical
-        if not self.ctrl.available or not physical or physical.state == "off":
+        if not self.ctrl.available or physical is None or physical.state == "off":
             return HVACAction.IDLE
-        action = physical.attributes.get("hvac_action")
-        if action in ("heating", "idle", "off"):
-            return HVACAction.HEATING if action == "heating" else HVACAction.IDLE
-        # Fallback is an estimate, not measured electrical power.
-        if self.ctrl.preset == "eco":
-            return HVACAction.IDLE
-        return HVACAction.HEATING if (
-            self.ctrl.actual_power in ("low", "medium", "high")
-            and self.ctrl.commanded in ("low", "medium", "high")
-        ) else HVACAction.IDLE
+        reported = physical.attributes.get("hvac_action")
+        if reported in ("heating", "idle", "off"):
+            return HVACAction.HEATING if reported == "heating" else HVACAction.IDLE
+        return HVACAction.HEATING if self.ctrl.actual_power in HEATING_STAGES else HVACAction.IDLE
 
     @property
     def extra_state_attributes(self):
         physical = self.ctrl.physical
         reported = physical.attributes.get("hvac_action") if physical else None
         return {
-            "control_strategy": self.ctrl.control_strategy,
-            "heating_permitted": self.ctrl.heating_permitted,
+            "operating_mode": self.ctrl.operating_mode,
+            "manual_power": self.ctrl.fan,
             "physical_hvac_mode": physical.state if physical else None,
             "heating_feedback_source": (
-                "physical_hvac_action" if reported in ("heating", "idle", "off")
-                else "estimated_from_fan_and_command"
+                "physical_hvac_action"
+                if reported in ("heating", "idle", "off")
+                else "physical_fan_stage"
             ),
         }
 
     @property
-    def preset_mode(self): return self.ctrl.preset
+    def current_temperature(self):
+        return self.ctrl.current
+
     @property
-    def fan_mode(self): return self.ctrl.fan
-    @property
-    def current_temperature(self): return self.ctrl.current
-    @property
-    def target_temperature(self): return self.ctrl.target
+    def target_temperature(self):
+        return self.ctrl.target
+
     def _physical_attr(self, key, default):
         state = self.ctrl.physical
         return state.attributes.get(key, default) if state else default
 
     @property
     def target_temperature_step(self):
-        return self._physical_attr("target_temp_step", 1.0)
+        # In passthrough the target goes to the Eurom, so use its step.
+        # Otherwise the target is internal only and half degrees are allowed.
+        if not self.ctrl.power_control_enabled:
+            return self._physical_attr("target_temp_step", 1.0)
+        return 0.5
 
     @property
     def precision(self):
-        # Use reported precision if provided; otherwise derive display precision
-        # from the reported target step. Do not round internal control calculations.
-        step = self.target_temperature_step
-        return PRECISION_WHOLE if step >= 1 else PRECISION_TENTHS
+        return PRECISION_WHOLE if self._physical_attr("target_temp_step", 1.0) >= 1 else PRECISION_TENTHS
 
     @property
     def min_temp(self):
@@ -110,6 +129,11 @@ class VirtualClimate(ClimateEntity):
             hvac_mode=str(mode) if mode is not None else None,
         )
 
-    async def async_set_hvac_mode(self, hvac_mode): await self.ctrl.set_mode(str(hvac_mode))
-    async def async_set_preset_mode(self, preset_mode): await self.ctrl.set_preset(preset_mode)
-    async def async_set_fan_mode(self, fan_mode): await self.ctrl.set_fan(fan_mode)
+    async def async_set_hvac_mode(self, hvac_mode):
+        await self.ctrl.set_mode(str(hvac_mode))
+
+    async def async_turn_on(self):
+        await self.ctrl.set_mode("heat")
+
+    async def async_turn_off(self):
+        await self.ctrl.set_mode("off")
