@@ -13,6 +13,8 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
 - **Maximum heater reading** (default 30 °C) and the room overshoot limit switch the heater off while learning control is active.
 - **Reset learned values** button, and diagnostic sensors Band advice, Learned advice, Requested power percent (with the full calculation as attributes), Block plan and Learning status.
 - The learned data is kept across restarts.
+- `forecast` and `forecast_without` in the decision (attributes of Requested power percent): the expected room temperature every 5 minutes for the next hour, with the current intervention factor and with band control only. A rough model (one time constant of 10 hours), meant for the sidebar's "expected vs. done" view.
+- Tuning settings, disabled by default: Learning response to shortfall (30 %/°C), Learning slow correction (10 %/°C/h), Heater lead on Low / Medium / High (2.3 / 3.5 / 5.9 °C) and Heater lead lag (22 min).
 
 Room temperature, sensor group and outdoor temperature (alpha)
 

@@ -3,6 +3,7 @@ from custom_components.eurom_virtual_climate.core.learn import (
     Advisor,
     Executor,
     Learner,
+    forecast_room,
     mix,
     stage_pair,
 )
@@ -105,3 +106,14 @@ def _runs(stages, stage):
             runs.append(count)
             count = 0
     return runs
+
+
+def test_forecast_moves_towards_equilibrium():
+    # q = 40 / 10: full power heats, no power cools, 40 % holds 18 °C at 8 °C outside.
+    hold = forecast_room(18.0, 8.0, 18.0, 40.0, lambda t: 40.0)
+    heat = forecast_room(18.0, 8.0, 18.0, 40.0, lambda t: 100.0)
+    cool = forecast_room(18.0, 8.0, 18.0, 40.0, lambda t: 0.0)
+    assert [p[0] for p in hold] == list(range(0, 65, 5))
+    assert all(p[1] == 18.0 for p in hold)
+    assert 19.3 < heat[-1][1] < 19.6   # about 1.5 °C per hour at full power
+    assert 16.9 < cool[-1][1] < 17.1   # about 1 °C per hour without heat

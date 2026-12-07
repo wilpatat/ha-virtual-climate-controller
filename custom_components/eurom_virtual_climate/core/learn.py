@@ -37,6 +37,9 @@ DISTURBANCE_RISE = 0.3    # °C per hour while the heater is off
 DISTURBANCE_HOLD = 3600   # seconds a disturbance keeps learning paused
 NO_OUTDOOR = "none"
 OVER_TARGET_MARGIN = 0.3  # °C above target where the learned share stops
+FORECAST_TAU_HOURS = 10.0  # room time constant for the rough forecast
+FORECAST_MINUTES = 60
+FORECAST_STEP = 5
 
 
 def outdoor_band(outdoor):
@@ -173,6 +176,7 @@ class Advisor:
     """Learned advice with its slow correction (integrator)."""
 
     kp: float = KP
+    ki: float = KI
     slow: float = 0.0
 
     def advise(self, learner, target, room, outdoor):
@@ -186,7 +190,27 @@ class Advisor:
         hours = seconds / 3600
         self.slow *= math.exp(-hours / I_LEAK_HOURS)
         if not saturated:
-            self.slow = max(-I_LIMIT, min(I_LIMIT, self.slow + KI * shortfall * hours))
+            self.slow = max(-I_LIMIT, min(I_LIMIT, self.slow + self.ki * shortfall * hours))
+
+
+def forecast_room(room, outdoor, target, base, power, minutes=FORECAST_MINUTES,
+                  step=FORECAST_STEP, tau_hours=FORECAST_TAU_HOURS):
+    """Rough expected room temperature for the coming hour.
+
+    The room moves towards outdoor + power / q with one time constant, where
+    q is the loss factor implied by the base power (percent per °C). power(room)
+    gives the percent the controller would ask at that room temperature.
+    Returns [[minutes ahead, room], ...], one point every step minutes.
+    """
+    span = target - outdoor
+    q = base / span if span > 1 and base > 0 else PRIOR_Q
+    points, temp = [[0, round(room, 1)]], room
+    for minute in range(1, minutes + 1):
+        equilibrium = outdoor + power(temp) / q
+        temp += (equilibrium - temp) * (1 - math.exp(-1 / (tau_hours * 60)))
+        if minute % step == 0:
+            points.append([minute, round(temp, 1)])
+    return points
 
 
 def mix(band_percent, learned_percent, factor, shortfall):

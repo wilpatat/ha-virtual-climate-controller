@@ -81,6 +81,8 @@ With learning active, VCC also switches off when the room is the maximum oversho
 | Operating mode | Learning control | Learning control, Band control, Eurom Eco or 1:1 passthrough |
 | Intervention factor | 0 % | Share of the learned advice in learning control |
 | Maximum heater reading | 30 °C | Learning control switches off at or above this Eurom reading |
+| Learning response to shortfall / slow correction | 30 %/°C, 10 %/°C/h | Tuning of the learned advice (disabled entities by default) |
+| Heater lead on Low / Medium / High, lead lag | 2.3 / 3.5 / 5.9 °C, 22 min | Heater model for the room estimate (disabled entities by default) |
 | Manual power | Automatic | Temporary fixed stage |
 | Manual power expiry | 120 min | When a manual stage returns to Automatic (0 = never) |
 | Physical Setpoint Override Enabled | ON for new configs | Experimental adoption of physical/app changes |

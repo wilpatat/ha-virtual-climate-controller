@@ -6,7 +6,7 @@ from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import callback, CoreState
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import dt as dt_util
-from .const import CONF_HEATER_ENTITY, DEFAULTS
+from .const import CONF_HEATER_ENTITY, DEFAULTS, TUNING
 from .core.band import BandSettings, band_advice
 from .measuring import Measurement
 from .feedback import FeedbackMonitor, PENDING_GRACE_SECONDS
@@ -137,6 +137,7 @@ class Controller(EuromCommands, LearningControl):
         self.store = SettingsStore(self.hass, self.entry.entry_id)
         saved = await self.store.async_load() or {}
         self.values.update({k: float(saved[k]) for k in DEFAULTS if k in saved})
+        self.apply_tuning()
         physical = self.physical
         initial = physical.attributes.get("temperature") if physical else None
         self.target = float(saved.get("target") if saved.get("target") is not None else (initial if initial is not None else 20))
@@ -627,6 +628,10 @@ class Controller(EuromCommands, LearningControl):
             return
         if key == "feedback_delay":
             return  # Affects future monitor windows; does not restart active ones.
+        if key in TUNING:
+            self.apply_tuning()
+            self.update_decision()
+            return
         if key == "intervention":
             self.executor = self.executor.__class__()
             self.advisor.slow = 0.0

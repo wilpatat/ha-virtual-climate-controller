@@ -9,7 +9,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .core.band import STAGE_PERCENT, BandSettings, band_advice
-from .core.learn import Advisor, Executor, Learner, mix
+from .core.learn import Advisor, Executor, Learner, forecast_room, mix
 
 SAVE_EVERY = 600  # seconds
 
@@ -24,6 +24,15 @@ class LearningControl:
         self._learn_store = None
         self._since_save = 0.0
         self._last_learning_eval = None
+        self.apply_tuning()
+
+    def apply_tuning(self):
+        """Push the tunable learning and heater-model values to the models."""
+        v = self.values
+        self.advisor.kp, self.advisor.ki = v["kp"], v["ki"]
+        estimator = self.measurement.estimator
+        estimator.lead_per_stage.update(low=v["lead_low"], medium=v["lead_medium"], high=v["lead_high"])
+        estimator.lag_minutes = v["lag_minutes"]
 
     async def load_learning(self):
         self._learn_store = Store(self.hass, 1, f"eurom_virtual_climate_{self.entry.entry_id}_learned")
@@ -139,7 +148,33 @@ class LearningControl:
             "applied": "learning" if self.learning_active else "band",
             "stage": stage or self.commanded,
         }
+        self.decision["forecast"], self.decision["forecast_without"] = self._forecasts(room, outdoor, learned.base)
         return self.decision
+
+    def _forecasts(self, room, outdoor, base):
+        """Expected room for the next hour with the current intervention and band-only."""
+        if outdoor is None or room is None:
+            return None, None
+        settings = BandSettings.from_values(self.values)
+        leads = self.measurement.estimator.lead_per_stage
+        target, factor = float(self.target), self.intervention
+
+        def controller(share):
+            state = {"stage": self.commanded if self.commanded in STAGE_PERCENT else "off"}
+
+            def power(temp):
+                if self.mode == "off":
+                    return 0.0
+                reading = temp + leads.get(state["stage"], 0.0)
+                band = band_advice(target - reading, state["stage"], self.fan, settings)
+                learned = self.advisor.advise(self.learner, target, temp, outdoor).percent
+                percent, _ = mix(band.percent, learned, share, target - temp)
+                state["stage"] = band.stage
+                return percent
+            return power
+
+        return (forecast_room(room, outdoor, target, base, controller(factor)),
+                forecast_room(room, outdoor, target, base, controller(0.0)))
 
     async def _run_learning(self):
         """One learning-control step; the caller holds the lock and did the safety checks."""

@@ -125,3 +125,20 @@ async def test_reset_learning_falls_back_cleanly(hass, eurom, controller, freeze
     assert ctrl.decision["base_source"] == "default"
     assert ctrl.decision["applied"] == "learning"
     assert hass.data[DOMAIN]
+
+
+async def test_decision_has_forecasts_and_tuning(hass, eurom, controller, freezer):
+    room = Room(room=16.0)
+    eurom.set_room(room.reading)
+    ctrl = await _setup(hass, controller, room, intervention=100)
+    await ctrl.set_climate_request(hvac_mode="heat", temperature=18)
+    await _run(hass, freezer, eurom, room, 600, [], "sensor.kamer")
+    with_, without = ctrl.decision["forecast"], ctrl.decision["forecast_without"]
+    assert len(with_) == len(without) == 13
+    assert with_[-1][1] > with_[0][1]          # heating below target
+    await ctrl.set_value("lead_high", 7.0)
+    await ctrl.set_value("lag_minutes", 30)
+    await ctrl.set_value("kp", 40)
+    assert ctrl.measurement.estimator.lead_per_stage["high"] == 7.0
+    assert ctrl.measurement.estimator.lag_minutes == 30
+    assert ctrl.advisor.kp == 40
