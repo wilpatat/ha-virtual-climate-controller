@@ -24,6 +24,14 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
 - SHC-koppeling tab (read only): the thermostat's target and mode, other integrations that name the virtual thermostat in their configuration with their entities (otherwise "SHC niet gevonden"), the last 50 climate commands to the virtual thermostat with who sent them, and warnings when presets, fan modes or HVAC modes other than Off/Heat arrive (`/panel/shc`).
 - Overzicht: admins can slide the intervention factor once the learning controller offers it.
 
+### Changed (panel review)
+- Names instead of entity ids everywhere in the panel; a click on a name opens the Home Assistant details window, and buttons lead to the Eurom and VCC device pages. Cards no longer scroll sideways; only wide tables do.
+- With more than one heater the panel opens on a card per heater; the heater picker has "Alle kachels".
+- Charts: period choice (6 hours, 12 hours, 24 hours, 7 days or a custom period), a cursor with all values of that moment and the decision of that moment (click to pin, then open its calculation path), lines that can be switched off in the legend, axes with units and clock times, the heater stage as a coloured band, and a one-line summary on Overzicht. Chart width follows the screen, so text stays readable on a phone.
+- The Regelpad is kept for 7 days in its own storage file (a change of stage, command, status, mode or target always; changing numbers at most every 5 minutes), so older moments can be explained after a restart.
+- Weather source, outdoor sensor and new room sensors are picked from lists of matching entities (by name) instead of typed, so the setting cannot be broken by a typo.
+- SHC-koppeling: Smart Heating Control is recognised by its domain (`advanced_climate`) and its rooms (config subentries), and the tab says which room drives the virtual thermostat. Every change of target or mode is recorded with who caused it (user, automation or integration and the service), and kept with the commands for 7 days across restarts. Commands addressed by device or area are recognised too.
+
 ### Fixed (0.8.0b2)
 - Switching operating modes (for example via Eurom Eco and 1:1 passthrough back to learning) could leave **Manual power** on Off without an end time, so the heater never switched on again. Passthrough no longer copies the Eurom's fan into Manual power, a manual stage always gets its expiry when VCC takes control again, and a stuck manual stage from 0.8.0b1 gets an expiry at start-up.
 - After a restart the room estimate assumed the full heater lead of the running stage (room shown 2.3 °C too low when Low had only just started). The lead is now saved and restored.

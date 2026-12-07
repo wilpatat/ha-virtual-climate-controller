@@ -80,23 +80,34 @@ def ws_subscribe(hass, connection, msg):
 
 
 def decision_log(hass, ctrl):
-    """The decision log of a heater, started on first use."""
+    """The decision log of a heater (started by start_decision_log)."""
     logs = hass.data.setdefault(LOGS, {})
     log = logs.get(ctrl.entry.entry_id)
     if log is None or log.ctrl is not ctrl:
-        if log is not None:
-            log.stop()
-        records = hass.data.setdefault(RECORDS, {}).get(ctrl.entry.entry_id)
-        log = logs[ctrl.entry.entry_id] = DecisionLog(hass, ctrl, records)
+        # Not started yet (tests, or a call during setup): start without loading.
+        log = DecisionLog(hass, ctrl, hass.data.setdefault(RECORDS, {}).get(ctrl.entry.entry_id))
+        logs[ctrl.entry.entry_id] = log
         hass.data[RECORDS][ctrl.entry.entry_id] = log.records
+        hass.async_create_task(log.start(load=False))
     return log
 
 
-@callback
-def stop_decision_log(hass, entry_id):
+async def start_decision_log(hass, ctrl):
+    logs = hass.data.setdefault(LOGS, {})
+    old = logs.pop(ctrl.entry.entry_id, None)
+    if old is not None:
+        old.stop()
+    log = DecisionLog(hass, ctrl, hass.data.setdefault(RECORDS, {}).get(ctrl.entry.entry_id))
+    logs[ctrl.entry.entry_id] = log
+    hass.data[RECORDS][ctrl.entry.entry_id] = log.records
+    await log.start()
+
+
+async def stop_decision_log(hass, entry_id):
     log = hass.data.get(LOGS, {}).pop(entry_id, None)
     if log is not None:
         log.stop()
+        await log.async_flush()
 
 
 def forecast_log(hass, ctrl):
@@ -120,12 +131,13 @@ async def stop_forecast_log(hass, entry_id):
 
 
 @websocket_api.websocket_command({vol.Required("type"): WS_PATH, vol.Required("entry_id"): str,
-                                  vol.Optional("limit", default=500): vol.All(int, vol.Range(min=1, max=500))})
+                                  vol.Optional("since"): str, vol.Optional("until"): str,
+                                  vol.Optional("limit", default=500): vol.All(int, vol.Range(min=1, max=5000))})
 @callback
 def ws_path(hass, connection, msg):
     ctrl = _controller(hass, connection, msg)
     if ctrl is not None:
-        records = list(decision_log(hass, ctrl).records)[-msg["limit"]:]
+        records = decision_log(hass, ctrl).between(msg.get("since"), msg.get("until"), msg["limit"])
         connection.send_result(msg["id"], {"records": records})
 
 
@@ -170,25 +182,27 @@ def ws_forecasts_subscribe(hass, connection, msg):
     connection.send_result(msg["id"])
 
 
-@callback
-def start_call_watch(hass, ctrl):
+async def start_shc_watch(hass, ctrl):
     from .panel_data import virtual_entity_id
-    from .panel_shc import CallWatch
-    stop_call_watch(hass, ctrl.entry.entry_id)
-    hass.data.setdefault(WATCHES, {})[ctrl.entry.entry_id] = CallWatch(hass, ctrl, virtual_entity_id(hass, ctrl))
+    from .panel_shc import ShcWatch
+    await stop_shc_watch(hass, ctrl.entry.entry_id)
+    watch = ShcWatch(hass, ctrl, virtual_entity_id(hass, ctrl))
+    await watch.start()
+    hass.data.setdefault(WATCHES, {})[ctrl.entry.entry_id] = watch
 
 
-@callback
-def stop_call_watch(hass, entry_id):
+async def stop_shc_watch(hass, entry_id):
     watch = hass.data.get(WATCHES, {}).pop(entry_id, None)
     if watch is not None:
         watch.stop()
+        await watch.async_flush()
 
 
 @websocket_api.websocket_command({vol.Required("type"): WS_SHC, vol.Required("entry_id"): str})
-@callback
-def ws_shc(hass, connection, msg):
+@websocket_api.async_response
+async def ws_shc(hass, connection, msg):
     from .panel_shc import shc_state
     ctrl = _controller(hass, connection, msg)
     if ctrl is not None:
-        connection.send_result(msg["id"], shc_state(hass, ctrl, hass.data.get(WATCHES, {}).get(ctrl.entry.entry_id)))
+        watch = hass.data.get(WATCHES, {}).get(ctrl.entry.entry_id)
+        connection.send_result(msg["id"], await shc_state(hass, ctrl, watch))
