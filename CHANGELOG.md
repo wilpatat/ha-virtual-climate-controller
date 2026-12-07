@@ -4,7 +4,7 @@ Experimental development history. No stable release has been declared. Entries d
 
 Each `## <version>` section becomes the release notes of the GitHub release `v<version>`. Home Assistant and HACS show those notes under "Read release announcement".
 
-## 0.8.0 - Self-learning control (unreleased)
+## 0.8.0 - Self-learning control and sidebar panel (unreleased)
 
 ### Added
 - **Learning control** operating mode, now the default. It learns the power the room needs per °C between room and outdoor, per 2 °C outdoor band, from calm 30-minute periods (7-day half-life). Periods with another heat source, or without room or outdoor values, are skipped.
@@ -15,8 +15,16 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
 - The learned data is kept across restarts.
 - `forecast` and `forecast_without` in the decision (attributes of Requested power percent): the expected room temperature every 5 minutes for the next hour, with the current intervention factor and with band control only. A rough model (one time constant of 10 hours), meant for the sidebar's "expected vs. done" view.
 - Tuning settings, disabled by default: Learning response to shortfall (30 %/°C), Learning slow correction (10 %/°C/h), Heater lead on Low / Medium / High (2.3 / 3.5 / 5.9 °C) and Heater lead lag (22 min).
+- Sidebar page **VCC** (all users may view): heater picker, the tabs Overzicht, Regelpad, Leren, Sensoren, Instellingen and SHC-koppeling. Overzicht shows room temperature, target, band advice, learned advice, requested power, stage, the reason of the last decision and a 24-hour chart from HA history. 
+- Read-only websocket commands `eurom_virtual_climate/panel/heaters`, `/panel/state` and `/panel/subscribe` (live updates). They pass through the learning controller's `decision` data once it exists.
+- Regelpad tab: the live calculation path in five soft-coloured layers (Meten, Beslissen, Mengen, Uitvoeren, Effect) with plain names, an info button and a Berekening expander per block showing the formula with current values and where each number comes from. Blocks that are off (no sensor group, no outdoor source, learning not yet active, no manual stage) stay visible, dashed and grey, marked as skipped. Below it the last 500 decisions with filters (Stand, Veiligheid, SHC, Handbediening, Leren), each opening the calculation path of that moment, and a JSON export for diagnosis (`/panel/path`, `/panel/path/subscribe`; kept in memory).
+- Verwacht en gedaan (Regelpad tab): every forecast of the learning controller is stored, one per block of 30 minutes or per stage change, for 7 days in its own storage file. The chart shows the real room temperature, older forecasts as grey dashed lines, the forecast from now with and without intervention, requested power next to the delivered stage, and the average forecast error after an hour (`/panel/forecasts`, `/panel/forecasts/subscribe`).
+- Instellingen tab: operating mode and every number setting (limits from the number entities, grouped as learning, heater model, band control, safety and operation), with plain names and explanations. Sensoren tab: the room sensor group with live value, correction, corrected value, counts, weight and status (used, not included, no value), plus the outdoor sources. Everyone can view; only admins can change (`/panel/settings`, `/panel/set_value`, `/panel/set_operating_mode`, `/panel/set_options`). Sensor and outdoor changes are saved as the same options as Configure and reload the heater. Every change from the panel appears in the Regelpad with who made it, under the new filter Instellingen; the Regelpad keeps its history across a reload.
+- Leren tab: learning status, the Eurom reading next to the room estimate, the forecast error after an hour, the learned loss factor per outdoor band with its weight and bounds, what the learned advice would request at each intervention factor (with the rough split per 30-minute block), the heater model values and the skipped periods. Admins can wipe the learned values after a confirmation (`/panel/reset_learning`).
+- SHC-koppeling tab (read only): the thermostat's target and mode, other integrations that name the virtual thermostat in their configuration with their entities (otherwise "SHC niet gevonden"), the last 50 climate commands to the virtual thermostat with who sent them, and warnings when presets, fan modes or HVAC modes other than Off/Heat arrive (`/panel/shc`).
+- Overzicht: admins can slide the intervention factor once the learning controller offers it.
 
-Room temperature, sensor group and outdoor temperature (alpha)
+## 0.7.2 - Room temperature, sensor group and outdoor temperature (alpha)
 
 ### Changed
 - The thermostat's current temperature is now the room temperature as VCC sees it, to a tenth of a degree, instead of the Eurom reading. Smart Heating Control sees the room, not the warm air stream.

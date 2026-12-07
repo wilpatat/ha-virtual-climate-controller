@@ -1,0 +1,74 @@
+"""Sidebar page VCC: one panel for all heaters of this integration."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from homeassistant.components import frontend, panel_custom
+from homeassistant.components.http import StaticPathConfig
+
+from .const import DOMAIN
+from . import panel_settings, panel_ws
+
+PANEL_URL = "vcc"
+STATIC_URL = f"/{DOMAIN}_panel"
+FRONTEND_DIR = Path(__file__).parent / "frontend"
+_STATIC_DONE = f"{DOMAIN}_panel_static"
+_PANEL_DONE = f"{DOMAIN}_panel_registered"
+
+
+def _version():
+    try:
+        return json.loads((Path(__file__).parent / "manifest.json").read_text())["version"]
+    except (OSError, ValueError, KeyError):
+        return "0"
+
+
+async def async_setup_panel(hass):
+    """Register the static files, websocket commands and the sidebar entry once."""
+    if not hass.data.get(_STATIC_DONE):
+        # Static routes and commands cannot be removed; register them once per run.
+        panel_ws.async_register(hass)
+        panel_settings.async_register(hass)
+        if hass.http is not None:
+            await hass.http.async_register_static_paths(
+                [StaticPathConfig(STATIC_URL, str(FRONTEND_DIR), False)])
+        hass.data[_STATIC_DONE] = True
+    if hass.data.get(_PANEL_DONE) or "frontend" not in hass.config.components:
+        # Without the frontend (tests, headless installs) there is no sidebar.
+        return
+    version = await hass.async_add_executor_job(_version)
+    await panel_custom.async_register_panel(
+        hass,
+        frontend_url_path=PANEL_URL,
+        webcomponent_name="vcc-panel",
+        sidebar_title="VCC",
+        sidebar_icon="mdi:radiator",
+        module_url=f"{STATIC_URL}/vcc-panel.js?v={version}",
+        require_admin=False,
+        config={"domain": DOMAIN},
+    )
+    hass.data[_PANEL_DONE] = True
+
+
+async def async_start_heater(hass, ctrl):
+    """Start recording the heater's decisions and forecasts for the panel."""
+    panel_ws.decision_log(hass, ctrl)
+    await panel_ws.start_forecast_log(hass, ctrl)
+    panel_ws.start_call_watch(hass, ctrl)
+
+
+async def async_unload_heater(hass, entry_id):
+    """Stop the heater's logs; drop the sidebar entry after the last heater."""
+    panel_ws.stop_decision_log(hass, entry_id)
+    await panel_ws.stop_forecast_log(hass, entry_id)
+    panel_ws.stop_call_watch(hass, entry_id)
+    async_remove_panel_if_unused(hass)
+
+
+def async_remove_panel_if_unused(hass):
+    """Take the sidebar entry away when the last heater is removed."""
+    if hass.data.get(DOMAIN):
+        return
+    if hass.data.pop(_PANEL_DONE, False):
+        frontend.async_remove_panel(hass, PANEL_URL, warn_if_unknown=False)
