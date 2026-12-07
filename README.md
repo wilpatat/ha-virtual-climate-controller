@@ -23,6 +23,15 @@ For Comfort, `delta = virtual target - current temperature`. Default thresholds 
 
 **Important Eurom finding:** `climate.set_temperature` on the tested heater can switch the physical device into automatic operation. With Power Control ON, this integration intentionally **does not send a physical setpoint**. It sends fan-mode commands in Comfort, an Eco preset request in Eco, and HVAC Off when needed. Consequently, the physical thermostat setpoint is **not** a fallback safety limit for custom power control.
 
+## Installation via HACS (recommended)
+
+1. In Home Assistant open **HACS → ⋮ → Custom repositories**.
+2. Add `https://github.com/wilpatat/ha-virtual-climate-controller` with type **Integration**.
+3. Search for **Eurom Virtual Climate** in HACS, open it and choose **Download**. If you already installed it by hand, HACS takes over the existing `custom_components/eurom_virtual_climate` folder; the config entry and entity IDs are kept.
+4. Restart Home Assistant.
+
+New versions then appear under **Settings → Updates** and in HACS.
+
 ## Installation (manual)
 
 1. Back up your Home Assistant configuration and the existing integration folder.
