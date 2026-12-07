@@ -9,6 +9,7 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
 ### Added
 - Sidebar page **VCC** (all users may view): heater picker, the tabs Overzicht, Regelpad, Leren, Sensoren, Instellingen and SHC-koppeling. Overzicht shows room temperature, target, band advice, learned advice, requested power, stage, the reason of the last decision and a 24-hour chart from HA history. The other tabs follow in later steps.
 - Read-only websocket commands `eurom_virtual_climate/panel/heaters`, `/panel/state` and `/panel/subscribe` (live updates). They pass through the learning controller's `decision` data once it exists.
+- Regelpad tab: the live calculation path in five soft-coloured layers (Meten, Beslissen, Mengen, Uitvoeren, Effect) with plain names, an info button and a Berekening expander per block showing the formula with current values and where each number comes from. Blocks that are off (no sensor group, no outdoor source, learning not yet active, no manual stage) stay visible, dashed and grey, marked as skipped. Below it the last 500 decisions with filters (Stand, Veiligheid, SHC, Handbediening, Leren), each opening the calculation path of that moment, and a JSON export for diagnosis (`/panel/path`, `/panel/path/subscribe`; kept in memory).
 
 ## 0.7.1 - Control core split out, replay and simulator tests (alpha)
 

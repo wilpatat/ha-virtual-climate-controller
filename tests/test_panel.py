@@ -101,3 +101,43 @@ def test_json_safe_handles_odd_values():
         def __init__(self):
             self.a, self._hidden = 1.5, 2
     assert json_safe({"x": (1, 2), "p": Part(), "inf": float("inf")}) == {"x": [1, 2], "p": {"a": 1.5}, "inf": None}
+
+
+async def test_decision_log_records_changes(hass: HomeAssistant, controller, eurom, hass_ws_client):
+    from custom_components.eurom_virtual_climate.panel_log import MAX_RECORDS
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": f"{DOMAIN}/panel/path/subscribe", "entry_id": controller.entry.entry_id})
+    assert (await client.receive_json())["success"]
+    eurom.set_room(20)
+    await hass.async_block_till_done()
+    pushed = await client.receive_json()
+    assert pushed["type"] == "event" and "kind" in pushed["event"] and "state" in pushed["event"]
+    await client.send_json({"id": 2, "type": f"{DOMAIN}/panel/path", "entry_id": controller.entry.entry_id})
+    msg = await client.receive_json()
+    while msg.get("id") != 2:
+        msg = await client.receive_json()
+    records = msg["result"]["records"]
+    assert records and len(records) <= MAX_RECORDS
+    assert records[-1]["state"]["eurom_reading"] == 20
+    # Same state again does not add a record.
+    count = len(records)
+    controller.notify()
+    from custom_components.eurom_virtual_climate.panel_ws import decision_log
+    assert len(decision_log(hass, controller).records) == count
+
+
+def test_classify_kinds():
+    from custom_components.eurom_virtual_climate.panel_log import classify
+    base = {"target": 19, "mode": "heat", "manual_power": "auto", "reason": "", "last_action": "", "decision": None}
+    assert classify({**base, "target": 20}, base) == "shc"
+    assert classify({**base, "reason": "Overshoot safety off"}, base) == "safety"
+    assert classify({**base, "manual_power": "low"}, base) == "manual"
+    assert classify({**base, "decision": {"applied": "learning"}}, base) == "learning"
+    assert classify(base, base) == "stage"
+
+
+async def test_decision_log_stops_on_unload(hass: HomeAssistant, controller):
+    from custom_components.eurom_virtual_climate.panel_ws import LOGS
+    assert controller.entry.entry_id in hass.data[LOGS]
+    await hass.config_entries.async_unload(controller.entry.entry_id)
+    assert controller.entry.entry_id not in hass.data[LOGS]

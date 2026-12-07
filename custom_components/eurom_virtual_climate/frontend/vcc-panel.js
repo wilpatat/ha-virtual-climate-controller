@@ -48,7 +48,7 @@ const STYLE = `
   .big { font-size: 28px; font-weight: 300; }
   .sub { font-size: 13px; color: var(--vcc-muted); margin-top: 4px; }
   .layer-measure { background: var(--vcc-measure); } .layer-decide { background: var(--vcc-decide); }
-  .layer-mix { background: var(--vcc-mix); } .layer-execute { background: var(--vcc-execute); }
+  .layer-mix { background: var(--vcc-mix); } .layer-execute { background: var(--vcc-execute); } .layer-effect { background: var(--vcc-effect); }
   .why { margin-top: 12px; }
   .why p { margin: 4px 0; }
   .chart { margin-top: 12px; }
@@ -58,6 +58,36 @@ const STYLE = `
   .soon { color: var(--vcc-muted); padding: 32px 8px; text-align: center; }
   .badge { display: inline-block; font-size: 12px; padding: 2px 8px; border-radius: 10px; background: var(--vcc-line); margin-left: 6px; }
   .muted { color: var(--vcc-muted); }
+  .layers { display: flex; flex-direction: column; gap: 10px; }
+  .layer { border-radius: 12px; padding: 10px 12px; border: 1px solid var(--vcc-line); }
+  .layer > h4 { margin: 0 0 8px; font-size: 12px; font-weight: 500; letter-spacing: .04em; text-transform: uppercase; color: var(--vcc-muted); }
+  .blocks { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
+  .block { background: var(--card-background-color); border-radius: 10px; padding: 8px 10px; border: 1px solid var(--vcc-line); }
+  .block.result { border-color: rgba(127,127,127,0.55); }
+  .block.bypassed { background: transparent; border-style: dashed; color: var(--vcc-muted); }
+  .block .head { display: flex; align-items: baseline; gap: 6px; }
+  .block .name { flex: 1; font-size: 13px; }
+  .block .val { font-size: 18px; margin: 2px 0; }
+  .block .tag { font-size: 11px; color: var(--vcc-muted); }
+  .block button.i { background: none; border: 1px solid var(--vcc-line); border-radius: 50%; width: 20px; height: 20px;
+    font: italic 12px serif; color: var(--vcc-muted); cursor: pointer; padding: 0; }
+  .block details { font-size: 12px; margin-top: 4px; }
+  .block details summary { cursor: pointer; color: var(--vcc-muted); }
+  .block .formula { font-family: var(--code-font-family, monospace); font-size: 12px; margin: 4px 0; white-space: normal; }
+  .block .src { color: var(--vcc-muted); }
+  .block .info { font-size: 12px; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--vcc-line); }
+  .sym { color: var(--vcc-muted); font-size: 11px; }
+  .toolbar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin: 16px 0 8px; }
+  .chip { border: 1px solid var(--vcc-line); background: none; border-radius: 14px; padding: 4px 10px; cursor: pointer; font: inherit; font-size: 13px; color: var(--primary-text-color); }
+  .chip[aria-pressed="true"] { background: var(--vcc-line); }
+  .spacer { flex: 1; }
+  .timeline { display: flex; flex-direction: column; gap: 6px; }
+  .row { background: var(--card-background-color); border: 1px solid var(--vcc-line); border-radius: 10px; }
+  .row > button { all: unset; display: flex; gap: 10px; padding: 8px 12px; width: calc(100% - 24px); cursor: pointer; font-size: 13px; }
+  .row .when { color: var(--vcc-muted); min-width: 64px; }
+  .row .what { flex: 1; }
+  .row .kind { font-size: 11px; color: var(--vcc-muted); }
+  .row .open { padding: 0 12px 12px; }
   .flash { animation: flash 1.2s ease-out; }
   @keyframes flash { from { background: rgba(255, 210, 120, 0.35); } to { background: transparent; } }
 `;
@@ -74,6 +104,11 @@ class VccPanel extends HTMLElement {
     this._history = null;
     this._historyAt = 0;
     this._isAdmin = false;
+    this._records = null;
+    this._openInfo = new Set();
+    this._openCalc = new Set();
+    this._openRows = new Set();
+    this._filters = new Set(KINDS.map((k) => k.id));
   }
 
   set hass(hass) {
@@ -117,11 +152,36 @@ class VccPanel extends HTMLElement {
       this._error = err.message || String(err);
       this._render();
     }
+    this._records = null;
+    this._startPath();
     this._loadHistory();
   }
 
   _stop() {
     if (this._unsub) { this._unsub(); this._unsub = null; }
+    if (this._unsubPath) { this._unsubPath(); this._unsubPath = null; }
+  }
+
+  async _startPath() {
+    const entry = this._entry;
+    try {
+      const res = await this._hass.callWS({ type: `${DOMAIN}/panel/path`, entry_id: entry });
+      if (entry !== this._entry) return;
+      this._records = res.records || [];
+      this._unsubPath = await this._hass.connection.subscribeMessage(
+        (rec) => {
+          if (entry !== this._entry) return;
+          this._records.push(rec);
+          if (this._records.length > 500) this._records.shift();
+          if (this._tab === "path") this._render();
+        },
+        { type: `${DOMAIN}/panel/path/subscribe`, entry_id: entry },
+      );
+    } catch (err) {
+      this._records = [];
+      this._pathError = err.message || String(err);
+    }
+    this._render();
   }
 
   async _loadHistory() {
@@ -174,6 +234,20 @@ class VccPanel extends HTMLElement {
       localStorage.setItem("vcc-panel-entry", sel.value);
       this._start();
     });
+    root.querySelectorAll("button.i").forEach((b) => b.addEventListener("click", () => {
+      toggle(this._openInfo, b.dataset.key); this._render();
+    }));
+    root.querySelectorAll("details[data-key]").forEach((d) => d.addEventListener("toggle", () => {
+      if (d.open) this._openCalc.add(d.dataset.key); else this._openCalc.delete(d.dataset.key);
+    }));
+    root.querySelectorAll(".chip[data-kind]").forEach((b) => b.addEventListener("click", () => {
+      toggle(this._filters, b.dataset.kind); this._render();
+    }));
+    root.querySelectorAll(".row > button").forEach((b) => b.addEventListener("click", () => {
+      toggle(this._openRows, b.dataset.time); this._render();
+    }));
+    const exp = root.querySelector("button.export");
+    if (exp) exp.addEventListener("click", () => this._export());
     root.querySelector(".menu").addEventListener("click", () =>
       this.dispatchEvent(new Event("hass-toggle-menu", { bubbles: true, composed: true })));
   }
@@ -183,6 +257,7 @@ class VccPanel extends HTMLElement {
     if (!this._heaters.length && this._hass) return `<div class="soon">Nog geen kachel ingesteld.</div>`;
     if (!this._state) return `<div class="soon">Laden…</div>`;
     if (this._tab === "overview") return this._overview();
+    if (this._tab === "path") return this._pathTab();
     const tab = TABS.find((t) => t.id === this._tab);
     return `<div class="soon">${esc(tab ? tab.label : "")} komt in een volgende versie.</div>`;
   }
@@ -244,6 +319,73 @@ class VccPanel extends HTMLElement {
       <div class="card chart"><h3>Afgelopen 24 uur</h3>${this._chart()}</div>`;
   }
 
+  _pathTab() {
+    const live = this._calcView(this._state, "live");
+    let timeline;
+    if (this._pathError) timeline = `<div class="muted">Regelpad niet beschikbaar: ${esc(this._pathError)}</div>`;
+    else if (!this._records) timeline = `<div class="muted">Laden…</div>`;
+    else {
+      const rows = this._records.filter((r) => this._filters.has(r.kind)).slice().reverse();
+      timeline = rows.length ? rows.map((r) => this._row(r)).join("") : `<div class="muted">Geen beslissingen met dit filter.</div>`;
+    }
+    const chips = KINDS.map((k) =>
+      `<button class="chip" data-kind="${k.id}" aria-pressed="${this._filters.has(k.id)}">${k.label}</button>`).join("");
+    return `
+      <div class="card"><h3>Rekenpad nu</h3>${live}</div>
+      <div class="toolbar"><b>Beslissingen</b><span class="spacer"></span>${chips}
+        <button class="chip export" title="Download als JSON voor diagnose">Exporteren</button></div>
+      <div class="timeline">${timeline}</div>`;
+  }
+
+  _row(r) {
+    const s = r.state || {};
+    const open = this._openRows.has(r.time);
+    const t = new Date(r.time);
+    const when = t.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    const day = t.toLocaleDateString("nl-NL", { day: "numeric", month: "short" });
+    const kind = (KINDS.find((k) => k.id === r.kind) || {}).label || r.kind;
+    return `<div class="row"><button data-time="${esc(r.time)}" aria-expanded="${open}">
+        <span class="when" title="${esc(day)}">${when}</span>
+        <span class="what"><b>${stage(s.pending || s.commanded)}</b> · ${esc(s.status)}<br>
+          <span class="muted">${esc(s.reason || s.last_action || "")}</span></span>
+        <span class="kind">${esc(kind)}</span></button>
+      ${open ? `<div class="open">${this._calcView(s, r.time)}</div>` : ""}</div>`;
+  }
+
+  _calcView(state, scope) {
+    return `<div class="layers">${calcPath(state).map((layer) => `
+      <div class="layer layer-${layer.id}"><h4>${layer.label}</h4><div class="blocks">
+        ${layer.blocks.map((b) => this._block(b, `${scope}|${b.key}`, scope === "live")).join("")}
+      </div></div>`).join("")}</div>`;
+  }
+
+  _block(b, key, live) {
+    const info = this._openInfo.has(key);
+    const calcOpen = this._openCalc.has(key);
+    const flash = live && b.path ? this._changed(b.path) : "";
+    return `<div class="block ${b.bypassed ? "bypassed" : ""} ${b.result ? "result" : ""}">
+      <div class="head"><span class="name">${esc(b.name)}</span>
+        ${b.bypassed ? `<span class="tag">overgeslagen</span>` : ""}
+        <button class="i" data-key="${esc(key)}" title="Uitleg" aria-expanded="${info}">i</button></div>
+      <div class="val ${flash}">${b.value}</div>
+      ${b.formula ? `<details data-key="${esc(key)}" ${calcOpen ? "open" : ""}><summary>Berekening</summary>
+        <div class="formula">${b.formula}</div>
+        ${b.source ? `<div class="src">${b.source}</div>` : ""}</details>` : ""}
+      ${info ? `<div class="info">${b.info}${b.symbol ? ` <span class="sym">(${esc(b.symbol)})</span>` : ""}</div>` : ""}
+    </div>`;
+  }
+
+  _export() {
+    const heater = this._heaters.find((h) => h.entry_id === this._entry) || {};
+    const blob = new Blob([JSON.stringify({ heater, exported: new Date().toISOString(), state: this._state,
+      records: this._records || [] }, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `vcc-regelpad-${(heater.name || "kachel").replace(/\W+/g, "_")}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+
   _chart() {
     const h = this._history;
     if (!h) return `<div class="muted">Historie laden…</div>`;
@@ -251,6 +393,148 @@ class VccPanel extends HTMLElement {
     const series = chartSeries(h.data, h.heater);
     return renderChart(series, h.start.getTime(), Date.now());
   }
+}
+
+const KINDS = [
+  { id: "stage", label: "Stand" },
+  { id: "safety", label: "Veiligheid" },
+  { id: "shc", label: "SHC" },
+  { id: "manual", label: "Handbediening" },
+  { id: "learning", label: "Leren" },
+];
+
+function toggle(set, key) { if (set.has(key)) set.delete(key); else set.add(key); }
+
+const SOURCE_NAMES = { group: "sensorgroep", estimate: "schatting", eurom: "Eurom-meting" };
+const num = (v) => (v === null || v === undefined || Number.isNaN(Number(v)) ? null : Number(v));
+const val = (v, d, u) => `<b>${fmt(v, d, u)}</b>`;
+
+// The calculation path of one moment, from the raw reading to the stage.
+// Works with the band control alone; learning blocks are shown as skipped
+// until the controller publishes its decision data.
+function calcPath(s) {
+  const d = s.decision || {};
+  const m = s.measurement || {};
+  const v = s.values || {};
+  const band = s.band || {};
+  const reading = num(d.eurom_reading ?? s.eurom_reading);
+  const lead = num(d.lead ?? m.lead);
+  const room = num(d.room ?? m.room_temperature);
+  const roomSource = d.room_source ?? m.room_source;
+  const group = m.group_result;
+  const usedRoom = room ?? reading;
+  const target = num(d.target ?? s.target);
+  const shortfall = num(d.shortfall) ?? (target !== null && usedRoom !== null ? target - usedRoom : null);
+  const bandPct = num(d.band ?? band.percent);
+  const learned = num(d.learned);
+  const hasLearning = learned !== null;
+  const I = num(d.intervention ?? v.intervention) ?? 0;
+  const requested = num(d.requested) ?? (hasLearning ? (1 - I / 100) * (bandPct ?? 0) + (I / 100) * learned : bandPct);
+  const outdoor = num(d.outdoor ?? m.outdoor_temperature);
+  const manual = s.manual_power && s.manual_power !== "auto";
+  const off = s.mode === "off";
+
+  const measure = [
+    { key: "reading", name: "Eurom-meting", path: "eurom_reading", value: fmt(reading, 0, " °C"),
+      formula: `Eurom-meting = ${val(reading, 0, " °C")}`, source: `Gemeten door ${esc(s.source)} (hele graden)`,
+      info: "De temperatuur die de Eurom zelf meldt. Die sensor zit bij de kachel en leest hoger dan de kamer zolang de kachel aan staat." },
+    { key: "group", name: "Sensorgroep", bypassed: !group, value: group ? fmt(room, 1, " °C") : "uit",
+      formula: group ? `Gewogen gemiddelde van ${esc((group.used || []).length)} sensoren` : "Sensorgroep uit, kamer = Eurom-meting − kachelvoorsprong",
+      source: group && (group.skipped || []).length ? `Tijdelijk niet meegeteld: ${esc(group.skipped.join(", "))}` : "",
+      info: "Optionele groep kamersensoren met per sensor een correctie en gewicht. Een sensor die meer dan 2 °C van de rest afwijkt telt tijdelijk niet mee." },
+    { key: "lead", name: "Kachelvoorsprong", symbol: "b, v", bypassed: lead === null, path: "decision.lead",
+      value: lead === null ? "nog niet geleerd" : fmt(lead, 2, " °C"),
+      formula: lead === null ? "Nog geen geleerde voorsprong, gebruikt: 0 °C" : `Kachelvoorsprong = ${val(lead, 2, " °C")}`,
+      source: lead === null ? "" : "Geleerd uit uitschakelmomenten",
+      info: "Hoeveel de Eurom-meting boven de kamer ligt. Bouwt op als de kachel aan staat en zakt in ongeveer 20 tot 30 minuten weg na uitzetten." },
+    { key: "room", name: "Kamertemperatuur", symbol: "T_kamer", result: true, path: "decision.room",
+      value: fmt(usedRoom, 1, " °C"),
+      formula: room === null
+        ? `Kamertemperatuur = Eurom-meting ${val(reading, 0, " °C")} (nog geen schatting)`
+        : group ? `Kamertemperatuur = sensorgroep ${val(room, 2, " °C")}`
+        : `Kamertemperatuur = Eurom-meting ${val(reading, 0, " °C")} − voorsprong ${val(lead, 2, " °C")} = ${val(room, 2, " °C")}`,
+      source: `Bron: ${esc(SOURCE_NAMES[roomSource] || roomSource || "Eurom-meting")}`,
+      info: "De temperatuur waarop VCC regelt." },
+    { key: "outdoor", name: "Buitentemperatuur", bypassed: outdoor === null, value: outdoor === null ? "geen bron" : fmt(outdoor, 1, " °C"),
+      formula: outdoor === null ? "Geen buitenbron: één basisvermogen voor alle weer" : `Buiten = ${val(outdoor, 1, " °C")}`,
+      info: "Kiest welk geleerd basisvermogen geldt (per band van 2 °C)." },
+    { key: "shortfall", name: "Tekort", symbol: "doel − kamer", result: true, path: "delta",
+      value: off ? "thermostaat uit" : fmt(shortfall, 2, " °C"),
+      formula: `Tekort = doel ${val(target, 1, " °C")} − kamer ${val(usedRoom, 2, " °C")} = ${val(shortfall, 2, " °C")}`,
+      source: "Doel ingesteld via de thermostaat (SHC)",
+      info: "Hoeveel graden de kamer onder het doel zit. Negatief is te warm." },
+  ];
+
+  const decide = [
+    { key: "band", name: "Bandadvies", symbol: "u_band", result: true, path: "band",
+      value: `${fmt(bandPct, 0, "%")} · ${stage(d.band_stage ?? band.stage)}`,
+      formula: `Tekort ${val(shortfall, 2, " °C")} tegen drempels: Medium vanaf ${val(num(v.medium) + num(v.hysteresis), 2, " °C")}, `
+        + `High vanaf ${val(num(v.high) + num(v.hysteresis), 2, " °C")}, opnieuw aan vanaf ${val(v.hysteresis, 2, " °C")}`
+        + ` → ${stage(d.band_stage ?? band.stage)} = ${val(bandPct, 0, "%")}`,
+      source: esc(d.band_reason || band.explanation || ""),
+      info: "Wat de huidige bandregeling zou kiezen, omgerekend naar procent van High (Low 40%, Medium 60%, High 100%)." },
+    { key: "base", name: "Basisvermogen", symbol: "u_vast", bypassed: !hasLearning, path: "decision.base",
+      value: hasLearning ? fmt(d.base, 0, "%") : "nog niet actief",
+      formula: hasLearning ? `Basisvermogen = ${val(d.base, 1, "%")}` : "",
+      source: esc(d.base_source || ""),
+      info: "Geleerd vermogen dat het doel vasthoudt bij deze buitentemperatuur." },
+    { key: "correction", name: "Bijsturing", symbol: "Kp × tekort", bypassed: !hasLearning, path: "decision.correction",
+      value: hasLearning ? fmt(d.correction, 1, "%") : "nog niet actief",
+      formula: hasLearning ? `Bijsturing = ${val(d.correction, 1, "%")} voor tekort ${val(shortfall, 2, " °C")}` : "",
+      info: "Extra vermogen voor het huidige tekort." },
+    { key: "slow", name: "Trage correctie", symbol: "integrator", bypassed: !hasLearning, path: "decision.slow",
+      value: hasLearning ? fmt(d.slow, 1, "%") : "nog niet actief",
+      formula: hasLearning ? `Trage correctie = ${val(d.slow, 1, "%")}` : "",
+      info: "Werkt kleine blijvende fouten langzaam weg en loopt terug naar het basisvermogen." },
+    { key: "learned", name: "Lerend advies", symbol: "u_lerend", result: true, bypassed: !hasLearning, path: "decision.learned",
+      value: hasLearning ? fmt(learned, 0, "%") : "nog niet actief",
+      formula: hasLearning
+        ? `Lerend advies = basisvermogen ${val(d.base, 1, "%")} + bijsturing ${val(d.correction, 1, "%")} + trage correctie ${val(d.slow, 1, "%")} = ${val(learned, 1, "%")}`
+        : "Lerende regelaar nog niet actief, gebruikt: bandadvies",
+      source: hasLearning ? `Verschil met band: ${fmt(d.learned_minus_band, 1, "%")}` : "",
+      info: "Wat de lerende regelaar zou vragen, zonder afronding." },
+  ];
+
+  const mix = [
+    { key: "intervention", name: "Ingrijpfactor", symbol: "I", bypassed: !hasLearning, value: fmt(I, 0, "%"),
+      formula: `Ingrijpfactor = ${val(I, 0, "%")}`, source: "Ingesteld",
+      info: "Hoeveel het lerend advies meetelt. 0% is alleen de bandregeling, 100% alleen de lerende regeling." },
+    { key: "requested", name: "Gevraagd vermogen", symbol: "u", result: true, path: "decision.requested",
+      value: fmt(requested, 0, "%"),
+      formula: hasLearning
+        ? `Gevraagd = (1 − ${fmt(I, 0, "%")}) × bandadvies ${val(bandPct, 0, "%")} + ${fmt(I, 0, "%")} × lerend advies ${val(learned, 1, "%")} = ${val(requested, 1, "%")}`
+        : `Gevraagd = bandadvies ${val(bandPct, 0, "%")}`,
+      source: esc(d.mix_reason || ""),
+      info: "De mix van bandadvies en lerend advies. Kiezen de banden uit, dan blijft de kachel uit." },
+  ];
+
+  const execute = [
+    { key: "manual", name: "Handmatige stand", bypassed: !manual, value: manual ? stage(s.manual_power) : "automatisch",
+      formula: manual ? `Handmatige stand ${stage(s.manual_power)} gaat voor` : "Geen handmatige stand",
+      info: "Een stand die je zelf kiest gaat voor op de regeling, tot hij verloopt." },
+    { key: "plan", name: "Blokplan", bypassed: !d.plan, value: d.plan ? esc(d.plan) : "direct",
+      formula: d.plan ? `Plan: ${esc(d.plan)}; rest naar volgend blok ${fmt(d.rest_seconds, 0, " s")}` : "Geen blokken: stand direct uit het bandadvies",
+      info: "Zet het gevraagde vermogen om in rustige blokken van twee naburige standen." },
+    { key: "stage", name: "Gekozen stand", result: true, path: "commanded",
+      value: stage(d.stage ?? (s.pending || s.commanded)),
+      formula: `Verstuurd: ${stage(s.pending || s.commanded)}${s.pending ? `, wacht ${s.remaining} s op bevestiging` : ""}`,
+      source: `Regeling: ${esc(d.applied === "learning" ? "lerend" : "band")} · ${esc(MODE_NAMES[s.operating_mode] || s.operating_mode)}`,
+      info: "De stand die naar de Eurom gaat." },
+  ];
+
+  const effect = [
+    { key: "actual", name: "Bevestiging Eurom", result: true, path: "actual_power", value: stage(s.actual_power),
+      formula: `Eurom meldt ${stage(s.actual_power)}`, source: esc(s.feedback?.status ? `Terugmelding: ${s.feedback.status}` : ""),
+      info: "Wat de Eurom zelf terugmeldt. Wijkt die af van de gekozen stand, dan probeert VCC het opnieuw of neemt een handbediening over." },
+  ];
+
+  return [
+    { id: "measure", label: "Meten", blocks: measure },
+    { id: "decide", label: "Beslissen", blocks: decide },
+    { id: "mix", label: "Mengen", blocks: mix },
+    { id: "execute", label: "Uitvoeren", blocks: execute },
+    { id: "effect", label: "Effect", blocks: effect },
+  ];
 }
 
 // History rows -> line series. Exported shape is kept simple for testing.

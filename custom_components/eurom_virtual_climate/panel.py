@@ -50,6 +50,17 @@ async def async_setup_panel(hass):
     hass.data[_PANEL_DONE] = True
 
 
+def async_start_heater(hass, ctrl):
+    """Start recording the heater's decisions for the Regelpad tab."""
+    panel_ws.decision_log(hass, ctrl)
+
+
+def async_unload_heater(hass, entry_id):
+    """Stop the heater's decision log; drop the sidebar entry after the last heater."""
+    panel_ws.stop_decision_log(hass, entry_id)
+    async_remove_panel_if_unused(hass)
+
+
 def async_remove_panel_if_unused(hass):
     """Take the sidebar entry away when the last heater is removed."""
     if hass.data.get(DOMAIN):

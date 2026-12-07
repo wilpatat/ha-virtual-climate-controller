@@ -11,10 +11,15 @@ from homeassistant.core import callback
 
 from .const import DOMAIN
 from .panel_data import heater_list, panel_state
+from .panel_log import DecisionLog
+
+LOGS = f"{DOMAIN}_panel_logs"
 
 WS_LIST = f"{DOMAIN}/panel/heaters"
 WS_STATE = f"{DOMAIN}/panel/state"
 WS_SUBSCRIBE = f"{DOMAIN}/panel/subscribe"
+WS_PATH = f"{DOMAIN}/panel/path"
+WS_PATH_SUBSCRIBE = f"{DOMAIN}/panel/path/subscribe"
 
 
 @callback
@@ -22,6 +27,8 @@ def async_register(hass):
     websocket_api.async_register_command(hass, ws_heaters)
     websocket_api.async_register_command(hass, ws_state)
     websocket_api.async_register_command(hass, ws_subscribe)
+    websocket_api.async_register_command(hass, ws_path)
+    websocket_api.async_register_command(hass, ws_path_subscribe)
 
 
 def _controller(hass, connection, msg):
@@ -61,3 +68,46 @@ def ws_subscribe(hass, connection, msg):
     connection.subscriptions[msg["id"]] = ctrl.subscribe(_send)
     connection.send_result(msg["id"])
     _send()
+
+
+def decision_log(hass, ctrl):
+    """The decision log of a heater, started on first use."""
+    logs = hass.data.setdefault(LOGS, {})
+    log = logs.get(ctrl.entry.entry_id)
+    if log is None or log.ctrl is not ctrl:
+        if log is not None:
+            log.stop()
+        log = logs[ctrl.entry.entry_id] = DecisionLog(hass, ctrl)
+    return log
+
+
+@callback
+def stop_decision_log(hass, entry_id):
+    log = hass.data.get(LOGS, {}).pop(entry_id, None)
+    if log is not None:
+        log.stop()
+
+
+@websocket_api.websocket_command({vol.Required("type"): WS_PATH, vol.Required("entry_id"): str,
+                                  vol.Optional("limit", default=500): vol.All(int, vol.Range(min=1, max=500))})
+@callback
+def ws_path(hass, connection, msg):
+    ctrl = _controller(hass, connection, msg)
+    if ctrl is not None:
+        records = list(decision_log(hass, ctrl).records)[-msg["limit"]:]
+        connection.send_result(msg["id"], {"records": records})
+
+
+@websocket_api.websocket_command({vol.Required("type"): WS_PATH_SUBSCRIBE, vol.Required("entry_id"): str})
+@callback
+def ws_path_subscribe(hass, connection, msg):
+    ctrl = _controller(hass, connection, msg)
+    if ctrl is None:
+        return
+
+    @callback
+    def _send(record):
+        connection.send_message(websocket_api.event_message(msg["id"], record))
+
+    connection.subscriptions[msg["id"]] = decision_log(hass, ctrl).subscribe(_send)
+    connection.send_result(msg["id"])

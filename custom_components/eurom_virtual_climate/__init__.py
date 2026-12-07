@@ -2,7 +2,7 @@ from homeassistant.helpers import entity_registry as er
 
 from .const import DOMAIN
 from .controller import Controller
-from .panel import async_remove_panel_if_unused, async_setup_panel
+from .panel import async_setup_panel, async_start_heater, async_unload_heater
 
 PLATFORMS = ["climate", "number", "sensor", "select", "switch"]
 
@@ -18,6 +18,7 @@ async def async_setup_entry(hass, entry):
     await controller.start()
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     await async_setup_panel(hass)
+    async_start_heater(hass, controller)
     return True
 
 
@@ -33,5 +34,5 @@ async def async_unload_entry(hass, entry):
     ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if ok:
         hass.data[DOMAIN].pop(entry.entry_id).stop()
-        async_remove_panel_if_unused(hass)
+        async_unload_heater(hass, entry.entry_id)
     return ok
