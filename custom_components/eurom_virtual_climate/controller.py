@@ -620,14 +620,22 @@ class Controller(EuromCommands, LearningControl):
             self._cancel_fan_expiry()
             self.fan_expires = None
 
-    def start_hold(self, reason):
-        """Hand control on the Eurom: VCC follows the device for the manual expiry time."""
-        minutes = self.values.get("manual_expiry", 0) or 120
+    def start_hold(self, reason, seconds=None):
+        """Hand control on the Eurom: VCC follows the device for the manual expiry time.
+
+        With seconds it is a short settle pause instead (a setpoint turned on
+        the Eurom): VCC lets the dial and the firmware settle, then regulates.
+        """
+        if seconds is None:
+            seconds = (self.values.get("manual_expiry", 0) or 120) * 60
         self._cancel_hold_timer()
-        self.hold_until = dt_util.utcnow() + timedelta(minutes=minutes)
-        self._hold_timer = async_call_later(self.hass, minutes * 60, self._on_hold_expired)
-        self.log(f"Hand control on the Eurom ({reason}); VCC follows the device until "
-                 f"{dt_util.as_local(self.hold_until):%H:%M}")
+        self.hold_until = dt_util.utcnow() + timedelta(seconds=seconds)
+        self._hold_timer = async_call_later(self.hass, seconds, self._on_hold_expired)
+        if seconds < 60:
+            self.log(f"{reason[:1].upper()}{reason[1:]}: VCC waits {seconds:.0f} s, then regulates to {self.target}")
+        else:
+            self.log(f"Hand control on the Eurom ({reason}); VCC follows the device until "
+                     f"{dt_util.as_local(self.hold_until):%H:%M}")
         self.notify()
 
     def end_hold(self, reason):

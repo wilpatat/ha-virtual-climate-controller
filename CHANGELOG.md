@@ -30,6 +30,9 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
 - SHC-koppeling: the thermostat mode reads Uit or Automatisch; a Heat request is shown as Automatisch, in line with 0.8.0b8.
 - Sensoren tab: adding, removing or changing a room sensor and picking an outdoor source is now saved at once, in the same options as Configure, so it is kept after a restart. Before, "Toevoegen" only changed the page until the separate Opslaan button was pressed. After saving, the panel waits for the heater to reload and shows what was saved. A button opens the integration settings.
 
+### Fixed (0.8.0b9)
+- **Turning the setpoint on the Eurom is no longer fought.** While the dial is turned, the Eurom switches to its own Auto every few seconds. On 0.8.0b8 VCC answered each time with Off (five Offs in 15 seconds when the setpoint was turned to the room temperature). VCC now waits 10 seconds after a setpoint on the Eurom, restarting on every further turn, and then regulates to the new target. The safety Offs still apply.
+
 ### Changed (0.8.0b8)
 - **The thermostat offers Off and Auto only.** Smart Heating Control always picks Heat when a thermostat offers it, and switches a thermostat that is in Auto back to Heat, because for radiator valves Auto means the valve's own schedule (SHC v2.7.1, `util.heat_mode`: "heat, else auto"). That is not configurable in SHC. Without Heat, SHC switches the thermostat on with Auto, so Auto is VCC's regulation everywhere. A manual stage is a fan button or a stage set on the Eurom; hand control on the Eurom works as before. A Heat request (automation, `turn_on`) is taken as Auto; 1:1 passthrough still sends Heat to the Eurom. A stored Heat mode becomes Auto.
 - A target sent by a scheduler together with the same mode no longer clears a fan stage chosen on the card; only a real mode switch or choosing Auto on the card does.

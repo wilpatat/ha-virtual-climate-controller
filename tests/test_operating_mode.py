@@ -332,6 +332,8 @@ async def test_setpoint_on_the_device_ends_hand_control(hass, eurom, controller,
     assert controller.hold_active and controller.fan == "low"
     await _device(hass, eurom, freezer, target_temperature=20, hvac_mode="auto")
     assert controller.target == 20
+    assert controller.hold_active  # short settle pause, not two hours
+    await _advance(hass, freezer, 10)
     assert not controller.hold_active
     assert controller.fan == "auto"  # the hand stage belonged to hand control
     await _advance(hass, freezer, 11)
@@ -379,3 +381,25 @@ async def test_power_off_and_on_at_the_device_returns_to_auto(hass, eurom, contr
     await _device(hass, eurom, freezer, hvac_mode="heat", fan_mode="low")
     await _advance(hass, freezer, 4)
     assert hass.states.get(VIRTUAL).state == "auto"
+
+
+async def test_dial_on_the_eurom_is_not_fought(hass, eurom, controller, freezer):
+    """Live 2026-12-07 (0.8.0b8): the setpoint was turned to the room
+    temperature on the Eurom. While the dial was turned, the firmware switched
+    to its own Auto every few seconds and VCC answered each time with Off
+    (five Offs in 15 s). VCC now waits 10 s after a setpoint on the Eurom."""
+    eurom.set_room(15)
+    await controller.set_climate_request(hvac_mode="auto", temperature=17)
+    await _advance(hass, freezer, 11)
+    await _advance(hass, freezer, 60)
+    offs = lambda: sum(1 for c in eurom.calls if c == ("hvac_mode", "off"))
+    before = offs()
+    await _device(hass, eurom, freezer, target_temperature=15, hvac_mode="auto", fan_mode="off")
+    await _device(hass, eurom, freezer, target_temperature=14.5)
+    await _device(hass, eurom, freezer, target_temperature=15)
+    assert controller.target == 15
+    assert offs() == before  # nothing sent while the user turned the dial
+    await _advance(hass, freezer, 12)
+    await _advance(hass, freezer, 12)
+    assert not controller.hold_active
+    assert offs() == before + 1  # then VCC regulates: room at target, one Off
