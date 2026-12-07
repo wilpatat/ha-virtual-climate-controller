@@ -45,6 +45,14 @@ const MODE_HELP = {
   eco: "VCC zet de Eurom in zijn eigen Eco-stand en laat de stand aan de Eurom. VCC zet hem alleen uit als de thermostaat uit staat of het te warm wordt.",
   passthrough: "VCC stuurt Uit/Aan en het doel 1-op-1 door; de Eurom regelt zelf (en kan naar zijn eigen Auto gaan).",
 };
+// Who chooses the heater stage in each mode, shown under the button.
+const MODE_WHO = {
+  learning: "VCC kiest, en leert van je kamer",
+  band: "VCC kiest met vaste drempels",
+  eco: "de Eurom kiest zelf (Eco)",
+  passthrough: "de Eurom kiest zelf; VCC geeft alleen het doel door",
+};
+const modeWho = (m) => (MODE_WHO[m] ? t(MODE_WHO[m]) : "");
 const modeHelp = (m) => (MODE_HELP[m] ? t(MODE_HELP[m]) : "");
 const modeName = (m) => (MODE_NAMES[m] ? t(MODE_NAMES[m]) : m || "–");
 const hvacName = (m) => (HVAC_NAMES[m] ? t(HVAC_NAMES[m]) : m || "–");
@@ -100,6 +108,8 @@ const STYLE = `
   .nav { margin: 4px 0 2px; }
   .nav svg { width: 100%; height: 34px; display: block; cursor: pointer; touch-action: none; }
   .nav .win { cursor: grab; }
+  .nav .h0, .nav .h1 { cursor: ew-resize; }
+  .navlbl { display: flex; justify-content: space-between; font-size: 11px; color: var(--vcc-muted); margin-top: 2px; }
   .tchart svg { width: 100%; height: auto; display: block; touch-action: pan-y; }
   .tip { position: absolute; top: 4px; pointer-events: none; z-index: 2; min-width: 180px; max-width: 260px;
     background: var(--card-background-color, var(--primary-background-color, #fff)); border: 1px solid var(--vcc-line); border-radius: 10px; padding: 8px 10px;
@@ -140,6 +150,12 @@ const STYLE = `
   .ctl { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; margin-top: 10px; }
   .ctl .grp { border: 1px solid var(--vcc-line); border-radius: 10px; padding: 8px 10px; }
   .ctl .grp h4 { margin: 0 0 6px; font-size: 12px; font-weight: 500; letter-spacing: .04em; text-transform: uppercase; color: var(--vcc-muted); }
+  .opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px; }
+  .opt { font: inherit; text-align: left; padding: 6px 10px; border-radius: 10px; border: 1px solid var(--vcc-line); cursor: pointer;
+    background: none; color: var(--primary-text-color); display: flex; flex-direction: column; gap: 2px; }
+  .opt span { font-size: 12px; color: var(--vcc-muted); }
+  .opt[aria-pressed="true"] { border-color: var(--primary-color, #03a9f4); box-shadow: inset 0 0 0 1px var(--primary-color, #03a9f4); }
+  .opt:disabled { cursor: default; }
   .seg { display: flex; flex-wrap: wrap; gap: 4px; }
   .seg .chip[aria-pressed="true"] { background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); border-color: transparent; }
   .seg .chip:disabled { cursor: default; }
@@ -690,7 +706,7 @@ class VccPanel extends HTMLElement {
       T`kachel ${stage(s.actual_power)}`,
       modeName(s.operating_mode),
       s.manual_power && s.manual_power !== "auto" ? T`handmatig ${stage(s.manual_power)}` : null,
-      s.status,
+      statusText(s.status),
     ].filter(Boolean).join(" · ");
     return `<details class="card fold" data-fold="${esc(key)}" ${this._foldOpen(key) ? "open" : ""}>
       <summary><span class="title">${esc(h.name || "")}</span><span class="sumline">${esc(sum)}</span></summary>
@@ -710,7 +726,9 @@ class VccPanel extends HTMLElement {
       <div class="grp"><h4>${t("Thermostaat")}</h4>${seg("data-hvac", [["off", t("Uit")], ["auto", t("Automatisch")]], facade)}
         <div class="tgt" style="margin-top:8px"><button class="chip" data-target="-0.5" ${dis}>－</button><b>${fmt(s.target, 1, " °C")}</b>
           <button class="chip" data-target="0.5" ${dis}>＋</button><span class="muted" style="font-size:12px">${t("doel")}</span></div></div>
-      <div class="grp"><h4>${t("Regeling")}</h4>${seg("data-opmode", modes, s.operating_mode)}
+      <div class="grp"><h4>${t("Regeling: wie kiest de stand?")}</h4>
+        <div class="opts">${modes.map(([m, label]) => `<button class="opt" data-opmode="${esc(m)}" aria-pressed="${m === s.operating_mode}" ${dis}>
+          <b>${esc(label)}</b><span>${esc(modeWho(m))}</span></button>`).join("")}</div>
         <div class="desc">${esc(modeHelp(s.operating_mode))}</div></div>
       <div class="grp"><h4>${t("Handmatige stand")}</h4>${seg("data-power", MANUAL_POWERS.map((p) => [p, stage(p)]), s.manual_power || "auto")}
         <div class="desc">${t("Automatisch laat VCC kiezen. Een vaste stand loopt na de ingestelde tijd af.")}</div></div>
@@ -751,7 +769,7 @@ class VccPanel extends HTMLElement {
         <h3>${esc(h.name)}</h3>
         <div class="big">${fmt(room, 1, " °C")} <span class="muted" style="font-size:16px">→ ${s.mode === "off" ? t("uit") : fmt(s.target, 1, " °C")}</span></div>
         <div class="sub">${T`Kachel op <b>${stage(s.actual_power)}</b>`} · ${esc(modeName(s.operating_mode))}</div>
-        <div class="sub">${esc(s.status)}${s.available ? "" : ` · ${t("onbereikbaar")}`}</div></div>`;
+        <div class="sub">${esc(statusText(s.status))}${s.available ? "" : ` · ${t("onbereikbaar")}`}</div></div>`;
     }).join("");
     return `<p class="summary">${T`${this._heaters.length} kachels. Klik op een kachel voor de details.`}</p><div class="heaters">${cards}</div>`;
   }
@@ -825,7 +843,7 @@ class VccPanel extends HTMLElement {
       </div>
       <div class="card why">
         <h3>${t("Waarom")}</h3>
-        <p><b>${esc(s.status)}</b><span class="badge">${esc(modeName(s.operating_mode))}</span>
+        <p><b>${esc(statusText(s.status))}</b><span class="badge">${esc(modeName(s.operating_mode))}</span>
           ${s.manual_power && s.manual_power !== "auto" ? `<span class="badge">${T`Handmatig ${stage(s.manual_power)}`}</span>` : ""}
           ${s.available ? "" : `<span class="badge">${t("Kachel onbereikbaar")}</span>`}</p>
         <p>${esc(s.reason || "")}</p>
@@ -870,7 +888,7 @@ class VccPanel extends HTMLElement {
         <span class="when" title="${esc(day)}">${when}</span>
         <span class="what">${r.note
           ? `<b>${esc(noteText(r.note))}</b>${r.user ? ` <span class="muted">${T`door ${esc(r.user)}`}</span>` : ""}`
-          : `<b>${stage(s.pending || s.commanded)}</b> · ${esc(s.status)}<br>
+          : `<b>${stage(s.pending || s.commanded)}</b> · ${esc(statusText(s.status))}<br>
           <span class="muted">${esc(s.reason || s.last_action || "")}</span>`}</span>
         <span class="kind">${esc(kind)}</span></button>
       ${open ? `<div class="open">${this._calcView(s, r.time)}</div>` : ""}</div>`;
@@ -933,11 +951,11 @@ class VccPanel extends HTMLElement {
         <span class="sym">(${T`${esc(x.min)} tot ${esc(x.max)}`} ${esc(x.unit)})</span></div></td><td style="white-space:nowrap">${input}</td></tr>`;
     };
     const modes = (st.operating_modes || []).map((m) =>
-      `<option value="${m}" ${m === st.operating_mode ? "selected" : ""}>${esc(modeName(m))}</option>`).join("");
+      `<option value="${m}" ${m === st.operating_mode ? "selected" : ""}>${esc(modeName(m))} – ${esc(modeWho(m))}</option>`).join("");
     return `
       ${admin ? "" : `<div class="card section muted">${t("Je kunt de instellingen bekijken. Alleen een beheerder kan ze wijzigen.")}</div>`}
       ${this._notes()}
-      <div class="card section"><h3>${t("Regeling: hoe VCC de kachel stuurt")}</h3>
+      <div class="card section"><h3>${t("Regeling: wie kiest de stand?")}</h3>
         ${admin ? `<select class="in" data-mode>${modes}</select>` : `<b>${esc(modeName(st.operating_mode))}</b>`}
         <div style="margin-top:8px;font-size:14px">${esc(modeHelp(st.operating_mode))}</div>
         <div class="desc muted" style="font-size:12px;margin-top:6px">${t("Werkt meteen. De oude en nieuwe regeling, en wie het wijzigde, komen in het Regelpad.")}</div></div>
@@ -1191,35 +1209,55 @@ class VccPanel extends HTMLElement {
         <span class="view muted">${T`In beeld: ${esc(periodLabel(spec.t0, spec.t1))}`}</span>` : `<span class="muted">${t("Sleep over de grafiek om in te zoomen")}</span>`}</div>`;
   }
 
+  // The strip under a chart is a range slider: drag a handle to zoom, the window to move, click to jump.
   _wireNav(el) {
     const spec = this._specs?.[el.dataset.chart];
     const svg = el.querySelector("svg");
     if (!spec || !svg) return;
     const W = spec.cw || 800;
-    const win = svg.querySelector(".win");
-    const tAt = (ev) => { const r = svg.getBoundingClientRect(); return spec.full0 + ((ev.clientX - r.left) / r.width) * (spec.full1 - spec.full0); };
-    const px = (t) => ((t - spec.full0) / (spec.full1 - spec.full0)) * W;
-    const span = spec.t1 - spec.t0;
+    const { full0, full1 } = spec;
+    const MIN = 10 * 60 * 1000;
+    const tAt = (ev) => { const r = svg.getBoundingClientRect(); return full0 + ((ev.clientX - r.left) / r.width) * (full1 - full0); };
+    const px = (t) => ((t - full0) / (full1 - full0)) * W;
+    const q = (c) => svg.querySelector(c);
+    const draw = (a, b) => {
+      q(".win").setAttribute("x", px(a)); q(".win").setAttribute("width", Math.max(3, px(b) - px(a)));
+      q(".shade0").setAttribute("width", px(a)); q(".shade1").setAttribute("x", px(b)); q(".shade1").setAttribute("width", W - px(b));
+      const hx = (v) => Math.max(0, Math.min(W - 10, v - 5));
+      q(".h0").setAttribute("x", hx(px(a))); q(".h1").setAttribute("x", hx(px(b)));
+    };
     let drag = null;
     svg.addEventListener("pointerdown", (ev) => {
-      const t = tAt(ev);
-      const inside = t >= spec.t0 && t <= spec.t1;
-      drag = { offset: inside ? t - spec.t0 : span / 2, t0: inside ? spec.t0 : t - span / 2 };
+      const tt = tAt(ev);
+      const near = (full1 - full0) * 0.015;
+      let a = spec.t0, b = spec.t1;
+      let mode;
+      if (Math.abs(tt - a) <= near * 1.5 || ev.target.classList.contains("h0")) mode = "a";
+      else if (Math.abs(tt - b) <= near * 1.5 || ev.target.classList.contains("h1")) mode = "b";
+      else if (tt > a && tt < b && b - a < (full1 - full0) * 0.98) mode = "move";
+      else { // jump: centre a window of the current size (or a quarter of the period) here
+        const span = b - a >= (full1 - full0) * 0.98 ? (full1 - full0) / 4 : b - a;
+        a = Math.max(full0, Math.min(full1 - span, tt - span / 2)); b = a + span; mode = "move";
+      }
+      drag = { mode, a, b, off: tt - a };
       svg.setPointerCapture(ev.pointerId);
       this._dragging = true;
-      if (!inside) win.setAttribute("x", px(Math.max(spec.full0, Math.min(spec.full1 - span, drag.t0))));
+      draw(a, b);
     });
     svg.addEventListener("pointermove", (ev) => {
       if (!drag) return;
-      drag.t0 = Math.max(spec.full0, Math.min(spec.full1 - span, tAt(ev) - drag.offset));
-      win.setAttribute("x", px(drag.t0));
+      const tt = Math.max(full0, Math.min(full1, tAt(ev)));
+      if (drag.mode === "a") drag.a = Math.min(tt, drag.b - MIN);
+      else if (drag.mode === "b") drag.b = Math.max(tt, drag.a + MIN);
+      else { const span = drag.b - drag.a; drag.a = Math.max(full0, Math.min(full1 - span, tt - drag.off)); drag.b = drag.a + span; }
+      draw(drag.a, drag.b);
     });
     const end = () => {
       if (!drag) return;
-      const t0 = Math.max(spec.full0, Math.min(spec.full1 - span, drag.t0));
+      const { a, b } = drag;
       drag = null;
       this._dragging = false;
-      this._setView(t0, t0 + span, spec.full0, spec.full1);
+      this._setView(a, b, full0, full1);
     };
     svg.addEventListener("pointerup", end);
     svg.addEventListener("pointercancel", () => { drag = null; this._dragging = false; this._render(); });
@@ -1318,7 +1356,7 @@ class VccPanel extends HTMLElement {
       const s = rec.state || {};
       const d = s.decision || {};
       dec = `<div class="dec"><div class="muted">${T`Beslissing van ${new Date(rec.time).toLocaleTimeString(LOC, { hour: "2-digit", minute: "2-digit" })}`}</div>
-        ${rec.note ? `<b>${esc(noteText(rec.note))}</b>` : `<b>${stage(d.stage ?? (s.pending || s.commanded))}</b> · ${esc(s.status || "")}
+        ${rec.note ? `<b>${esc(noteText(rec.note))}</b>` : `<b>${stage(d.stage ?? (s.pending || s.commanded))}</b> · ${esc(statusText(s.status || ""))}
         ${d.requested != null ? `<div>${T`Gevraagd ${fmt(d.requested, 0, "%")} (band ${fmt(d.band, 0, "%")}, lerend ${fmt(d.learned, 0, "%")})`}</div>` : ""}
         <div class="muted">${esc((s.reason || "").slice(0, 140))}</div>`}
         ${pinned ? `<div style="margin-top:6px;display:flex;gap:6px"><button class="btn" data-open-record="${esc(rec.time)}">${t("Rekenpad openen")}</button>
@@ -1487,6 +1525,24 @@ function noteText(n) {
   return String(n).replace(/^Werkwijze: /, "Operating mode: ").replace(/^Gewijzigd: /, "Changed: ")
     .replace(/ \(kachel herlaadt\)$/, " (heater reloads)").replace(/kamersensoren/g, "room sensors")
     .replace(/buitensensor/g, "outdoor sensor").replace(/weerbron/g, "weather source").replace(/buitentemperatuur/g, "outdoor temperature");
+}
+// Status texts from the integration are English; show them in Dutch on a Dutch page.
+const STATUS_NL = [
+  [/^Starting$/, "Starten"], [/^Synchronizing$/, "Synchroniseren"],
+  [/^Waiting for physical heater; OFF required$/, "Wacht op de kachel; moet uit"],
+  [/^Waiting for physical heater$/, "Wacht op de kachel"], [/^Waiting for Home Assistant startup$/, "Wacht tot Home Assistant gestart is"],
+  [/^Waiting for temperature$/, "Wacht op een temperatuur"], [/^1:1 passthrough$/, "1-op-1 doorgeven"],
+  [/^Hand control on the Eurom until (.+)$/, "Handbediening op de Eurom tot $1"],
+  [/^Holding (\w+)$/, (m, x) => `Houdt ${stage(x)} vast`], [/^Waiting for (\w+)$/, (m, x) => `Wacht op ${stage(x)}`],
+  [/^Command failed$/, "Opdracht mislukt"], [/^Off confirmed$/, "Uit bevestigd"],
+  [/^OFF requested; awaiting physical confirmation$/, "Uit gevraagd; wacht op bevestiging"], [/^Eco passthrough$/, "Eco van de Eurom"],
+  [/^Heating requested: (\w+)$/, (m, x) => `Verwarmen gevraagd: ${stage(x)}`],
+  [/^Learning control: (\w+)$/, (m, x) => `Lerende regeling: ${stage(x)}`], [/^Heating$/, "Verwarmt"], [/^Idle$/, "Rust"],
+];
+function statusText(st) {
+  if (LANG !== "nl" || !st) return st;
+  for (const [re, nl] of STATUS_NL) if (re.test(st)) return st.replace(re, nl);
+  return st;
 }
 function warnText(w) {
   return LANG === "nl" ? w : String(w).replace(/^stuurt /, "sends ");
@@ -1741,7 +1797,6 @@ function renderTimeChart(spec, hidden, below = "") {
 // Overview strip under a zoomed chart: the whole period, the room line, and the part in view.
 function renderNav(spec, room) {
   const { full0, full1, t0, t1 } = spec;
-  if (!(t0 > full0 + 1000 || t1 < full1 - 1000)) return "";
   const W = spec.cw || 800, H = 34;
   const x = (t) => ((Math.min(full1, Math.max(full0, t)) - full0) / (full1 - full0)) * W;
   const pts = room.filter((p) => p.t >= full0 && p.t <= full1);
@@ -1752,12 +1807,15 @@ function renderNav(spec, room) {
     line = `<path d="${pts.map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)},${y(p.v).toFixed(1)}`).join("")}" fill="none" stroke="var(--vcc-room)" stroke-width="1" stroke-opacity=".7"/>`;
   }
   const a = x(t0), b = x(t1);
-  return `<div class="nav" data-chart="${spec.id}" title="${t("Sleep het venster om te verschuiven")}"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+  return `<div class="nav" data-chart="${spec.id}" title="${t("Sleep de grepen om in te zoomen, of het venster om te verschuiven")}"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
     <rect x="0" y="0" width="${W}" height="${H}" fill="currentColor" fill-opacity=".04" rx="4"/>${line}
-    <rect x="0" y="0" width="${a.toFixed(1)}" height="${H}" fill="currentColor" fill-opacity=".10"/>
-    <rect x="${b.toFixed(1)}" y="0" width="${(W - b).toFixed(1)}" height="${H}" fill="currentColor" fill-opacity=".10"/>
-    <rect class="win" x="${a.toFixed(1)}" y="1" width="${Math.max(3, b - a).toFixed(1)}" height="${H - 2}" fill="var(--primary-color, #03a9f4)" fill-opacity=".12"
-      stroke="var(--primary-color, #03a9f4)" stroke-width="1.5" rx="3"/></svg></div>`;
+    <rect class="shade0" x="0" y="0" width="${a.toFixed(1)}" height="${H}" fill="currentColor" fill-opacity=".14"/>
+    <rect class="shade1" x="${b.toFixed(1)}" y="0" width="${(W - b).toFixed(1)}" height="${H}" fill="currentColor" fill-opacity=".14"/>
+    <rect class="win" x="${a.toFixed(1)}" y="1" width="${Math.max(3, b - a).toFixed(1)}" height="${H - 2}" fill="var(--primary-color, #03a9f4)" fill-opacity=".10"
+      stroke="var(--primary-color, #03a9f4)" stroke-width="1.5" rx="3"/>
+    <rect class="h0" x="${Math.max(0, Math.min(W - 10, a - 5)).toFixed(1)}" y="6" width="10" height="${H - 12}" rx="3" fill="var(--primary-color, #03a9f4)"/>
+    <rect class="h1" x="${Math.max(0, Math.min(W - 10, b - 5)).toFixed(1)}" y="6" width="10" height="${H - 12}" rx="3" fill="var(--primary-color, #03a9f4)"/></svg>
+    <div class="navlbl"><span>${esc(timeLabel(full0, full1 - full0))}</span><span>${t("Sleep de grepen om in te zoomen")}</span><span>${esc(timeLabel(full1, full1 - full0))}</span></div></div>`;
 }
 
 function periodLabel(t0, t1) {
@@ -1964,6 +2022,13 @@ const EN = {
   "VCC zet de Eurom in zijn eigen Eco-stand en laat de stand aan de Eurom. VCC zet hem alleen uit als de thermostaat uit staat of het te warm wordt.": "VCC puts the Eurom in its own Eco preset and leaves the stage to the Eurom. VCC only switches it off when the thermostat is off or it gets too warm.",
   "VCC stuurt Uit/Aan en het doel 1-op-1 door; de Eurom regelt zelf (en kan naar zijn eigen Auto gaan).": "VCC forwards Off/On and the target as they are; the Eurom regulates itself (and may go to its own Auto).",
   "{} · {}": "{} · {}", " → {} = {}": " → {} = {}", "Low": "Low", "Medium": "Medium", "High": "High",
+  "Regeling: wie kiest de stand?": "Control: who chooses the stage?",
+  "VCC kiest, en leert van je kamer": "VCC chooses, and learns your room",
+  "VCC kiest met vaste drempels": "VCC chooses with fixed thresholds",
+  "de Eurom kiest zelf (Eco)": "the Eurom chooses itself (Eco)",
+  "de Eurom kiest zelf; VCC geeft alleen het doel door": "the Eurom chooses itself; VCC only passes on the target",
+  "Sleep de grepen om in te zoomen, of het venster om te verschuiven": "Drag the handles to zoom, or the window to move",
+  "Sleep de grepen om in te zoomen": "Drag the handles to zoom",
   // notes written by the integration
   "Geleerde waarden gewist": "Learned values reset",
 };

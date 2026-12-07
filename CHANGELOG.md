@@ -11,6 +11,11 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
 - **Kept**, now in the device's *Diagnostic* section: Room temperature (now with its source and the sensors used as attributes), Outdoor temperature, Control status (with the last reason, action, feedback and change source as attributes) and Requested power percent. Heater lead, Band advice and Learned advice stay available but are disabled by default for new installations; existing ones keep their setting.
 - The forecasts in the attributes of Requested power percent are no longer stored in the recorder (the sidebar keeps its own copy for 7 days).
 
+### Changed (panel)
+- **Control mode explains who chooses the power**: the control panel shows each mode as a button with one line saying who decides the stage (VCC learning, VCC with fixed thresholds, the Eurom's own Eco, or the Eurom itself with VCC only passing on the target). The settings list shows the same.
+- **The chart always has a slider** under it: drag a handle to zoom in, drag the window to move it, or click to jump. Zoom buttons and *Custom period* with *Apply* stay.
+- **Heater status in the page's language**: texts such as *Heating requested: high* or *Waiting for …* now show in Dutch on a Dutch Home Assistant.
+
 ### Upgrading
 - The removed sensors are deleted from the entity registry automatically when the integration starts; nothing to do by hand. Their old history stays in the recorder until it is purged. If a dashboard card or automation used one of them, it shows the entity as unavailable: use the VCC page, or the attributes of Control status or Room temperature instead.
 - The decision log in Home Assistant's logbook is unchanged.
