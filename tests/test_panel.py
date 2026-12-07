@@ -149,3 +149,52 @@ async def test_state_includes_measurement(hass: HomeAssistant, controller, hass_
     m = (await client.receive_json())["result"]["measurement"]
     assert m["room_source"] in ("heater_reading", "heater_minus_lead", "sensor_group", "none")
     assert "room_temperature" in m
+
+
+async def test_forecasts_stored_per_block(hass: HomeAssistant, controller, hass_ws_client, freezer):
+    from datetime import timedelta
+    from custom_components.eurom_virtual_climate import panel_forecast
+    from custom_components.eurom_virtual_climate.panel_ws import forecast_log
+    log = forecast_log(hass, controller)
+    assert log is not None and log.records == []
+    fc = [[m, 17.0 + m / 100] for m in range(0, 65, 5)]
+    controller.decision = {"forecast": fc, "forecast_without": fc, "stage": "low", "requested": 45.0}
+    controller.notify()
+    assert len(log.records) == 1 and log.records[0]["forecast"][-1] == [60.0, 17.6]
+    controller.notify()  # same block: no new record
+    assert len(log.records) == 1
+    controller.decision = {**controller.decision, "stage": "medium"}
+    controller.notify()  # stage change starts a new block
+    assert len(log.records) == 2
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": f"{DOMAIN}/panel/forecasts", "entry_id": controller.entry.entry_id})
+    assert len((await client.receive_json())["result"]["records"]) == 2
+    freezer.tick(timedelta(minutes=panel_forecast.BLOCK_MINUTES + 1))
+    controller.notify()
+    assert len(log.records) == 3
+    controller.decision = {"forecast": None}
+    controller.notify()
+    assert len(log.records) == 3
+
+
+async def test_forecasts_survive_reload_and_expire(hass: HomeAssistant, controller, freezer):
+    from datetime import timedelta
+    from custom_components.eurom_virtual_climate.panel_ws import forecast_log
+    controller.decision = {"forecast": [[0, 17], [60, 18]], "stage": "low"}
+    controller.notify()
+    entry_id = controller.entry.entry_id
+    await hass.config_entries.async_reload(entry_id)
+    await hass.async_block_till_done()
+    ctrl = hass.data[DOMAIN][entry_id]
+    assert len(forecast_log(hass, ctrl).records) == 1
+    freezer.tick(timedelta(days=8))
+    ctrl.decision = {"forecast": [[0, 17], [60, 18]], "stage": "low"}
+    ctrl.notify()
+    records = forecast_log(hass, ctrl).records
+    assert len(records) == 1 and records[0]["time"] > "2026"
+
+
+def test_forecast_points_are_validated():
+    from custom_components.eurom_virtual_climate.panel_forecast import _points
+    assert _points([[0, "17.04"], ["x", 1], [5]]) == [[0.0, 17.04]]
+    assert _points(None) is None and _points([]) is None

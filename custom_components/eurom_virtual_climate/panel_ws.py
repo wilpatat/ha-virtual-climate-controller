@@ -14,12 +14,15 @@ from .panel_data import heater_list, panel_state
 from .panel_log import DecisionLog
 
 LOGS = f"{DOMAIN}_panel_logs"
+FORECASTS = f"{DOMAIN}_panel_forecasts"
 
 WS_LIST = f"{DOMAIN}/panel/heaters"
 WS_STATE = f"{DOMAIN}/panel/state"
 WS_SUBSCRIBE = f"{DOMAIN}/panel/subscribe"
 WS_PATH = f"{DOMAIN}/panel/path"
 WS_PATH_SUBSCRIBE = f"{DOMAIN}/panel/path/subscribe"
+WS_FORECASTS = f"{DOMAIN}/panel/forecasts"
+WS_FORECASTS_SUBSCRIBE = f"{DOMAIN}/panel/forecasts/subscribe"
 
 
 @callback
@@ -29,6 +32,8 @@ def async_register(hass):
     websocket_api.async_register_command(hass, ws_subscribe)
     websocket_api.async_register_command(hass, ws_path)
     websocket_api.async_register_command(hass, ws_path_subscribe)
+    websocket_api.async_register_command(hass, ws_forecasts)
+    websocket_api.async_register_command(hass, ws_forecasts_subscribe)
 
 
 def _controller(hass, connection, msg):
@@ -88,6 +93,26 @@ def stop_decision_log(hass, entry_id):
         log.stop()
 
 
+def forecast_log(hass, ctrl):
+    log = hass.data.get(FORECASTS, {}).get(ctrl.entry.entry_id)
+    return log if log is not None and log.ctrl is ctrl else None
+
+
+async def start_forecast_log(hass, ctrl):
+    from .panel_forecast import ForecastLog
+    await stop_forecast_log(hass, ctrl.entry.entry_id)
+    log = ForecastLog(hass, ctrl)
+    await log.start()
+    hass.data.setdefault(FORECASTS, {})[ctrl.entry.entry_id] = log
+
+
+async def stop_forecast_log(hass, entry_id):
+    log = hass.data.get(FORECASTS, {}).pop(entry_id, None)
+    if log is not None:
+        log.stop()
+        await log.async_flush()
+
+
 @websocket_api.websocket_command({vol.Required("type"): WS_PATH, vol.Required("entry_id"): str,
                                   vol.Optional("limit", default=500): vol.All(int, vol.Range(min=1, max=500))})
 @callback
@@ -110,4 +135,30 @@ def ws_path_subscribe(hass, connection, msg):
         connection.send_message(websocket_api.event_message(msg["id"], record))
 
     connection.subscriptions[msg["id"]] = decision_log(hass, ctrl).subscribe(_send)
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command({vol.Required("type"): WS_FORECASTS, vol.Required("entry_id"): str})
+@callback
+def ws_forecasts(hass, connection, msg):
+    ctrl = _controller(hass, connection, msg)
+    if ctrl is None:
+        return
+    log = forecast_log(hass, ctrl)
+    connection.send_result(msg["id"], {"records": list(log.records) if log else []})
+
+
+@websocket_api.websocket_command({vol.Required("type"): WS_FORECASTS_SUBSCRIBE, vol.Required("entry_id"): str})
+@callback
+def ws_forecasts_subscribe(hass, connection, msg):
+    ctrl = _controller(hass, connection, msg)
+    if ctrl is None:
+        return
+    log = forecast_log(hass, ctrl)
+
+    @callback
+    def _send(record):
+        connection.send_message(websocket_api.event_message(msg["id"], record))
+
+    connection.subscriptions[msg["id"]] = log.subscribe(_send) if log else (lambda: None)
     connection.send_result(msg["id"])

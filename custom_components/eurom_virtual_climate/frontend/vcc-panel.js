@@ -153,13 +153,32 @@ class VccPanel extends HTMLElement {
       this._render();
     }
     this._records = null;
+    this._forecasts = null;
     this._startPath();
+    this._startForecasts();
     this._loadHistory();
   }
 
   _stop() {
     if (this._unsub) { this._unsub(); this._unsub = null; }
     if (this._unsubPath) { this._unsubPath(); this._unsubPath = null; }
+    if (this._unsubFc) { this._unsubFc(); this._unsubFc = null; }
+  }
+
+  async _startForecasts() {
+    const entry = this._entry;
+    try {
+      const res = await this._hass.callWS({ type: `${DOMAIN}/panel/forecasts`, entry_id: entry });
+      if (entry !== this._entry) return;
+      this._forecasts = res.records || [];
+      this._unsubFc = await this._hass.connection.subscribeMessage(
+        (rec) => { if (entry === this._entry) { this._forecasts.push(rec); if (this._tab === "path") this._render(); } },
+        { type: `${DOMAIN}/panel/forecasts/subscribe`, entry_id: entry },
+      );
+    } catch (err) {
+      this._forecasts = [];
+    }
+    this._render();
   }
 
   async _startPath() {
@@ -332,6 +351,7 @@ class VccPanel extends HTMLElement {
       `<button class="chip" data-kind="${k.id}" aria-pressed="${this._filters.has(k.id)}">${k.label}</button>`).join("");
     return `
       <div class="card"><h3>Rekenpad nu</h3>${live}</div>
+      <div class="card chart"><h3>Verwacht en gedaan</h3>${this._expectedChart()}</div>
       <div class="toolbar"><b>Beslissingen</b><span class="spacer"></span>${chips}
         <button class="chip export" title="Download als JSON voor diagnose">Exporteren</button></div>
       <div class="timeline">${timeline}</div>`;
@@ -384,6 +404,17 @@ class VccPanel extends HTMLElement {
     a.download = `vcc-regelpad-${(heater.name || "kachel").replace(/\W+/g, "_")}.json`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+
+  _expectedChart() {
+    const h = this._history;
+    const fc = this._forecasts;
+    if (!fc || !h) return `<div class="muted">Laden…</div>`;
+    if (!fc.length) {
+      return `<div class="muted">Nog geen verwachtingen. Zodra de lerende regelaar een kamertemperatuur en buitentemperatuur heeft, legt VCC per blok vast wat het verwacht. Die verwachtingen blijven 7 dagen staan.</div>`;
+    }
+    const room = h.error ? [] : chartSeries(h.data, h.heater).room;
+    return renderExpected(fc, room, h.error ? [] : chartSeries(h.data, h.heater).heating, Date.now());
   }
 
   _chart() {
@@ -553,7 +584,8 @@ function chartSeries(data, heater) {
     on: (r.s ?? r.state) !== "off" && attr(r).fan_mode && attr(r).fan_mode !== "off",
     fan: attr(r).fan_mode,
   }));
-  return { eurom, target, heating };
+  const room = heater.climate ? pts(heater.climate, (r) => attr(r).current_temperature) : [];
+  return { eurom, target, heating, room };
 }
 
 function renderChart(series, t0, t1) {
@@ -597,6 +629,105 @@ function renderChart(series, t0, t1) {
     <div class="legend"><span><i style="background:rgb(200,110,80)"></i>Eurom-meting</span>
       <span><i style="background:rgb(120,150,200)"></i>Doel</span>
       <span><i style="background:rgba(220,140,90,0.3);height:10px"></i>Kachel aan (donkerder is hogere stand)</span></div>`;
+}
+
+const STAGE_PCT = { off: 0, low: 40, medium: 60, high: 100 };
+
+// Value of a step series at time t (last point at or before t).
+function valueAt(pts, t) {
+  let v = null;
+  for (const p of pts) { if (p.t <= t) v = p.v; else break; }
+  return v;
+}
+
+// Forecast error after an hour: actual room minus what was expected.
+function forecastErrors(records, room, now) {
+  const out = [];
+  for (const r of records) {
+    const t0 = Date.parse(r.time);
+    const last = (r.forecast || []).slice(-1)[0];
+    if (!last) continue;
+    const t = t0 + last[0] * 60000;
+    if (t > now) continue;
+    const actual = valueAt(room, t);
+    if (actual !== null) out.push({ t: t0, error: actual - last[1] });
+  }
+  return out;
+}
+
+function renderExpected(records, room, heating, now) {
+  const W = 800, H = 220, L = 34, R = 8, T = 8, B = 22, P = 90;
+  const t0 = now - 12 * 3600 * 1000, t1 = now + 3600 * 1000;
+  const x = (t) => L + ((Math.min(t1, Math.max(t0, t)) - t0) / (t1 - t0)) * (W - L - R);
+  const shown = records.filter((r) => Date.parse(r.time) + 3600 * 1000 >= t0);
+  const line = (r, key) => (r[key] || []).map(([m, v]) => ({ t: Date.parse(r.time) + m * 60000, v }));
+  const roomShown = room.filter((p) => p.t >= t0 - 3600 * 1000);
+  const vals = [...roomShown.map((p) => p.v), ...shown.flatMap((r) => [...line(r, "forecast"), ...line(r, "forecast_without")].map((p) => p.v))];
+  if (!vals.length) return `<div class="muted">Geen gegevens in de afgelopen 12 uur.</div>`;
+  let lo = Math.floor(Math.min(...vals) - 0.5), hi = Math.ceil(Math.max(...vals) + 0.5);
+  if (hi - lo < 3) hi = lo + 3;
+  const y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
+  const path = (pts) => pts.map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)},${y(p.v).toFixed(1)}`).join("");
+  const stepPath = (pts) => {
+    if (!pts.length) return "";
+    let d = `M${x(pts[0].t).toFixed(1)},${y(pts[0].v).toFixed(1)}`;
+    for (let i = 1; i < pts.length; i++) d += `H${x(pts[i].t).toFixed(1)}V${y(pts[i].v).toFixed(1)}`;
+    return d + `H${x(now).toFixed(1)}`;
+  };
+  const latest = records[records.length - 1];
+  const old = shown.filter((r) => r !== latest).map((r) =>
+    `<path d="${path(line(r, "forecast"))}" fill="none" stroke="currentColor" stroke-opacity="0.35" stroke-width="1" stroke-dasharray="3 3"><title>Verwachting van ${new Date(r.time).toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}</title></path>`).join("");
+  let grid = "";
+  for (let v = lo; v <= hi; v += Math.max(1, Math.round((hi - lo) / 5))) {
+    grid += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="currentColor" stroke-opacity="0.1"/>
+      <text x="${L - 4}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="currentColor" fill-opacity="0.6">${v}</text>`;
+  }
+  for (let hr = -12; hr <= 0; hr += 3) {
+    const t = now + hr * 3600 * 1000;
+    grid += `<text x="${x(t)}" y="${H - 6}" text-anchor="middle" font-size="11" fill="currentColor" fill-opacity="0.6">${hr ? `${hr} u` : "nu"}</text>`;
+  }
+  grid += `<line x1="${x(now)}" x2="${x(now)}" y1="${T}" y2="${H - B}" stroke="currentColor" stroke-opacity="0.3"/>`;
+
+  // Power: requested per block (from the stored forecasts) and delivered stage.
+  const py = (v) => 6 + (1 - v / 100) * (P - 24);
+  const reqPts = records.filter((r) => r.requested !== null && r.requested !== undefined)
+    .map((r) => ({ t: Date.parse(r.time), v: Number(r.requested) }));
+  const delPts = heating.map((p) => ({ t: p.t, v: p.on ? (STAGE_PCT[p.fan] ?? 0) : 0 }));
+  const pstep = (pts) => {
+    const vis = pts.filter((p, i) => p.t >= t0 || (pts[i + 1] && pts[i + 1].t >= t0));
+    if (!vis.length) return "";
+    let d = `M${x(vis[0].t).toFixed(1)},${py(vis[0].v).toFixed(1)}`;
+    for (let i = 1; i < vis.length; i++) d += `H${x(vis[i].t).toFixed(1)}V${py(vis[i].v).toFixed(1)}`;
+    return d + `H${x(now).toFixed(1)}`;
+  };
+
+  const errs = forecastErrors(records, room, now);
+  const mae = errs.length ? errs.reduce((a, e) => a + Math.abs(e.error), 0) / errs.length : null;
+  const bias = errs.length ? errs.reduce((a, e) => a + e.error, 0) / errs.length : null;
+  return `
+    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Verwachte en echte kamertemperatuur">
+      ${grid}${old}
+      <path d="${stepPath(roomShown)}" fill="none" stroke="rgb(200,110,80)" stroke-width="2"/>
+      ${latest ? `<path d="${path(line(latest, "forecast_without"))}" fill="none" stroke="rgb(150,130,190)" stroke-width="1.5" stroke-dasharray="1 3"/>
+      <path d="${path(line(latest, "forecast"))}" fill="none" stroke="rgb(110,150,200)" stroke-width="2"/>` : ""}
+    </svg>
+    <svg viewBox="0 0 ${W} ${P}" role="img" aria-label="Gevraagd en geleverd vermogen">
+      <text x="${L - 4}" y="${py(100) + 4}" text-anchor="end" font-size="11" fill="currentColor" fill-opacity="0.6">100%</text>
+      <text x="${L - 4}" y="${py(0) + 4}" text-anchor="end" font-size="11" fill="currentColor" fill-opacity="0.6">0%</text>
+      <line x1="${L}" x2="${W - R}" y1="${py(0)}" y2="${py(0)}" stroke="currentColor" stroke-opacity="0.15"/>
+      <path d="${pstep(delPts)}" fill="none" stroke="rgb(110,170,140)" stroke-width="2"/>
+      <path d="${pstep(reqPts)}" fill="none" stroke="rgb(200,170,110)" stroke-width="1.5" stroke-dasharray="4 3"/>
+    </svg>
+    <div class="legend">
+      <span><i style="background:rgb(200,110,80)"></i>Kamer (echt)</span>
+      <span><i style="background:rgb(110,150,200)"></i>Verwachting nu</span>
+      <span><i style="background:rgb(150,130,190)"></i>Zonder ingreep</span>
+      <span><i style="background:currentColor;opacity:.35"></i>Eerdere verwachtingen</span>
+      <span><i style="background:rgb(200,170,110)"></i>Gevraagd vermogen</span>
+      <span><i style="background:rgb(110,170,140)"></i>Geleverde stand</span>
+    </div>
+    <p class="sub">Voorspelfout na een uur: ${mae === null ? "nog niet te bepalen" :
+      `gemiddeld ${fmt(mae, 2, " °C")} over ${errs.length} verwachtingen (kamer ${bias >= 0 ? "warmer" : "kouder"} dan verwacht: ${fmt(bias, 2, " °C")})`}.</p>`;
 }
 
 customElements.define("vcc-panel", VccPanel);

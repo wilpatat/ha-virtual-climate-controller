@@ -18,7 +18,7 @@ async def async_setup_entry(hass, entry):
     await controller.start()
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     await async_setup_panel(hass)
-    async_start_heater(hass, controller)
+    await async_start_heater(hass, controller)
     entry.async_on_unload(entry.add_update_listener(_options_updated))
     return True
 
@@ -40,5 +40,5 @@ async def async_unload_entry(hass, entry):
     ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if ok:
         hass.data[DOMAIN].pop(entry.entry_id).stop()
-        async_unload_heater(hass, entry.entry_id)
+        await async_unload_heater(hass, entry.entry_id)
     return ok
