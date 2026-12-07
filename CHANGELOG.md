@@ -26,6 +26,7 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
 
 ### Fixed (panel)
 
+- SHC-koppeling: the thermostat mode reads Uit or Automatisch; a Heat request is shown as Automatisch, in line with 0.8.0b8.
 - Sensoren tab: adding, removing or changing a room sensor and picking an outdoor source is now saved at once, in the same options as Configure, so it is kept after a restart. Before, "Toevoegen" only changed the page until the separate Opslaan button was pressed. After saving, the panel waits for the heater to reload and shows what was saved. A button opens the integration settings.
 
 ### Changed (0.8.0b7)
