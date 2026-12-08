@@ -22,7 +22,7 @@ This file lists what is known to be limited or unverified **in the current versi
 
 | ID | Status | Limitation |
 |---|---|---|
-| KI-01 | Partly verified | A setpoint changed on the Eurom during hand control is adopted and ends hand control (H21, passed on 0.8.0b8). Turning the dial slowly to the room temperature, changed in 0.8.0b9, and a setpoint change outside hand control (H09) still need a hardware check. |
+| KI-01 | Partly verified | A setpoint changed on the Eurom is adopted, during hand control (H21) and outside it (H09), both passed on 0.8.0b8. Only turning the dial slowly to the room temperature, changed in 0.8.0b9, still needs a hardware check. |
 | KI-09 | Open | A setpoint change and a fan change within one grouping window are treated as one manual change with a side effect. Two intentional actions made quickly after each other may not both be adopted. |
 | KI-04 | Unverified | Startup waits until Home Assistant has started and the Eurom is available. A full restart with a late Eurom, and a reload of only the integration, have not been checked step by step on hardware. |
 | KI-05 | Open | A successful OFF service call does not prove the heater switched off. VCC retries OFF every 10 seconds until the Eurom reports it; a cloud delay can make this take several attempts. |
