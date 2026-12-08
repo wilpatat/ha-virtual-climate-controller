@@ -100,6 +100,16 @@ async def test_panel_registered_once_and_removed_with_last_heater(hass: HomeAssi
         remove.assert_called_once_with(hass, "vcc", warn_if_unknown=False)
 
 
+async def test_heaters_starting_together_register_the_panel_once(hass: HomeAssistant, controller):
+    """Two heaters set up at the same time; before 0.8.1 the second failed with "Overwriting panel vcc"."""
+    import asyncio
+    hass.data.pop(panel._PANEL_DONE, None)
+    hass.config.components.add("frontend")
+    with patch.object(panel.panel_custom, "async_register_panel", AsyncMock()) as register:
+        await asyncio.gather(panel.async_setup_panel(hass), panel.async_setup_panel(hass))
+    assert register.call_count == 1
+
+
 def test_json_safe_handles_odd_values():
     class Part:
         def __init__(self):

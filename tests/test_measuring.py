@@ -162,7 +162,9 @@ async def test_removed_diagnostic_sensors_are_cleaned_up(hass, eurom, controller
     assert registry.async_get_entity_id("sensor", DOMAIN, f"{DOMAIN}_{PHYSICAL}_diag_reason") is None
     assert _diag(hass, "room") is not None and _diag(hass, "status") is not None
     lead = registry.async_get(registry.async_get_entity_id("sensor", DOMAIN, f"{DOMAIN}_{PHYSICAL}_diag_lead"))
-    assert lead.disabled_by is not None
+    assert lead.disabled_by is None  # on by default: the dashboard shows it as "te warm gemeten"
+    band = registry.async_get(registry.async_get_entity_id("sensor", DOMAIN, f"{DOMAIN}_{PHYSICAL}_diag_band_advice"))
+    assert band.disabled_by is not None
 
 
 async def test_heater_lead_is_learned_from_the_room_sensor(hass, eurom, controller, freezer):

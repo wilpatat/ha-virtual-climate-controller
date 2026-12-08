@@ -4,6 +4,7 @@ from homeassistant.core import callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity import EntityCategory
 from .const import DOMAIN
+from . import explain
 
 # Since 0.8.1 the VCC sidebar page shows the details; only values that are
 # useful in dashboards, history graphs or automations stay as entities.
@@ -12,7 +13,8 @@ LABELS = {
     "status": "Control status", "requested_percent": "Requested power percent",
     "lead": "Heater lead", "band_advice": "Band advice", "learned_advice": "Learned advice",
 }
-DISABLED_BY_DEFAULT = ("lead", "band_advice", "learned_advice")
+# The heater lead ("te warm gemeten") is shown on the dashboard, so it is on by default since 0.8.1.
+DISABLED_BY_DEFAULT = ("band_advice", "learned_advice")
 # Removed in 0.8.1; their registry entries are deleted at setup.
 REMOVED = ("delta", "requested", "actual", "remaining", "reason", "last_action", "strategy", "feedback",
            "physical_link", "source", "room_source", "block_plan", "learning")
@@ -27,7 +29,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
         entity_id = registry.async_get_entity_id("sensor", DOMAIN, f"{DOMAIN}_{ctrl.source}_diag_{key}")
         if entity_id:
             registry.async_remove(entity_id)
-    async_add_entities([Diagnosis(ctrl, key) for key in LABELS])
+    async_add_entities([*(Diagnosis(ctrl, key) for key in LABELS), Situation(ctrl)])
 
 
 class Diagnosis(SensorEntity):
@@ -91,3 +93,41 @@ class Diagnosis(SensorEntity):
 
 def _round(value, digits=1):
     return round(value, digits) if value is not None else None
+
+
+class Situation(SensorEntity):
+    """What the heater does and why, for dashboards built from standard cards.
+
+    The state is a fixed key (translated by Home Assistant); the attributes carry the
+    plain explanation in the Home Assistant language and the house picture to show.
+    """
+    _attr_should_poll = False
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = list(explain.SITUATIONS)
+    _attr_translation_key = "situation"
+    _attr_icon = "mdi:home-thermometer"
+
+    def __init__(self, ctrl):
+        self.ctrl = ctrl
+        self._attr_name = "Situation"
+        self._attr_unique_id = f"{DOMAIN}_{ctrl.source}_situation"
+        self._attr_device_info = {"identifiers": {(DOMAIN, ctrl.entry.entry_id)}}
+
+    async def async_added_to_hass(self): self.async_on_remove(self.ctrl.subscribe(self._changed))
+    @callback
+    def _changed(self): self.async_write_ha_state()
+
+    @property
+    def native_value(self):
+        return explain.situation(self.ctrl)
+
+    @property
+    def extra_state_attributes(self):
+        c = self.ctrl
+        gap = c.delta
+        return {
+            "explanation": explain.explanation(c, explain.language(self.hass))[:255],
+            "stage": c.actual_power,
+            "too_cold": _round(gap) if gap is not None else None,
+            "image": explain.image(c),
+        }

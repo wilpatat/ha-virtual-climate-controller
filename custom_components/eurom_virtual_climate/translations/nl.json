@@ -39,6 +39,24 @@
       "reset_learning": {
         "name": "Geleerde waarden wissen"
       }
+    },
+    "sensor": {
+      "situation": {
+        "name": "Situatie",
+        "state": {
+          "heating": "Verwarmen",
+          "at_target": "Op doel",
+          "too_warm": "Te warm",
+          "waiting": "Wachten",
+          "manual": "Handmatige stand",
+          "hand_control": "Handbediening",
+          "off": "Uit",
+          "eco": "Eco",
+          "passthrough": "1-op-1 doorgeven",
+          "starting": "Opstarten",
+          "unavailable": "Kachel onbereikbaar"
+        }
+      }
     }
   },
   "options": {
@@ -73,6 +91,36 @@
     "reads_too_warm_often": {
       "title": "De Eurom meet vaak te warm ({name})",
       "description": "Het vangnet van {name} greep {trips} keer in 24 uur in: het stoken bleef leunen op de correctie voor te warm meten. Plaats een tweede kamersensor uit de buurt van de kachel, op zithoogte, voor een betrouwbare regeling."
+    }
+  },
+  "services": {
+    "generate_dashboard": {
+      "name": "Dashboard maken",
+      "description": "Geeft een kant-en-klaar dashboard in YAML voor alle VCC-kachels, gemaakt van de eigen kaarten van Home Assistant (of Mushroom-kaarten): een overzicht van het hele huis en een view per kachel. Plak het in een nieuw dashboard via Dashboard bewerken, drie puntjes, Ruwe configuratie-editor.",
+      "fields": {
+        "style": {
+          "name": "Stijl",
+          "description": "standard: alleen kaarten die bij Home Assistant horen. mushroom: Mushroom-kaarten (installeer Mushroom eerst via HACS)."
+        }
+      }
+    }
+  },
+  "issues": {
+    "mushroom_missing": {
+      "title": "Mushroom-kaarten ontbreken",
+      "description": "Het VCC-dashboard in Mushroom-stijl heeft de Mushroom-kaarten nodig, maar in je dashboards is geen Mushroom-bron geladen. Installeer Mushroom via HACS (Frontend), of maak het dashboard in de standaardstijl, die niets extra's nodig heeft."
+    },
+    "ha_too_old": {
+      "title": "Home Assistant is te oud voor het VCC-dashboard",
+      "description": "De dashboardkaarten van VCC hebben Home Assistant {needed} of nieuwer nodig; dit is {current}. De kachels blijven werken, maar sommige kaarten van het gemaakte dashboard tonen niets. Werk Home Assistant bij."
+    }
+  },
+  "selector": {
+    "dashboard_style": {
+      "options": {
+        "standard": "Standaardkaarten van Home Assistant",
+        "mushroom": "Mushroom-kaarten"
+      }
     }
   }
 }

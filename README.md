@@ -25,6 +25,7 @@ It was built for, and has only been tested with, a **Eurom** heater in Home Assi
 - [Learning control](#learning-control)
 - [Room and outdoor temperature](#room-and-outdoor-temperature)
 - [The VCC sidebar page](#the-vcc-sidebar-page)
+- [A dashboard from standard cards](#a-dashboard-from-standard-cards)
 - [Using it with Smart Heating Control](#using-it-with-smart-heating-control)
 - [Settings](#settings)
 - [Diagnostic entities](#diagnostic-entities)
@@ -135,6 +136,16 @@ The charts have a period picker (6, 12, 24 hours, 7 days or *Eigen periode* with
 
 ![Verwacht en gedaan, zoomed in](docs/images/verwacht.png)
 
+## A dashboard from standard cards
+
+VCC ships no dashboard card of its own. It gives the entities, a house picture per situation and a ready dashboard made of Home Assistant's own cards, the same cards Smart Heating Control uses. Home Assistant keeps those cards working across updates.
+
+Run the action **Eurom Virtual Climate: Make dashboard** (`eurom_virtual_climate.generate_dashboard`) in *Developer tools → Actions*, copy the `yaml` from the response, and paste it in a new dashboard under *Edit dashboard → ⋮ → Raw configuration editor*. You get a **Huis** view with the whole house (heaters on, average and coldest room, a table of all rooms, a 24-hour chart) and a view per heater with the house picture, the thermostat, the readings and the reason in plain words. With `style: mushroom` it uses Mushroom cards instead (install Mushroom from HACS first).
+
+![Dashboard from standard cards: one room](docs/images/dashboard-ruimte.png)
+
+Details, the minimum versions and what VCC checks: [docs/dashboard.md](docs/dashboard.md).
+
 ## Using it with Smart Heating Control
 
 VCC is designed to sit behind Smart Heating Control or any other scheduler:
@@ -178,7 +189,9 @@ The VCC sidebar page shows every detail of a decision. The device keeps only a f
 | Outdoor temperature | yes | Attributes: the source and its age. |
 | Control status | yes | Attributes: the last decision reason, the last action, the command feedback and the last change source. |
 | Requested power percent | yes | Attributes: every step of the calculation (the forecasts are not stored in the recorder). |
-| Heater lead, Band advice, Learned advice | no | Enable them under the device's entities if you want their history. |
+| Situation | yes | Not diagnostic. What the heater does in one word (Heating, At target, Too warm, …), with the reason in plain words in the attribute `explanation`, in your Home Assistant language. Used by the dashboard. |
+| Heater lead | yes (new installs) | How much too warm the Eurom reads ("te warm gemeten"). Shown on the dashboard; existing installs keep their setting. |
+| Band advice, Learned advice | no | Enable them under the device's entities if you want their history. |
 
 The physical thermostat is not reachable from the standard climate dialog. To open it from a dashboard, add a button:
 
