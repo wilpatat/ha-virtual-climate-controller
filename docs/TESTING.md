@@ -41,11 +41,11 @@ GitHub Actions (`.github/workflows/tests.yml`) runs pytest, hassfest and the HAC
 
 0.8.0 was tested on the developer's Eurom with Smart Heating Control, under supervision. 0.8.1 (betas b1 to b3) adds the room bar and plain-language page, the *reads too warm* maximum with its safety net, the room sensor watch, one sensor per room and calibration with a temporary sensor. None of that has run on hardware yet.
 
-- **Passed on 0.8.0:** H01 to H04 (H04 in Band control), H07 to H10, H18 to H22.
+- **Passed on 0.8.0:** H01 to H04 (H04 in Band control and in Learning control at 100 %), H07 to H10, H18 to H22.
 - **Partly:** H12. On 2026-12-08 the schedule of Smart Heating Control ran a whole day (targets and Off); whether SHC reported manual changes was not checked. That day also showed why 0.8.1 caps the *reads too warm* correction: the full lead kept the heater on for about ten hours.
 - **Still relevant, not yet tested:** H11 (restart and reload), H17 (page as a non-admin user), H21 slow dial (b9), H23 and H24 (control panel and sensors from the page), and the new H25 to H30 below.
 - **Waits for a reliable room sensor:** H13 to H15 and H29. The learning control learns from the room temperature; without a sensor that is the capped estimate, so a few days at 0 % (H14) and raising the factor (H15) only mean something with a second sensor or after calibration.
-- **Optional, only if you use that mode:** H05 (Eurom Eco, ran only about 30 s on 0.8.0), H04 in Eurom Eco, and H06 (1:1 passthrough). Neither mode is used with Smart Heating Control.
+- **Optional, only if you use that mode:** H05 (Eurom Eco, ran only about 30 s on 0.8.0), and H06 (1:1 passthrough). Neither mode is used with Smart Heating Control. (H04 in Eurom Eco is covered by this same group; not separately tracked.)
 - **Covered by automated tests, hardware check optional:** H16 (heater limit in Learning control, the same Off path as H04) and H28 (one sensor in two rooms needs a second heater).
 
 ## Hardware checklist
@@ -57,7 +57,7 @@ Run the items that relate to the change. Set the logging level to **Detail** fir
 | H01 | Thermostat Auto, target 2 °C or more above the room, Band control | Eurom starts on the stage that matches the difference (Low, Medium from 2 °C, High from 3 °C) after the stability delay. | Passed (0.8.0b8) |
 | H02 | Let the room reach the target | VCC requests HVAC Off at the target; the Eurom reports Off. | Passed (0.8.0b8) |
 | H03 | Let the room cool below the target after H02 | Heating restarts by itself (no stall). | Passed (0.8.0b8) |
-| H04 | Raise the room above target plus maximum overshoot while heating | Immediate Off, also in Eurom Eco. | Passed (0.8.0b8, Band control); Eurom Eco not yet |
+| H04 | Raise the room above target plus maximum overshoot while heating | Immediate Off, also in Eurom Eco. | Passed (0.8.0b8, Band control; confirmed 2026-12-08 in Learning control at 100 %). Eurom Eco: optional, not tracked separately |
 | H05 | Operating mode Eurom Eco | Eurom gets the Eco preset; no physical setpoint is sent. | Optional. Partly (0.8.0): Eco sent without setpoint, ran only about 30 s |
 | H06 | Operating mode 1:1 passthrough | Target and Off/Auto (as Heat) are forwarded to the Eurom. | Optional, not yet tested |
 | H07 | Manual power Medium | Eurom runs Medium and returns to Automatic after the expiry time. | Passed (0.8.0b8) |
