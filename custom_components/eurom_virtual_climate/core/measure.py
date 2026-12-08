@@ -94,7 +94,10 @@ class LeadEstimator:
         target = self._target(stage)
         rise = self.trend * hours
         self.room_estimate += rise
-        self.lead = target + (self.lead - target) * math.exp(-rate * hours) - rise
+        self.lead = target + (self.lead - target) * math.exp(-rate * hours)
+        if stage != "off":
+            self.lead -= rise  # heating: the sensor node also warms with the room
+        # Off: the sensor just falls back to the room; a falling room must not grow the lead.
         self.trend *= math.exp(-hours / 2)  # forget an old trend in about two hours
         self._since += seconds
         self.limit()
@@ -160,8 +163,8 @@ class LeadEstimator:
 class LeadSafetyNet:
     """Stops the lead correction from keeping the heater on for hours.
 
-    Heating "relies on the correction" when the Eurom's reading is already at
-    or above the target but the room estimate (reading minus lead) is still
+    Heating "relies on the correction" when the Eurom's sensor is surely at or
+    above the target (reading at least target + 0.5) but the room estimate (reading minus lead) is still
     below it. Once that has added up to fade_after seconds in one heating
     run, the correction fades to nothing over fade_seconds: from then on the
     bare reading decides. A run where it was not needed slowly pays the
@@ -192,7 +195,8 @@ class LeadSafetyNet:
                 self.factor = min(1.0, self.factor + seconds / self.restore_seconds)
             return self.factor
         self.off_for = 0.0
-        relies = None not in (reading, room, target) and float(reading) >= float(target) > float(room)
+        # The whole-degree reading n means the sensor is at least n - 0.5: at or above the target for sure.
+        relies = None not in (reading, room, target) and float(reading) - 0.5 >= float(target) > float(room)
         self.relied = self.relied + seconds if relies else max(0.0, self.relied - seconds)
         if self.fade_after > 0 and self.relied >= self.fade_after:
             if not self.tripped:

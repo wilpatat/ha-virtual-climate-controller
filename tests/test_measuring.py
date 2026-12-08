@@ -304,7 +304,7 @@ async def test_safety_net_takes_over_when_heating_leans_on_the_correction(hass, 
     m = ctrl.measurement
     # Force heating on the correction: the reading sits at the target, the estimate just below it.
     for _ in range(3):
-        m.safety.advance(30 * 60, "medium", 15, 14.5, 15)
+        m.safety.advance(30 * 60, "medium", 16, 14.8, 15)
     assert m.safety.active and m.safety.trips == 1
     assert {"code": "safety_net_active", "factor": round(m.safety.factor, 2)} in m.warnings
     m.safety.trip_ages += [0.0, 0.0]

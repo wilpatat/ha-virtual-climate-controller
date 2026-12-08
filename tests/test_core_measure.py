@@ -176,22 +176,23 @@ def _run_net(net, minutes, stage, reading, room, target=15):
 def test_safety_net_waits_while_heating_does_not_rely_on_the_correction():
     net = LeadSafetyNet(fade_after=90 * 60)
     _run_net(net, 240, "medium", 13, 12.2)  # reading below target: the room is cold, no fading
+    _run_net(net, 240, "medium", 15, 14.3)  # reading 15 at target 15: the sensor may still be at 14.5
     assert net.factor == 1.0 and net.trips == 0
 
 
 def test_safety_net_fades_the_correction_and_counts_a_trip():
     net = LeadSafetyNet(fade_after=90 * 60)
-    _run_net(net, 89, "medium", 15, 14.3)
+    _run_net(net, 89, "medium", 16, 14.8)
     assert net.factor == 1.0
-    _run_net(net, 16, "medium", 15, 14.3)
+    _run_net(net, 16, "medium", 16, 14.8)
     assert 0.4 < net.factor < 0.6 and net.trips == 1 and net.active
-    _run_net(net, 30, "high", 15, 14.3)  # a stage change does not bring it back
+    _run_net(net, 30, "high", 16, 14.8)  # a stage change does not bring it back
     assert net.factor == 0.0 and net.trips == 1
 
 
 def test_safety_net_restores_after_a_real_off_period():
     net = LeadSafetyNet(fade_after=60 * 60)
-    _run_net(net, 120, "medium", 15, 14.3)
+    _run_net(net, 120, "medium", 16, 14.8)
     assert net.factor == 0.0
     _run_net(net, 20, "off", 15, 15)
     assert net.factor == 0.0  # 20 minutes off is not enough
@@ -204,10 +205,10 @@ def test_safety_net_restores_after_a_real_off_period():
 
 def test_safety_net_off_and_trips_age_out():
     net = LeadSafetyNet(fade_after=0)
-    _run_net(net, 600, "medium", 15, 14.3)
+    _run_net(net, 600, "medium", 16, 14.8)
     assert net.factor == 1.0 and net.trips == 0
     net = LeadSafetyNet(fade_after=30 * 60)
-    _run_net(net, 40, "medium", 15, 14.3)
+    _run_net(net, 40, "medium", 16, 14.8)
     assert net.trips == 1
     _run_net(net, 24 * 60, "off", 15, 15)
     assert net.trips == 0

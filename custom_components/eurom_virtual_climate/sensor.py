@@ -74,6 +74,7 @@ class Diagnosis(SensorEntity):
         m = self.ctrl.measurement
         if self.key == "room":
             attrs["source"] = m.room_source
+            attrs["warnings"] = [w["code"] for w in m.warnings]
             if m.group_result:
                 attrs.update({"used": list(m.group_result.used),
                               "skipped": {k: why for k, why in m.group_result.skipped}})
