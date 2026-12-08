@@ -16,6 +16,17 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
 - **VCC learns the heater lead per stage** when there is a room sensor: at each step of the Eurom reading, once the stage has run for three lag times, it compares the Eurom's sensor with the room. From 3 samples per stage the learned lead replaces the setting, which is now the start value. Not learned without a room sensor, under hand control or a manual stage, while off, or with another heat source. *Reset learned data* also resets these.
 - The Leren tab shows per stage the power, the lead setting, what was learned (with the number of samples) and what is used.
 
+### Added (dashboard)
+- **A dashboard from standard cards**: the action *Make dashboard* (`eurom_virtual_climate.generate_dashboard`) returns a ready dashboard in YAML with your entity ids: a *Huis* view with the whole house (heaters on, average and coldest room, a table of all rooms, 24 hours of history) and a view per heater with a house picture, the thermostat, the readings and the reason in plain words. Only Home Assistant's own cards, like Smart Heating Control; `style: mushroom` uses Mushroom cards instead. See [docs/dashboard.md](docs/dashboard.md).
+- **Situation** sensor per heater: Heating, At target, Too warm, Waiting, Manual stage, Hand control, Off, Eco, Passthrough, Starting or Heater unavailable, with the reason in plain words (Dutch or English) in the attribute `explanation`.
+- House pictures per situation, served with the sidebar page's files.
+- **Heater lead** is enabled by default for new installations; the dashboard shows it as "te warm gemeten".
+- Repair issues when Home Assistant is older than 2024.10.0 (the dashboard cards need it; `hacs.json` now asks for it too) and when the Mushroom style is made without Mushroom installed.
+- CI: a weekly run on the newest Home Assistant and a check for new Mushroom releases, each opening an issue when needed, and Dependabot for the actions and the test package.
+
+### Fixed
+- With more than one heater, Home Assistant sometimes failed to set up all but one of them at startup ("Overwriting panel vcc"): the heaters registered the sidebar page at the same time.
+
 ### Changed (panel)
 - **Every tab lists the heaters**: the heater drop-down in the top bar is gone. Each tab shows every heater as a fold with a one-line summary; opening one shows everything that tab has for it, one heater at a time.
 - **Uniform sections**: every block on every tab folds to one line with a summary, like the layers of the calculation path. *Controls* is one of them, on every tab; *Calculation path now* sits under the heater on the Control path tab.

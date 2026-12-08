@@ -1,0 +1,11 @@
+generate_dashboard:
+  fields:
+    style:
+      required: false
+      default: standard
+      selector:
+        select:
+          translation_key: dashboard_style
+          options:
+            - standard
+            - mushroom
