@@ -177,3 +177,23 @@ async def test_power_per_stage_is_a_setting(hass, eurom, controller):
     with pytest.raises(ValueError):
         await controller.set_value("power_medium", 25)
     assert controller.values["power_medium"] == 50.0
+
+
+async def test_keep_learning_off_freezes_what_was_learned(hass, eurom, controller, freezer):
+    """With Keep learning off, VCC neither learns the loss number nor the heater lead,
+    but keeps using what it learned; the choice survives a reload."""
+    await controller.set_keep_learning(False)
+    assert hass.states.get("switch.keep_learning").state == "off"
+    eurom.set_room(15)
+    await controller.set_climate_request(hvac_mode="heat", temperature=25)
+    await _advance(hass, freezer, 60)
+    await _advance(hass, freezer, 70 * 60, step=60)
+    for reading in (20, 21, 20, 21):
+        eurom.set_room(reading, sensor=False)
+        await _advance(hass, freezer, 60)
+    assert controller.measurement.lead_learned["high"]["samples"] == 0
+    assert controller.measurement.lead_reason == "learning paused"
+    assert controller.learner.skipped.get("learning paused", 0) > 0
+    assert await hass.config_entries.async_reload(controller.entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.data[DOMAIN][controller.entry.entry_id].keep_learning is False

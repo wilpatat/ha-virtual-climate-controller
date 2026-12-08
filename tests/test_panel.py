@@ -139,6 +139,9 @@ def test_classify_kinds():
     assert classify({**base, "status": "Hand control on the Eurom until 22:15"}, base) == "manual"
     assert classify({**base, "decision": {"applied": "learning"}}, base) == "learning"
     assert classify(base, base) == "stage"
+    # VCC's own command being confirmed is not hand control (0.8.1b2).
+    assert classify({**base, "last_action": "Physical fan confirmed: medium", "feedback": {"last_source": "controller"}}, base) == "stage"
+    assert classify({**base, "last_action": "Physical fan override adopted: high", "feedback": {"last_source": "physical_or_app"}}, base) == "manual"
 
 
 async def test_decision_log_stops_on_unload(hass: HomeAssistant, controller):

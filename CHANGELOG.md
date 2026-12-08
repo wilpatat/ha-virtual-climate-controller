@@ -6,6 +6,17 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
 
 ## 0.8.1 - Fewer diagnostic entities (unreleased)
 
+### Added in 0.8.1b2
+- **Simple or All details**: a switch in the top bar of the VCC page. *Simple* shows each tab in plain words for people who are not technical; *All details* keeps every number and calculation. Every tab starts with an *In plain words* block.
+- **Settings as a wizard** in Simple: the shared settings in four steps (choosing the stage, learning, safety, your own control), each value with a line on what it does, updated while you type.
+- **Shared and per-heater settings**: Settings first shows what applies to all heaters (saving writes it to every heater, and a badge shows where heaters still differ), then per heater what belongs to that heater: power per stage, heater lead, lag and the hard limit on the Eurom reading.
+- **Keep learning** on or off, per heater, in Controls and as a switch entity. VCC learns continuously by default (newer samples count most); off freezes what was learned and keeps using it.
+- **Last hour** next to 6, 12 and 24 hours and 7 days on the charts.
+- Leren, *Heater model*: clearer text on power versus lead, and a clear warning when there is no room sensor (then VCC cannot measure the lead and the room estimate depends on the set values).
+
+### Fixed in 0.8.1b2
+- The Regelpad filed VCC's own confirmed commands ("Physical fan confirmed") under *Hand control*. Only a manual stage, hand control and changes adopted from the Eurom or its app count as hand control now.
+
 ### Changed
 - **Most diagnostic sensors are removed**: the VCC sidebar page shows the same information, and better. Removed: Temperature difference, Requested power, Physical power, Remaining delay, Last decision reason, Last control action, Control strategy, Command feedback status, Physical climate entity, Last change source, Room temperature source, Block plan and Learning status.
 - **Kept**, now in the device's *Diagnostic* section: Room temperature (now with its source and the sensors used as attributes), Outdoor temperature, Control status (with the last reason, action, feedback and change source as attributes) and Requested power percent. Heater lead, Band advice and Learned advice stay available but are disabled by default for new installations; existing ones keep their setting.

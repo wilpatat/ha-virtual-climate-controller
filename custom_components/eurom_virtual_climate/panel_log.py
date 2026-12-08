@@ -57,7 +57,10 @@ def classify(state, previous):
         return "shc"
     if "overshoot" in reason or "safety" in reason or "retry" in reason or "limit" in reason:
         return "safety"
-    if state.get("manual_power") not in (None, "auto") or "manual" in reason or "physical" in reason \
+    # Only a change made by a person: a manual stage, hand control, or a change adopted from the Eurom
+    # or its app. VCC's own commands being confirmed ("Physical fan confirmed") are not manual.
+    adopted = (state.get("feedback") or {}).get("last_source") == "physical_or_app" and "adopted" in reason
+    if state.get("manual_power") not in (None, "auto") or "manual" in reason or adopted \
             or "hand control" in status or "hand control" in reason:
         return "manual"
     if (state.get("decision") or {}).get("applied") == "learning":

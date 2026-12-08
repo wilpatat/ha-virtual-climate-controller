@@ -21,11 +21,12 @@ WS_SET_VALUE = f"{DOMAIN}/panel/set_value"
 WS_SET_MODE = f"{DOMAIN}/panel/set_operating_mode"
 WS_SET_OPTIONS = f"{DOMAIN}/panel/set_options"
 WS_RESET_LEARNING = f"{DOMAIN}/panel/reset_learning"
+WS_KEEP_LEARNING = f"{DOMAIN}/panel/set_keep_learning"
 
 
 @callback
 def async_register(hass):
-    for handler in (ws_settings, ws_set_value, ws_set_mode, ws_set_options, ws_reset_learning):
+    for handler in (ws_settings, ws_set_value, ws_set_mode, ws_set_options, ws_reset_learning, ws_keep_learning):
         websocket_api.async_register_command(hass, handler)
 
 
@@ -93,6 +94,19 @@ async def ws_set_mode(hass, connection, msg):
     await ctrl.set_operating_mode(msg["operating_mode"])
     panel_ws.decision_log(hass, ctrl).note(f"Werkwijze: {old} → {msg['operating_mode']}", _user(connection))
     connection.send_result(msg["id"], settings_state(ctrl))
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): WS_KEEP_LEARNING, vol.Required("entry_id"): str,
+                                  vol.Required("on"): bool})
+@websocket_api.async_response
+async def ws_keep_learning(hass, connection, msg):
+    ctrl = panel_ws._controller(hass, connection, msg)
+    if ctrl is None:
+        return
+    await ctrl.set_keep_learning(msg["on"])
+    panel_ws.decision_log(hass, ctrl).note("Doorleren aan" if msg["on"] else "Doorleren uit: geleerde waarden bevroren", _user(connection))
+    connection.send_result(msg["id"], {"keep_learning": ctrl.keep_learning})
 
 
 SENSOR = vol.Schema({

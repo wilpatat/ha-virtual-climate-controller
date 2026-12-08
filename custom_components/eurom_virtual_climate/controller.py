@@ -70,6 +70,7 @@ class Controller(EuromCommands, LearningControl):
         self._off_retry_at = None
         self._off_attempts = 0
         self.physical_override_enabled = True
+        self.keep_learning = True  # off: learned values are frozen, still used
         self.feedback = FeedbackMonitor(self)
         self._last_snapshot = None
         self._settings_timer = None
@@ -169,6 +170,7 @@ class Controller(EuromCommands, LearningControl):
         self.log_level = saved.get("log_level", "basis")
         self.power_control_enabled = bool(saved.get("power_control_enabled", True))
         self.physical_override_enabled = bool(saved.get("physical_override_enabled", True))
+        self.keep_learning = bool(saved.get("keep_learning", True))
         self.strategy = saved.get("strategy", "learning") if saved.get("strategy") in ("learning", "band") else "learning"
         await self.load_learning()
         if self.preset not in ("comfort", "eco"):
@@ -210,7 +212,7 @@ class Controller(EuromCommands, LearningControl):
         self._unsub_timer = async_call_later(self.hass, 0.5, self._on_timer)
 
     async def save(self):
-        await self.store.async_save({"target": self.target, "mode": self.mode, "preset": self.preset, "fan": self.fan, "log_level": self.log_level, "power_control_enabled": self.power_control_enabled, "physical_override_enabled": self.physical_override_enabled, "fan_expires": self.fan_expires.isoformat() if self.fan_expires else None, "strategy": self.strategy, **self.values})
+        await self.store.async_save({"target": self.target, "mode": self.mode, "preset": self.preset, "fan": self.fan, "log_level": self.log_level, "power_control_enabled": self.power_control_enabled, "physical_override_enabled": self.physical_override_enabled, "fan_expires": self.fan_expires.isoformat() if self.fan_expires else None, "strategy": self.strategy, "keep_learning": self.keep_learning, **self.values})
 
     def stop(self):
         self.measurement.stop()
@@ -511,6 +513,14 @@ class Controller(EuromCommands, LearningControl):
             await self.save()
             self.log("Physical heater switched off externally; virtual HVAC -> off")
             self.notify()
+
+    async def set_keep_learning(self, enabled):
+        """Keep learning (default) or freeze what was learned; frozen values are still used."""
+        self.keep_learning = bool(enabled)
+        await self.save()
+        await self.save_learning()
+        self.log(f"Keep learning -> {self.keep_learning}")
+        self.notify()
 
     async def set_physical_override(self, enabled):
         self.physical_override_enabled = bool(enabled)
