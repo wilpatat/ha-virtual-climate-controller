@@ -7,8 +7,8 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
 ## 0.8.1 - Fewer diagnostic entities (unreleased)
 
 ### Added in 0.8.1b2
-- **Simple or All details**: a switch in the top bar of the VCC page. *Simple* shows each tab in plain words for people who are not technical; *All details* keeps every number and calculation. Every tab starts with an *In plain words* block.
-- **Settings as a wizard** in Simple: the shared settings in four steps (choosing the stage, learning, safety, your own control), each value with a line on what it does, updated while you type.
+- **One view for everyone**: every tab now uses the plain style. It opens with an *In plain words* block and the main chart; the numbers and calculations sit in folded blocks below it, so nothing is lost. There is no Simple/All details switch any more.
+- **Settings as a wizard**, with *All settings in one list* folded below it: the shared settings in four steps (choosing the stage, learning, safety, your own control), each value with a line on what it does, updated while you type.
 - **Shared and per-heater settings**: Settings first shows what applies to all heaters (saving writes it to every heater, and a badge shows where heaters still differ), then per heater what belongs to that heater: power per stage, heater lead, lag and the hard limit on the Eurom reading.
 - **Keep learning** on or off, per heater, in Controls and as a switch entity. VCC learns continuously by default (newer samples count most); off freezes what was learned and keeps using it.
 - **Last hour** next to 6, 12 and 24 hours and 7 days on the charts.

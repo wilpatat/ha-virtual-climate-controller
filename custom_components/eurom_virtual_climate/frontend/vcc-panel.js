@@ -211,9 +211,7 @@ const STYLE = `
   @keyframes flash { from { background: rgba(255, 210, 120, 0.35); } to { background: transparent; } }
   .grouphead { font-size: 14px; font-weight: 500; margin: 18px 4px 8px; color: var(--vcc-muted); }
   .grouphead:first-child { margin-top: 4px; }
-  .lvl { display: flex; border: 1px solid rgba(255,255,255,0.5); border-radius: 16px; overflow: hidden; flex: none; }
-  .lvl button { background: transparent; color: inherit; border: 0; padding: 5px 12px; font: inherit; font-size: 13px; cursor: pointer; }
-  .lvl button[aria-pressed="true"] { background: rgba(255,255,255,0.25); font-weight: 500; }
+  .lgroup { font-size: 13px; font-weight: 500; margin: 12px 0 4px; color: var(--vcc-muted); }
   .story p { margin: 0 0 8px; font-size: 15px; line-height: 1.5; }
   .story p.more { font-size: 12px; margin: 4px 0 0; }
   .wsteps .chip { font-size: 13px; }
@@ -223,7 +221,7 @@ const STYLE = `
   .wfield .winput input { width: 90px; }
   .wfield .effect { grid-column: 1 / -1; font-size: 14px; color: var(--primary-color, #03a9f4); }
   .wnav { display: flex; gap: 8px; align-items: center; margin-top: 12px; flex-wrap: wrap; }
-  @media (max-width: 600px) { .wfield { grid-template-columns: minmax(0, 1fr); } .lvl button { padding: 5px 8px; } }
+  @media (max-width: 600px) { .wfield { grid-template-columns: minmax(0, 1fr); } }
 `;
 
 class VccPanel extends HTMLElement {
@@ -245,7 +243,6 @@ class VccPanel extends HTMLElement {
     this._openRows = new Set();
     this._filters = new Set(KINDS.map((k) => k.id));
     this._range = { hours: 24 };
-    try { this._detail = localStorage.getItem("vcc-panel-detail") || "simple"; } catch (e) { this._detail = "simple"; }
     this._hidden = new Set();
     this._pin = null;
     this._rowLimit = 200;
@@ -568,19 +565,11 @@ class VccPanel extends HTMLElement {
       <header>
         <button class="menu" title="Menu" aria-label="Menu">☰</button>
         <h1>VCC</h1>
-        <div class="lvl" role="group" aria-label="${t("Detailniveau")}">
-          <button data-detail="simple" aria-pressed="${this._detail !== "all"}">${t("Eenvoudig")}</button>
-          <button data-detail="all" aria-pressed="${this._detail === "all"}">${t("Alle details")}</button></div>
       </header>
       <nav role="tablist">${tabs}</nav>
       <main>${this._body()}</main>`;
     const root = this.shadowRoot;
     root.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => this._selectTab(b.dataset.tab)));
-    root.querySelectorAll("header [data-detail]").forEach((b) => b.addEventListener("click", () => {
-      this._detail = b.dataset.detail;
-      try { localStorage.setItem("vcc-panel-detail", this._detail); } catch (e) { /* private mode */ }
-      this._render();
-    }));
     root.querySelectorAll("[data-wiz]").forEach((b) => b.addEventListener("click", () => {
       const w = b.dataset.wiz;
       if (w === "save") { this._saveStep(); return; }
@@ -648,8 +637,8 @@ class VccPanel extends HTMLElement {
     }));
     root.querySelectorAll("[data-spec]").forEach((el) => el.addEventListener("input", () => {
       this._drafts[el.dataset.spec] = el.value;
-      const btn = root.querySelector(`button[data-save="${el.dataset.spec}"]`);
-      if (btn) btn.disabled = false;
+      root.querySelectorAll(`[data-spec="${el.dataset.spec}"]`).forEach((o) => { if (o !== el) o.value = el.value; });
+      root.querySelectorAll(`button[data-save="${el.dataset.spec}"]`).forEach((btn) => { btn.disabled = false; });
       const out = root.querySelector(`[data-show="${el.dataset.spec}"]`);
       if (out) out.textContent = `${el.value}%`;
       this._updateEffects(root);
@@ -658,8 +647,8 @@ class VccPanel extends HTMLElement {
     }));
     root.querySelectorAll("[data-gspec]").forEach((el) => el.addEventListener("input", () => {
       (this._gdrafts ||= {})[el.dataset.gspec] = el.value;
-      const btn = root.querySelector(`button[data-gsave="${el.dataset.gspec}"]`);
-      if (btn) btn.disabled = false;
+      root.querySelectorAll(`[data-gspec="${el.dataset.gspec}"]`).forEach((o) => { if (o !== el) o.value = el.value; });
+      root.querySelectorAll(`button[data-gsave="${el.dataset.gspec}"]`).forEach((btn) => { btn.disabled = false; });
       const step = root.querySelector("button[data-wiz=save]");
       if (step) step.disabled = false;
       this._updateEffects(root);
@@ -746,8 +735,6 @@ class VccPanel extends HTMLElement {
     return (this._tab === "settings" ? this._generalSettings() : "") + this._heaters.map((h) => this._heaterFold(h)).join("");
   }
 
-  get _simple() { return this._detail !== "all"; }
-
   _updateEffects(root) {
     root.querySelectorAll("[data-effect]").forEach((e) => {
       const [sc, key] = e.dataset.effect.split("|");
@@ -759,7 +746,7 @@ class VccPanel extends HTMLElement {
   _story(lines) {
     const ps = lines.filter(Boolean);
     return this._sec("story", t("In gewone taal"), `<div class="story">${ps.map((x) => `<p>${x}</p>`).join("")}
-      ${this._simple ? `<p class="muted more">${t("Alle getallen en berekeningen zie je met Alle details, rechtsboven.")}</p>` : ""}</div>`,
+      <p class="muted more">${t("De cijfers en berekeningen staan in de ingeklapte blokken hieronder.")}</p></div>`,
       ps[0] ? ps[0].replace(/<[^>]*>/g, "") : "", true, "story");
   }
 
@@ -919,7 +906,6 @@ class VccPanel extends HTMLElement {
         + " " + (num(intervention) ? T`Het geleerde telt voor ${fmt(intervention, 0, "%")} mee.` : t("Het geleerde telt nog niet mee (ingrijpfactor 0 %), VCC kijkt alleen mee.")) : null,
       !off && Array.isArray(fc) && fc.length > 1 ? T`Over een uur verwacht VCC ongeveer ${fmt(fc[1], 1, " °C")} in de kamer.` : null,
     ]);
-    if (this._simple) return story + this._sec("chart", t("Temperatuur en stand"), this._rangeBar() + this._chart(), this._rangeLabel(), true, "chart");
     return story + this._sec("now", t("Nu"), `
       <div class="grid">
         <div class="card layer-measure"><h3>${t("Kamertemperatuur")}</h3>${roomCard}</div>
@@ -942,7 +928,7 @@ class VccPanel extends HTMLElement {
           <div class="big ${this._changed("actual_power")}">${stage(s.actual_power)}</div>
           <div class="sub">${T`Gevraagd ${stage(shown)}`}${s.pending ? T`, wacht nog ${s.remaining} s` : ""}
           ${d.plan ? `<br>${T`Blok: ${esc(d.plan)}`}` : ""}</div></div>
-      </div>`, plain) + this._sec("why", t("Waarom"), `
+      </div>`, plain, false) + this._sec("why", t("Waarom"), `
         <p><b>${esc(statusText(s.status))}</b><span class="badge">${esc(modeName(s.operating_mode))}</span>
           ${s.manual_power && s.manual_power !== "auto" ? `<span class="badge">${T`Handmatig ${stage(s.manual_power)}`}</span>` : ""}
           ${s.available ? "" : `<span class="badge">${t("Kachel onbereikbaar")}</span>`}</p>
@@ -950,7 +936,7 @@ class VccPanel extends HTMLElement {
         ${band.explanation ? `<p class="muted">${T`Band: ${esc(band.explanation)}`}</p>` : ""}
         ${s.last_action ? `<p class="muted">${T`Laatste actie: ${esc(s.last_action)}`}</p>` : ""}
         ${s.feedback?.status ? `<p class="muted">${T`Terugmelding Eurom: ${esc(s.feedback.status)}`}</p>` : ""}`,
-        [statusText(s.status), s.reason].filter(Boolean).join(" · "), true, "why")
+        [statusText(s.status), s.reason].filter(Boolean).join(" · "), false, "why")
       + this._sec("chart", t("Temperatuur en stand"), this._rangeBar() + this._chart(), this._rangeLabel(), true, "chart");
   }
 
@@ -977,7 +963,7 @@ class VccPanel extends HTMLElement {
       d.requested != null ? T`Nu vraagt VCC ${fmt(d.requested, 0, "%")} van het vermogen, dat wordt stand <b>${stage(d.stage ?? this._state.commanded)}</b>.` : null,
       t("In de grafiek is Kamer (echt) wat er gebeurde, Verwachting nu wat VCC voor het komende uur verwacht, en zijn de grijze stippellijnen eerdere verwachtingen."),
     ]);
-    return story + (this._simple ? "" : this._sec("calc", t("Rekenpad nu"), this._calcView(this._state, "live"), calcSum))
+    return story + this._sec("calc", t("Rekenpad nu"), this._calcView(this._state, "live"), calcSum, false)
       + this._sec("expected", t("Verwacht en gedaan"), this._rangeBar() + this._expectedChart(), this._rangeLabel(), true, "chart")
       + this._sec("log", t("Beslissingen"), `
       <div class="toolbar"><span class="spacer"></span>${chips}
@@ -1226,7 +1212,6 @@ class VccPanel extends HTMLElement {
     const admin = this._isAdmin;
     const g = ctx.sc === "g";
     const A = g ? { spec: "data-gspec", save: "data-gsave" } : { spec: "data-spec", save: "data-save" };
-    if (this._simple) return this._wizard(ctx, A);
     const groups = SETTING_GROUPS.map((gr) => ({ ...gr, specs: gr.keys.map((k) => ctx.spec(k)).filter(Boolean) }));
     const row = (x) => {
       const draft = ctx.drafts[x.key];
@@ -1238,9 +1223,10 @@ class VccPanel extends HTMLElement {
       return `<tr><td>${esc(SPEC_NAMES[x.key] ? t(SPEC_NAMES[x.key]) : x.name)} ${g ? this._differs(x.key) : ""}<div class="desc">${esc(LANG === "nl" && SPEC_DESC_NL[x.key] ? SPEC_DESC_NL[x.key] : x.description || "")}
         <span class="sym">(${T`${esc(x.min)} tot ${esc(x.max)}`} ${esc(x.unit)})</span></div></td><td style="white-space:nowrap">${input}</td></tr>`;
     };
-    return groups.filter((gr) => gr.specs.length).map((gr) => this._sec(`${ctx.sc}|${gr.label}`, t(gr.label),
-      `<div class="scroll"><table class="form">${gr.specs.map(row).join("")}</table></div>`,
-      gr.specs.map((x) => `${SPEC_NAMES[x.key] ? t(SPEC_NAMES[x.key]) : x.name} ${fmt(x.value, String(x.step).includes(".") ? 1 : 0)} ${x.unit}`).join(" · "))).join("");
+    const list = groups.filter((gr) => gr.specs.length).map((gr) => `<h4 class="lgroup">${t(gr.label)}</h4>
+      <div class="scroll"><table class="form">${gr.specs.map(row).join("")}</table></div>`).join("");
+    const all = ctx.specs.map((x) => `${SPEC_NAMES[x.key] ? t(SPEC_NAMES[x.key]) : x.name} ${fmt(x.value, String(x.step).includes(".") ? 1 : 0)} ${x.unit}`).join(" · ");
+    return this._wizard(ctx, A) + this._sec(`${ctx.sc}|list`, t("Alle instellingen in een lijst"), list, all, false);
   }
 
   _entityName(id) { return this._hass.states?.[id]?.attributes?.friendly_name || id; }
@@ -1414,10 +1400,9 @@ class VccPanel extends HTMLElement {
         <div class="card layer-effect"><h3>${t("Voorspelfout na een uur")}</h3><div class="big">${mae === null ? "–" : fmt(mae, 2, " °C")}</div>
           <div class="sub">${errs.length ? T`gemiddeld over ${errs.length} verwachtingen` : t("nog geen verwachtingen die een uur oud zijn")}</div></div>
       </div>`, T`${L.samples ?? 0} bruikbare periodes geleerd`)}
-      ${this._simple ? "" : `
       ${this._sec("loss", t("Basisvermogen: verliesgetal per buitentemperatuur"), `
         ${bandRows ? `<div class="scroll"><table class="form">${bandRows}</table></div>` : `<div class="muted">${t("Nog niets geleerd. VCC gebruikt het startgetal (4 %/°C, Low houdt 18 °C bij 8 °C buiten).")}</div>`}
-        <p class="sub">${t("Basisvermogen = verliesgetal × (doel − buiten). Geleerd uit rustige periodes van 30 minuten. Grenzen: 0 tot 100%.")}</p>`)}
+        <p class="sub">${t("Basisvermogen = verliesgetal × (doel − buiten). Geleerd uit rustige periodes van 30 minuten. Grenzen: 0 tot 100%.")}</p>`, "", false)}
       ${this._sec("whatif", t("Wat lerend zou doen bij elke ingrijpfactor"), `
         <table class="form"><tr><th>${t("Ingrijpfactor")}</th><th>${t("Gevraagd vermogen")}</th><th>${t("Ongeveer per blok van 30 min")}</th></tr>${what}</table>`, "", false)}
       ${this._sec("model", t("Kachelmodel"), `
@@ -1432,7 +1417,7 @@ class VccPanel extends HTMLElement {
           ${m.lead_reason ? T`Laatste: ${esc(LEAD_REASONS[m.lead_reason] ? t(LEAD_REASONS[m.lead_reason]) : m.lead_reason)}.` : ""}</p>`,
         T`voorsprong ${["low", "medium", "high"].map((st) => fmt(LL[st]?.used ?? v[`lead_${st}`], 1)).join(" / ")} °C`
           + (P.low !== undefined ? " · " + T`vermogen ${fmt(P.low, 0)} / ${fmt(P.medium, 0)} / 100 %` : ""))}
-      ${skipped ? this._sec("skipped", t("Overgeslagen periodes"), `<table class="form">${skipped}</table>`, "", false) : ""}`}
+      ${skipped ? this._sec("skipped", t("Overgeslagen periodes"), `<table class="form">${skipped}</table>`, "", false) : ""}
       ${admin ? `<button class="btn ${this._confirmWipe ? "primary" : ""} reset-learning">${this._confirmWipe ? t("Zeker weten? Klik nogmaals om te wissen") : t("Geleerde waarden wissen")}</button>` : ""}`;
   }
 
@@ -1486,9 +1471,9 @@ class VccPanel extends HTMLElement {
       ${this._sec("changes", t("Wijzigingen van doel en modus (7 dagen)"), `
         ${changes ? `<div class="scroll"><table class="form"><tr><th>${t("Tijd")}</th><th>${t("Wijziging")}</th><th>${t("Door")}</th></tr>${changes}</table></div>`
           : `<div class="muted">${t("Nog geen wijzigingen vastgelegd. VCC legt ze vast vanaf deze versie, ook over herstarts heen.")}</div>`}`, T`${x.changes.length} wijzigingen`)}
-      ${this._simple ? "" : this._sec("calls", t("Opdrachten aan de thermostaat"), `
+      ${this._sec("calls", t("Opdrachten aan de thermostaat"), `
         ${calls ? `<div class="scroll"><table class="form"><tr><th>${t("Tijd")}</th><th>${t("Opdracht")}</th><th>${t("Waarden")}</th><th>${t("Door")}</th><th></th></tr>${calls}</table></div>`
-          : `<div class="muted">${t("Nog geen opdrachten vastgelegd.")}</div>`}`, T`${x.calls.length} opdrachten`)}`;
+          : `<div class="muted">${t("Nog geen opdrachten vastgelegd.")}</div>`}`, T`${x.calls.length} opdrachten`, false)}`;
   }
 
   // Zoom: a part of the chosen period, shared by both charts. null shows the whole period.
@@ -2421,9 +2406,8 @@ const EN = {
   "kachel uit": "heater off", "geen kamersensor": "no room sensor", "stand nog niet lang genoeg aan": "stage not on long enough yet",
   "onwaarschijnlijke meting": "implausible sample", "handbediening op de Eurom": "hand control on the Eurom", "Vermogen Low": "Power on Low", "Vermogen Medium": "Power on Medium",
   "Laatste uur": "Last hour",
-  "Detailniveau": "Level of detail",
-  "Eenvoudig": "Simple",
-  "Alle details": "All details",
+  "De cijfers en berekeningen staan in de ingeklapte blokken hieronder.": "The numbers and calculations are in the folded blocks below.",
+  "Alle instellingen in een lijst": "All settings in one list",
   "In gewone taal": "In plain words",
   "Alle getallen en berekeningen zie je met Alle details, rechtsboven.": "Choose All details, top right, for every number and calculation.",
   "De kachel is nu niet bereikbaar. VCC stuurt niets tot hij terug is.": "The heater cannot be reached right now. VCC sends nothing until it is back.",
