@@ -38,9 +38,10 @@ GitHub Actions (`.github/workflows/tests.yml`) runs pytest, hassfest and the HAC
 
 Tested on the developer's Eurom with Smart Heating Control, under supervision.
 
-- **Passed:** H01, H02, H03 (band control, Off at target, restart after Off), H07 (manual power), H18 and H21 (hand control on the Eurom: stage, on/off and setpoint), H20 (fan button in Auto) and H22 (Smart Heating Control and the dashboard: Off/Auto only, fan buttons, targets, safety Off).
+- **Passed:** H01, H02, H03 (band control, Off at target, restart after Off), H04 (overshoot Off, in Band control), H07 (manual power), H08 to H10 (stage, setpoint and Off changed on the Eurom outside hand control), H18 and H21 (hand control on the Eurom: stage, on/off and setpoint), H19 (Auto after a manual stage), H20 (fan button in Auto) and H22 (Smart Heating Control and the dashboard: Off/Auto only, fan buttons, targets, safety Off).
+- **Partly:** H05 (Eurom Eco): on 0.8.0 the Eco preset was sent without a setpoint, but it ran only about 30 seconds. H04 is not yet checked in Eurom Eco.
 - **To re-check on 0.8.0:** H21 with the dial turned slowly to the room temperature. 0.8.0b9 changed this case: VCC waits until the dial has been still for 10 seconds instead of answering each firmware Auto with Off.
-- **Not yet tested on hardware:** H04 to H06 (overshoot Off, Eurom Eco, 1:1 passthrough), H08 to H10 (adopting changes made on the Eurom outside hand control), H11 (restart and reload), H12 (a full day with Smart Heating Control), H13 (room sensors and outdoor source), H14 to H16 (learning control over several days and above 0 %), H17 (sidebar page as a non-admin user), H19 (Auto after a manual stage), and H23 and H24 (the control panel and sensors from the page, new in 0.8.0).
+- **Not yet tested on hardware:** H06 (1:1 passthrough), H11 (restart and reload), H12 (a full day with Smart Heating Control), H13 (room sensors and outdoor source), H14 to H16 (learning control over several days and above 0 %), H17 (sidebar page as a non-admin user), and H23 and H24 (the control panel and sensors from the page, new in 0.8.0).
 - **Sidebar page:** checked in a browser against simulated data (all tabs, desktop and phone width, the control panel, zoom and the custom period). The page in a real Home Assistant is covered by H13, H17, H23 and H24.
 
 ## Hardware checklist
@@ -52,13 +53,13 @@ Run the items that relate to the change. Set the logging level to **Detail** fir
 | H01 | Thermostat Auto, target 2 °C or more above the room, Band control | Eurom starts on the stage that matches the difference (Low, Medium from 2 °C, High from 3 °C) after the stability delay. | Passed (0.8.0b8) |
 | H02 | Let the room reach the target | VCC requests HVAC Off at the target; the Eurom reports Off. | Passed (0.8.0b8) |
 | H03 | Let the room cool below the target after H02 | Heating restarts by itself (no stall). | Passed (0.8.0b8) |
-| H04 | Raise the room above target plus maximum overshoot while heating | Immediate Off, also in Eurom Eco. | Not yet tested |
-| H05 | Operating mode Eurom Eco | Eurom gets the Eco preset; no physical setpoint is sent. | Not yet tested |
+| H04 | Raise the room above target plus maximum overshoot while heating | Immediate Off, also in Eurom Eco. | Passed (0.8.0b8, Band control); Eurom Eco not yet |
+| H05 | Operating mode Eurom Eco | Eurom gets the Eco preset; no physical setpoint is sent. | Partly (0.8.0): Eco sent without setpoint, ran only about 30 s |
 | H06 | Operating mode 1:1 passthrough | Target and Off/Auto (as Heat) are forwarded to the Eurom. | Not yet tested |
 | H07 | Manual power Medium | Eurom runs Medium and returns to Automatic after the expiry time. | Passed (0.8.0b8) |
-| H08 | Change the stage on the Eurom or in its app | Adopted as Manual power; shown in *Last change source*. | Not yet tested |
-| H09 | Change the setpoint on the Eurom or in its app (Physical Setpoint Override on) | Virtual target follows; Operating mode is unchanged. | Not yet tested |
-| H10 | Switch the Eurom off on the device | Virtual thermostat goes Off and stays Off until it is turned on again. | Not yet tested |
+| H08 | Change the stage on the Eurom or in its app | Adopted as Manual power; shown in the Regelpad (Handbediening) and in the *last_change_source* attribute of Control status. | Passed (0.8.0b7, b8) |
+| H09 | Change the setpoint on the Eurom or in its app (Physical Setpoint Override on) | Virtual target follows; Operating mode is unchanged. | Passed (0.8.0b8) |
+| H10 | Switch the Eurom off on the device | Virtual thermostat goes Off and stays Off until it is turned on again. | Passed (0.8.0b7) |
 | H11 | Restart Home Assistant, and separately reload only the integration | No commands before Home Assistant has started and the Eurom is available; then normal control. | Not yet tested |
 | H12 | Run the Smart Heating Control schedule for a day | SHC only sets Auto and a target; no manual override is reported because of VCC. The SHC-koppeling tab shows no warnings. | Not yet tested |
 | H13 | Add room sensors and an outdoor source in Configure | Thermostat shows the room temperature; Sensoren tab lists every sensor as used. | Not yet tested |
@@ -66,7 +67,7 @@ Run the items that relate to the change. Set the logging level to **Detail** fir
 | H15 | Raise the intervention factor step by step (for example 25, 50 %) | Stages follow the block plan; no off-on flapping within 5 minutes; room stays near target. | Not yet tested |
 | H16 | Let the heater reading reach the Maximum heater reading in learning control | Immediate Off. | Not yet tested |
 | H18 | Change the stage on the Eurom, switch it off and on again on the device | VCC sends nothing and follows the device (the mode unchanged or Off, the stage as fan mode, *hand_control_until* set); after the Manual power and hand control duration, or when Auto is chosen on the card, VCC regulates again. | Passed (0.8.0b7, b8) |
-| H19 | Choose Auto on the thermostat card after a manual stage | Fan back to Auto, hand control ended, VCC chooses the stage. | Not yet tested |
+| H19 | Choose Auto on the thermostat card after a manual stage | Fan back to Auto, hand control ended, VCC chooses the stage. | Passed (0.8.0b6) |
 | H20 | In Auto, press a fan button (Low/Medium/High) on the card | The mode stays Auto; the Eurom runs that stage and VCC switches it on and off around the target. | Passed (0.8.0b8) |
 | H21 | During hand control, change the setpoint on the Eurom and wait 15 s | Hand control ends, the target follows the Eurom, VCC chooses the stage again and overrides the Eurom's Auto. | Passed (0.8.0b7, b8); re-check on 0.8.0 with the dial turned slowly to room temperature (fix in b9) |
 | H22 | Let Smart Heating Control switch the thermostat on, and press "automatisch" in SHC | The card only shows Uit and Automatisch; SHC sends Auto, never Heat. Stage, setpoint and on/off on the Eurom still start or end hand control as in H18 and H21. | Passed (0.8.0b8) |

@@ -45,6 +45,14 @@ const MODE_HELP = {
   eco: "VCC zet de Eurom in zijn eigen Eco-stand en laat de stand aan de Eurom. VCC zet hem alleen uit als de thermostaat uit staat of het te warm wordt.",
   passthrough: "VCC stuurt Uit/Aan en het doel 1-op-1 door; de Eurom regelt zelf (en kan naar zijn eigen Auto gaan).",
 };
+// Who chooses the heater stage in each mode, shown under the button.
+const MODE_WHO = {
+  learning: "VCC kiest, en leert van je kamer",
+  band: "VCC kiest met vaste drempels",
+  eco: "de Eurom kiest zelf (Eco)",
+  passthrough: "de Eurom kiest zelf; VCC geeft alleen het doel door",
+};
+const modeWho = (m) => (MODE_WHO[m] ? t(MODE_WHO[m]) : "");
 const modeHelp = (m) => (MODE_HELP[m] ? t(MODE_HELP[m]) : "");
 const modeName = (m) => (MODE_NAMES[m] ? t(MODE_NAMES[m]) : m || "–");
 const hvacName = (m) => (HVAC_NAMES[m] ? t(HVAC_NAMES[m]) : m || "–");
@@ -100,6 +108,8 @@ const STYLE = `
   .nav { margin: 4px 0 2px; }
   .nav svg { width: 100%; height: 34px; display: block; cursor: pointer; touch-action: none; }
   .nav .win { cursor: grab; }
+  .nav .h0, .nav .h1 { cursor: ew-resize; }
+  .navlbl { display: flex; justify-content: space-between; font-size: 11px; color: var(--vcc-muted); margin-top: 2px; }
   .tchart svg { width: 100%; height: auto; display: block; touch-action: pan-y; }
   .tip { position: absolute; top: 4px; pointer-events: none; z-index: 2; min-width: 180px; max-width: 260px;
     background: var(--card-background-color, var(--primary-background-color, #fff)); border: 1px solid var(--vcc-line); border-radius: 10px; padding: 8px 10px;
@@ -140,6 +150,12 @@ const STYLE = `
   .ctl { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; margin-top: 10px; }
   .ctl .grp { border: 1px solid var(--vcc-line); border-radius: 10px; padding: 8px 10px; }
   .ctl .grp h4 { margin: 0 0 6px; font-size: 12px; font-weight: 500; letter-spacing: .04em; text-transform: uppercase; color: var(--vcc-muted); }
+  .opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px; }
+  .opt { font: inherit; text-align: left; padding: 6px 10px; border-radius: 10px; border: 1px solid var(--vcc-line); cursor: pointer;
+    background: none; color: var(--primary-text-color); display: flex; flex-direction: column; gap: 2px; }
+  .opt span { font-size: 12px; color: var(--vcc-muted); }
+  .opt[aria-pressed="true"] { border-color: var(--primary-color, #03a9f4); box-shadow: inset 0 0 0 1px var(--primary-color, #03a9f4); }
+  .opt:disabled { cursor: default; }
   .seg { display: flex; flex-wrap: wrap; gap: 4px; }
   .seg .chip[aria-pressed="true"] { background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); border-color: transparent; }
   .seg .chip:disabled { cursor: default; }
@@ -232,8 +248,11 @@ class VccPanel extends HTMLElement {
   set narrow(v) { this.toggleAttribute("narrow", !!v); }
   set panel(p) { this._panel = p; }
 
-  disconnectedCallback() { this._stop(); }
-  connectedCallback() { if (this._hass && this._entry && !this._unsub) this._start(); }
+  disconnectedCallback() { this._stop(); clearInterval(this._allTimer); this._allTimer = null; }
+  connectedCallback() {
+    if (this._hass && this._entry && !this._unsub) this._start();
+    if (this._hass && this._heaters.length && !this._allTimer) this._pollAll();
+  }
 
   async _init() {
     this._render();
@@ -241,10 +260,11 @@ class VccPanel extends HTMLElement {
       const res = await this._hass.callWS({ type: `${DOMAIN}/panel/heaters` });
       this._heaters = res.heaters || [];
       this._isAdmin = !!res.is_admin;
-      const saved = localStorage.getItem("vcc-panel-entry");
-      const pick = this._heaters.find((h) => h.entry_id === saved);
-      if (this._heaters.length > 1 && !pick) this._showAll();
-      else if (pick || this._heaters[0]) { this._entry = (pick || this._heaters[0]).entry_id; this._start(); }
+      let saved = null;
+      try { saved = localStorage.getItem("vcc-panel-entry"); } catch (e) { /* private mode */ }
+      const pick = this._heaters.find((h) => h.entry_id === saved) || (this._heaters.length === 1 ? this._heaters[0] : null);
+      this._pollAll();
+      if (pick) { this._entry = pick.entry_id; this._start(); }
     } catch (err) {
       this._error = err.message || String(err);
     }
@@ -282,31 +302,37 @@ class VccPanel extends HTMLElement {
 
   _heater() { return this._heaters.find((h) => h.entry_id === this._entry) || {}; }
 
-  // Overview of all heaters (only when there is more than one).
-  async _showAll() {
-    this._stop();
-    this._entry = null;
-    this._state = null;
-    localStorage.removeItem("vcc-panel-entry");
+  // Every heater is a fold on every tab. The open one is live; the others show a summary
+  // line from a state read every 30 seconds.
+  _pollAll() {
     const load = async () => {
-      if (this._entry) return;
-      await Promise.all(this._heaters.map(async (h) => {
+      const others = this._heaters.filter((h) => h.entry_id !== this._entry);
+      if (!others.length) return;
+      await Promise.all(others.map(async (h) => {
         try { this._all[h.entry_id] = await this._hass.callWS({ type: `${DOMAIN}/panel/state`, entry_id: h.entry_id }); }
         catch (err) { this._all[h.entry_id] = { error: err.message || String(err) }; }
       }));
-      if (!this._entry) this._render();
+      if (!this._editing()) this._render();
     };
     clearInterval(this._allTimer);
     this._allTimer = setInterval(load, 30000);
-    this._render();
     load();
   }
 
   _openHeater(entryId) {
-    clearInterval(this._allTimer);
+    if (this._entry && this._state) this._all[this._entry] = this._state;
     this._entry = entryId;
-    localStorage.setItem("vcc-panel-entry", entryId);
+    try { localStorage.setItem("vcc-panel-entry", entryId); } catch (e) { /* private mode */ }
     this._start();
+    this._render();
+  }
+
+  _closeHeater() {
+    if (this._entry && this._state) this._all[this._entry] = this._state;
+    this._stop();
+    this._entry = null;
+    this._state = null;
+    try { localStorage.removeItem("vcc-panel-entry"); } catch (e) { /* private mode */ }
     this._render();
   }
 
@@ -340,6 +366,12 @@ class VccPanel extends HTMLElement {
         ${c.error ? `<span class="err">${esc(c.error)}</span>` : ""}</span>`
       : this._range.start ? `<span class="muted" style="font-size:12px">${esc(periodLabel(t0, t1))}</span>` : ""}
       </div>`;
+  }
+
+  _rangeLabel() {
+    const [t0, t1] = this._rangeBounds();
+    if (this._range.start) return periodLabel(t0, t1);
+    return this._range.hours === 168 ? t("7 dagen") : T`${this._range.hours} uur`;
   }
 
   _setRange(range) {
@@ -513,9 +545,6 @@ class VccPanel extends HTMLElement {
       this._historyAt = Date.now();
       this._loadHistory();
     }
-    const heaters = (this._heaters.length > 1 ? `<option value="" ${this._entry ? "" : "selected"}>${t("Alle kachels")}</option>` : "")
-      + this._heaters.map((h) =>
-      `<option value="${esc(h.entry_id)}" ${h.entry_id === this._entry ? "selected" : ""}>${esc(h.name)}</option>`).join("");
     const tabs = TABS.map((tb) =>
       `<button role="tab" data-tab="${tb.id}" aria-selected="${tb.id === this._tab}">${t(tb.label)}</button>`).join("");
     this.shadowRoot.innerHTML = `
@@ -523,15 +552,16 @@ class VccPanel extends HTMLElement {
       <header>
         <button class="menu" title="Menu" aria-label="Menu">☰</button>
         <h1>VCC</h1>
-        ${this._heaters.length > 1 ? `<select aria-label="${t("Kachel")}">${heaters}</select>` : ""}
       </header>
-      ${this._entry || this._heaters.length <= 1 ? `<nav role="tablist">${tabs}</nav>` : ""}
+      <nav role="tablist">${tabs}</nav>
       <main>${this._body()}</main>`;
     const root = this.shadowRoot;
     root.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => this._selectTab(b.dataset.tab)));
-    const sel = root.querySelector("header select");
-    if (sel) sel.addEventListener("change", () => (sel.value ? this._openHeater(sel.value) : this._showAll()));
-    root.querySelectorAll(".heater[data-open]").forEach((c) => c.addEventListener("click", () => this._openHeater(c.dataset.open)));
+    root.querySelectorAll("details[data-heater]").forEach((el) => el.addEventListener("toggle", () => {
+      const id = el.dataset.heater;
+      if (el.open && id !== this._entry) this._openHeater(id);
+      else if (!el.open && id === this._entry) this._closeHeater();
+    }));
     root.querySelectorAll("a.ent[data-entity]").forEach((a) => a.addEventListener("click", (ev) => {
       ev.preventDefault(); ev.stopPropagation();
       this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId: a.dataset.entity } }));
@@ -667,10 +697,14 @@ class VccPanel extends HTMLElement {
   _body() {
     if (this._error) return `<div class="card">${T`Fout: ${esc(this._error)}`}</div>`;
     if (!this._heaters.length && this._hass) return `<div class="soon">${t("Nog geen kachel ingesteld.")}</div>`;
-    if (!this._entry && this._heaters.length > 1) return this._allView();
-    if (!this._state) return `<div class="soon">${t("Laden…")}</div>`;
-    const body = this._tabBody();
-    return this._devBar() + body;
+    return this._heaters.map((h) => this._heaterFold(h)).join("");
+  }
+
+  // A section of a tab: a card that folds to one line with a summary, the same on every tab.
+  _sec(id, title, body, sum = "", dflt = true, cls = "") {
+    const key = id === "ctl" ? "sec|ctl" : `sec|${this._tab}|${id}`;
+    return `<details class="card fold sec ${cls}" data-fold="${esc(key)}" ${this._foldOpen(key, dflt) ? "open" : ""}>
+      <summary><span class="title">${title}</span><span class="sumline hide-open">${esc(sum)}</span></summary><div class="fbody">${body}</div></details>`;
   }
 
   _foldOpen(key, dflt = false) {
@@ -678,23 +712,38 @@ class VccPanel extends HTMLElement {
     return v === undefined ? dflt : v;
   }
 
-  // One fold per heater: a one-line summary when closed, links and the control panel when open.
-  _devBar() {
-    const h = this._heater();
-    const s = this._state || {};
+  // One fold per heater, on every tab: a one-line summary when closed; when open, its links,
+  // the control panel, and everything this tab shows for that heater. One is open at a time.
+  _heaterSum(s) {
+    if (!s) return t("Laden…");
+    if (s.error) return s.error;
     const d = s.decision || {};
     const room = d.room ?? s.measurement?.room_temperature ?? s.eurom_reading;
-    const key = `dev|${this._entry}`;
-    const sum = [
+    return [
       `${fmt(room, 1, " °C")} → ${s.mode === "off" ? t("uit") : fmt(s.target, 1, " °C")}`,
       T`kachel ${stage(s.actual_power)}`,
       modeName(s.operating_mode),
       s.manual_power && s.manual_power !== "auto" ? T`handmatig ${stage(s.manual_power)}` : null,
-      s.status,
+      statusText(s.status),
+      s.available === false ? t("onbereikbaar") : null,
     ].filter(Boolean).join(" · ");
-    return `<details class="card fold" data-fold="${esc(key)}" ${this._foldOpen(key) ? "open" : ""}>
-      <summary><span class="title">${esc(h.name || "")}</span><span class="sumline">${esc(sum)}</span></summary>
-      <div class="fbody">${this._devLinks(h)}${this._controlPanel()}</div></details>`;
+  }
+
+  _heaterFold(h) {
+    const open = h.entry_id === this._entry;
+    const s = open ? this._state : this._all[h.entry_id];
+    let body = "";
+    if (open) {
+      if (!this._state) body = `<div class="muted">${t("Laden…")}</div>`;
+      else {
+        const sumCtl = [modeName(s.operating_mode), s.manual_power && s.manual_power !== "auto" ? T`handmatig ${stage(s.manual_power)}` : t("stand automatisch"),
+          s.mode === "off" ? t("thermostaat uit") : T`doel ${fmt(s.target, 1, " °C")}`].join(" · ");
+        body = this._devLinks(h) + this._sec("ctl", t("Bediening"), this._controlPanel(), sumCtl, false, "ctl-fold") + this._tabBody();
+      }
+    }
+    return `<details class="card fold heater-fold" data-heater="${esc(h.entry_id)}" ${open ? "open" : ""}>
+      <summary><span class="title">${esc(h.name || "")}</span><span class="sumline">${esc(this._heaterSum(s))}</span></summary>
+      <div class="fbody">${body}</div></details>`;
   }
 
   _controlPanel() {
@@ -710,7 +759,9 @@ class VccPanel extends HTMLElement {
       <div class="grp"><h4>${t("Thermostaat")}</h4>${seg("data-hvac", [["off", t("Uit")], ["auto", t("Automatisch")]], facade)}
         <div class="tgt" style="margin-top:8px"><button class="chip" data-target="-0.5" ${dis}>－</button><b>${fmt(s.target, 1, " °C")}</b>
           <button class="chip" data-target="0.5" ${dis}>＋</button><span class="muted" style="font-size:12px">${t("doel")}</span></div></div>
-      <div class="grp"><h4>${t("Regeling")}</h4>${seg("data-opmode", modes, s.operating_mode)}
+      <div class="grp"><h4>${t("Regeling: wie kiest de stand?")}</h4>
+        <div class="opts">${modes.map(([m, label]) => `<button class="opt" data-opmode="${esc(m)}" aria-pressed="${m === s.operating_mode}" ${dis}>
+          <b>${esc(label)}</b><span>${esc(modeWho(m))}</span></button>`).join("")}</div>
         <div class="desc">${esc(modeHelp(s.operating_mode))}</div></div>
       <div class="grp"><h4>${t("Handmatige stand")}</h4>${seg("data-power", MANUAL_POWERS.map((p) => [p, stage(p)]), s.manual_power || "auto")}
         <div class="desc">${t("Automatisch laat VCC kiezen. Een vaste stand loopt na de ingestelde tijd af.")}</div></div>
@@ -739,21 +790,6 @@ class VccPanel extends HTMLElement {
       this._notice = { text: T`Niet gelukt: ${err.message || String(err)}`, error: true };
       this._render();
     }
-  }
-
-  _allView() {
-    const cards = this._heaters.map((h) => {
-      const s = this._all[h.entry_id];
-      if (!s) return `<div class="card heater" data-open="${esc(h.entry_id)}"><h3>${esc(h.name)}</h3><div class="muted">Laden…</div></div>`;
-      if (s.error) return `<div class="card heater" data-open="${esc(h.entry_id)}"><h3>${esc(h.name)}</h3><div class="muted">${esc(s.error)}</div></div>`;
-      const room = s.decision?.room ?? s.measurement?.room_temperature ?? s.eurom_reading;
-      return `<div class="card heater" data-open="${esc(h.entry_id)}" role="button" tabindex="0">
-        <h3>${esc(h.name)}</h3>
-        <div class="big">${fmt(room, 1, " °C")} <span class="muted" style="font-size:16px">→ ${s.mode === "off" ? t("uit") : fmt(s.target, 1, " °C")}</span></div>
-        <div class="sub">${T`Kachel op <b>${stage(s.actual_power)}</b>`} · ${esc(modeName(s.operating_mode))}</div>
-        <div class="sub">${esc(s.status)}${s.available ? "" : ` · ${t("onbereikbaar")}`}</div></div>`;
-    }).join("");
-    return `<p class="summary">${T`${this._heaters.length} kachels. Klik op een kachel voor de details.`}</p><div class="heaters">${cards}</div>`;
   }
 
   _tabBody() {
@@ -799,8 +835,8 @@ class VccPanel extends HTMLElement {
         + (num(s.target) !== null && num(roomNow) !== null
           ? (num(roomNow) < num(s.target) ? T`Nog ${fmt(num(s.target) - num(roomNow), 1, " °C")} te gaan.` : t("Het doel is bereikt."))
           : "");
-    return `
-      <p class="summary">${summary}</p>
+    const plain = summary.replace(/<[^>]*>/g, "");
+    return this._sec("now", t("Nu"), `
       <div class="grid">
         <div class="card layer-measure"><h3>${t("Kamertemperatuur")}</h3>${roomCard}</div>
         <div class="card layer-measure"><h3>${t("Doel")}</h3>
@@ -822,22 +858,19 @@ class VccPanel extends HTMLElement {
           <div class="big ${this._changed("actual_power")}">${stage(s.actual_power)}</div>
           <div class="sub">${T`Gevraagd ${stage(shown)}`}${s.pending ? T`, wacht nog ${s.remaining} s` : ""}
           ${d.plan ? `<br>${T`Blok: ${esc(d.plan)}`}` : ""}</div></div>
-      </div>
-      <div class="card why">
-        <h3>${t("Waarom")}</h3>
-        <p><b>${esc(s.status)}</b><span class="badge">${esc(modeName(s.operating_mode))}</span>
+      </div>`, plain) + this._sec("why", t("Waarom"), `
+        <p><b>${esc(statusText(s.status))}</b><span class="badge">${esc(modeName(s.operating_mode))}</span>
           ${s.manual_power && s.manual_power !== "auto" ? `<span class="badge">${T`Handmatig ${stage(s.manual_power)}`}</span>` : ""}
           ${s.available ? "" : `<span class="badge">${t("Kachel onbereikbaar")}</span>`}</p>
         <p>${esc(s.reason || "")}</p>
         ${band.explanation ? `<p class="muted">${T`Band: ${esc(band.explanation)}`}</p>` : ""}
         ${s.last_action ? `<p class="muted">${T`Laatste actie: ${esc(s.last_action)}`}</p>` : ""}
-        ${s.feedback?.status ? `<p class="muted">${T`Terugmelding Eurom: ${esc(s.feedback.status)}`}</p>` : ""}
-      </div>
-      <div class="card chart"><h3>${t("Temperatuur en stand")}</h3>${this._rangeBar()}${this._chart()}</div>`;
+        ${s.feedback?.status ? `<p class="muted">${T`Terugmelding Eurom: ${esc(s.feedback.status)}`}</p>` : ""}`,
+        [statusText(s.status), s.reason].filter(Boolean).join(" · "), true, "why")
+      + this._sec("chart", t("Temperatuur en stand"), this._rangeBar() + this._chart(), this._rangeLabel(), true, "chart");
   }
 
   _pathTab() {
-    const live = this._calcView(this._state, "live");
     let timeline;
     if (this._pathError) timeline = `<div class="muted">${T`Regelpad niet beschikbaar: ${esc(this._pathError)}`}</div>`;
     else if (!this._records) timeline = `<div class="muted">${t("Laden…")}</div>`;
@@ -850,12 +883,15 @@ class VccPanel extends HTMLElement {
     }
     const chips = KINDS.map((k) =>
       `<button class="chip" data-kind="${k.id}" aria-pressed="${this._filters.has(k.id)}">${t(k.label)}</button>`).join("");
-    return `
-      <div class="card"><h3>${t("Rekenpad nu")}</h3>${live}</div>
-      <div class="card chart"><h3>${t("Verwacht en gedaan")}</h3>${this._rangeBar()}${this._expectedChart()}</div>
-      <div class="toolbar"><b>${t("Beslissingen")}</b><span class="spacer"></span>${chips}
+    const n = this._records ? this._records.filter((r) => this._filters.has(r.kind)).length : 0;
+    const d = this._state.decision || {};
+    const calcSum = [d.requested != null ? T`gevraagd ${fmt(d.requested, 0, "%")}` : null, T`stand ${stage(d.stage ?? this._state.commanded)}`].filter(Boolean).join(" · ");
+    return this._sec("calc", t("Rekenpad nu"), this._calcView(this._state, "live"), calcSum)
+      + this._sec("expected", t("Verwacht en gedaan"), this._rangeBar() + this._expectedChart(), this._rangeLabel(), true, "chart")
+      + this._sec("log", t("Beslissingen"), `
+      <div class="toolbar"><span class="spacer"></span>${chips}
         <button class="chip export" title="${t("Download als JSON voor diagnose")}">${t("Exporteren")}</button></div>
-      <div class="timeline">${timeline}</div>`;
+      <div class="timeline">${timeline}</div>`, this._records ? T`${n} in deze periode` : "");
   }
 
   _row(r) {
@@ -870,7 +906,7 @@ class VccPanel extends HTMLElement {
         <span class="when" title="${esc(day)}">${when}</span>
         <span class="what">${r.note
           ? `<b>${esc(noteText(r.note))}</b>${r.user ? ` <span class="muted">${T`door ${esc(r.user)}`}</span>` : ""}`
-          : `<b>${stage(s.pending || s.commanded)}</b> · ${esc(s.status)}<br>
+          : `<b>${stage(s.pending || s.commanded)}</b> · ${esc(statusText(s.status))}<br>
           <span class="muted">${esc(s.reason || s.last_action || "")}</span>`}</span>
         <span class="kind">${esc(kind)}</span></button>
       ${open ? `<div class="open">${this._calcView(s, r.time)}</div>` : ""}</div>`;
@@ -929,20 +965,15 @@ class VccPanel extends HTMLElement {
            <span class="muted">${esc(x.unit)}</span>
            <button class="btn" data-save="${x.key}" ${draft === undefined ? "disabled" : ""}>${t("Opslaan")}</button>`
         : `<b>${fmt(x.value, String(x.step).includes(".") ? 1 : 0)}</b> <span class="muted">${esc(x.unit)}</span>`;
-      return `<tr><td>${esc(SPEC_NAMES[x.key] ? t(SPEC_NAMES[x.key]) : x.name)}<div class="desc">${esc(x.description || "")}
+      return `<tr><td>${esc(SPEC_NAMES[x.key] ? t(SPEC_NAMES[x.key]) : x.name)}<div class="desc">${esc(LANG === "nl" && SPEC_DESC_NL[x.key] ? SPEC_DESC_NL[x.key] : x.description || "")}
         <span class="sym">(${T`${esc(x.min)} tot ${esc(x.max)}`} ${esc(x.unit)})</span></div></td><td style="white-space:nowrap">${input}</td></tr>`;
     };
-    const modes = (st.operating_modes || []).map((m) =>
-      `<option value="${m}" ${m === st.operating_mode ? "selected" : ""}>${esc(modeName(m))}</option>`).join("");
     return `
       ${admin ? "" : `<div class="card section muted">${t("Je kunt de instellingen bekijken. Alleen een beheerder kan ze wijzigen.")}</div>`}
       ${this._notes()}
-      <div class="card section"><h3>${t("Regeling: hoe VCC de kachel stuurt")}</h3>
-        ${admin ? `<select class="in" data-mode>${modes}</select>` : `<b>${esc(modeName(st.operating_mode))}</b>`}
-        <div style="margin-top:8px;font-size:14px">${esc(modeHelp(st.operating_mode))}</div>
-        <div class="desc muted" style="font-size:12px;margin-top:6px">${t("Werkt meteen. De oude en nieuwe regeling, en wie het wijzigde, komen in het Regelpad.")}</div></div>
-      ${groups.filter((g) => g.specs.length).map((g) => `<div class="card section"><h3>${t(g.label)}</h3>
-        <div class="scroll"><table class="form">${g.specs.map(row).join("")}</table></div></div>`).join("")}`;
+      ${groups.filter((g) => g.specs.length).map((g) => this._sec(g.label, t(g.label),
+        `<div class="scroll"><table class="form">${g.specs.map(row).join("")}</table></div>`,
+        g.specs.map((x) => `${SPEC_NAMES[x.key] ? t(SPEC_NAMES[x.key]) : x.name} ${fmt(x.value, String(x.step).includes(".") ? 1 : 0)} ${x.unit}`).join(" · "))).join("")}`;
   }
 
   _entityName(id) { return this._hass.states?.[id]?.attributes?.friendly_name || id; }
@@ -1003,7 +1034,7 @@ class VccPanel extends HTMLElement {
     return `
       ${admin ? "" : `<div class="card section muted">${t("Je kunt de sensoren bekijken. Alleen een beheerder kan ze wijzigen.")}</div>`}
       ${this._notes()}
-      <div class="card section"><h3>${t("Kamersensoren")}</h3>
+      ${this._sec("room", t("Kamersensoren"), `
         ${d.room_sensors.length ? `<div class="scroll"><table class="form"><tr><th>${t("Sensor")}</th><th>${t("Waarde")}</th><th>${t("Correctie")}</th><th>${t("Gecorrigeerd")}</th>
           <th>${t("Telt mee")}</th><th>${t("Gewicht")}</th><th>${t("Status")}</th><th></th></tr>${rows}</table></div>`
           : `<div class="muted">${t("Geen kamersensoren. VCC schat de kamer uit de Eurom-meting min de kachelvoorsprong.")}</div>`}
@@ -1012,9 +1043,9 @@ class VccPanel extends HTMLElement {
         ${admin ? `<div style="display:flex;gap:8px;margin-top:8px">
           <select class="in new-sensor" style="flex:1"><option value="">${t("Kies een temperatuursensor…")}</option>
             ${pickList(temps.filter((id) => !d.room_sensors.some((x) => x.entity_id === id)), states)}</select>
-          <button class="btn add-sensor">${t("Toevoegen")}</button></div>` : ""}
-      </div>
-      <div class="card section"><h3>${t("Buitentemperatuur")}</h3>
+          <button class="btn add-sensor">${t("Toevoegen")}</button></div>` : ""}`,
+        T`${fmt(room, 2, " °C")} uit ${d.room_sensors.filter((x) => x.include).length} van ${d.room_sensors.length} sensoren`)}
+      ${this._sec("outdoor", t("Buitentemperatuur"), `
         <table class="form">
           <tr><td>${t("Weerbron (eerst)")}<div class="desc">${t("Een weerdienst, bijvoorbeeld Buienradar")}</div></td>
             <td>${admin ? `<select class="in" data-outdoor="outdoor_weather"><option value="">${t("Geen")}</option>
@@ -1023,8 +1054,8 @@ class VccPanel extends HTMLElement {
             <td>${admin ? `<select class="in" data-outdoor="outdoor_sensor"><option value="">${t("Geen")}</option>
               ${pickList(temps, states, d.outdoor_sensor)}</select>` : this._link(d.outdoor_sensor || null)}</td></tr>
         </table>
-        <p class="sub">${T`Nu: ${fmt(m.outdoor_temperature, 1, " °C")}`}${this._state?.outdoor?.source ? " " + T`uit ${esc(this._state.outdoor.source)}` : ""}.</p>
-      </div>
+        <p class="sub">${T`Nu: ${fmt(m.outdoor_temperature, 1, " °C")}`}${this._state?.outdoor?.source ? " " + T`uit ${esc(this._state.outdoor.source)}` : ""}.</p>`,
+        T`Nu: ${fmt(m.outdoor_temperature, 1, " °C")}`)}
       ${admin ? `<div class="card section"><div class="muted" style="font-size:13px">${t("Elke wijziging hier wordt meteen opgeslagen in de integratie-instellingen (dezelfde als via Configureren) en blijft bewaard na een herstart. De kachel herlaadt kort.")}</div>
         <button class="btn open-integration" style="margin-top:8px">${t("Integratie-instellingen openen")}</button></div>` : ""}`;
   }
@@ -1070,10 +1101,22 @@ class VccPanel extends HTMLElement {
     const errs = this._history && !this._history.error && this._forecasts
       ? forecastErrors(this._forecasts, chartSeries(this._history.data, this._history.heater).room, Date.now()) : [];
     const mae = errs.length ? errs.reduce((a, e) => a + Math.abs(e.error), 0) / errs.length : null;
-    const leadRow = (k, label) => v[k] === undefined ? "" : `<tr><td>${label}</td><td>${fmt(v[k], 1, " °C")}</td></tr>`;
+    const LL = m.lead_learned || {};
+    const P = s.powers || {};
+    const LEAD_REASONS = { learned: "geleerd", "heater off": "kachel uit", "no room sensor": "geen kamersensor",
+      "stage not steady yet": "stand nog niet lang genoeg aan", "implausible sample": "onwaarschijnlijke meting", "other heat source": "andere warmtebron",
+      "manual stage": "handmatige stand", "hand control on the Eurom": "handbediening op de Eurom", "thermostat off": "thermostaat uit",
+      "VCC does not choose the stage": "VCC kiest de stand niet", "heater unavailable": "kachel onbereikbaar" };
+    const modelRows = ["low", "medium", "high"].map((st) => {
+      const x = LL[st] || {};
+      const set = x.setting ?? v[`lead_${st}`];
+      return `<tr><td>${stage(st)}</td><td>${P[st] === undefined ? "–" : fmt(P[st], 0, "%")}</td><td>${fmt(set, 1, " °C")}</td>
+        <td>${x.learned == null ? "–" : fmt(x.learned, 2, " °C")} <span class="muted">(${x.samples ?? 0}×)</span></td>
+        <td><b>${fmt(x.used ?? set, 1, " °C")}</b></td></tr>`;
+    }).join("");
     return `
       ${this._notes()}
-      <div class="grid section">
+      ${this._sec("status", t("Leerstatus"), `<div class="grid">
         <div class="card layer-decide"><h3>${t("Leerstatus")}</h3><div class="big" style="font-size:20px">${esc(REASONS[L.last_reason] ? t(REASONS[L.last_reason]) : L.last_reason || "–")}</div>
           <div class="sub">${T`${L.samples ?? 0} bruikbare periodes geleerd`} · ${s.learning_active ? t("lerende regelaar stuurt mee") : t("alleen meekijken")}</div></div>
         <div class="card layer-measure"><h3>${t("Meting naast schatting")}</h3>
@@ -1081,17 +1124,20 @@ class VccPanel extends HTMLElement {
           <div class="sub">${T`Eurom-meting → kamer (${esc(SOURCE_NAMES[m.room_source] ? t(SOURCE_NAMES[m.room_source]) : m.room_source || "–")}), voorsprong nu ${fmt(m.lead, 2, " °C")}`}</div></div>
         <div class="card layer-effect"><h3>${t("Voorspelfout na een uur")}</h3><div class="big">${mae === null ? "–" : fmt(mae, 2, " °C")}</div>
           <div class="sub">${errs.length ? T`gemiddeld over ${errs.length} verwachtingen` : t("nog geen verwachtingen die een uur oud zijn")}</div></div>
-      </div>
-      <div class="card section"><h3>${t("Basisvermogen: verliesgetal per buitentemperatuur")}</h3>
+      </div>`, T`${L.samples ?? 0} bruikbare periodes geleerd`)}
+      ${this._sec("loss", t("Basisvermogen: verliesgetal per buitentemperatuur"), `
         ${bandRows ? `<div class="scroll"><table class="form">${bandRows}</table></div>` : `<div class="muted">${t("Nog niets geleerd. VCC gebruikt het startgetal (4 %/°C, Low houdt 18 °C bij 8 °C buiten).")}</div>`}
-        <p class="sub">${t("Basisvermogen = verliesgetal × (doel − buiten). Geleerd uit rustige periodes van 30 minuten. Grenzen: 0 tot 100%.")}</p></div>
-      <div class="card section"><h3>${t("Wat lerend zou doen bij elke ingrijpfactor")}</h3>
-        <table class="form"><tr><th>${t("Ingrijpfactor")}</th><th>${t("Gevraagd vermogen")}</th><th>${t("Ongeveer per blok van 30 min")}</th></tr>${what}</table></div>
-      <div class="card section"><h3>${t("Kachelmodel (instellingen)")}</h3>
-        <table class="form">${leadRow("lead_low", t("Kachelvoorsprong Low"))}${leadRow("lead_medium", t("Kachelvoorsprong Medium"))}
-          ${leadRow("lead_high", t("Kachelvoorsprong High"))}${v.lag_minutes === undefined ? "" : `<tr><td>${t("Naijltijd")}</td><td>${fmt(v.lag_minutes, 0, " min")}</td></tr>`}</table>
-        <p class="sub">${t("Aanpassen kan in Instellingen.")}</p></div>
-      ${skipped ? `<div class="card section"><h3>${t("Overgeslagen periodes")}</h3><table class="form">${skipped}</table></div>` : ""}
+        <p class="sub">${t("Basisvermogen = verliesgetal × (doel − buiten). Geleerd uit rustige periodes van 30 minuten. Grenzen: 0 tot 100%.")}</p>`)}
+      ${this._sec("whatif", t("Wat lerend zou doen bij elke ingrijpfactor"), `
+        <table class="form"><tr><th>${t("Ingrijpfactor")}</th><th>${t("Gevraagd vermogen")}</th><th>${t("Ongeveer per blok van 30 min")}</th></tr>${what}</table>`, "", false)}
+      ${this._sec("model", t("Kachelmodel"), `
+        <div class="scroll"><table class="form"><tr><th>${t("Stand")}</th><th>${t("Vermogen")}</th><th>${t("Voorsprong instelling")}</th>
+          <th>${t("Geleerd")}</th><th>${t("Gebruikt")}</th></tr>${modelRows}</table></div>
+        <p class="sub">${T`Naijltijd ${fmt(v.lag_minutes, 0, " min")}.`} ${t("De voorsprong wordt per stand geleerd met een kamersensor, als de stand drie naijltijden aan staat; vanaf 3 metingen gebruikt VCC de geleerde waarde. Vermogen en startwaarden pas je aan in Instellingen.")}
+          ${m.lead_reason ? T`Laatste: ${esc(LEAD_REASONS[m.lead_reason] ? t(LEAD_REASONS[m.lead_reason]) : m.lead_reason)}.` : ""}</p>`,
+        T`voorsprong ${["low", "medium", "high"].map((st) => fmt(LL[st]?.used ?? v[`lead_${st}`], 1)).join(" / ")} °C`
+          + (P.low !== undefined ? " · " + T`vermogen ${fmt(P.low, 0)} / ${fmt(P.medium, 0)} / 100 %` : ""))}
+      ${skipped ? this._sec("skipped", t("Overgeslagen periodes"), `<table class="form">${skipped}</table>`, "", false) : ""}
       ${admin ? `<button class="btn ${this._confirmWipe ? "primary" : ""} reset-learning">${this._confirmWipe ? t("Zeker weten? Klik nogmaals om te wissen") : t("Geleerde waarden wissen")}</button>` : ""}`;
   }
 
@@ -1129,20 +1175,20 @@ class VccPanel extends HTMLElement {
       <td>${who({ ...c, service: null })}</td><td>${c.warning ? `<span class="badge">${esc(warnText(c.warning))}</span>` : ""}</td></tr>`).join("");
     return `
       <div class="card section muted">${t("Alleen lezen. VCC stuurt SHC nooit: SHC bepaalt doel en schema, VCC hoe de Eurom dat doel vasthoudt.")}</div>
-      <div class="card section"><h3>${t("Koppeling")}</h3><p>${status}</p>${entities}</div>
-      <div class="grid section">
+      ${this._sec("link", t("Koppeling"), `<p>${status}</p>${entities}`, status.replace(/<[^>]*>/g, ""))}
+      ${this._sec("now", t("Doel en waarschuwingen"), `<div class="grid">
         <div class="card layer-measure"><h3>${t("Doel van de thermostaat")}</h3><div class="big">${x.mode === "off" ? t("uit") : fmt(x.target, 1, " °C")}</div>
           <div class="sub">${this._link(x.climate, x.climate_name)}</div></div>
         <div class="card ${x.warnings.length ? "layer-effect" : "layer-execute"}"><h3>${t("Waarschuwingen (24 uur)")}</h3>
           <div class="big" style="font-size:20px">${x.warnings.length ? esc(x.warnings.map(warnText).join(", ")) : t("geen")}</div>
           <div class="sub">${t("VCC verwacht een doel, Uit of Automatisch en eventueel een handmatige stand. Een verzoek om Verwarmen telt als Automatisch.")}</div></div>
-      </div>
-      <div class="card section"><h3>${t("Wijzigingen van doel en modus (7 dagen)")}</h3>
+      </div>`, (x.mode === "off" ? t("uit") : fmt(x.target, 1, " °C")) + " · " + (x.warnings.length ? x.warnings.map(warnText).join(", ") : T`${0} waarschuwingen`))}
+      ${this._sec("changes", t("Wijzigingen van doel en modus (7 dagen)"), `
         ${changes ? `<div class="scroll"><table class="form"><tr><th>${t("Tijd")}</th><th>${t("Wijziging")}</th><th>${t("Door")}</th></tr>${changes}</table></div>`
-          : `<div class="muted">${t("Nog geen wijzigingen vastgelegd. VCC legt ze vast vanaf deze versie, ook over herstarts heen.")}</div>`}</div>
-      <div class="card section"><h3>${t("Opdrachten aan de thermostaat")}</h3>
+          : `<div class="muted">${t("Nog geen wijzigingen vastgelegd. VCC legt ze vast vanaf deze versie, ook over herstarts heen.")}</div>`}`, T`${x.changes.length} wijzigingen`)}
+      ${this._sec("calls", t("Opdrachten aan de thermostaat"), `
         ${calls ? `<div class="scroll"><table class="form"><tr><th>${t("Tijd")}</th><th>${t("Opdracht")}</th><th>${t("Waarden")}</th><th>${t("Door")}</th><th></th></tr>${calls}</table></div>`
-          : `<div class="muted">${t("Nog geen opdrachten vastgelegd.")}</div>`}</div>`;
+          : `<div class="muted">${t("Nog geen opdrachten vastgelegd.")}</div>`}`, T`${x.calls.length} opdrachten`)}`;
   }
 
   // Zoom: a part of the chosen period, shared by both charts. null shows the whole period.
@@ -1191,35 +1237,55 @@ class VccPanel extends HTMLElement {
         <span class="view muted">${T`In beeld: ${esc(periodLabel(spec.t0, spec.t1))}`}</span>` : `<span class="muted">${t("Sleep over de grafiek om in te zoomen")}</span>`}</div>`;
   }
 
+  // The strip under a chart is a range slider: drag a handle to zoom, the window to move, click to jump.
   _wireNav(el) {
     const spec = this._specs?.[el.dataset.chart];
     const svg = el.querySelector("svg");
     if (!spec || !svg) return;
     const W = spec.cw || 800;
-    const win = svg.querySelector(".win");
-    const tAt = (ev) => { const r = svg.getBoundingClientRect(); return spec.full0 + ((ev.clientX - r.left) / r.width) * (spec.full1 - spec.full0); };
-    const px = (t) => ((t - spec.full0) / (spec.full1 - spec.full0)) * W;
-    const span = spec.t1 - spec.t0;
+    const { full0, full1 } = spec;
+    const MIN = 10 * 60 * 1000;
+    const tAt = (ev) => { const r = svg.getBoundingClientRect(); return full0 + ((ev.clientX - r.left) / r.width) * (full1 - full0); };
+    const px = (t) => ((t - full0) / (full1 - full0)) * W;
+    const q = (c) => svg.querySelector(c);
+    const draw = (a, b) => {
+      q(".win").setAttribute("x", px(a)); q(".win").setAttribute("width", Math.max(3, px(b) - px(a)));
+      q(".shade0").setAttribute("width", px(a)); q(".shade1").setAttribute("x", px(b)); q(".shade1").setAttribute("width", W - px(b));
+      const hx = (v) => Math.max(0, Math.min(W - 10, v - 5));
+      q(".h0").setAttribute("x", hx(px(a))); q(".h1").setAttribute("x", hx(px(b)));
+    };
     let drag = null;
     svg.addEventListener("pointerdown", (ev) => {
-      const t = tAt(ev);
-      const inside = t >= spec.t0 && t <= spec.t1;
-      drag = { offset: inside ? t - spec.t0 : span / 2, t0: inside ? spec.t0 : t - span / 2 };
+      const tt = tAt(ev);
+      const near = (full1 - full0) * 0.015;
+      let a = spec.t0, b = spec.t1;
+      let mode;
+      if (Math.abs(tt - a) <= near * 1.5 || ev.target.classList.contains("h0")) mode = "a";
+      else if (Math.abs(tt - b) <= near * 1.5 || ev.target.classList.contains("h1")) mode = "b";
+      else if (tt > a && tt < b && b - a < (full1 - full0) * 0.98) mode = "move";
+      else { // jump: centre a window of the current size (or a quarter of the period) here
+        const span = b - a >= (full1 - full0) * 0.98 ? (full1 - full0) / 4 : b - a;
+        a = Math.max(full0, Math.min(full1 - span, tt - span / 2)); b = a + span; mode = "move";
+      }
+      drag = { mode, a, b, off: tt - a };
       svg.setPointerCapture(ev.pointerId);
       this._dragging = true;
-      if (!inside) win.setAttribute("x", px(Math.max(spec.full0, Math.min(spec.full1 - span, drag.t0))));
+      draw(a, b);
     });
     svg.addEventListener("pointermove", (ev) => {
       if (!drag) return;
-      drag.t0 = Math.max(spec.full0, Math.min(spec.full1 - span, tAt(ev) - drag.offset));
-      win.setAttribute("x", px(drag.t0));
+      const tt = Math.max(full0, Math.min(full1, tAt(ev)));
+      if (drag.mode === "a") drag.a = Math.min(tt, drag.b - MIN);
+      else if (drag.mode === "b") drag.b = Math.max(tt, drag.a + MIN);
+      else { const span = drag.b - drag.a; drag.a = Math.max(full0, Math.min(full1 - span, tt - drag.off)); drag.b = drag.a + span; }
+      draw(drag.a, drag.b);
     });
     const end = () => {
       if (!drag) return;
-      const t0 = Math.max(spec.full0, Math.min(spec.full1 - span, drag.t0));
+      const { a, b } = drag;
       drag = null;
       this._dragging = false;
-      this._setView(t0, t0 + span, spec.full0, spec.full1);
+      this._setView(a, b, full0, full1);
     };
     svg.addEventListener("pointerup", end);
     svg.addEventListener("pointercancel", () => { drag = null; this._dragging = false; this._render(); });
@@ -1318,7 +1384,7 @@ class VccPanel extends HTMLElement {
       const s = rec.state || {};
       const d = s.decision || {};
       dec = `<div class="dec"><div class="muted">${T`Beslissing van ${new Date(rec.time).toLocaleTimeString(LOC, { hour: "2-digit", minute: "2-digit" })}`}</div>
-        ${rec.note ? `<b>${esc(noteText(rec.note))}</b>` : `<b>${stage(d.stage ?? (s.pending || s.commanded))}</b> · ${esc(s.status || "")}
+        ${rec.note ? `<b>${esc(noteText(rec.note))}</b>` : `<b>${stage(d.stage ?? (s.pending || s.commanded))}</b> · ${esc(statusText(s.status || ""))}
         ${d.requested != null ? `<div>${T`Gevraagd ${fmt(d.requested, 0, "%")} (band ${fmt(d.band, 0, "%")}, lerend ${fmt(d.learned, 0, "%")})`}</div>` : ""}
         <div class="muted">${esc((s.reason || "").slice(0, 140))}</div>`}
         ${pinned ? `<div style="margin-top:6px;display:flex;gap:6px"><button class="btn" data-open-record="${esc(rec.time)}">${t("Rekenpad openen")}</button>
@@ -1439,17 +1505,39 @@ const KINDS = [
 
 const SETTING_GROUPS = [
   { label: "Lerende regeling", keys: ["intervention", "kp", "ki"] },
-  { label: "Kachelmodel", keys: ["lead_low", "lead_medium", "lead_high", "lag_minutes"] },
+  { label: "Kachelmodel", keys: ["power_low", "power_medium", "lead_low", "lead_medium", "lead_high", "lag_minutes"] },
   { label: "Bandregeling", keys: ["medium", "high", "hysteresis", "delay"] },
   { label: "Veiligheid", keys: ["max_overshoot", "heater_limit"] },
   { label: "Bediening en terugmelding", keys: ["manual_expiry", "feedback_delay"] },
 ];
 const SPEC_NAMES = {
+  power_low: "Vermogen Low", power_medium: "Vermogen Medium",
   intervention: "Ingrijpfactor", kp: "Bijstuurkracht", ki: "Trage correctie", lead_low: "Kachelvoorsprong Low",
   lead_medium: "Kachelvoorsprong Medium", lead_high: "Kachelvoorsprong High", lag_minutes: "Naijltijd",
   medium: "Drempel Medium", high: "Drempel High", hysteresis: "Opnieuw aan vanaf", delay: "Stabiliteitsvertraging",
   max_overshoot: "Maximale overshoot", heater_limit: "Harde grens Eurom-meting", manual_expiry: "Handmatige stand en handbediening duren",
   feedback_delay: "Wachttijd terugmelding",
+};
+
+// Dutch explanations of the settings (the integration sends English ones).
+const SPEC_DESC_NL = {
+  medium: "Tekort waarbij Medium in aanmerking komt. Hysterese en stabiliteitsvertraging gelden ook.",
+  high: "Tekort waarbij High in aanmerking komt. Moet groter zijn dan de drempel voor Medium.",
+  hysteresis: "Dode zone om snel heen en weer schakelen rond een drempel te voorkomen.",
+  delay: "Zo lang moet een nieuwe vraag gelijk blijven voor een gewone standwissel. Uit gaat meteen.",
+  max_overshoot: "Extra uitschakelgrens boven het doel, in software. Geen vervanging van de beveiliging van de kachel.",
+  feedback_delay: "Wachttijd om wijzigingen aan de Eurom te bundelen en de terugmelding te controleren. Vertraagt een veiligheids-uit niet.",
+  intervention: "Hoeveel het lerend advies meetelt, 0 tot 100 %. Bij 0 % kijkt VCC alleen mee en leert; de bandregeling schakelt.",
+  heater_limit: "Harde grens op de eigen meting van de Eurom (die loopt voor op de kamer). Op of boven deze waarde gaat de kachel uit, in elke regeling behalve 1-op-1 doorgeven.",
+  kp: "Lerende regeling: extra procent vermogen per °C dat de kamer onder het doel zit.",
+  ki: "Lerende regeling: hoe snel de trage correctie opbouwt, in procent per °C per uur (begrensd op ±20 %).",
+  lead_low: "Hoeveel de eigen meting van de Eurom voorloopt op de kamer na een tijdje op Low. Startwaarde: met een kamersensor leert VCC dit zelf.",
+  lead_medium: "Hoeveel de eigen meting van de Eurom voorloopt op de kamer na een tijdje op Medium. Startwaarde: met een kamersensor leert VCC dit zelf.",
+  lead_high: "Hoeveel de eigen meting van de Eurom voorloopt op de kamer na een tijdje op High. Startwaarde: met een kamersensor leert VCC dit zelf.",
+  power_low: "Vermogen van Low als procent van High (Alutherm 2000: 800 van 2000 W = 40 %). Gebruikt door de lerende regeling en de blokplanner. Een andere waarde verandert wat het geleerde verliesgetal betekent: wis de leerdata na een grote wijziging.",
+  power_medium: "Vermogen van Medium als procent van High (Alutherm 2000: 1200 van 2000 W = 60 %). Moet boven Low liggen.",
+  lag_minutes: "Hoe snel de voorsprong opbouwt of wegzakt na een standwissel (tijdconstante).",
+  manual_expiry: "Zo lang duren een handmatige stand en handbediening op de Eurom voordat VCC weer regelt (standaard 120 minuten, net als een handmatige wijziging in Smart Heating Control). 0 houdt een handmatige stand vast tot je hem wijzigt; handbediening duurt dan 120 minuten.",
 };
 
 // Rough split of a requested percent over two adjacent stages in 30 minutes.
@@ -1487,6 +1575,24 @@ function noteText(n) {
   return String(n).replace(/^Werkwijze: /, "Operating mode: ").replace(/^Gewijzigd: /, "Changed: ")
     .replace(/ \(kachel herlaadt\)$/, " (heater reloads)").replace(/kamersensoren/g, "room sensors")
     .replace(/buitensensor/g, "outdoor sensor").replace(/weerbron/g, "weather source").replace(/buitentemperatuur/g, "outdoor temperature");
+}
+// Status texts from the integration are English; show them in Dutch on a Dutch page.
+const STATUS_NL = [
+  [/^Starting$/, "Starten"], [/^Synchronizing$/, "Synchroniseren"],
+  [/^Waiting for physical heater; OFF required$/, "Wacht op de kachel; moet uit"],
+  [/^Waiting for physical heater$/, "Wacht op de kachel"], [/^Waiting for Home Assistant startup$/, "Wacht tot Home Assistant gestart is"],
+  [/^Waiting for temperature$/, "Wacht op een temperatuur"], [/^1:1 passthrough$/, "1-op-1 doorgeven"],
+  [/^Hand control on the Eurom until (.+)$/, "Handbediening op de Eurom tot $1"],
+  [/^Holding (\w+)$/, (m, x) => `Houdt ${stage(x)} vast`], [/^Waiting for (\w+)$/, (m, x) => `Wacht op ${stage(x)}`],
+  [/^Command failed$/, "Opdracht mislukt"], [/^Off confirmed$/, "Uit bevestigd"],
+  [/^OFF requested; awaiting physical confirmation$/, "Uit gevraagd; wacht op bevestiging"], [/^Eco passthrough$/, "Eco van de Eurom"],
+  [/^Heating requested: (\w+)$/, (m, x) => `Verwarmen gevraagd: ${stage(x)}`],
+  [/^Learning control: (\w+)$/, (m, x) => `Lerende regeling: ${stage(x)}`], [/^Heating$/, "Verwarmt"], [/^Idle$/, "Rust"],
+];
+function statusText(st) {
+  if (LANG !== "nl" || !st) return st;
+  for (const [re, nl] of STATUS_NL) if (re.test(st)) return st.replace(re, nl);
+  return st;
 }
 function warnText(w) {
   return LANG === "nl" ? w : String(w).replace(/^stuurt /, "sends ");
@@ -1741,7 +1847,6 @@ function renderTimeChart(spec, hidden, below = "") {
 // Overview strip under a zoomed chart: the whole period, the room line, and the part in view.
 function renderNav(spec, room) {
   const { full0, full1, t0, t1 } = spec;
-  if (!(t0 > full0 + 1000 || t1 < full1 - 1000)) return "";
   const W = spec.cw || 800, H = 34;
   const x = (t) => ((Math.min(full1, Math.max(full0, t)) - full0) / (full1 - full0)) * W;
   const pts = room.filter((p) => p.t >= full0 && p.t <= full1);
@@ -1752,12 +1857,15 @@ function renderNav(spec, room) {
     line = `<path d="${pts.map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)},${y(p.v).toFixed(1)}`).join("")}" fill="none" stroke="var(--vcc-room)" stroke-width="1" stroke-opacity=".7"/>`;
   }
   const a = x(t0), b = x(t1);
-  return `<div class="nav" data-chart="${spec.id}" title="${t("Sleep het venster om te verschuiven")}"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+  return `<div class="nav" data-chart="${spec.id}" title="${t("Sleep de grepen om in te zoomen, of het venster om te verschuiven")}"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
     <rect x="0" y="0" width="${W}" height="${H}" fill="currentColor" fill-opacity=".04" rx="4"/>${line}
-    <rect x="0" y="0" width="${a.toFixed(1)}" height="${H}" fill="currentColor" fill-opacity=".10"/>
-    <rect x="${b.toFixed(1)}" y="0" width="${(W - b).toFixed(1)}" height="${H}" fill="currentColor" fill-opacity=".10"/>
-    <rect class="win" x="${a.toFixed(1)}" y="1" width="${Math.max(3, b - a).toFixed(1)}" height="${H - 2}" fill="var(--primary-color, #03a9f4)" fill-opacity=".12"
-      stroke="var(--primary-color, #03a9f4)" stroke-width="1.5" rx="3"/></svg></div>`;
+    <rect class="shade0" x="0" y="0" width="${a.toFixed(1)}" height="${H}" fill="currentColor" fill-opacity=".14"/>
+    <rect class="shade1" x="${b.toFixed(1)}" y="0" width="${(W - b).toFixed(1)}" height="${H}" fill="currentColor" fill-opacity=".14"/>
+    <rect class="win" x="${a.toFixed(1)}" y="1" width="${Math.max(3, b - a).toFixed(1)}" height="${H - 2}" fill="var(--primary-color, #03a9f4)" fill-opacity=".10"
+      stroke="var(--primary-color, #03a9f4)" stroke-width="1.5" rx="3"/>
+    <rect class="h0" x="${Math.max(0, Math.min(W - 10, a - 5)).toFixed(1)}" y="6" width="10" height="${H - 12}" rx="3" fill="var(--primary-color, #03a9f4)"/>
+    <rect class="h1" x="${Math.max(0, Math.min(W - 10, b - 5)).toFixed(1)}" y="6" width="10" height="${H - 12}" rx="3" fill="var(--primary-color, #03a9f4)"/></svg>
+    <div class="navlbl"><span>${esc(timeLabel(full0, full1 - full0))}</span><span>${t("Sleep de grepen om in te zoomen")}</span><span>${esc(timeLabel(full1, full1 - full0))}</span></div></div>`;
 }
 
 function periodLabel(t0, t1) {
@@ -1964,6 +2072,23 @@ const EN = {
   "VCC zet de Eurom in zijn eigen Eco-stand en laat de stand aan de Eurom. VCC zet hem alleen uit als de thermostaat uit staat of het te warm wordt.": "VCC puts the Eurom in its own Eco preset and leaves the stage to the Eurom. VCC only switches it off when the thermostat is off or it gets too warm.",
   "VCC stuurt Uit/Aan en het doel 1-op-1 door; de Eurom regelt zelf (en kan naar zijn eigen Auto gaan).": "VCC forwards Off/On and the target as they are; the Eurom regulates itself (and may go to its own Auto).",
   "{} · {}": "{} · {}", " → {} = {}": " → {} = {}", "Low": "Low", "Medium": "Medium", "High": "High",
+  "Regeling: wie kiest de stand?": "Control: who chooses the stage?",
+  "VCC kiest, en leert van je kamer": "VCC chooses, and learns your room",
+  "VCC kiest met vaste drempels": "VCC chooses with fixed thresholds",
+  "de Eurom kiest zelf (Eco)": "the Eurom chooses itself (Eco)",
+  "de Eurom kiest zelf; VCC geeft alleen het doel door": "the Eurom chooses itself; VCC only passes on the target",
+  "Sleep de grepen om in te zoomen, of het venster om te verschuiven": "Drag the handles to zoom, or the window to move",
+  "Sleep de grepen om in te zoomen": "Drag the handles to zoom",
+  "Bediening": "Controls", "Nu": "Now", "stand automatisch": "stage automatic", "thermostaat uit": "thermostat off", "doel {}": "target {}",
+  "gevraagd {}": "requested {}", "stand {}": "stage {}", "{} in deze periode": "{} in this period",
+  "{} uit {} van {} sensoren": "{} from {} of {} sensors", "Doel en waarschuwingen": "Target and warnings",
+  "{} waarschuwingen": "{} warnings", "{} wijzigingen": "{} changes", "{} opdrachten": "{} commands",
+  "Vermogen": "Power", "Voorsprong instelling": "Lead setting", "Geleerd": "Learned", "Gebruikt": "Used", "Naijltijd {}.": "Lag {}.",
+  "De voorsprong wordt per stand geleerd met een kamersensor, als de stand drie naijltijden aan staat; vanaf 3 metingen gebruikt VCC de geleerde waarde. Vermogen en startwaarden pas je aan in Instellingen.":
+    "The lead is learned per stage with a room sensor, once the stage has run for three lag times; from 3 samples VCC uses the learned value. Power and start values are set in Settings.",
+  "Laatste: {}.": "Last: {}.", "voorsprong {} °C": "lead {} °C", "vermogen {} / {} / 100 %": "power {} / {} / 100 %",
+  "kachel uit": "heater off", "geen kamersensor": "no room sensor", "stand nog niet lang genoeg aan": "stage not on long enough yet",
+  "onwaarschijnlijke meting": "implausible sample", "handbediening op de Eurom": "hand control on the Eurom", "Vermogen Low": "Power on Low", "Vermogen Medium": "Power on Medium",
   // notes written by the integration
   "Geleerde waarden gewist": "Learned values reset",
 };

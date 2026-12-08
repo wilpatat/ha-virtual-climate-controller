@@ -18,6 +18,8 @@ SPECS = {
     "lead_medium": ("Heater lead on Medium", 0, 10, 0.1, "°C"),
     "lead_high": ("Heater lead on High", 0, 15, 0.1, "°C"),
     "lag_minutes": ("Heater lead lag", 5, 60, 1, "min"),
+    "power_low": ("Power on Low", 5, 95, 1, "%"),
+    "power_medium": ("Power on Medium", 10, 99, 1, "%"),
 }
 DESCRIPTIONS = {
     "medium": "Temperature difference at which medium heating power becomes eligible. Hysteresis and stability delay also apply.",
@@ -30,9 +32,11 @@ DESCRIPTIONS = {
     "heater_limit": "Hard limit on the Eurom's own reading (it runs ahead of the room while heating). At or above it the heater goes off, in every operating mode except 1:1 passthrough.",
     "kp": "Learning control: extra percent of power per °C the room is below target.",
     "ki": "Learning control: how fast the slow correction builds up, in percent per °C per hour (limited to ±20 %).",
-    "lead_low": "How far the Eurom's own reading runs ahead of the room after a while on Low.",
-    "lead_medium": "How far the Eurom's own reading runs ahead of the room after a while on Medium.",
-    "lead_high": "How far the Eurom's own reading runs ahead of the room after a while on High.",
+    "lead_low": "How far the Eurom's own reading runs ahead of the room after a while on Low. Start value: with a room sensor VCC learns this itself.",
+    "lead_medium": "How far the Eurom's own reading runs ahead of the room after a while on Medium. Start value: with a room sensor VCC learns this itself.",
+    "lead_high": "How far the Eurom's own reading runs ahead of the room after a while on High. Start value: with a room sensor VCC learns this itself.",
+    "power_low": "Power of Low as a percent of High (Alutherm 2000: 800 of 2000 W = 40 %). Used by learning control and the block planner. Changing it changes what the learned loss number means: reset the learned data after a big change.",
+    "power_medium": "Power of Medium as a percent of High (Alutherm 2000: 1200 of 2000 W = 60 %). Must be above Low.",
     "lag_minutes": "How quickly the heater lead builds up or fades after a stage change (time constant).",
     "manual_expiry": "How long a manual power stage (Low, Medium, High, Off) and hand control on the Eurom last before VCC regulates again (default 120 minutes, the same as Smart Heating Control's manual change). 0 keeps a manual stage until changed; hand control then lasts 120 minutes.",
 }

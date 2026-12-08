@@ -4,6 +4,30 @@ Experimental development history. No stable release has been declared. Entries d
 
 Each `## <version>` section becomes the release notes of the GitHub release `v<version>`. Home Assistant and HACS show those notes under "Read release announcement".
 
+## 0.8.1 - Fewer diagnostic entities (unreleased)
+
+### Changed
+- **Most diagnostic sensors are removed**: the VCC sidebar page shows the same information, and better. Removed: Temperature difference, Requested power, Physical power, Remaining delay, Last decision reason, Last control action, Control strategy, Command feedback status, Physical climate entity, Last change source, Room temperature source, Block plan and Learning status.
+- **Kept**, now in the device's *Diagnostic* section: Room temperature (now with its source and the sensors used as attributes), Outdoor temperature, Control status (with the last reason, action, feedback and change source as attributes) and Requested power percent. Heater lead, Band advice and Learned advice stay available but are disabled by default for new installations; existing ones keep their setting.
+- The forecasts in the attributes of Requested power percent are no longer stored in the recorder (the sidebar keeps its own copy for 7 days).
+
+### Added
+- **Power per stage is a setting**: *Power on Low* and *Power on Medium*, as a percent of High (default 40 and 60 %, the Alutherm 2000). Learning control, the block planner and the advice use the heater's own values. After a big change, reset the learned data: the learned loss number is in the same percent.
+- **VCC learns the heater lead per stage** when there is a room sensor: at each step of the Eurom reading, once the stage has run for three lag times, it compares the Eurom's sensor with the room. From 3 samples per stage the learned lead replaces the setting, which is now the start value. Not learned without a room sensor, under hand control or a manual stage, while off, or with another heat source. *Reset learned data* also resets these.
+- The Leren tab shows per stage the power, the lead setting, what was learned (with the number of samples) and what is used.
+
+### Changed (panel)
+- **Every tab lists the heaters**: the heater drop-down in the top bar is gone. Each tab shows every heater as a fold with a one-line summary; opening one shows everything that tab has for it, one heater at a time.
+- **Uniform sections**: every block on every tab folds to one line with a summary, like the layers of the calculation path. *Controls* is one of them, on every tab; *Calculation path now* sits under the heater on the Control path tab.
+- **Control mode explains who chooses the power**: each mode is a button with one line saying who decides the stage (VCC learning, VCC with fixed thresholds, the Eurom's own Eco, or the Eurom itself with VCC only passing on the target). The choice is made in *Controls* only; Settings no longer repeats it.
+- Settings show their explanation in Dutch on a Dutch Home Assistant.
+- **The chart always has a slider** under it: drag a handle to zoom in, drag the window to move it, or click to jump. Zoom buttons and *Custom period* with *Apply* stay.
+- **Heater status in the page's language**: texts such as *Heating requested: high* or *Waiting for …* now show in Dutch on a Dutch Home Assistant.
+
+### Upgrading
+- The removed sensors are deleted from the entity registry automatically when the integration starts; nothing to do by hand. Their old history stays in the recorder until it is purged. If a dashboard card or automation used one of them, it shows the entity as unavailable: use the VCC page, or the attributes of Control status or Room temperature instead.
+- The decision log in Home Assistant's logbook is unchanged.
+
 ## 0.8.0 - Self-learning control and sidebar panel
 
 > **Still in test.** This is the first release in which the main functions have been tested reasonably well on real hardware, but it is not finished: development continues and behaviour can still change. Use it under supervision and keep the heater's own protection. What has and has not been tested is in [docs/TESTING.md](https://github.com/wilpatat/ha-virtual-climate-controller/blob/main/docs/TESTING.md#hardware-status-for-080) and [KNOWN_ISSUES.md](https://github.com/wilpatat/ha-virtual-climate-controller/blob/main/KNOWN_ISSUES.md).

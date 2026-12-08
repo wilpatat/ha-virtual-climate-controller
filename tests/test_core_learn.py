@@ -117,3 +117,15 @@ def test_forecast_moves_towards_equilibrium():
     assert all(p[1] == 18.0 for p in hold)
     assert 19.3 < heat[-1][1] < 19.6   # about 1.5 °C per hour at full power
     assert 16.9 < cool[-1][1] < 17.1   # about 1 °C per hour without heat
+
+
+def test_executor_uses_the_heaters_stage_powers():
+    from custom_components.eurom_virtual_climate.core.band import stage_powers
+    powers = stage_powers(30, 50)
+    assert stage_pair(45, powers) == ("low", "medium")
+    assert stage_pair(35, powers) == ("low", "medium")
+    assert stage_pair(25, powers) == ("off", "low")
+    ex = Executor(powers=powers)
+    ex.stage(40, 0)  # halfway between Low 30 and Medium 50
+    assert (ex.plan.lower, ex.plan.upper) == ("low", "medium")
+    assert abs(ex.plan.upper_seconds - 15 * 60) < 1

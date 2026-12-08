@@ -58,7 +58,7 @@ async def test_without_sensors_room_is_reading_minus_lead(hass, eurom, controlle
     assert state.attributes["room_temperature_source"] == "heater_minus_lead"
     assert state.attributes["heater_reading"] == 19
     assert state.attributes["current_temperature"] < 17
-    assert float(_diag(hass, "lead").state) > 3
+    assert controller.measurement.lead > 3
     # Since 0.8.0b3 band control regulates on the room as the thermostat shows it.
     assert controller.delta == round(20 - controller.room_temperature, 3)
     assert eurom.hvac_mode != "off"  # reading 19 at target 20, but the room is still cold
@@ -76,8 +76,9 @@ async def test_sensor_group_with_weights_and_corrections(hass, eurom, controller
     state = hass.states.get(VIRTUAL)
     assert state.attributes["current_temperature"] == round((18.0 * 2 + 19.0) / 3, 1)
     assert state.attributes["room_temperature_source"] == "sensor_group"
-    source = _diag(hass, "room_source")
-    assert source.attributes["used"] == ["sensor.kamer_a", "sensor.kamer_b"]
+    room = _diag(hass, "room")
+    assert room.attributes["source"] == "sensor_group"
+    assert room.attributes["used"] == ["sensor.kamer_a", "sensor.kamer_b"]
 
     # A sensor going away drops out; all gone falls back to the estimate.
     hass.states.async_set("sensor.kamer_a", "unavailable")
@@ -131,3 +132,48 @@ async def test_band_follows_the_room_the_thermostat_shows(hass, eurom, controlle
     await _advance(hass, freezer, 11)
     await _advance(hass, freezer, 11)
     assert eurom.hvac_mode == "off"
+
+
+async def test_removed_diagnostic_sensors_are_cleaned_up(hass, eurom, controller):
+    """Sensors dropped in 0.8.1 disappear from the registry; the useful ones stay."""
+    registry = er.async_get(hass)
+    entry = controller.entry
+    registry.async_get_or_create("sensor", DOMAIN, f"{DOMAIN}_{PHYSICAL}_diag_reason", config_entry=entry)
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert registry.async_get_entity_id("sensor", DOMAIN, f"{DOMAIN}_{PHYSICAL}_diag_reason") is None
+    assert _diag(hass, "room") is not None and _diag(hass, "status") is not None
+    lead = registry.async_get(registry.async_get_entity_id("sensor", DOMAIN, f"{DOMAIN}_{PHYSICAL}_diag_lead"))
+    assert lead.disabled_by is not None
+
+
+async def test_heater_lead_is_learned_from_the_room_sensor(hass, eurom, controller, freezer):
+    """With a room sensor, VCC learns the lead per stage at each step of the
+    Eurom reading once the stage has settled, and uses it instead of the setting."""
+    eurom.set_room(15)
+    await controller.set_climate_request(hvac_mode="heat", temperature=25)
+    await _advance(hass, freezer, 60)
+    await _advance(hass, freezer, 60)
+    assert eurom.fan_mode == "high"
+    await _advance(hass, freezer, 70 * 60, step=60)  # High has run for more than 3 lag times
+    for reading in (20, 21, 20, 21):
+        eurom.set_room(reading, sensor=False)  # the room sensor stays at 15
+        await _advance(hass, freezer, 60)
+    learned = controller.measurement.lead_learned["high"]
+    assert learned["samples"] == 3, controller.measurement.lead_reason
+    assert 5.0 <= learned["used"] <= 6.0
+    assert controller.measurement.estimator.lead_per_stage["high"] == learned["used"]
+    await controller.reset_learning()
+    assert controller.measurement.lead_learned["high"]["samples"] == 0
+    assert controller.measurement.estimator.lead_per_stage["high"] == controller.values["lead_high"]
+
+
+async def test_power_per_stage_is_a_setting(hass, eurom, controller):
+    import pytest
+    await controller.set_value("power_low", 30)
+    await controller.set_value("power_medium", 50)
+    assert controller.powers == {"off": 0, "low": 30.0, "medium": 50.0, "high": 100}
+    assert controller.executor.powers == controller.powers
+    with pytest.raises(ValueError):
+        await controller.set_value("power_medium", 25)
+    assert controller.values["power_medium"] == 50.0

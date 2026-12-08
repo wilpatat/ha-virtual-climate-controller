@@ -8,8 +8,9 @@ stages, on the room temperature instead of the Eurom reading.
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from .core.band import STAGE_PERCENT, BandSettings, band_advice
+from .core.band import STAGE_PERCENT, BandSettings, band_advice, stage_powers
 from .core.learn import Advisor, Executor, Learner, forecast_room, mix
+from .core.measure import LeadLearner
 
 SAVE_EVERY = 600  # seconds
 
@@ -19,20 +20,34 @@ class LearningControl:
         self.strategy = "learning"
         self.learner = Learner()
         self.advisor = Advisor()
-        self.executor = Executor()
+        self.executor = Executor(powers=stage_powers(self.values["power_low"], self.values["power_medium"]))
         self.decision = {}
         self._learn_store = None
         self._since_save = 0.0
         self._last_learning_eval = None
         self.apply_tuning()
 
+    @property
+    def powers(self):
+        """Percent of full power per stage of this heater."""
+        return stage_powers(self.values["power_low"], self.values["power_medium"])
+
     def apply_tuning(self):
-        """Push the tunable learning and heater-model values to the models."""
+        """Push the tunable learning and heater-model values to the models.
+
+        The heater lead per stage is the learned one once there are enough
+        samples (room sensor needed); the setting is the start value.
+        """
         v = self.values
         self.advisor.kp, self.advisor.ki = v["kp"], v["ki"]
         estimator = self.measurement.estimator
-        estimator.lead_per_stage.update(low=v["lead_low"], medium=v["lead_medium"], high=v["lead_high"])
+        learned = self.measurement.lead_learner
+        estimator.lead_per_stage.update({
+            stage: learned.value(stage) if learned.value(stage) is not None else v[f"lead_{stage}"]
+            for stage in ("low", "medium", "high")})
         estimator.lag_minutes = v["lag_minutes"]
+        if self.executor.powers != self.powers:
+            self.executor = Executor(powers=self.powers)
 
     async def load_learning(self):
         self._learn_store = Store(self.hass, 1, f"eurom_virtual_climate_{self.entry.entry_id}_learned")
@@ -40,19 +55,25 @@ class LearningControl:
             data = await self._learn_store.async_load()
             self.learner = Learner.from_dict(data)
             self.measurement.saved_lead = (data or {}).get("heater_lead")
+            self.measurement.lead_learner = LeadLearner.from_dict((data or {}).get("lead_learned"))
+            self.apply_tuning()
         except Exception as exc:  # broken learned data never breaks control
             self.log(f"Learned values unreadable, starting fresh: {exc}", error=True)
             self.learner = Learner()
+            self.measurement.lead_learner = LeadLearner()
 
     async def save_learning(self):
         if self._learn_store:
             await self._learn_store.async_save({**self.learner.to_dict(),
-                                                "heater_lead": self.measurement.lead_snapshot()})
+                                                "heater_lead": self.measurement.lead_snapshot(),
+                                                "lead_learned": self.measurement.lead_learner.to_dict()})
 
     async def reset_learning(self):
         self.learner.reset()
+        self.measurement.lead_learner.reset()
         self.advisor.slow = 0.0
-        self.executor = Executor()
+        self.executor = Executor(powers=self.powers)
+        self.apply_tuning()
         await self.save_learning()
         self.log("Learned values reset")
         self.update_decision()
@@ -93,7 +114,7 @@ class LearningControl:
     def learn_tick(self, seconds):
         """Called by measuring every interval."""
         usable, why = self.learning_usable
-        power = STAGE_PERCENT.get(self.actual_power, 0) if self.available else 0
+        power = self.powers.get(self.actual_power, 0) if self.available else 0
         self.learner.observe(
             seconds,
             power=power,
@@ -123,10 +144,10 @@ class LearningControl:
             return self.decision
         outdoor = self.measurement.outdoor_temperature
         delta = float(self.target) - float(room)
-        band = band_advice(delta, self.commanded, self.fan, BandSettings.from_values(self.values))
+        band = band_advice(delta, self.commanded, self.fan, BandSettings.from_values(self.values), self.powers)
         learned = self.advisor.advise(self.learner, self.target, room, outdoor)
         requested, why = mix(band.percent, learned.percent, self.intervention, self.target - room)
-        preview = Executor()
+        preview = Executor(powers=self.powers)
         preview.stage(requested, 0)
         plan = self.executor.plan if self.learning_active and self.executor.plan else preview.plan
         self.decision = {
@@ -162,6 +183,7 @@ class LearningControl:
         if outdoor is None or room is None:
             return None, None
         settings = BandSettings.from_values(self.values)
+        powers = self.powers
         target, factor = float(self.target), self.intervention
 
         def controller(share):
@@ -170,7 +192,7 @@ class LearningControl:
             def power(temp):
                 if self.mode == "off":
                     return 0.0
-                band = band_advice(target - temp, state["stage"], self.fan, settings)
+                band = band_advice(target - temp, state["stage"], self.fan, settings, powers)
                 learned = self.advisor.advise(self.learner, target, temp, outdoor).percent
                 percent, _ = mix(band.percent, learned, share, target - temp)
                 state["stage"] = band.stage
