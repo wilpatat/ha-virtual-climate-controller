@@ -16,7 +16,7 @@ from .conftest import PHYSICAL, VIRTUAL
 
 ROOT = Path(__file__).parent.parent
 COMPONENT = ROOT / "custom_components" / DOMAIN
-SITUATION = "sensor.situation"  # entity names have no device prefix in this integration
+SITUATION = "sensor.virtual_eurom_situation"
 
 
 def fake(**kw):
@@ -74,7 +74,7 @@ async def test_situation_sensor(hass: HomeAssistant, controller, eurom):
 
 
 async def test_lead_sensor_is_enabled_for_new_installs(hass: HomeAssistant, controller):
-    assert hass.states.get("sensor.heater_lead") is not None
+    assert hass.states.get("sensor.virtual_eurom_heater_lead") is not None
 
 
 async def test_generate_standard_dashboard(hass: HomeAssistant, controller):

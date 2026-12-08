@@ -11,13 +11,13 @@ from homeassistant.components.climate import ClimateEntityFeature
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant_custom_component.common import async_fire_time_changed
+from pytest_homeassistant.common import async_fire_time_changed
 
 from .conftest import VIRTUAL
 
 STANDARD_ATTRIBUTES = {
     "hvac_modes", "min_temp", "max_temp", "target_temp_step", "current_temperature",
-    "temperature", "hvac_action", "friendly_name", "supported_features",
+    "temperature", "hvac_action", "friendly_name", "supported_features", "temperature_unit",
 }
 VCC_ATTRIBUTES = {
     "operating_mode", "manual_power", "physical_hvac_mode", "heating_feedback_source",

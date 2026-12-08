@@ -6,10 +6,10 @@ Virtual Climate Controller is tested in two ways: automated tests that run on ev
 
 ## Automated tests
 
-The tests use [`pytest-homeassistant-custom-component`](https://github.com/MatthewFlamm/pytest-homeassistant-custom-component), which runs a real Home Assistant core in memory. No heater or Home Assistant installation is needed.
+The tests use [`pytest-homeassistant`](https://github.com/home-assistant/core), the centrally managed testing package from Home Assistant core, which runs a real Home Assistant core in memory. No heater or Home Assistant installation is needed.
 
 ```bash
-python3.13 -m venv .venv && . .venv/bin/activate
+python3.14 -m venv .venv && . .venv/bin/activate
 pip install -r requirements_test.txt
 pytest
 ```
