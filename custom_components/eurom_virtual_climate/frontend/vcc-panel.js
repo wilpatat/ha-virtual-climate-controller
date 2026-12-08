@@ -1574,7 +1574,8 @@ class VccPanel extends HTMLElement {
         ? `<input type="number" ${A.spec}="${x.key}" min="${x.min}" max="${x.max}" step="${x.step}" value="${esc(val)}"> <span class="muted">${esc(x.unit)}</span>`
         : `<b>${fmt(x.value, digits)}</b> <span class="muted">${esc(x.unit)}</span>`;
       return `<div class="wfield"><div class="wlabel"><b>${esc(SPEC_NAMES[x.key] ? t(SPEC_NAMES[x.key]) : x.name)}</b> ${g ? this._differs(x.key) : ""}
-          <div class="desc">${esc(LANG === "nl" && SPEC_DESC_NL[x.key] ? SPEC_DESC_NL[x.key] : x.description || "")}</div></div>
+          <div class="desc">${esc(LANG === "nl" && SPEC_DESC_NL[x.key] ? SPEC_DESC_NL[x.key] : x.description || "")}
+            <span class="sym">(${T`${esc(x.min)} tot ${esc(x.max)}`} ${esc(x.unit)})</span></div></div>
         <div class="winput">${input}</div>
         <div class="effect" data-effect="${ctx.sc}|${x.key}">${esc(this._effect(x.key, ctx))}</div></div>`;
     };
@@ -1755,6 +1756,9 @@ class VccPanel extends HTMLElement {
     const admin = this._isAdmin;
     const g = ctx.sc === "g";
     const A = g ? { spec: "data-gspec", save: "data-gsave" } : { spec: "data-spec", save: "data-save" };
+    // The list repeats every setting of this scope; skip it when the wizard already
+    // shows them all on its one, unpaginated step (today: the per-heater step).
+    const paginated = WIZARD.filter((w) => (w.scope === "heater") !== g).length > 1;
     const groups = SETTING_GROUPS.map((gr) => ({ ...gr, specs: gr.keys.map((k) => ctx.spec(k)).filter(Boolean) }));
     const row = (x) => {
       const draft = ctx.drafts[x.key];
@@ -1769,7 +1773,7 @@ class VccPanel extends HTMLElement {
     const list = groups.filter((gr) => gr.specs.length).map((gr) => `<h4 class="lgroup">${t(gr.label)}</h4>
       <div class="scroll"><table class="form">${gr.specs.map(row).join("")}</table></div>`).join("");
     const all = ctx.specs.map((x) => `${SPEC_NAMES[x.key] ? t(SPEC_NAMES[x.key]) : x.name} ${fmt(x.value, String(x.step).includes(".") ? 1 : 0)} ${x.unit}`).join(" · ");
-    return this._wizard(ctx, A) + this._sec(`${ctx.sc}|list`, t("Alle instellingen in een lijst"), list, all, false);
+    return this._wizard(ctx, A) + (paginated ? this._sec(`${ctx.sc}|list`, t("Alle instellingen in een lijst"), list, all, false) : "");
   }
 
   _entityName(id) { return this._hass.states?.[id]?.attributes?.friendly_name || id; }
