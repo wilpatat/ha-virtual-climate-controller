@@ -29,20 +29,24 @@ pytest
 | `tests/test_late_feedback.py` | A late OFF report from the Eurom is not adopted as a manual change. |
 | `tests/test_replay.py` | Real readings of 2026-12-07 (`tests/data/`) replayed through the controller; commands must match the recorded ones. |
 | `tests/test_simulator.py` | Closed-loop scenarios with a room and sensor model (`tests/sim/room.py`): cold start, no stall, central heating. |
+| `tests/test_reads_too_warm.py` | Without a room sensor: a Eurom that measures the room well reaches the target, the old full lead overheats it, the safety net, the known shortfall of a Eurom that really reads much too warm, and a wobbling reading. |
 
 `tests/conftest.py` contains a fake Eurom that behaves like the real device: no setpoint without firmware Auto, fan off together with HVAC off, Medium and High switch it on, and optionally late state reports.
 
 GitHub Actions (`.github/workflows/tests.yml`) runs pytest, hassfest and the HACS validation on every push and pull request.
 
-## Hardware status for 0.8.0
+<a id="hardware-status-for-080"></a>
 
-Tested on the developer's Eurom with Smart Heating Control, under supervision.
+## Hardware status for 0.8.1
 
-- **Passed:** H01, H02, H03 (band control, Off at target, restart after Off), H04 (overshoot Off, in Band control), H07 (manual power), H08 to H10 (stage, setpoint and Off changed on the Eurom outside hand control), H18 and H21 (hand control on the Eurom: stage, on/off and setpoint), H19 (Auto after a manual stage), H20 (fan button in Auto) and H22 (Smart Heating Control and the dashboard: Off/Auto only, fan buttons, targets, safety Off).
-- **Partly:** H05 (Eurom Eco): on 0.8.0 the Eco preset was sent without a setpoint, but it ran only about 30 seconds. H04 is not yet checked in Eurom Eco.
-- **To re-check on 0.8.0:** H21 with the dial turned slowly to the room temperature. 0.8.0b9 changed this case: VCC waits until the dial has been still for 10 seconds instead of answering each firmware Auto with Off.
-- **Not yet tested on hardware:** H06 (1:1 passthrough), H11 (restart and reload), H12 (a full day with Smart Heating Control), H13 (room sensors and outdoor source), H14 to H16 (learning control over several days and above 0 %), H17 (sidebar page as a non-admin user), and H23 and H24 (the control panel and sensors from the page, new in 0.8.0).
-- **Sidebar page:** checked in a browser against simulated data (all tabs, desktop and phone width, the control panel, zoom and the custom period). The page in a real Home Assistant is covered by H13, H17, H23 and H24.
+0.8.0 was tested on the developer's Eurom with Smart Heating Control, under supervision. 0.8.1 (betas b1 to b3) adds the room bar and plain-language page, the *reads too warm* maximum with its safety net, the room sensor watch, one sensor per room and calibration with a temporary sensor. None of that has run on hardware yet.
+
+- **Passed on 0.8.0:** H01 to H04 (H04 in Band control), H07 to H10, H18 to H22.
+- **Partly:** H12. On 2026-12-08 the schedule of Smart Heating Control ran a whole day (targets and Off); whether SHC reported manual changes was not checked. That day also showed why 0.8.1 caps the *reads too warm* correction: the full lead kept the heater on for about ten hours.
+- **Still relevant, not yet tested:** H11 (restart and reload), H17 (page as a non-admin user), H21 slow dial (b9), H23 and H24 (control panel and sensors from the page), and the new H25 to H30 below.
+- **Waits for a reliable room sensor:** H13 to H15 and H29. The learning control learns from the room temperature; without a sensor that is the capped estimate, so a few days at 0 % (H14) and raising the factor (H15) only mean something with a second sensor or after calibration.
+- **Optional, only if you use that mode:** H05 (Eurom Eco, ran only about 30 s on 0.8.0), H04 in Eurom Eco, and H06 (1:1 passthrough). Neither mode is used with Smart Heating Control.
+- **Covered by automated tests, hardware check optional:** H16 (heater limit in Learning control, the same Off path as H04) and H28 (one sensor in two rooms needs a second heater).
 
 ## Hardware checklist
 
@@ -54,18 +58,18 @@ Run the items that relate to the change. Set the logging level to **Detail** fir
 | H02 | Let the room reach the target | VCC requests HVAC Off at the target; the Eurom reports Off. | Passed (0.8.0b8) |
 | H03 | Let the room cool below the target after H02 | Heating restarts by itself (no stall). | Passed (0.8.0b8) |
 | H04 | Raise the room above target plus maximum overshoot while heating | Immediate Off, also in Eurom Eco. | Passed (0.8.0b8, Band control); Eurom Eco not yet |
-| H05 | Operating mode Eurom Eco | Eurom gets the Eco preset; no physical setpoint is sent. | Partly (0.8.0): Eco sent without setpoint, ran only about 30 s |
-| H06 | Operating mode 1:1 passthrough | Target and Off/Auto (as Heat) are forwarded to the Eurom. | Not yet tested |
+| H05 | Operating mode Eurom Eco | Eurom gets the Eco preset; no physical setpoint is sent. | Optional. Partly (0.8.0): Eco sent without setpoint, ran only about 30 s |
+| H06 | Operating mode 1:1 passthrough | Target and Off/Auto (as Heat) are forwarded to the Eurom. | Optional, not yet tested |
 | H07 | Manual power Medium | Eurom runs Medium and returns to Automatic after the expiry time. | Passed (0.8.0b8) |
 | H08 | Change the stage on the Eurom or in its app | Adopted as Manual power; shown in the Regelpad (Handbediening) and in the *last_change_source* attribute of Control status. | Passed (0.8.0b7, b8) |
 | H09 | Change the setpoint on the Eurom or in its app (Physical Setpoint Override on) | Virtual target follows; Operating mode is unchanged. | Passed (0.8.0b8) |
 | H10 | Switch the Eurom off on the device | Virtual thermostat goes Off and stays Off until it is turned on again. | Passed (0.8.0b7) |
 | H11 | Restart Home Assistant, and separately reload only the integration | No commands before Home Assistant has started and the Eurom is available; then normal control. | Not yet tested |
-| H12 | Run the Smart Heating Control schedule for a day | SHC only sets Auto and a target; no manual override is reported because of VCC. The SHC-koppeling tab shows no warnings. | Not yet tested |
-| H13 | Add room sensors and an outdoor source in Configure | Thermostat shows the room temperature; Sensoren tab lists every sensor as used. | Not yet tested |
-| H14 | Learning control at intervention factor 0 % for a few days | Heater is switched as in Band control; Learning status and the Leren tab show learned bands. | Not yet tested |
-| H15 | Raise the intervention factor step by step (for example 25, 50 %) | Stages follow the block plan; no off-on flapping within 5 minutes; room stays near target. | Not yet tested |
-| H16 | Let the heater reading reach the Maximum heater reading in learning control | Immediate Off. | Not yet tested |
+| H12 | Run the Smart Heating Control schedule for a day | SHC only sets Auto and a target; no manual override is reported because of VCC. The SHC-koppeling tab shows no warnings. | Partly (2026-12-08): a day ran; SHC override messages not yet checked |
+| H13 | Add a second room sensor (at sitting height, away from the heater) and an outdoor source on the Sensoren tab | Thermostat shows the room temperature; Sensoren tab lists every sensor as used; no warning on the page. | Waits for a reliable sensor |
+| H14 | Learning control at intervention factor 0 % for a few days, with a room sensor | Heater is switched as in Band control; Learning status and the Leren tab show learned bands. | Waits for H13 |
+| H15 | Raise the intervention factor step by step (for example 25, 50 %) | Stages follow the block plan; no off-on flapping within 5 minutes; room stays near target. | Waits for H14 |
+| H16 | Let the heater reading reach the Maximum heater reading in learning control | Immediate Off. | Optional (same Off path as H04, automated tests) |
 | H18 | Change the stage on the Eurom, switch it off and on again on the device | VCC sends nothing and follows the device (the mode unchanged or Off, the stage as fan mode, *hand_control_until* set); after the Manual power and hand control duration, or when Auto is chosen on the card, VCC regulates again. | Passed (0.8.0b7, b8) |
 | H19 | Choose Auto on the thermostat card after a manual stage | Fan back to Auto, hand control ended, VCC chooses the stage. | Passed (0.8.0b6) |
 | H20 | In Auto, press a fan button (Low/Medium/High) on the card | The mode stays Auto; the Eurom runs that stage and VCC switches it on and off around the target. | Passed (0.8.0b8) |
@@ -74,6 +78,12 @@ Run the items that relate to the change. Set the logging level to **Detail** fir
 | H17 | Open the VCC sidebar page as a non-admin user | All tabs visible, nothing can be changed. | Not yet tested |
 | H23 | In the VCC page, open the heater fold and use the control panel: Off/Auto, target ± 0.5, operating mode, a manual stage | Same effect as on the thermostat card and the select entities; each change appears in the Regelpad. | Not yet tested |
 | H24 | On the Sensoren tab add a room sensor, then restart Home Assistant | The sensor is still in the list and in Configure, and is used for the room temperature. | Not yet tested |
+| H25 | Without a room sensor, heat to a target 2 °C above the room (0.8.1) | The Eurom reading is the truth: *reads too warm* counts for at most 1 °C, so the heater stops when the Eurom reads about 1 °C above the target. No hours of heating while the Eurom already reads above the target. | Not yet tested |
+| H26 | Safety net: set *Maximum reads too warm* to 3 °C and the safety net to 30 min, heat without a room sensor (0.8.1) | After 30 minutes in which the Eurom already reads the target, the correction fades out in 30 minutes (warning *safety net active* on the page); it returns only after 30 minutes off. Set both back afterwards. | Not yet tested |
+| H27 | Make the room sensor unavailable (battery out or removed), wait 6 minutes, then bring it back (0.8.1) | VCC regulates on the Eurom at once; after 5 minutes a Repairs issue and a warning on the page; both clear when the sensor is back. | Not yet tested |
+| H28 | Choose the room sensor of one VCC heater for a second VCC heater (0.8.1) | Refused on the Sensoren tab and in Configure: one sensor, one room. | Optional (needs two heaters; automated tests) |
+| H29 | Calibrate: add a sensor for a while, let each stage run about an hour, then remove the sensor (0.8.1) | Leren → Kachelmodel shows each stage calibrated with 3 or more measurements; after removing the sensor the calibration still counts, and *Leerdata wissen* leaves it. | Waits for a reliable sensor |
+| H30 | Dashboard: run *Make dashboard* and open the new dashboard (0.8.1) | A dashboard from standard cards with the Situation sensor and the house picture; nothing needs a custom card. | Not yet tested |
 
 For each test, record: the version, the Operating mode and Manual power, what VCC requested, what Home Assistant reported for the Eurom, what the heater actually did, and pass, fail or unverified.
 

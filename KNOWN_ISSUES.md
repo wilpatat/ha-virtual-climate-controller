@@ -1,6 +1,6 @@
 # Known issues and limitations
 
-Last reviewed for v0.8.0. Which hardware tests have passed is listed in [docs/TESTING.md](docs/TESTING.md#hardware-status-for-080).
+Last reviewed for v0.8.1b3. Which hardware tests have passed is listed in [docs/TESTING.md](docs/TESTING.md#hardware-status-for-081).
 
 This file lists what is known to be limited or unverified **in the current version**. Fixed problems are described in the [changelog](CHANGELOG.md), not here. Open work that someone can pick up (a bug to reproduce, a hardware test to run) belongs in [GitHub issues](https://github.com/wilpatat/ha-virtual-climate-controller/issues).
 
@@ -15,7 +15,7 @@ This file lists what is known to be limited or unverified **in the current versi
 | KI-08 | Band control assumes `fan_mode` values `low`, `medium` and `high`; Eurom Eco assumes a preset `eco`. Only the Eurom setup of the developer has been tested. | Check the supported attributes and the real behavior before using another device. |
 | KI-10 | `hvac_action` is derived from the reported fan stage (the Eurom has no `hvac_action` of its own). It says the heater was asked to heat, not that it produced heat. | Compare with measured power if you have a power plug. |
 | KI-11 | The linked physical thermostat cannot be opened from the standard climate dialog. | Use the dashboard button in the README. |
-| KI-13 | Without room sensors the room temperature is an estimate (heater reading minus a modelled lead). In the simulator it stays within about 0.8 °C, but another heater or room can differ. | Add at least one room sensor; learning control needs room and outdoor values anyway. |
+| KI-13 | Without a room sensor the Eurom's own reading is the room temperature, with at most a small *reads too warm* correction (default 1 °C, since 0.8.1). The Eurom reports whole degrees, so about one degree of swing around the target remains. A Eurom that really reads much more than 1 °C too warm then heats too little (in the simulator about 1.5 °C short at 3.5 °C). | Place a second room sensor at sitting height, away from the heater, or calibrate with a temporary sensor (Leren → Kachelmodel). Learning control needs a real room temperature anyway. |
 | KI-14 | The forecast in *Verwacht en gedaan* uses a rough room model (one time constant of 10 hours). It shows direction, not an exact prediction. | Judge it by the average forecast error on the Regelpad tab. |
 
 ## Open or unverified
@@ -30,6 +30,8 @@ This file lists what is known to be limited or unverified **in the current versi
 | KI-15 | Unverified | Learning control above 0 % intervention has only run in the simulator. How quickly it learns a real room, and how it copes with sun, open doors or other heat sources, is not yet known. |
 | KI-16 | Design limitation | The Regelpad keeps decisions, forecasts and Smart Heating Control commands for 7 days (at most 4000 decisions), saved every 5 minutes. A crash can lose the last few minutes. Older history is only in Home Assistant's own history. |
 | KI-17 | Unverified | The VCC page's control panel (new in 0.8.0) and saving sensors from the Sensoren tab passed automated tests and a browser check with simulated data, not yet a check in a real Home Assistant (H23, H24). |
+| KI-18 | Unverified | New in 0.8.1 and only in automated tests and the simulator: the *reads too warm* maximum and safety net (H25, H26), the room sensor watch with Repairs issues (H27), one sensor per room (H28), calibration with a temporary sensor (H29) and the dashboard from standard cards (H30). |
+| KI-19 | Open | Whether the Eurom's sensor reads the room air while the fan runs (then the default 1 °C maximum fits) or runs several degrees ahead (then it heats too little) is not settled: 2026-12-08 fits both, and the only reference sensor that day gave no reliable values. A second sensor at sitting height decides it (H13, H29). |
 
 ## Resolved items from earlier versions
 
