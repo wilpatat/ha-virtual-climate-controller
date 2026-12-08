@@ -11,21 +11,16 @@ at n + 0.5 at that moment; in between it moves with the lead and stays within
 half a degree of the reading.
 
 Since 0.8.1 the Eurom's reading is the truth and the lead only a small
-correction: while heating it never counts for more than max_lead (default
-1 °C, "reads too warm" maximum), and the per-tick heating trend never drives
-it negative either, because nothing else bounds the room estimate directly
-if that term is allowed to run away below zero (the sensor stays within half
-a degree of the reading, but room = sensor - lead, so a very negative lead
-would let the room run far above the reading). That leaves limit() to keep
-the lead within [-cap, cap] generally, for a lead that arrives another way
-(a restored lead, or a future calibrated "reads cool" stage) - the Eurom has
-been observed reading 1-2 °C under an external sensor for part of an evening
-(2026-12-08), so a small negative correction is a real possibility, just not
-one the heating trend itself should produce. LeadSafetyNet fades a positive
-correction out when heating has relied on it for too long, and lets it back
-in after a real off period. A step of the reading that flips back within
-flicker_seconds is ignored, so the room estimate stays calm when the Eurom's
-sensor sits right at a half degree.
+correction, bounded to within max_lead on either side (default 1 °C, "reads
+too warm" maximum): the Eurom can read a little warmer than the room (the
+usual case while heating) or a little cooler (observed in practice too, e.g.
+on 2026-12-08, the Eurom read 1-2 °C under an external sensor for part of an
+evening), but never more than that either way - limit() clamps the lead into
+[-cap, cap] after every step. LeadSafetyNet fades a positive correction out
+when heating has relied on it for too long, and lets it back in after a real
+off period. A step of the reading that flips back within flicker_seconds is
+ignored, so the room estimate stays calm when the Eurom's sensor sits right
+at a half degree.
 """
 import math
 from dataclasses import dataclass, field
@@ -121,14 +116,10 @@ class LeadEstimator:
         self.room_estimate += rise
         self.lead = target + (self.lead - target) * math.exp(-rate * hours)
         if stage != "off":
-            self.lead = max(0.0, self.lead - rise)  # heating: the sensor node also warms with the room too
+            self.lead -= rise  # heating: the sensor node also warms with the room too
         # Off: the sensor just falls back to the room; a falling room must not grow the lead.
-        # _clamp() below only bounds the virtual sensor (room + lead) within half a degree of
-        # the reading, not the room directly, so a very negative lead here would let the room
-        # run away above the reading with nothing to stop it (room = sensor - lead). The floor
-        # above keeps the per-tick heating trend from driving it there. limit() still keeps the
-        # lead within [-cap, cap] for a lead that arrives another way (a restored lead, or a
-        # future calibrated "reads cool" stage).
+        # limit() below keeps the lead within [-cap, cap] either way: a small correction, never
+        # more than max_lead, whichever direction the Eurom actually reads off from the room.
         self.trend *= math.exp(-hours / 2)  # forget an old trend in about two hours
         self._since += seconds
         self.limit()
