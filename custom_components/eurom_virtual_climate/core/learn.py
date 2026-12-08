@@ -35,6 +35,7 @@ WINDOW_SECONDS = 30 * 60
 STEADY_TREND = 0.2        # °C per hour
 DISTURBANCE_RISE = 0.3    # °C per hour while the heater is off
 DISTURBANCE_HOLD = 3600   # seconds a disturbance keeps learning paused
+AFTER_OFF_GRACE = 3600    # seconds after switching off in which a rise is not a disturbance
 NO_OUTDOOR = "none"
 OVER_TARGET_MARGIN = 0.3  # °C above target where the learned share stops
 FORECAST_TAU_HOURS = 10.0  # room time constant for the rough forecast
@@ -58,6 +59,7 @@ class Learner:
     _window: deque = field(default_factory=deque)   # (seconds, power, room)
     _window_seconds: float = 0.0
     _disturbed_for: float = 0.0
+    _off_for: float = 0.0
     _last_room: float | None = None
     last_reason: str = "starting"
 
@@ -97,7 +99,10 @@ class Learner:
             pair[0] *= factor
             pair[1] *= factor
         # Warming without the heater means another heat source (central heating).
-        if self._last_room is not None and power == 0:
+        # Not in the first hour after switching off: the room estimate still
+        # settles then (the Eurom sensor cools down, heat comes out of the heater).
+        self._off_for = self._off_for + seconds if power == 0 else 0.0
+        if self._last_room is not None and power == 0 and self._off_for > AFTER_OFF_GRACE:
             rise = (room - self._last_room) / (seconds / 3600)
             if rise > DISTURBANCE_RISE:
                 self._disturbed_for = DISTURBANCE_HOLD

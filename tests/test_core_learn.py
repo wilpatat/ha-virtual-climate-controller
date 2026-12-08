@@ -30,6 +30,7 @@ def test_learns_loss_factor_from_steady_periods():
 
 def test_skips_heating_by_another_source_and_unsteady_rooms():
     learner = Learner()
+    _feed(learner, 61, power=0, room=17.0, outdoor=6.0, usable=False)  # off for an hour
     _feed(learner, 60, power=0, room=17.0, outdoor=6.0, rise=1.0)  # central heating
     assert learner.samples == 0
     assert learner.skipped.get("other heat source")
@@ -37,6 +38,23 @@ def test_skips_heating_by_another_source_and_unsteady_rooms():
     assert learner.samples == 0
     _feed(learner, 60, power=40, room=18.0, outdoor=6.0, usable=False)
     assert learner.samples == 0
+
+
+def test_rise_in_first_hour_after_off_is_not_another_heat_source():
+    learner = Learner()
+    _feed(learner, 30, power=40, room=18.0, outdoor=6.0)
+    # Just switched off: the estimate still settles upward. Not a disturbance.
+    room = _feed(learner, 50, power=0, room=18.0, outdoor=6.0, rise=0.6)
+    assert not learner.skipped.get("other heat source")
+    # Still rising more than an hour after off: another heat source.
+    _feed(learner, 30, power=0, room=room, outdoor=6.0, rise=0.6)
+    assert learner.skipped.get("other heat source")
+    # Heating again resets the clock: the next switch-off has its own grace hour.
+    fresh = Learner()
+    _feed(fresh, 70, power=0, room=18.0, outdoor=6.0, usable=False)
+    _feed(fresh, 10, power=40, room=18.0, outdoor=6.0, usable=False)
+    _feed(fresh, 50, power=0, room=18.0, outdoor=6.0, rise=0.6, usable=False)
+    assert not fresh.skipped.get("other heat source")
 
 
 def test_half_life_and_reset():

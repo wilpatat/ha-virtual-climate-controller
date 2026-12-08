@@ -6,6 +6,11 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
 
 ## 0.8.1 - Fewer diagnostic entities (unreleased)
 
+### Added in 0.8.1b3
+- **Learning after switching off**: a rising room in the first hour after the heater switches off no longer counts as *another heat source*. The estimate still settles then (the Eurom's sensor cools down, the heater gives off its last heat), which paused learning for an hour after every stop.
+- **Calibrate with a temporary sensor**: what VCC learned about *reads too warm* per stage is kept when a room sensor is removed, and used without it. The page says so, and suggests a permanent second sensor as the better route.
+- Panel: warnings from the integration (room sensor unavailable or gone, a sensor shared between rooms, the Eurom often reading much too warm) show above the room picture, with a mark in the room bar, and in the heater step of Settings. *Maximum reads too warm* and the *safety net* are in that step too.
+
 ### Added in 0.8.1b2
 - **One view for everyone**: every tab now uses the plain style. It opens with an *In plain words* block and the main chart; the numbers and calculations sit in folded blocks below it, so nothing is lost. There is no Simple/All details switch any more.
 - **Settings as a wizard**, with *All settings in one list* folded below it: the shared settings in four steps (choosing the stage, learning, safety, your own control), each value with a line on what it does, updated while you type.
