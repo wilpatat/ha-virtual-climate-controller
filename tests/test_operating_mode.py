@@ -403,3 +403,52 @@ async def test_dial_on_the_eurom_is_not_fought(hass, eurom, controller, freezer)
     await _advance(hass, freezer, 12)
     assert not controller.hold_active
     assert offs() == before + 1  # then VCC regulates: room at target, one Off
+
+
+async def test_migrates_old_lead_defaults_to_zero(hass, eurom, hass_storage):
+    """0.8.1b4: untouched factory lead values (2.3/3.5/5.9) are reset to 0 once."""
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_HEATER_ENTITY: PHYSICAL},
+                            title="Virtual Eurom", entry_id="oldleads")
+    entry.add_to_hass(hass)
+    hass_storage[f"eurom_virtual_climate_{entry.entry_id}"] = {
+        "version": 1, "key": f"eurom_virtual_climate_{entry.entry_id}",
+        "data": {"target": 18, "mode": "off", "lead_low": 2.3, "lead_medium": 3.5, "lead_high": 5.9},
+    }
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    ctrl = hass.data[DOMAIN][entry.entry_id]
+    assert ctrl.values["lead_low"] == 0.0
+    assert ctrl.values["lead_medium"] == 0.0
+    assert ctrl.values["lead_high"] == 0.0
+
+
+async def test_keeps_a_deliberately_set_lead_value(hass, eurom, hass_storage):
+    """A value someone actually set (not all three at the old factory defaults) survives migration."""
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_HEATER_ENTITY: PHYSICAL},
+                            title="Virtual Eurom", entry_id="customleads")
+    entry.add_to_hass(hass)
+    hass_storage[f"eurom_virtual_climate_{entry.entry_id}"] = {
+        "version": 1, "key": f"eurom_virtual_climate_{entry.entry_id}",
+        "data": {"target": 18, "mode": "off", "lead_low": 2.3, "lead_medium": 4.1, "lead_high": 5.9},
+    }
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    ctrl = hass.data[DOMAIN][entry.entry_id]
+    assert ctrl.values["lead_medium"] == 4.1  # not reset: not all three matched the old factory values
+    assert ctrl.values["lead_low"] == 2.3 and ctrl.values["lead_high"] == 5.9
+
+
+async def test_lead_migration_runs_only_once(hass, eurom, hass_storage):
+    """A user who deliberately resets Low/Medium/High back to 2.3/3.5/5.9 after the migration keeps them."""
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_HEATER_ENTITY: PHYSICAL},
+                            title="Virtual Eurom", entry_id="remigrated")
+    entry.add_to_hass(hass)
+    hass_storage[f"eurom_virtual_climate_{entry.entry_id}"] = {
+        "version": 1, "key": f"eurom_virtual_climate_{entry.entry_id}",
+        "data": {"target": 18, "mode": "off", "lead_low": 2.3, "lead_medium": 3.5, "lead_high": 5.9,
+                 "lead_defaults_migrated": 1.0},
+    }
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    ctrl = hass.data[DOMAIN][entry.entry_id]
+    assert ctrl.values["lead_low"] == 2.3 and ctrl.values["lead_medium"] == 3.5 and ctrl.values["lead_high"] == 5.9

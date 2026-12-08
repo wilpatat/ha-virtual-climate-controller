@@ -10,7 +10,8 @@ from .sim.room import Room
 
 
 def test_lead_settles_per_stage():
-    est = LeadEstimator()
+    # 2.3 °C is the pre-0.8.1 fitted value for Low, not the current factory default (0.0).
+    est = LeadEstimator(lead_per_stage={"off": 0.0, "low": 2.3, "medium": 3.5, "high": 5.9})
     est.start(18, "off")
     for _ in range(6 * 60):
         est.advance(60, "low")
@@ -38,7 +39,9 @@ def test_room_estimate_tracks_simulated_room():
     alone already give up to half a degree of error.
     """
     room = Room(room=15.0)
-    est = LeadEstimator()
+    # Matches the simulator's fitted sensor gains (2.3/3.5/5.9 °C); the factory
+    # default (0.0) is for when nobody has calibrated these yet.
+    est = LeadEstimator(lead_per_stage={"off": 0.0, "low": 2.3, "medium": 3.5, "high": 5.9})
     est.start(room.reading, "off")
     errors = _follow(room, est, [(60, "high"), (90, "low"), (30, "medium"), (90, "off")])
     assert max(abs(e) for e in errors) < 0.8
@@ -73,7 +76,7 @@ def test_restored_lead_after_restart():
     """Live 2026-12-07: a restart one minute after Low started assumed the full
     Low lead (2.3 °C) and showed the room at 13.7 °C. The saved lead is used now."""
     from custom_components.eurom_virtual_climate.core.measure import LeadEstimator
-    est = LeadEstimator()
+    est = LeadEstimator(lead_per_stage={"off": 0.0, "low": 2.3, "medium": 3.5, "high": 5.9})
     lead = est.restored_lead({"lead": 0.1, "stage": "low"}, 60)
     assert 0.1 < lead < 0.3
     est.start(16, "low", lead)
