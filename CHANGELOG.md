@@ -6,6 +6,17 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
 
 ## 0.8.1 - Fewer diagnostic entities (unreleased)
 
+### Added after 0.8.1b3
+- **Calibration is kept and used**: a stage with 3 or more samples measured with a room sensor is *calibrated*. It counts with its measured *reads too warm* (up to that value plus 0.5 °C) instead of the general maximum of 1 °C, also after the sensor is removed. The safety net trusts the calibrated part and only acts beyond it.
+- **Reset learned data keeps the calibration**; a separate *Reset calibration* (page: Learning, Heater model, and websocket `panel/reset_calibration`, admins only) wipes it.
+- The page shows per stage when it was calibrated and with which sensor, and for a stage that is not calibrated what it counts for at most.
+- The warning *learned reads too warm above the maximum* is gone: a calibrated stage now counts in full.
+- **Heat loss at the room picture**: arrows through the wall (thicker for more loss) with what the room loses now, as a part of its heaters' full power, and the learned loss per °C between inside and outside; the *Outside* card says the same in words. With nothing learned yet it is the start assumption, marked with *.
+- **Room picture details**: point at, tap or focus a part of the picture for its details: a heater (reading, stage, reads too warm, its thermostat's target and control mode, status), a room sensor (value, correction, weight, whether it counts, which heater), the room (per heater what it measures and from where, the targets), outside (value, source) and the heat loss. A tap pins the details, a tap elsewhere closes them.
+- **Room sensors on the wall** of the picture, with their value: only linked sensors that count and have a value (up to 4, +N for more). A linked sensor without a value is a warning above the picture instead. The dashed lines to the room are in the text colour.
+- Panel state now includes `measurement.warnings`, `room_sensors` and `outdoor_entity` (the warnings did not reach the page before).
+- **Settings: no more duplicate list for a heater.** The per-heater step of the wizard already showed every value on one, unpaginated screen; the separate *All settings in one list* below it repeated the same fields. That list now shows only where the wizard is paginated (the shared settings, four steps): there it still gives the full picture on one screen. The per-heater wizard field now also shows the value's range, so no detail is lost.
+
 ### Added in 0.8.1b3
 - **The Eurom's reading is the truth without a room sensor**: the *reads too warm* correction (heater lead) now counts for at most 1 °C (*Maximum reads too warm*, per heater, 0 to 3 °C). With the full modelled lead (3.5 / 5.9 °C) a Eurom that reads the room correctly kept heating for hours above the target; now it stops in time.
 - **Safety net**: when heating has relied on the correction for *Safety net: fade out reads too warm after* minutes (default 90; the Eurom's sensor already surely at the target, the estimate not), the correction fades out in 30 minutes and the bare reading decides. It comes back after 30 minutes off, gradually; a stage change alone does not bring it back. Three times in 24 hours raises a warning to place a second room sensor.

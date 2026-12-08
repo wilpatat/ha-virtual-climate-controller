@@ -110,7 +110,8 @@ The learned values survive restarts. **Reset learned values** (button, or the Le
 Open **Settings → Devices & services → Eurom Virtual Climate → Configure**:
 
 - **Room temperature sensors**: one or more sensors; per sensor *include*, *weight* and *correction* (°C). The room temperature is their weighted average. Sensors without a value drop out.
-- Without room sensors, VCC **estimates** the room as the heater reading minus the heater lead. The heater's sensor runs ahead of the room while it heats (about 2.3 / 3.5 / 5.9 °C on Low / Medium / High, building up over about 22 minutes).
+- Without room sensors, the heater's own reading is the truth, minus a small correction because its sensor reads too warm while it heats (*Maximum reads too warm*, default 1 °C). A safety net fades even that correction out when heating keeps relying on it. A sensor that becomes unavailable or is used by another VCC heater raises a warning (Repairs and the page).
+- **Calibrate** without a permanent sensor: link a room sensor for a while and let each stage run for about an hour. From 3 samples per stage the measured *reads too warm* is that stage's calibration: it counts in full (up to the measured value plus 0.5 °C), not just the maximum, and it is kept after you remove the sensor. Without a sensor VCC never changes it; *Reset learned data* keeps it, *Reset calibration* on the page (Learning, Heater model) wipes it.
 - **Weather entity** and **Outdoor temperature sensor**: the weather entity is used first; the last good value is kept for at most 3 hours.
 
 The thermostat shows the room temperature, and band and learning control regulate on that same value. Learning control also uses the outdoor value.

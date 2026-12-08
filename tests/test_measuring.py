@@ -183,7 +183,10 @@ async def test_heater_lead_is_learned_from_the_room_sensor(hass, eurom, controll
     assert learned["samples"] == 3, controller.measurement.lead_reason
     assert 5.0 <= learned["used"] <= 6.0
     assert controller.measurement.estimator.lead_per_stage["high"] == learned["used"]
-    await controller.reset_learning()
+    assert learned["calibrated"] and learned["at"] and learned["sensors"]
+    await controller.reset_learning()  # the loss numbers only: the calibration stays
+    assert controller.measurement.lead_learned["high"]["samples"] == 3
+    await controller.reset_calibration()
     assert controller.measurement.lead_learned["high"]["samples"] == 0
     assert controller.measurement.estimator.lead_per_stage["high"] == controller.values["lead_high"]
 
@@ -205,6 +208,10 @@ async def test_learned_lead_stays_after_the_room_sensor_is_removed(hass, eurom, 
     controller = await _configure(hass, controller, [])  # sensor removed, entry reloads
     assert controller.measurement.lead_learned["high"]["samples"] == 3
     assert controller.measurement.estimator.lead_per_stage["high"] == used
+    # Calibrated: it counts in full without the sensor, not just the 1 °C maximum.
+    assert controller.measurement.lead_learned["high"]["calibrated"]
+    assert controller.measurement.estimator._target("high") == used
+    assert controller.measurement.estimator._target("medium") == controller.values.get("lead_cap", 1.0)
 
 
 async def test_power_per_stage_is_a_setting(hass, eurom, controller):

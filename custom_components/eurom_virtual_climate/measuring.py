@@ -150,7 +150,8 @@ class Measurement:
             self._unavailable_for = 0.0
         else:
             target = self.ctrl.target if self.ctrl.heating_permitted else None
-            self.safety.advance(seconds, self.stage, self.estimator.reading, self.estimator.room, target)
+            trusted = self.lead_learner.value(self.stage) or 0.0  # a calibrated stage is trusted
+            self.safety.advance(seconds, self.stage, self.estimator.reading, self.estimator.room, target, trusted)
             if any(s.include and s.weight > 0 for s in self.group):
                 self._unavailable_for += seconds
         self.estimator.fade = self.safety.factor
@@ -171,15 +172,8 @@ class Measurement:
                         "heaters": sorted(set(self.shared.values()))})
         if self.safety.trips >= SAFETY_NET_WARN_TRIPS:
             out.append({"code": "reads_too_warm_often", "trips": self.safety.trips})
-        cap = self.estimator.max_lead
-        for stage in ("low", "medium", "high"):
-            learned = self.lead_learner.value(stage)
-            if cap is not None and learned is not None and learned > cap + 0.5:
-                out.append({"code": "learned_reads_too_warm", "stage": stage, "learned": round(learned, 1),
-                            "maximum": round(cap, 1),
-                            "message": f"Learned: the Eurom reads {learned:.1f} °C too warm on {stage}; "
-                                       f"only {cap:.1f} °C counts. Raise the maximum to use it, or keep a room sensor."})
-                break
+        # A calibrated stage counts with its measured lead (plus a margin), so no
+        # warning for a learned lead above the maximum any more.
         if self.safety.active:
             out.append({"code": "safety_net_active", "factor": round(self.safety.factor, 2)})
         return out
@@ -212,6 +206,8 @@ class Measurement:
             usable, why = False, "other heat source"
         if self.lead_learner.observe(self.stage, boundary, room, self._steady_seconds,
                                      self.estimator.lag_minutes, usable, why):
+            used = self.group_result.used if self.group_result else []
+            self.lead_learner.note(self.stage, dt_util.utcnow().isoformat(), used)
             self.ctrl.apply_tuning()
 
     @property
@@ -222,8 +218,11 @@ class Measurement:
         for stage in ("low", "medium", "high"):
             learned = self.lead_learner.value(stage)
             raw = self.lead_learner.learned.get(stage, (None, 0))
+            meta = self.lead_learner.meta.get(stage, {})
             out[stage] = {"setting": v.get(f"lead_{stage}"), "learned": raw[0], "samples": raw[1],
-                          "used": learned if learned is not None else v.get(f"lead_{stage}")}
+                          "used": learned if learned is not None else v.get(f"lead_{stage}"),
+                          "calibrated": learned is not None, "at": meta.get("at"), "sensors": meta.get("sensors", []),
+                          "maximum": self.estimator.cap_for(stage) if self.estimator.max_lead is not None else None}
         return out
 
     @property

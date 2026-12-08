@@ -176,3 +176,16 @@ async def test_set_options_refuses_a_sensor_of_another_heater(hass: HomeAssistan
     assert msg["error"]["message"] == "sensor.gedeeld is already used by Andere kachel"
     assert controller.entry.options.get("room_sensors", []) == [] or all(
         s["entity_id"] != "sensor.gedeeld" for s in controller.entry.options.get("room_sensors", []))
+
+
+async def test_reset_calibration_admin_only(hass: HomeAssistant, controller, hass_ws_client, hass_read_only_access_token):
+    controller.measurement.lead_learner.learned["high"] = [5.0, 4]
+    viewer = await hass_ws_client(hass, hass_read_only_access_token)
+    msg = await _call(viewer, {"type": f"{DOMAIN}/panel/reset_calibration", "entry_id": controller.entry.entry_id})
+    assert not msg["success"] and controller.measurement.lead_learner.calibrated("high")
+    admin = await hass_ws_client(hass)
+    msg = await _call(admin, {"type": f"{DOMAIN}/panel/reset_learning", "entry_id": controller.entry.entry_id}, 1)
+    assert msg["success"] and controller.measurement.lead_learner.calibrated("high")  # loss numbers only
+    msg = await _call(admin, {"type": f"{DOMAIN}/panel/reset_calibration", "entry_id": controller.entry.entry_id}, 2)
+    assert msg["success"] and not controller.measurement.lead_learner.calibrated("high")
+    assert decision_log(hass, controller).records[-1]["note"] == "Kalibratie te warm gemeten gewist"

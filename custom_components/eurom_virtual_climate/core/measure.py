@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 
 DEFAULT_LEAD = {"off": 0.0, "low": 2.3, "medium": 3.5, "high": 5.9}
 DEFAULT_LAG_MINUTES = 22.0
+CALIBRATION_MARGIN = 0.5  # a calibrated stage may count up to its measured lead plus this
 
 
 @dataclass
@@ -39,6 +40,7 @@ class LeadEstimator:
     lead_per_stage: dict = field(default_factory=lambda: dict(DEFAULT_LEAD))
     lag_minutes: float = DEFAULT_LAG_MINUTES
     max_lead: float | None = None  # the lead never counts for more than this
+    stage_max: dict = field(default_factory=dict)  # calibrated stages: their own maximum
     fade: float = 1.0              # 0..1 from the safety net, scales max_lead
     flicker_seconds: float = 0.0   # a reading step must hold this long
     lead: float = 0.0
@@ -48,25 +50,33 @@ class LeadEstimator:
     _since: float = 0.0
     _anchor: tuple | None = None  # (boundary, room) at the last useful step
     _pending: list | None = None  # [reading, seconds held] of a step not yet taken
+    _stage: str = "off"
 
     def start(self, reading: float, stage: str, lead: float | None = None) -> None:
         """Start from a known lead (saved before a restart), else assume a steady state."""
+        self._stage = stage
         self.lead = self._target(stage) if lead is None else max(0.0, float(lead))
         self.lead = min(self.lead, self.cap) if self.cap is not None else self.lead
         self.reading = float(reading)
         self.room_estimate = float(reading) - self.lead
         self.trend, self._since, self._anchor, self._pending = 0.0, 0.0, None, None
 
-    @property
-    def cap(self) -> float | None:
-        """What the lead may count for now: the maximum, scaled by the safety net."""
+    def cap_for(self, stage) -> float | None:
+        """What the lead may count for on this stage: the maximum (or the calibrated
+        stage's own maximum when that is higher), scaled by the safety net."""
         if self.max_lead is None:
             return None
-        return max(0.0, float(self.max_lead)) * max(0.0, min(1.0, self.fade))
+        top = max(float(self.max_lead), float(self.stage_max.get(stage, 0.0)))
+        return max(0.0, top) * max(0.0, min(1.0, self.fade))
+
+    @property
+    def cap(self) -> float | None:
+        """What the lead may count for now, on the stage that runs."""
+        return self.cap_for(self._stage)
 
     def _target(self, stage) -> float:
         target = self.lead_per_stage.get(stage, 0.0)
-        cap = self.cap
+        cap = self.cap_for(stage)
         return min(target, cap) if cap is not None else target
 
     def limit(self) -> None:
@@ -89,6 +99,7 @@ class LeadEstimator:
         """Move lead and room over these seconds with the stage that ran."""
         if seconds <= 0 or self.room_estimate is None:
             return
+        self._stage = stage
         hours = seconds / 3600
         rate = 60.0 / self.lag_minutes  # 1/h
         target = self._target(stage)
@@ -184,7 +195,10 @@ class LeadSafetyNet:
     tripped: bool = False
     trip_ages: list = field(default_factory=list)  # seconds since each trip
 
-    def advance(self, seconds: float, stage: str, reading, room, target) -> float:
+    def advance(self, seconds: float, stage: str, reading, room, target, trusted: float = 0.0) -> float:
+        """trusted: the calibrated lead of this stage (measured with a room sensor).
+        Heating only relies on the correction beyond that: when even the reading
+        minus the calibrated lead is surely at the target."""
         if seconds <= 0:
             return self.factor
         self.trip_ages = [age + seconds for age in self.trip_ages if age + seconds < 24 * 3600]
@@ -196,7 +210,8 @@ class LeadSafetyNet:
             return self.factor
         self.off_for = 0.0
         # The whole-degree reading n means the sensor is at least n - 0.5: at or above the target for sure.
-        relies = None not in (reading, room, target) and float(reading) - 0.5 >= float(target) > float(room)
+        relies = (None not in (reading, room, target)
+                  and float(reading) - 0.5 - max(0.0, float(trusted or 0.0)) >= float(target) > float(room))
         self.relied = self.relied + seconds if relies else max(0.0, self.relied - seconds)
         if self.fade_after > 0 and self.relied >= self.fade_after:
             if not self.tripped:
@@ -238,6 +253,7 @@ class LeadLearner:
     """
 
     learned: dict = field(default_factory=dict)  # stage -> [lead, samples]
+    meta: dict = field(default_factory=dict)     # stage -> {"at": iso time, "sensors": [entity ids]}
     last_reason: str | None = None
 
     def observe(self, stage, boundary, room, steady_seconds, lag_minutes, usable=True, why_not=None) -> bool:
@@ -270,11 +286,21 @@ class LeadLearner:
     def samples(self, stage) -> int:
         return int(self.learned.get(stage, (None, 0))[1])
 
+    def calibrated(self, stage) -> bool:
+        """Measured with a real room sensor often enough to trust it over the maximum."""
+        return self.value(stage) is not None
+
+    def note(self, stage, at, sensors) -> None:
+        self.meta[stage] = {"at": at, "sensors": list(sensors or [])}
+
     def reset(self) -> None:
-        self.learned, self.last_reason = {}, None
+        self.learned, self.meta, self.last_reason = {}, {}, None
 
     def to_dict(self) -> dict:
-        return {stage: list(v) for stage, v in self.learned.items()}
+        out = {stage: list(v) for stage, v in self.learned.items()}
+        if self.meta:
+            out["_meta"] = {stage: dict(m) for stage, m in self.meta.items()}
+        return out
 
     @classmethod
     def from_dict(cls, data) -> "LeadLearner":
@@ -284,6 +310,10 @@ class LeadLearner:
                 value, count = float(item[0]), int(item[1])
                 if LEAD_BOUNDS[0] <= value <= LEAD_BOUNDS[1] and count >= 0:
                     learner.learned[stage] = [value, count]
+        meta = (data or {}).get("_meta") if isinstance(data, dict) else None
+        for stage, item in (meta or {}).items():
+            if stage in learner.learned and isinstance(item, dict):
+                learner.meta[stage] = {"at": item.get("at"), "sensors": list(item.get("sensors") or [])}
         return learner
 
 

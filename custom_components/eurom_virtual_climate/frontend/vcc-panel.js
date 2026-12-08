@@ -222,6 +222,16 @@ const STYLE = `
   .wfield .effect { grid-column: 1 / -1; font-size: 14px; color: var(--primary-color, #03a9f4); }
   .wnav { display: flex; gap: 8px; align-items: center; margin-top: 12px; flex-wrap: wrap; }
   /* rooms and pictures */
+  .scenewrap { position: relative; }
+  .scenewrap .hit { cursor: pointer; outline: none; }
+  .scenewrap .hit:hover, .scenewrap .hit:focus-visible, .scenewrap .hit.on { filter: drop-shadow(0 0 3px var(--primary-color, #03a9f4)); }
+  .stip { position: absolute; z-index: 4; min-width: 190px; max-width: 280px; background: var(--card-background-color, #fff); color: var(--primary-text-color);
+    border: 1px solid var(--vcc-line); border-radius: 10px; padding: 8px 10px; font-size: 12px; box-shadow: 0 2px 10px rgba(0,0,0,.18); pointer-events: none; }
+  .stip.pinned { pointer-events: auto; }
+  .stip .t { font-weight: 500; margin-bottom: 4px; font-size: 13px; }
+  .stip .r { display: flex; gap: 10px; } .stip .r span:last-child { margin-left: auto; text-align: right; font-variant-numeric: tabular-nums; }
+  .stip .dec { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--vcc-line); color: var(--vcc-muted); }
+  .scenehint { font-size: 12px; margin: 4px 0 0; }
   .warnbox { border: 1px solid color-mix(in srgb, var(--warning-color, #ffa600) 60%, transparent); border-left-width: 4px; border-radius: 10px;
     background: color-mix(in srgb, var(--warning-color, #ffa600) 12%, var(--card-background-color, #fff)); padding: 8px 12px; margin: 0 0 12px; font-size: 14px; }
   .warnbox p { margin: 4px 0; line-height: 1.45; }
@@ -586,7 +596,7 @@ class VccPanel extends HTMLElement {
         this._settings = res; this._drafts = {};
         this._notice = { text: t("Opgeslagen.") };
       } else {
-        this._notice = { text: payload.type.endsWith("reset_learning") ? t("Geleerde waarden gewist.") : t("Opgeslagen.") };
+        this._notice = { text: payload.type.endsWith("reset_learning") ? t("Geleerde waarden gewist.") : payload.type.endsWith("reset_calibration") ? t("Kalibratie gewist.") : t("Opgeslagen.") };
       }
     } catch (err) {
       const m = err?.code === "sensor_shared" && /^(\S+) is already used by (.+)$/.exec(err.message || "");
@@ -636,6 +646,7 @@ class VccPanel extends HTMLElement {
     const root = this.shadowRoot;
     root.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => this._selectTab(b.dataset.tab)));
     root.querySelectorAll(".roombar [data-room]").forEach((b) => b.addEventListener("click", () => this._setRoom(b.dataset.room)));
+    root.querySelectorAll(".scenewrap").forEach((wrap) => this._wireScene(wrap));
     root.querySelectorAll(".ctl select[data-area]").forEach((sel) => sel.addEventListener("change", () => this._moveRoom(sel.value)));
     root.querySelectorAll("[data-wiz]").forEach((b) => b.addEventListener("click", () => {
       const w = b.dataset.wiz;
@@ -792,6 +803,10 @@ class VccPanel extends HTMLElement {
       if (this._confirmWipe) { this._confirmWipe = false; this._save({ type: `${DOMAIN}/panel/reset_learning` }, false); }
       else { this._confirmWipe = true; this._render(); }
     }));
+    root.querySelectorAll("button.reset-cal").forEach((b) => b.addEventListener("click", () => {
+      if (this._confirmCal) { this._confirmCal = false; this._save({ type: `${DOMAIN}/panel/reset_calibration` }, false); }
+      else { this._confirmCal = true; this._render(); }
+    }));
     const exp = root.querySelector("button.export");
     if (exp) exp.addEventListener("click", () => this._export());
     root.querySelector(".menu").addEventListener("click", () =>
@@ -836,6 +851,23 @@ class VccPanel extends HTMLElement {
     return num(s.decision?.room ?? s.measurement?.room_temperature ?? s.eurom_reading);
   }
 
+  // The learned loss of one heater in % of its High per °C inside-outside, with the start assumption weighed in.
+  _qOf(s) {
+    const sums = s?.learner?.sums || {};
+    let w = 0, wq = 0;
+    for (const [k, v] of Object.entries(sums)) if (k !== "none" && v && v[0] > 0) { w += v[0]; wq += v[1]; }
+    return { q: (wq + 0.5 * 4) / (w + 0.5), learned: w > 0.05 };
+  }
+
+  // The room's heat loss now: per heater its learned share, added up (in % of one heater's full power).
+  _roomLoss(hs, room, out) {
+    if (room === null || out === null || room <= out) return null;
+    const qs = hs.map((x) => this._qOf(x.s));
+    // Each heater learned the share it covers; together, as a part of all their full power.
+    const q = qs.reduce((a, x) => a + x.q, 0) / qs.length;
+    return { q, pct: q * (room - out), learned: qs.some((x) => x.learned) };
+  }
+
   // Warnings from the integration (measurement.warnings): codes, or objects with a code.
   _warnList(s) {
     const w = s && !s.error ? s.measurement?.warnings : null;
@@ -849,6 +881,7 @@ class VccPanel extends HTMLElement {
         : t("Een kamersensor is onbeschikbaar of weg. VCC rekent nu met de Eurom-meting min te warm gemeten, tot de sensor terug is.");
       case "sensor_shared": return ent ? T`De kamersensor "${ent}" zit ook bij een andere kachel in een andere ruimte. Een sensor hoort bij één ruimte; haal hem bij een van beide weg.`
         : t("Een kamersensor zit ook bij een andere kachel in een andere ruimte. Een sensor hoort bij één ruimte; haal hem bij een van beide weg.");
+      case "room_sensor_missing": return T`De kamersensor "${ent}" geeft nu geen waarde. VCC rekent met de andere sensoren, of met de Eurom-meting als er geen andere is.`;
       case "reads_too_warm_often": return t("De Eurom meet vaak veel te warm: het vangnet greep in of de correctie zat aan de grens. Plaats een tweede sensor in de kamer, op ooghoogte en uit de buurt van de kachel; dan regelt VCC op die sensor.");
       case "learned_reads_too_warm": return T`VCC heeft geleerd dat de Eurom op ${stage(x.stage)} ${fmt(x.learned, 1, " °C")} te warm meet, meer dan het maximum van ${fmt(x.maximum, 1, " °C")}. VCC trekt hooguit het maximum af, dus de kamer kan kouder blijven dan het doel. Een vaste tweede sensor lost dat op.`;
       case "safety_net_active": return t("Het vangnet is nu actief: de Eurom-meting zit al op het doel, dus VCC bouwt de correctie af en gaat uit van de Eurom-meting.");
@@ -898,9 +931,13 @@ class VccPanel extends HTMLElement {
       <div class="card layer-execute"><h3>${hs.length > 1 ? t("Kachels") : t("Stand")}</h3><div class="big${hs.length > 1 ? " many" : ""}">${hs.map((x) => stage(x.s.actual_power)).join(" + ")}</div>
         <div class="sub">${T`${fmt(hs.reduce((a, x) => a + P(x), 0) / hs.length, 0, "%")} van vol vermogen`}</div></div>
       <div class="card layer-effect"><h3>${t("Buiten")}</h3><div class="big">${fmt(out, 1, " °C")}</div>
-        <div class="sub">${out === null || room === null ? t("geen buitentemperatuur") : T`${fmt(room - out, 1, " °C")} kouder dan binnen`}</div></div></div>`;
+        <div class="sub">${out === null || room === null ? t("geen buitentemperatuur") : T`${fmt(room - out, 1, " °C")} kouder dan binnen`}</div>
+        ${(() => { const L = this._roomLoss(hs, room, out); return L ? `<div class="sub">${hs.length > 1 ? T`De ruimte verliest nu ongeveer ${fmt(L.pct, 0, "%")} van het volle vermogen van de kachels samen` : T`De kamer verliest nu ongeveer ${fmt(L.pct, 0, "%")} van vol vermogen`} (${T`${fmt(L.q, 1)} %/°C`}, ${L.learned ? t("geleerd") : t("nog de startaanname")}).</div>` : ""; })()}</div></div>`;
     const sum = [fmt(room, 1, " °C"), off ? t("uit") : T`doel ${fmt(target, 1, " °C")}`, hs.map((x) => `${x.h.name}: ${stage(x.s.actual_power)}`).join(", ")].join(" · ");
     const warns = hs.flatMap((x) => this._warnList(x.s).map((w) => ({ name: hs.length > 1 ? x.h.name : "", x: w })));
+    const told = new Set(warns.filter((w) => w.x.code === "room_sensor_unavailable").flatMap((w) => [w.x.entity_id, ...(w.x.sensors || [])]));
+    this._roomSensors(hs).filter((x) => x.include && x.weight > 0 && !x.available && !told.has(x.entity_id))
+      .forEach((x) => warns.push({ name: hs.length > 1 ? x.heaters.join(", ") : "", x: { code: "room_sensor_missing", entity_id: x.entity_id } }));
     return this._sec("room", esc(r.name), this._warnBox(warns) + this._sceneSvg(hs, room, target, out) + cards
       + `<p class="muted" style="font-size:12px;margin:8px 0 0">${t("Te warm gemeten: de meter zit in de Eurom zelf. Als de kachel stookt, voelt die meter de kachel en geeft hij meer aan dan de kamer echt is. VCC trekt dat eraf.")}</p>`, sum, true, "roomsec");
   }
@@ -923,42 +960,173 @@ class VccPanel extends HTMLElement {
       let w = "";
       for (let j = 0; j < (waveN[st] ?? 0) * 3; j++) {
         const cx = kx + hhW * (0.2 + (j % 3) * 0.3);
-        w += `<path class="wave" style="animation-delay:${((j + i) * 0.37).toFixed(2)}s" d="M${cx} ${ky - 8} q 5 -7 0 -14 q -5 -7 0 -14" fill="none" stroke="var(--vcc-room)" stroke-width="2.2" stroke-linecap="round"/>`;
+        w += `<path class="wave" pointer-events="none" style="animation-delay:${((j + i) * 0.37).toFixed(2)}s" d="M${cx} ${ky - 8} q 5 -7 0 -14 q -5 -7 0 -14" fill="none" stroke="var(--vcc-room)" stroke-width="2.2" stroke-linecap="round"/>`;
       }
       const hh = gy - ky;
       const dots = ["low", "medium", "high"].map((d, k) => `<circle cx="${kx + hhW / 2 - 9 + k * 9}" cy="${ky + 48}" r="2.6" fill="${(waveN[st] ?? 0) > k ? "var(--vcc-room)" : "#5a5f66"}"/>`).join("");
       const lx = (kx + hhW + sx - sr) / 2;
-      heaters += `${w}<rect x="${kx}" y="${ky}" width="${hhW}" height="${hh}" rx="7" fill="#3b4048"/>
+      heaters += `<g class="hit" data-tip="h${i}" tabindex="0">${w}<rect x="${kx}" y="${ky}" width="${hhW}" height="${hh}" rx="7" fill="#3b4048"/>
         ${[0, 1, 2, 3].map((j) => `<rect x="${kx + 6}" y="${ky + 60 + j * ((hh - 70) / 4)}" width="${hhW - 12}" height="2.5" rx="1" fill="#2a2e34"/>`).join("")}
         <rect x="${kx + 4}" y="${ky + 8}" width="${hhW - 8}" height="30" rx="3" fill="#101317"/>
         <text x="${kx + hhW / 2}" y="${ky + 29}" text-anchor="middle" font-size="16" font-weight="600" fill="#ffb07c">${s.eurom_reading == null ? "–" : Math.round(s.eurom_reading)}°</text>${dots}
-        ${room === null ? "" : `<path d="M${kx + hhW + 5} ${ky + 22} C ${lx} ${ky + 22}, ${lx} ${sy}, ${sx - sr - 5} ${sy}" fill="none" stroke="var(--secondary-text-color)" stroke-width="1.4" stroke-dasharray="4 4"/>`}
+        ${room === null ? "" : `<path pointer-events="none" d="M${kx + hhW + 5} ${ky + 22} C ${lx} ${ky + 22}, ${lx} ${sy}, ${sx - sr - 5} ${sy}" fill="none" stroke="var(--primary-text-color)" stroke-width="1.4" stroke-dasharray="4 4"/>`}
         ${lead === null ? "" : `<text class="lab" x="${kx + hhW + 6}" y="${ky + 14}" font-size="${narrow ? 11 : 13}">− ${fmt(lead, 1, narrow ? "°" : " °C")}</text>`}
-        ${narrow ? "" : `<text class="lab" x="${kx}" y="${gy + 18}" font-size="12">${esc(x.h.name)}</text>`}`;
+        ${narrow ? "" : `<text class="lab" x="${kx}" y="${gy + 18}" font-size="12">${esc(x.h.name)}</text>`}</g>`;
     });
+    // The room sensors on the back wall, each with its value; a dashed line to the room.
+    // Only linked sensors that count and have a value; a missing one is a warning above the picture.
+    const live = this._roomSensors(hs).filter((x) => x.include && x.weight > 0 && x.available);
+    const sens = live.slice(0, narrow ? 2 : 4), more = live.length - sens.length;
+    let sensors = "";
+    sens.forEach((x, i) => {
+      const bw = narrow ? 38 : 46, bh = 22, bx = sx - (narrow ? 44 : 52) - bw - i * (bw + 8), by = iy + 8;
+      const v = x.value === null ? "–" : fmt(x.value, 1, "°");
+      sensors += `<g class="hit" data-tip="s${i}" tabindex="0">
+        ${room === null ? "" : `<path pointer-events="none" d="M${bx + bw / 2} ${by + bh} C ${bx + bw / 2} ${sy}, ${bx + bw / 2} ${sy}, ${sx - sr - 5} ${sy}" fill="none" stroke="var(--primary-text-color)" stroke-width="1" stroke-dasharray="2 3"/>`}
+        <rect x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="5" fill="var(--card-background-color)" stroke="var(--vcc-room)" stroke-width="1.5"/>
+        <circle cx="${bx + 8}" cy="${by + bh / 2}" r="3" fill="var(--vcc-delivered)"/>
+        <text x="${bx + bw / 2 + 5}" y="${by + 15}" text-anchor="middle" font-size="${narrow ? 10 : 12}" font-weight="600" fill="var(--primary-text-color)">${v}</text></g>`;
+    });
+    if (more > 0 && sens.length) {
+      const bw = narrow ? 38 : 46, last = sx - (narrow ? 44 : 52) - bw - (sens.length - 1) * (bw + 8);
+      sensors += `<text class="lab" x="${last - 6}" y="${iy + 23}" text-anchor="end" font-size="11">${T`+${more}`}</text>`;
+    }
     const nArrows = out === null || room === null ? 2 : Math.max(2, Math.min(5, Math.round((room - out) / 4)));
-    let loss = "";
-    for (let i = 0; i < nArrows; i++) { const y = iy + ih * (0.2 + i * (0.6 / Math.max(1, nArrows - 1))); loss += `<path d="M${hx + hw - 3} ${y} h ${narrow ? 10 : 24}" stroke="#7c9cbf" stroke-width="2.6" stroke-linecap="round" marker-end="url(#vcc-ar)"/>`; }
+    const L = this._roomLoss(hs, room, out);
+    const sw = L ? Math.max(2, Math.min(6, 1.5 + L.pct / 25)) : 2.6;  // thicker arrows for more loss
+    let loss = `<g class="hit" data-tip="loss" tabindex="0"><rect x="${hx + hw - 6}" y="${iy}" width="${narrow ? 40 : 60}" height="${ih}" fill="transparent"/>`;
+    for (let i = 0; i < nArrows; i++) { const y = iy + ih * (0.12 + i * (0.5 / Math.max(1, nArrows - 1))); loss += `<path d="M${hx + hw - 3} ${y} h ${narrow ? 10 : 24}" stroke="#7c9cbf" stroke-width="${sw.toFixed(1)}" stroke-linecap="round" marker-end="url(#vcc-ar)"/>`; }
+    if (L) {
+      const lx = hx + hw + 4, ly = iy + ih * (narrow ? 0.8 : 0.76);
+      const lc = night ? "fill:#dbe7f5;stroke:none" : "fill:#5b7fa6";  // the label sits on the sky
+      loss += `<text class="lab" x="${lx}" y="${ly}" font-size="${narrow ? 11 : 12}" style="${lc}">${t("verlies")}</text>
+        <text class="lab" x="${lx}" y="${ly + (narrow ? 13 : 15)}" font-size="${narrow ? 13 : 15}" font-weight="600" style="${lc}">${fmt(L.pct, 0, "%")}</text>
+        ${narrow ? "" : `<text class="lab" x="${lx}" y="${ly + 28}" font-size="11" style="${lc}">${T`${fmt(L.q, 1)} %/°C`}${L.learned ? "" : " *"}</text>`}`;
+    }
+    loss += "</g>";
     const sun = night ? `<circle cx="${ox}" cy="${H * 0.14}" r="13" fill="#f3efe0"/><circle cx="${ox + 6}" cy="${H * 0.14 - 4}" r="11" fill="${sky[0]}"/>` : `<circle cx="${ox}" cy="${H * 0.14}" r="16" fill="#ffd166"/>`;
     const ph = narrow ? gy - top + 10 : 74;
-    return `<svg class="scene" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${t("Doorsnede van de kamer met kachels, kamertemperatuur en buiten")}">
+    this._tips = this._sceneTips(hs, sens, room, target, out, L);
+    return `<div class="scenewrap"><svg class="scene" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${t("Doorsnede van de kamer met kachels, kamertemperatuur en buiten")}">
       <defs><linearGradient id="vcc-sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${sky[0]}"/><stop offset="1" stop-color="${sky[1]}"/></linearGradient>
-        <marker id="vcc-ar" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0 L10 5 L0 10z" fill="#7c9cbf"/></marker></defs>
+        <marker id="vcc-ar" viewBox="0 0 10 10" refX="6" refY="5" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" orient="auto"><path d="M0 0 L10 5 L0 10z" fill="#7c9cbf"/></marker></defs>
       <rect width="${W}" height="${H}" fill="url(#vcc-sky)"/>${sun}
       <rect y="${gy}" width="${W}" height="${H - gy}" fill="var(--vcc-ground)"/>
       <path d="M${hx - 10} ${top + 2} L${hx + hw / 2} ${ridge} L${hx + hw + 10} ${top + 2}z" fill="#8b5a45"/>
       <rect x="${hx}" y="${top}" width="${hw}" height="${gy - top}" fill="var(--vcc-wall)"/>
       <rect x="${ix}" y="${iy}" width="${iw}" height="${ih}" fill="var(--vcc-inside)"/>
       ${loss}${heaters}
-      ${room === null ? "" : `<circle cx="${sx}" cy="${sy}" r="${sr}" fill="var(--card-background-color)" stroke="var(--vcc-room)" stroke-width="3" stroke-dasharray="5 4"/>
+      ${room === null ? "" : `<g class="hit" data-tip="room" tabindex="0"><circle cx="${sx}" cy="${sy}" r="${sr}" fill="var(--card-background-color)" stroke="var(--vcc-room)" stroke-width="3" stroke-dasharray="5 4"/>
         <text x="${sx}" y="${sy + 5}" text-anchor="middle" font-size="${narrow ? 14 : 17}" font-weight="600" fill="var(--vcc-room)">${fmt(room, 1)}</text>
         <text class="lab" x="${sx}" y="${sy + sr + 16}" text-anchor="middle" font-size="12">${t("kamer, geschat")}</text>
-        ${target === null ? "" : `<text class="lab" x="${sx}" y="${sy - sr - 8}" text-anchor="middle" font-size="12" style="fill:var(--vcc-target)">${T`doel ${fmt(target, 1, " °C")}`}</text>`}`}
-      <g transform="translate(${ox},${gy})"><rect x="-2.5" y="-${ph}" width="5" height="${ph}" fill="#6b7280"/>
+        ${target === null ? "" : `<text class="lab" x="${sx}" y="${sy - sr - 8}" text-anchor="middle" font-size="12" style="fill:var(--vcc-target)">${T`doel ${fmt(target, 1, " °C")}`}</text>`}</g>`}
+      ${sensors}
+      <g class="hit" data-tip="out" tabindex="0" transform="translate(${ox},${gy})"><rect x="-2.5" y="-${ph}" width="5" height="${ph}" fill="#6b7280"/>
         <rect x="-${narrow ? 26 : 34}" y="-${ph + 42}" width="${narrow ? 52 : 68}" height="44" rx="7" fill="var(--card-background-color)" stroke="var(--vcc-line)"/>
         <text y="-${ph + 26}" text-anchor="middle" font-size="12" fill="var(--secondary-text-color)">${t("buiten")}</text>
         <text y="-${ph + 6}" text-anchor="middle" font-size="${narrow ? 15 : 18}" font-weight="600" fill="#7c9cbf">${out === null ? "–" : fmt(out, 1, "°")}</text></g>
-    </svg>`;
+    </svg><div class="stip" role="tooltip" hidden></div></div>
+    <p class="muted scenehint">${t("Wijs een onderdeel aan of tik erop voor details.")}</p>`;
+  }
+
+  // Hover, focus or tap a part of the room picture for its details; a tap pins it, a tap elsewhere closes.
+  _wireScene(wrap) {
+    const tip = wrap.querySelector(".stip");
+    let pinned = null;
+    const show = (g, ev) => {
+      const html = this._tips?.[g.dataset.tip];
+      if (!html) return;
+      tip.innerHTML = html; tip.hidden = false;
+      const wr = wrap.getBoundingClientRect(), gr = g.getBoundingClientRect();
+      const cx = ev && ev.clientX ? ev.clientX - wr.left : gr.left - wr.left + gr.width / 2;
+      const cy = ev && ev.clientY ? ev.clientY - wr.top : gr.top - wr.top + gr.height / 2;
+      const tw = tip.offsetWidth, th = tip.offsetHeight;
+      tip.style.left = `${Math.max(4, Math.min(wr.width - tw - 4, cx + 12 + tw > wr.width ? cx - tw - 12 : cx + 12))}px`;
+      tip.style.top = `${Math.max(4, Math.min(Math.max(4, wr.height - th - 4), cy - th / 2))}px`;
+    };
+    const hide = () => { this._hoverTip = null; if (!pinned) tip.hidden = true; };
+    const unpin = () => { pinned = null; this._pinTip = null; tip.classList.remove("pinned"); tip.hidden = true; wrap.querySelectorAll(".hit.on").forEach((x) => x.classList.remove("on")); };
+    wrap.querySelectorAll(".hit").forEach((g) => {
+      g.addEventListener("mouseenter", (e) => { this._hoverTip = g.dataset.tip; if (!pinned) show(g, e); });
+      g.addEventListener("mousemove", (e) => { if (!pinned) show(g, e); });
+      g.addEventListener("mouseleave", hide);
+      g.addEventListener("focus", () => { if (!pinned) show(g); });
+      g.addEventListener("blur", hide);
+      g.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (pinned === g) { unpin(); return; }
+        unpin();
+        pinned = g; this._pinTip = g.dataset.tip; g.classList.add("on"); tip.classList.add("pinned"); show(g, e);
+      });
+      g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); g.dispatchEvent(new MouseEvent("click")); } if (e.key === "Escape") unpin(); });
+    });
+    wrap.addEventListener("click", unpin);
+    // The page re-renders on every update: keep a pinned or hovered detail open.
+    const again = wrap.querySelector(`.hit[data-tip="${this._pinTip || this._hoverTip || ""}"]`);
+    if (again && this._pinTip) { pinned = again; again.classList.add("on"); tip.classList.add("pinned"); show(again); }
+    else if (again) show(again);
+  }
+
+  // Every room sensor of the heaters in this room, once, with its value and how it counts.
+  _roomSensors(hs) {
+    const out = new Map();
+    hs.forEach((x) => {
+      const g = x.s.measurement?.group_result || {}, used = new Set(g.used || []), skipped = Object.fromEntries(g.skipped || []);
+      (x.s.room_sensors || []).forEach((r) => {
+        const st = this._hass?.states?.[r.entity_id];
+        const raw = st && !["unavailable", "unknown"].includes(st.state) ? num(st.state) : null;
+        const prev = out.get(r.entity_id);
+        if (prev) { prev.heaters.push(x.h.name); return; }
+        out.set(r.entity_id, { ...r, value: raw, available: raw !== null, used: used.has(r.entity_id), why: skipped[r.entity_id] || null,
+          heaters: [x.h.name], name: this._entityName(r.entity_id) });
+      });
+    });
+    return [...out.values()];
+  }
+
+  // The details shown when you point at or tap a part of the room picture.
+  _sceneTips(hs, sens, room, target, out, L) {
+    const row = (k, v) => `<div class="r"><span>${k}</span><span>${v}</span></div>`;
+    const SRC = { sensor_group: "kamersensoren", heater_minus_lead: "Eurom-meting min te warm gemeten", heater_reading: "Eurom-meting", none: "geen meting" };
+    const tips = {};
+    hs.forEach((x, i) => {
+      const s = x.s, lead = num(s.measurement?.lead ?? s.decision?.lead), w = this._warnList(s);
+      tips[`h${i}`] = `<div class="t">${esc(x.h.name)}</div>
+        ${row(t("Eurom-meting"), fmt(s.eurom_reading, 0, " °C"))}
+        ${row(t("Stand"), esc(stage(s.actual_power)))}
+        ${row(t("Te warm gemeten nu"), lead === null ? "–" : fmt(lead, 1, " °C"))}
+        ${row(t("Kamer volgens deze kachel"), fmt(this._roomOf(s), 1, " °C"))}
+        <div class="dec">${row(t("Thermostaat"), esc(x.h.climate_name || x.h.climate || "–"))}
+        ${row(t("Doel"), s.mode === "off" ? t("uit") : fmt(s.target, 1, " °C"))}
+        ${row(t("Regeling"), esc(modeName(s.operating_mode)))}</div>
+        ${s.status ? `<div class="dec">${esc(s.status)}</div>` : ""}
+        ${w.length ? `<div class="dec">⚠ ${esc(this._warnText(w[0]))}</div>` : ""}`;
+    });
+    sens.forEach((x, i) => {
+      tips[`s${i}`] = `<div class="t">${esc(x.name)}</div>
+        ${row(t("Waarde"), x.value === null ? t("onbeschikbaar") : fmt(x.value, 1, " °C"))}
+        ${row(t("Correctie"), fmt(x.correction, 1, " °C"))}
+        ${row(t("Gewicht"), fmt(x.weight, 1))}
+        ${row(t("Telt mee"), !x.include ? t("nee, uitgezet") : x.used ? t("ja") : x.why ? esc(x.why) : x.available ? t("ja") : t("nee, geen waarde"))}
+        <div class="dec">${T`Hoort bij ${esc(x.heaters.join(", "))}. Gewicht en correctie pas je aan onder Sensoren.`}</div>`;
+    });
+    const per = hs.map((x) => row(esc(x.h.name), `${fmt(this._roomOf(x.s), 1, " °C")} <small>(${t(SRC[x.s.measurement?.room_source] || "Eurom-meting")})</small>`)).join("");
+    const targets = [...new Set(hs.map((x) => (x.s.mode === "off" ? null : num(x.s.target))).filter((v) => v !== null))];
+    tips.room = `<div class="t">${t("Kamer, geschat")}: ${fmt(room, 1, " °C")}</div>${per}
+      <div class="dec">${targets.length > 1 ? T`De kachels hebben elk een eigen doel: ${targets.map((v) => fmt(v, 1, " °C")).join(", ")}.` : targets.length ? T`Doel ${fmt(targets[0], 1, " °C")}.` : t("De thermostaat staat uit.")}
+      ${hs.length > 1 ? " " + t("Het plaatje toont het gemiddelde van de kachels.") : ""}</div>`;
+    const src = hs.map((x) => x.s.outdoor_entity).find(Boolean);
+    tips.out = `<div class="t">${t("Buiten")}: ${fmt(out, 1, " °C")}</div>
+      ${row(t("Bron"), src ? esc(this._entityName(src)) : t("niet ingesteld"))}
+      ${room !== null && out !== null ? row(t("Verschil met binnen"), fmt(room - out, 1, " °C")) : ""}
+      <div class="dec">${t("Hoe kouder buiten, hoe meer warmte de kamer verliest. VCC leert dat per 2 °C buitentemperatuur.")}</div>`;
+    const periods = hs.reduce((a, x) => a + Object.entries(x.s.learner?.sums || {}).filter(([k]) => k !== "none").reduce((b, [, v]) => b + (v?.[0] || 0), 0), 0);
+    tips.loss = L ? `<div class="t">${t("Warmteverlies")}: ${fmt(L.pct, 0, "%")}</div>
+      ${row(t("Per °C binnen min buiten"), T`${fmt(L.q, 1)} %/°C`)}
+      ${row(t("Geleerd uit"), L.learned ? T`${fmt(periods, 1)} rustige periodes` : t("nog niets: startaanname"))}
+      <div class="dec">${hs.length > 1 ? t("Als deel van het volle vermogen van de kachels samen.") : t("Als deel van het volle vermogen van de kachel.")} ${t("Dikkere pijlen betekenen meer verlies. De grafiek staat onder Leren.")}</div>`
+      : `<div class="t">${t("Warmteverlies")}</div><div class="dec">${t("Zonder buitentemperatuur kan VCC het verlies niet tonen.")}</div>`;
+    return tips;
   }
 
   // Learning: how much heat the room needs per outdoor temperature, from the quiet half hours.
@@ -1019,15 +1187,22 @@ class VccPanel extends HTMLElement {
       return `<svg width="52" height="84" viewBox="0 0 52 84" aria-hidden="true">${w}<rect x="10" y="26" width="32" height="56" rx="6" fill="#3b4048"/><rect x="14" y="31" width="24" height="12" rx="2" fill="#101317"/>${[0, 1, 2].map((i) => `<rect x="14" y="${54 + i * 8}" width="24" height="2.5" fill="#2a2e34"/>`).join("")}</svg>`;
     };
     return `<div class="leadcards">${["low", "medium", "high"].map((st, i) => {
-      const x = LL[st] || {}, set = x.setting ?? v[`lead_${st}`], cnt = x.samples ?? 0, used = x.used ?? set;
-      const note = cnt >= 3 ? (sensor ? T`nagemeten, ${cnt} metingen` : T`nagemeten en bewaard, ${cnt} metingen`)
-        : !sensor ? t("startwaarde") : T`${cnt} van 3 metingen, nog startwaarde`;
-      return `<div class="card leadcard">${icon(i + 1)}<h3>${stage(st)}</h3><div class="big">+${fmt(used, 1, " °C")}</div><div class="sub">${note}</div>
+      const x = LL[st] || {}, set = x.setting ?? v[`lead_${st}`], cnt = x.samples ?? 0, used = num(x.used ?? set);
+      const max = num(x.maximum), counts = max !== null && used !== null ? Math.min(used, max) : used;
+      const cal = x.calibrated ?? cnt >= 3;
+      const when = x.at ? new Date(x.at).toLocaleDateString(LOC, { day: "numeric", month: "long" }) : null;
+      const names = (x.sensors || []).map((e) => this._entityName(e)).join(", ");
+      const note = cal ? (when ? T`gekalibreerd op ${when}, ${cnt} metingen` : T`gekalibreerd, ${cnt} metingen`) + (names ? ` · ${T`met ${names}`}` : "")
+        : sensor && cnt ? T`${cnt} van 3 metingen, nog startwaarde` : t("startwaarde");
+      const capped = !cal && counts !== null && used !== null && counts < used - 0.05 ? `<div class="sub">${T`ingesteld ${fmt(used, 1, " °C")}, telt hooguit ${fmt(counts, 1, " °C")} (maximum)`}</div>` : "";
+      return `<div class="card leadcard">${icon(i + 1)}<h3>${stage(st)}</h3><div class="big">+${fmt(counts, 1, " °C")}</div><div class="sub">${note}</div>${capped}
         <div class="pips">${[0, 1, 2].map((j) => `<i class="${j < Math.min(3, cnt) ? "on" : ""}"></i>`).join("")}</div></div>`;
     }).join("")}</div>
       <p class="sub"><b>${t("Wat is een meting?")}</b> ${t("Als de kachel lang genoeg in dezelfde stand staat, ongeveer drie keer de naijltijd, is de meter in de Eurom op temperatuur: dan is ongeveer 95 % van het verschil bereikt. Het verschil tussen de Eurom en de kamersensor op dat moment is één meting.")}
         <b>${t("Waarom 3?")}</b> ${t("Eén meting kan toevallig mis zijn, door een open deur of zon op de sensor. Vanaf 3 metingen vertrouwt VCC het gemiddelde; elke nieuwe meting telt daarna voor een vijfde mee.")}
-        ${sensor ? "" : `<b>${t("Zonder kamersensor?")}</b> ${t("Koppel tijdelijk een losse sensor, laat elke stand een tijdje draaien en haal hem weer weg: wat VCC dan leert blijft bewaard en wordt gebruikt. Beter nog is een vaste tweede sensor.")}`}</p>`;
+        ${sensor ? "" : `<b>${t("Zonder kamersensor?")}</b> ${t("Koppel tijdelijk een losse sensor (Sensoren, Kamersensoren), laat elke stand ongeveer een uur draaien en haal hem weer weg. Een gekalibreerde stand telt daarna volledig mee, niet alleen het maximum, en blijft bewaard. Beter nog is een vaste tweede sensor.")}`}</p>
+      <p class="sub">${t("Zonder sensor leert VCC dit niet bij, dus de kalibratie verandert pas als je weer een sensor koppelt. Leerdata wissen laat de kalibratie staan.")}</p>
+      ${this._isAdmin && Object.values(LL).some((x) => x && x.samples) ? `<button class="btn ${this._confirmCal ? "primary" : ""} reset-cal">${this._confirmCal ? t("Zeker weten? Klik nogmaals om de kalibratie te wissen") : t("Kalibratie wissen")}</button>` : ""}`;
   }
 
   // Settings: where each stage starts, drawn on a scale around the target.
@@ -1170,7 +1345,7 @@ class VccPanel extends HTMLElement {
         <div class="desc">${t("De ruimte is het gebied in Home Assistant, net als bij Apparaten. Nieuwe ruimtes maak je in Home Assistant onder Instellingen, Gebieden.")}</div></div>
       <div class="grp"><h4>${t("Data")}</h4>
         ${admin ? `<button class="btn ${this._confirmWipe ? "primary" : ""} reset-learning">${this._confirmWipe ? t("Zeker weten? Klik nogmaals om te wissen") : t("Leerdata wissen")}</button>` : `<span class="muted">${t("Alleen een beheerder kan dit.")}</span>`}
-        <div class="desc">${t("Wist de geleerde warmteverliezen. De kachel regelt daarna weer op de band tot er genoeg geleerd is.")}</div></div>
+        <div class="desc">${t("Wist de geleerde warmteverliezen. De kachel regelt daarna weer op de band tot er genoeg geleerd is. De kalibratie van te warm gemeten blijft staan.")}</div></div>
     </div>${h.climate ? "" : `<div class="note err">${t("Geen virtuele thermostaat gevonden.")}</div>`}${this._notes()}`;
   }
 
@@ -1399,7 +1574,8 @@ class VccPanel extends HTMLElement {
         ? `<input type="number" ${A.spec}="${x.key}" min="${x.min}" max="${x.max}" step="${x.step}" value="${esc(val)}"> <span class="muted">${esc(x.unit)}</span>`
         : `<b>${fmt(x.value, digits)}</b> <span class="muted">${esc(x.unit)}</span>`;
       return `<div class="wfield"><div class="wlabel"><b>${esc(SPEC_NAMES[x.key] ? t(SPEC_NAMES[x.key]) : x.name)}</b> ${g ? this._differs(x.key) : ""}
-          <div class="desc">${esc(LANG === "nl" && SPEC_DESC_NL[x.key] ? SPEC_DESC_NL[x.key] : x.description || "")}</div></div>
+          <div class="desc">${esc(LANG === "nl" && SPEC_DESC_NL[x.key] ? SPEC_DESC_NL[x.key] : x.description || "")}
+            <span class="sym">(${T`${esc(x.min)} tot ${esc(x.max)}`} ${esc(x.unit)})</span></div></div>
         <div class="winput">${input}</div>
         <div class="effect" data-effect="${ctx.sc}|${x.key}">${esc(this._effect(x.key, ctx))}</div></div>`;
     };
@@ -1580,6 +1756,9 @@ class VccPanel extends HTMLElement {
     const admin = this._isAdmin;
     const g = ctx.sc === "g";
     const A = g ? { spec: "data-gspec", save: "data-gsave" } : { spec: "data-spec", save: "data-save" };
+    // The list repeats every setting of this scope; skip it when the wizard already
+    // shows them all on its one, unpaginated step (today: the per-heater step).
+    const paginated = WIZARD.filter((w) => (w.scope === "heater") !== g).length > 1;
     const groups = SETTING_GROUPS.map((gr) => ({ ...gr, specs: gr.keys.map((k) => ctx.spec(k)).filter(Boolean) }));
     const row = (x) => {
       const draft = ctx.drafts[x.key];
@@ -1594,7 +1773,7 @@ class VccPanel extends HTMLElement {
     const list = groups.filter((gr) => gr.specs.length).map((gr) => `<h4 class="lgroup">${t(gr.label)}</h4>
       <div class="scroll"><table class="form">${gr.specs.map(row).join("")}</table></div>`).join("");
     const all = ctx.specs.map((x) => `${SPEC_NAMES[x.key] ? t(SPEC_NAMES[x.key]) : x.name} ${fmt(x.value, String(x.step).includes(".") ? 1 : 0)} ${x.unit}`).join(" · ");
-    return this._wizard(ctx, A) + this._sec(`${ctx.sc}|list`, t("Alle instellingen in een lijst"), list, all, false);
+    return this._wizard(ctx, A) + (paginated ? this._sec(`${ctx.sc}|list`, t("Alle instellingen in een lijst"), list, all, false) : "");
   }
 
   _entityName(id) { return this._hass.states?.[id]?.attributes?.friendly_name || id; }
@@ -1743,7 +1922,7 @@ class VccPanel extends HTMLElement {
       const set = x.setting ?? v[`lead_${st}`];
       return `<tr><td>${stage(st)}</td><td>${P[st] === undefined ? "–" : fmt(P[st], 0, "%")}</td><td>${fmt(set, 1, " °C")}</td>
         <td>${x.learned == null ? "–" : fmt(x.learned, 2, " °C")} <span class="muted">(${x.samples ?? 0}×)</span></td>
-        <td><b>${fmt(x.used ?? set, 1, " °C")}</b></td></tr>`;
+        <td><b>${fmt(num(x.maximum) !== null ? Math.min(num(x.used ?? set), num(x.maximum)) : (x.used ?? set), 1, " °C")}</b></td></tr>`;
     }).join("");
     const leadUsed = ["low", "medium", "high"].filter((st) => (m.lead_learned?.[st]?.samples ?? 0) >= 3);
     const lstory = this._story([
@@ -2863,6 +3042,33 @@ const EN = {
   "doorleren staat uit": "keep learning is off",
   // notes written by the integration
   "Geleerde waarden gewist": "Learned values reset",
+  "De kamersensor \"{}\" geeft nu geen waarde. VCC rekent met de andere sensoren, of met de Eurom-meting als er geen andere is.": "The room sensor \"{}\" has no value right now. VCC uses the other sensors, or the Eurom reading if there is none.",
+  "+{}": "+{}",
+  // details on the room picture
+  "Wijs een onderdeel aan of tik erop voor details.": "Point at a part or tap it for details.",
+  "Te warm gemeten nu": "Reads too warm now", "Kamer volgens deze kachel": "Room according to this heater", "onbeschikbaar": "unavailable",
+  "nee, uitgezet": "no, switched off", "nee, geen waarde": "no, no value", "De thermostaat staat uit.": "The thermostat is off.",
+  "Het plaatje toont het gemiddelde van de kachels.": "The picture shows the average of the heaters.", "Bron": "Source", "niet ingesteld": "not set",
+  "Verschil met binnen": "Difference with inside",
+  "Hoe kouder buiten, hoe meer warmte de kamer verliest. VCC leert dat per 2 °C buitentemperatuur.": "The colder outside, the more heat the room loses. VCC learns this per 2 °C of outdoor temperature.",
+  "Warmteverlies": "Heat loss", "Per °C binnen min buiten": "Per °C inside minus outside", "Geleerd uit": "Learned from", "nog niets: startaanname": "nothing yet: start assumption",
+  "Als deel van het volle vermogen van de kachels samen.": "As a part of the full power of the heaters together.", "Als deel van het volle vermogen van de kachel.": "As a part of the heater's full power.",
+  "Dikkere pijlen betekenen meer verlies. De grafiek staat onder Leren.": "Thicker arrows mean more loss. The chart is under Learning.",
+  "Zonder buitentemperatuur kan VCC het verlies niet tonen.": "Without an outdoor temperature VCC cannot show the loss.",
+  "Hoort bij {}. Gewicht en correctie pas je aan onder Sensoren.": "Belongs to {}. Change weight and correction under Sensors.",
+  "De kachels hebben elk een eigen doel: {}.": "The heaters each have their own target: {}.", "Doel {}.": "Target {}.",
+  "kamersensoren": "room sensors", "geen meting": "no reading",
+  // heat loss at the room picture
+  "nog de startaanname": "still the start assumption", "verlies": "loss", "{} %/°C": "{} %/°C",
+  "De ruimte verliest nu ongeveer {} van het volle vermogen van de kachels samen": "The room now loses about {} of the full power of its heaters together",
+  "De kamer verliest nu ongeveer {} van vol vermogen": "The room now loses about {} of full power",
+  // calibration (0.8.1b4)
+  "gekalibreerd op {}, {} metingen": "calibrated on {}, {} samples", "gekalibreerd, {} metingen": "calibrated, {} samples", "met {}": "with {}",
+  "ingesteld {}, telt hooguit {} (maximum)": "set {}, counts at most {} (maximum)",
+  "Koppel tijdelijk een losse sensor (Sensoren, Kamersensoren), laat elke stand ongeveer een uur draaien en haal hem weer weg. Een gekalibreerde stand telt daarna volledig mee, niet alleen het maximum, en blijft bewaard. Beter nog is een vaste tweede sensor.": "Link a separate sensor for a while (Sensors, Room sensors), let each stage run for about an hour and remove it again. A calibrated stage then counts in full, not just the maximum, and is kept. A permanent second sensor is better still.",
+  "Zonder sensor leert VCC dit niet bij, dus de kalibratie verandert pas als je weer een sensor koppelt. Leerdata wissen laat de kalibratie staan.": "Without a sensor VCC does not learn this, so the calibration only changes when you link a sensor again. Reset learned data keeps the calibration.",
+  "Zeker weten? Klik nogmaals om de kalibratie te wissen": "Sure? Click again to reset the calibration", "Kalibratie wissen": "Reset calibration", "Kalibratie gewist.": "Calibration reset.",
+  "Wist de geleerde warmteverliezen. De kachel regelt daarna weer op de band tot er genoeg geleerd is. De kalibratie van te warm gemeten blijft staan.": "Discards the learned heat losses. The heater then uses band control until enough is learned again. The calibration of reads too warm stays.",
   // second sensor, warnings, safety net (0.8.1b3)
   "Een kamersensor is onbeschikbaar of weg. VCC rekent nu met de Eurom-meting min te warm gemeten, tot de sensor terug is.": "A room sensor is unavailable or gone. VCC now uses the Eurom reading minus reads too warm, until the sensor is back.",
   "Een kamersensor zit ook bij een andere kachel in een andere ruimte. Een sensor hoort bij één ruimte; haal hem bij een van beide weg.": "A room sensor is also used by a heater in another room. A sensor belongs to one room; remove it from one of them.",
