@@ -6,7 +6,7 @@ to do better on the same scenarios.
 from datetime import timedelta
 
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant_custom_component.common import async_fire_time_changed
+from pytest_homeassistant.common import async_fire_time_changed
 
 from .sim.room import FRACTION, Room
 

@@ -81,7 +81,7 @@ async def test_set_options_survive_restart(hass: HomeAssistant, controller, hass
     from datetime import timedelta
 
     from homeassistant.util import dt as dt_util
-    from pytest_homeassistant_custom_component.common import async_fire_time_changed
+    from pytest_homeassistant.common import async_fire_time_changed
 
     hass.states.async_set("sensor.kamer", "18.4", {"unit_of_measurement": "°C"})
     entry_id = controller.entry.entry_id
@@ -164,7 +164,7 @@ async def test_set_area_rejects_unknown_area_and_viewers(hass: HomeAssistant, co
 
 async def test_set_options_refuses_a_sensor_of_another_heater(hass: HomeAssistant, controller, hass_ws_client):
     """One sensor belongs to one room: the page refuses a sensor another VCC heater uses."""
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from pytest_homeassistant.common import MockConfigEntry
 
     other = MockConfigEntry(domain=DOMAIN, title="Andere kachel", data={}, options={"room_sensors": [{"entity_id": "sensor.gedeeld"}]})
     other.add_to_hass(hass)

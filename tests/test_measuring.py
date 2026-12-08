@@ -4,7 +4,7 @@ from datetime import timedelta
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant_custom_component.common import async_fire_time_changed
+from pytest_homeassistant.common import async_fire_time_changed
 
 from custom_components.eurom_virtual_climate.const import DOMAIN
 
@@ -229,7 +229,7 @@ async def test_keep_learning_off_freezes_what_was_learned(hass, eurom, controlle
     """With Keep learning off, VCC neither learns the loss number nor the heater lead,
     but keeps using what it learned; the choice survives a reload."""
     await controller.set_keep_learning(False)
-    assert hass.states.get("switch.keep_learning").state == "off"
+    assert hass.states.get("switch.virtual_eurom_keep_learning").state == "off"
     eurom.set_room(15)
     await controller.set_climate_request(hvac_mode="heat", temperature=25)
     await _advance(hass, freezer, 60)
@@ -248,7 +248,7 @@ async def test_keep_learning_off_freezes_what_was_learned(hass, eurom, controlle
 # --- 0.8.1: warnings and Repairs ------------------------------------------
 
 from homeassistant.helpers import issue_registry as ir  # noqa: E402
-from pytest_homeassistant_custom_component.common import MockConfigEntry  # noqa: E402
+from pytest_homeassistant.common import MockConfigEntry  # noqa: E402
 
 from custom_components.eurom_virtual_climate.const import CONF_HEATER_ENTITY  # noqa: E402
 

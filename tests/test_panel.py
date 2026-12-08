@@ -123,7 +123,7 @@ async def test_decision_log_records_changes(hass: HomeAssistant, controller, eur
     await client.send_json({"id": 1, "type": f"{DOMAIN}/panel/path/subscribe", "entry_id": controller.entry.entry_id})
     assert (await client.receive_json())["success"]
     eurom.set_room(20)
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     pushed = await client.receive_json()
     assert pushed["type"] == "event" and "kind" in pushed["event"] and "state" in pushed["event"]
     await client.send_json({"id": 2, "type": f"{DOMAIN}/panel/path", "entry_id": controller.entry.entry_id})
@@ -225,7 +225,7 @@ def test_forecast_points_are_validated():
 
 async def test_shc_tab_sees_calls_changes_and_rooms(hass: HomeAssistant, controller, hass_ws_client):
     from homeassistant.config_entries import ConfigSubentryData
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from pytest_homeassistant.common import MockConfigEntry
     shc = MockConfigEntry(domain="advanced_climate", title="Huis", data={},
                           subentries_data=[ConfigSubentryData(data={"thermostats": [VIRTUAL]}, subentry_type="room",
                                                               title="Kamer 1", unique_id="room1")])
@@ -250,7 +250,7 @@ async def test_shc_tab_sees_calls_changes_and_rooms(hass: HomeAssistant, control
 
 
 async def test_shc_found_by_domain_without_mention(hass: HomeAssistant, controller):
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from pytest_homeassistant.common import MockConfigEntry
     from custom_components.eurom_virtual_climate.panel_shc import find_links
     MockConfigEntry(domain="advanced_climate", title="Huis", data={}).add_to_hass(hass)
     links = find_links(hass, VIRTUAL)
