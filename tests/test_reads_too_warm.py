@@ -2,7 +2,7 @@
 
 Closed loop with the simulated room, no room sensor. Two kinds of Eurom:
 - "true reader": its sensor measures the room air while the fan runs (small
-  lead, as the user saw on 2026-12-08 when the room felt well over 19 °C);
+  lead, when the room is in fact well over the target);
 - "warm reader": the fitted model, 2.3 / 3.5 / 5.9 °C ahead (the risk: with
   the default maximum of 1 °C VCC then heats too little; a room sensor or a
   raised maximum fixes that).
@@ -38,7 +38,7 @@ async def test_true_reader_reaches_the_target_without_overheating(hass, eurom, c
 
 
 async def test_old_full_lead_overheats_a_true_reader(hass, eurom, controller, freezer):
-    """What happened on 2026-12-08: the full modelled lead keeps a true reader heating."""
+    """The full modelled lead keeps a true reader heating."""
     room = _true_reader()
     _, trace = await _heat(hass, freezer, eurom, controller, room, 18, 6, lead_cap=10, lead_fade_after=0)
     settled = [r for _, r in trace[3 * 360:]]
