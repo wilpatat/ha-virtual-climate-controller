@@ -6,6 +6,38 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
 
 ## 0.8.1 - Fewer diagnostic entities (unreleased)
 
+### Added in 0.8.1b3
+- **The Eurom's reading is the truth without a room sensor**: the *reads too warm* correction (heater lead) now counts for at most 1 °C (*Maximum reads too warm*, per heater, 0 to 3 °C). With the full modelled lead (3.5 / 5.9 °C) a Eurom that reads the room correctly kept heating for hours above the target; now it stops in time.
+- **Safety net**: when heating has relied on the correction for *Safety net: fade out reads too warm after* minutes (default 90; the Eurom's sensor already surely at the target, the estimate not), the correction fades out in 30 minutes and the bare reading decides. It comes back after 30 minutes off, gradually; a stage change alone does not bring it back. Three times in 24 hours raises a warning to place a second room sensor.
+- **Calmer around the whole degree**: a one-degree step of the Eurom reading that flips back within a minute is ignored by the room estimate (bigger jumps are taken at once), and the correction no longer grows while the heater cools down after switching off.
+- **Room sensor watch**: when every included room sensor has had no value for 5 minutes, or was removed, VCC warns (Repairs and the page) and regulates on the Eurom's reading; the warning clears when the sensor is back.
+- **One sensor, one room**: the measuring options refuse a room sensor that another VCC heater already uses; a sensor shared from before is reported as an error in Repairs and on the page.
+- Measurement warnings are available as `measurement.warnings` (codes `room_sensor_unavailable`, `sensor_shared`, `reads_too_warm_often`, `learned_reads_too_warm`, `safety_net_active`).
+- **Learning after switching off**: a rising room in the first hour after the heater switches off no longer counts as *another heat source*. The estimate still settles then (the Eurom's sensor cools down, the heater gives off its last heat), which paused learning for an hour after every stop.
+- **Calibrate with a temporary sensor**: what VCC learned about *reads too warm* per stage is kept when a room sensor is removed, and used without it. The page says so, and suggests a permanent second sensor as the better route.
+- Panel: warnings from the integration (room sensor unavailable or gone, a sensor shared between rooms, the Eurom often reading much too warm) show above the room picture, with a mark in the room bar, and in the heater step of Settings. *Maximum reads too warm* and the *safety net* are in that step too.
+- Panel, *Sensors*: saving a room sensor that another VCC heater already uses is refused with a clear message (one sensor, one room). The warnings *learned reads too warm above the maximum* and *safety net active* also show on the page.
+
+### Added in 0.8.1b2
+- **One view for everyone**: every tab now uses the plain style. It opens with an *In plain words* block and the main chart; the numbers and calculations sit in folded blocks below it, so nothing is lost. There is no Simple/All details switch any more.
+- **Settings as a wizard**, with *All settings in one list* folded below it: the shared settings in four steps (choosing the stage, learning, safety, your own control), each value with a line on what it does, updated while you type.
+- **Shared and per-heater settings**: Settings first shows what applies to all heaters (saving writes it to every heater, and a badge shows where heaters still differ), then per heater what belongs to that heater: power per stage, heater lead, lag and the hard limit on the Eurom reading.
+- **Keep learning** on or off, per heater, in Controls and as a switch entity. VCC learns continuously by default (newer samples count most); off freezes what was learned and keeps using it.
+- **Chart ranges** are now Last hour, 4, 6, 12 and 24 hours, plus Custom period; zoom buttons, slider, drag-to-zoom, hover and legend toggles stay.
+- **Rooms**: a bar at the top lists every Home Assistant area with a heater (average room temperature, stages, number of heaters); one click switches room and every tab shows only that room's heaters. The room of a heater is the area of its VCC device, else the Eurom's. *Controls → Room* changes it (new websocket command `panel/set_area`, admins only, noted in the log).
+- **Room picture** on the overview: a cutaway of the room with each heater, its reading and stage, how much it reads too warm, the estimated room, the target and outside, plus four cards (room, target, heaters, outside).
+- **Learning pictures**: *Heat needed per outdoor temperature* (learned points per 2 °C band, the line VCC derives, the start assumption, Low and now), *What is a quiet period?* explained, and cards per stage for how much the Eurom reads too warm with its samples (and why 3).
+- **Settings pictures**: the thresholds as a scale around the target, and the power per stage with the intervention factor as bars; both update while you type.
+- **Intervention factor per heater**: it moved from the shared settings to each heater.
+- Wording: "heater lead" is now **reads too warm** (NL *te warm gemeten*) on the page.
+- [docs/dashboard-richtlijnen.md](docs/dashboard-richtlijnen.md): rules the panel follows.
+
+![Overview with the room bar and room picture](https://raw.githubusercontent.com/wilpatat/ha-virtual-climate-controller/main/docs/images/panel-overzicht.png)
+- Leren, *Heater model*: clearer text on power versus lead, and a clear warning when there is no room sensor (then VCC cannot measure the lead and the room estimate depends on the set values).
+
+### Fixed in 0.8.1b2
+- The Regelpad filed VCC's own confirmed commands ("Physical fan confirmed") under *Hand control*. Only a manual stage, hand control and changes adopted from the Eurom or its app count as hand control now.
+
 ### Changed
 - **Most diagnostic sensors are removed**: the VCC sidebar page shows the same information, and better. Removed: Temperature difference, Requested power, Physical power, Remaining delay, Last decision reason, Last control action, Control strategy, Command feedback status, Physical climate entity, Last change source, Room temperature source, Block plan and Learning status.
 - **Kept**, now in the device's *Diagnostic* section: Room temperature (now with its source and the sensors used as attributes), Outdoor temperature, Control status (with the last reason, action, feedback and change source as attributes) and Requested power percent. Heater lead, Band advice and Learned advice stay available but are disabled by default for new installations; existing ones keep their setting.

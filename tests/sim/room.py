@@ -8,6 +8,7 @@ in that fit, so its parameters are chosen so that continuous Low holds about
 18 °C (as observed for 81 minutes on 2026-12-07); use the simulator for
 behaviour (cycling, restarts, fallbacks), not for exact degrees.
 """
+import math
 from dataclasses import dataclass, field
 
 FRACTION = {"off": 0.0, "low": 0.4, "medium": 0.6, "high": 1.0}
@@ -23,6 +24,9 @@ class Room:
     room_loss: float = 0.1          # 1/h towards outdoor (Low holds 18 °C at 8 °C outside)
     extra_heat: float = 0.0         # °C/h, e.g. central heating
     sensor: float = field(default=None)
+    wobble: float = 0.0             # °C, a fast swing of the Eurom's sensor (air eddies)
+    wobble_period: float = 180.0    # seconds
+    t: float = 0.0
 
     def __post_init__(self):
         if self.sensor is None:
@@ -31,9 +35,11 @@ class Room:
     @property
     def reading(self) -> int:
         """What the Eurom reports: whole degrees."""
-        return int(round(self.sensor))
+        swing = self.wobble * math.sin(2 * math.pi * self.t / self.wobble_period) if self.wobble else 0.0
+        return int(round(self.sensor + swing))
 
     def step(self, seconds: float, stage: str) -> None:
+        self.t += seconds
         hours = seconds / 3600
         frac = FRACTION.get(stage, 0.0)
         d_sensor = self.sensor_gain * frac - self.sensor_coupling * (self.sensor - self.room)

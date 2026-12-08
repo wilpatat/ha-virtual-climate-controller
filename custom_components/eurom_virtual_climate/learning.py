@@ -99,6 +99,8 @@ class LearningControl:
     @property
     def learning_usable(self):
         """Whether the current period may be learned from."""
+        if not getattr(self, "keep_learning", True):
+            return False, "learning paused"
         if self.mode == "off":
             return False, "thermostat off"
         if self.hold_active:

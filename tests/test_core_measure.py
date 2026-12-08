@@ -113,3 +113,102 @@ def test_lead_learner_needs_three_samples():
     lead.observe("low", 18.5, 16.0, 3 * 3600, 22)
     assert lead.value("low") == 2.5
     assert LeadLearner.from_dict({"low": ["x", 1]}.get("none")).learned == {}
+
+
+# --- 0.8.1: the reading is the truth, the lead a small correction ---------
+
+from custom_components.eurom_virtual_climate.core.measure import LeadSafetyNet  # noqa: E402
+
+
+def test_lead_counts_for_at_most_the_maximum():
+    est = LeadEstimator(max_lead=1.0)
+    est.start(19, "high")
+    assert est.lead == 1.0 and est.room == 18.0
+    for _ in range(120):
+        est.advance(30, "high")
+    assert est.lead <= 1.0
+    assert 18.0 <= est.room <= 18.5
+
+
+def test_lowering_the_cap_keeps_the_sensor_and_raises_the_room():
+    est = LeadEstimator(max_lead=3.0)
+    est.start(19, "medium")
+    sensor = est.sensor
+    est.fade = 0.5
+    est.limit()
+    assert est.lead == 1.5 and abs(est.sensor - sensor) < 1e-9 and est.room == 17.5
+
+
+def test_flicker_of_the_reading_is_ignored():
+    est = LeadEstimator(max_lead=1.0, flicker_seconds=120)
+    est.start(18, "medium")
+    room = est.room
+    est.observe(19)
+    est.advance(30, "medium")
+    est.observe(18)  # back within two minutes: flicker
+    est.advance(300, "medium")
+    assert est.reading == 18 and abs(est.room - room) < 0.05
+
+
+def test_a_step_that_holds_is_taken_after_the_flicker_time():
+    est = LeadEstimator(max_lead=1.0, flicker_seconds=120)
+    est.start(18, "medium")
+    est.observe(19)
+    est.advance(60, "medium")
+    assert est.reading == 18
+    est.advance(60, "medium")
+    assert est.reading == 19
+    assert abs(est.room - (18.5 - est.lead)) < 0.01
+
+
+def test_a_big_jump_is_taken_at_once():
+    est = LeadEstimator(max_lead=1.0, flicker_seconds=120)
+    est.start(20, "off")
+    est.observe(15)
+    assert est.reading == 15 and abs(est.room - 15) <= 0.5
+
+
+def _run_net(net, minutes, stage, reading, room, target=15):
+    for _ in range(minutes * 2):
+        net.advance(30, stage, reading, room, target)
+
+
+def test_safety_net_waits_while_heating_does_not_rely_on_the_correction():
+    net = LeadSafetyNet(fade_after=90 * 60)
+    _run_net(net, 240, "medium", 13, 12.2)  # reading below target: the room is cold, no fading
+    _run_net(net, 240, "medium", 15, 14.3)  # reading 15 at target 15: the sensor may still be at 14.5
+    assert net.factor == 1.0 and net.trips == 0
+
+
+def test_safety_net_fades_the_correction_and_counts_a_trip():
+    net = LeadSafetyNet(fade_after=90 * 60)
+    _run_net(net, 89, "medium", 16, 14.8)
+    assert net.factor == 1.0
+    _run_net(net, 16, "medium", 16, 14.8)
+    assert 0.4 < net.factor < 0.6 and net.trips == 1 and net.active
+    _run_net(net, 30, "high", 16, 14.8)  # a stage change does not bring it back
+    assert net.factor == 0.0 and net.trips == 1
+
+
+def test_safety_net_restores_after_a_real_off_period():
+    net = LeadSafetyNet(fade_after=60 * 60)
+    _run_net(net, 120, "medium", 16, 14.8)
+    assert net.factor == 0.0
+    _run_net(net, 20, "off", 15, 15)
+    assert net.factor == 0.0  # 20 minutes off is not enough
+    _run_net(net, 10, "low", 14, 13.5)
+    _run_net(net, 30, "off", 15, 15)
+    assert net.factor == 0.0  # the off period starts again after heating
+    _run_net(net, 30, "off", 15, 15)
+    assert net.factor == 1.0
+
+
+def test_safety_net_off_and_trips_age_out():
+    net = LeadSafetyNet(fade_after=0)
+    _run_net(net, 600, "medium", 16, 14.8)
+    assert net.factor == 1.0 and net.trips == 0
+    net = LeadSafetyNet(fade_after=30 * 60)
+    _run_net(net, 40, "medium", 16, 14.8)
+    assert net.trips == 1
+    _run_net(net, 24 * 60, "off", 15, 15)
+    assert net.trips == 0

@@ -10,22 +10,27 @@ from __future__ import annotations
 import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import callback
+from homeassistant.helpers import area_registry as ar, device_registry as dr
 
+from .sensor_check import sensor_used_elsewhere
 from .const import CONF_OUTDOOR_SENSOR, CONF_OUTDOOR_WEATHER, CONF_ROOM_SENSORS, DOMAIN
 from .controller import OPERATING_MODES
 from .number import DESCRIPTIONS, SPECS
 from . import panel_ws
+from .panel_data import vcc_device
 
 WS_SETTINGS = f"{DOMAIN}/panel/settings"
 WS_SET_VALUE = f"{DOMAIN}/panel/set_value"
 WS_SET_MODE = f"{DOMAIN}/panel/set_operating_mode"
 WS_SET_OPTIONS = f"{DOMAIN}/panel/set_options"
 WS_RESET_LEARNING = f"{DOMAIN}/panel/reset_learning"
+WS_KEEP_LEARNING = f"{DOMAIN}/panel/set_keep_learning"
+WS_SET_AREA = f"{DOMAIN}/panel/set_area"
 
 
 @callback
 def async_register(hass):
-    for handler in (ws_settings, ws_set_value, ws_set_mode, ws_set_options, ws_reset_learning):
+    for handler in (ws_settings, ws_set_value, ws_set_mode, ws_set_options, ws_reset_learning, ws_keep_learning, ws_set_area):
         websocket_api.async_register_command(hass, handler)
 
 
@@ -95,6 +100,42 @@ async def ws_set_mode(hass, connection, msg):
     connection.send_result(msg["id"], settings_state(ctrl))
 
 
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): WS_KEEP_LEARNING, vol.Required("entry_id"): str,
+                                  vol.Required("on"): bool})
+@websocket_api.async_response
+async def ws_keep_learning(hass, connection, msg):
+    ctrl = panel_ws._controller(hass, connection, msg)
+    if ctrl is None:
+        return
+    await ctrl.set_keep_learning(msg["on"])
+    panel_ws.decision_log(hass, ctrl).note("Doorleren aan" if msg["on"] else "Doorleren uit: geleerde waarden bevroren", _user(connection))
+    connection.send_result(msg["id"], {"keep_learning": ctrl.keep_learning})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): WS_SET_AREA, vol.Required("entry_id"): str,
+                                  vol.Required("area_id"): vol.Any(str, None)})
+@callback
+def ws_set_area(hass, connection, msg):
+    """Put the heater in a room: the Home Assistant area of its VCC device, as under Devices."""
+    ctrl = panel_ws._controller(hass, connection, msg)
+    if ctrl is None:
+        return
+    area_id = msg["area_id"] or None
+    area = ar.async_get(hass).async_get_area(area_id) if area_id else None
+    if area_id and area is None:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Area not found")
+        return
+    device = vcc_device(hass, ctrl)
+    if device is None:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "VCC device not found")
+        return
+    dr.async_get(hass).async_update_device(device.id, area_id=area_id)
+    panel_ws.decision_log(hass, ctrl).note(f"Ruimte: {area.name if area else 'geen'}", _user(connection))
+    connection.send_result(msg["id"], {"area_id": area_id})
+
+
 SENSOR = vol.Schema({
     vol.Required("entity_id"): vol.All(str, vol.Match(r"^sensor\.[a-z0-9_]+$")),
     vol.Optional("include", default=True): bool,
@@ -121,6 +162,11 @@ async def ws_set_options(hass, connection, msg):
         ids = [s["entity_id"] for s in msg["room_sensors"]]
         if len(ids) != len(set(ids)):
             connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, "A sensor is listed twice")
+            return
+        shared = sensor_used_elsewhere(hass, ctrl.entry.entry_id, ids)
+        if shared:
+            entity_id, heater = next(iter(shared.items()))
+            connection.send_error(msg["id"], "sensor_shared", f"{entity_id} is already used by {heater}")
             return
         options[CONF_ROOM_SENSORS] = [dict(s) for s in msg["room_sensors"]]
         changed.append("kamersensoren")

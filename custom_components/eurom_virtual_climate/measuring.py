@@ -7,19 +7,26 @@ Room temperature, in order of preference:
 Outdoor temperature: the weather entity first, then the outdoor sensor; the
 last good value is kept for at most 3 hours.
 
-Band control still uses the Eurom reading; these values are shown on the
-thermostat and in diagnostics, and feed the learning control later.
+Without a room sensor the Eurom reading is the truth: the lead is only a
+small correction (lead_cap), a safety net fades it out when heating relies on
+it for too long (lead_fade_after), and a flicker of the whole-degree reading
+is ignored. measurement.warnings lists what the user should know (room sensor
+unavailable, a sensor shared with another VCC heater, the safety net acting
+often); they are also raised as Repairs issues.
 """
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import callback
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import dt as dt_util
 
-from .const import CONF_OUTDOOR_SENSOR, CONF_OUTDOOR_WEATHER, CONF_ROOM_SENSORS, MEASURE_INTERVAL
-from .core.measure import GroupSensor, HeldValue, LeadEstimator, LeadLearner, group_average
+from .const import (CONF_OUTDOOR_SENSOR, CONF_OUTDOOR_WEATHER, CONF_ROOM_SENSORS, FLICKER_SECONDS,
+                    MEASURE_INTERVAL, SENSOR_GRACE_SECONDS)
+from .core.measure import GroupSensor, HeldValue, LeadEstimator, LeadLearner, LeadSafetyNet, group_average
+from .sensor_check import clear_issues, sensor_used_elsewhere, sync_issues
 from .timers import call_later
 
 STAGES = ("off", "low", "medium", "high")
+SAFETY_NET_WARN_TRIPS = 3  # the safety net acting this often in 24 hours asks for a room sensor
 
 
 def _number(state, attribute=None):
@@ -50,8 +57,13 @@ class Measurement:
         self.group = parse_group(options)
         self.weather = options.get(CONF_OUTDOOR_WEATHER) or None
         self.outdoor_sensor = options.get(CONF_OUTDOOR_SENSOR) or None
-        self.estimator = LeadEstimator()
+        self.estimator = LeadEstimator(flicker_seconds=FLICKER_SECONDS)
+        self.safety = LeadSafetyNet()
         self.lead_learner = LeadLearner()
+        self._raw = None  # last Eurom reading as reported
+        self._unavailable_for = 0.0  # how long all included room sensors had no value
+        self.shared = {}  # room sensors another VCC heater uses too
+        self._issues = set()
         self._steady_stage = None
         self._steady_seconds = 0.0  # how long the current stage has run
         self.outdoor = HeldValue()
@@ -69,16 +81,21 @@ class Measurement:
         if watched:
             self._unsubs.append(async_track_state_change_event(self.hass, watched, self._inputs_changed))
         self._refresh_inputs()
+        self._apply_settings()
+        self.shared = sensor_used_elsewhere(self.hass, self.ctrl.entry.entry_id, [s.entity_id for s in self.group])
         self._last_tick = dt_util.utcnow()
+        self._sync_issues()
         self._schedule()
 
-    def stop(self):
+    def stop(self, remove=False):
         for unsub in self._unsubs:
             unsub()
         self._unsubs.clear()
         if self._timer:
             self._timer()
             self._timer = None
+        if remove:
+            clear_issues(self.hass, self.ctrl.entry)
 
     def _schedule(self):
         self._timer = call_later(self.hass, MEASURE_INTERVAL, self._tick)
@@ -89,10 +106,12 @@ class Measurement:
         now = dt_util.utcnow()
         seconds = (now - self._last_tick).total_seconds() if self._last_tick else MEASURE_INTERVAL
         self._last_tick = now
+        self._apply_settings()
         self.estimator.advance(seconds, self.stage)
         self._track_stage(seconds)
         self.outdoor.tick(seconds)
         self._refresh_inputs()
+        self._guard(seconds)
         self.ctrl.learn_tick(seconds)
         self.ctrl.notify()
         self._schedule()
@@ -119,15 +138,66 @@ class Measurement:
         else:
             self._steady_seconds += seconds
 
+    def _apply_settings(self):
+        v = self.ctrl.values
+        self.estimator.max_lead = float(v.get("lead_cap", 1.0))
+        self.safety.fade_after = float(v.get("lead_fade_after", 90.0)) * 60
+
+    def _guard(self, seconds):
+        """Safety net for the lead correction, and the room sensors' availability."""
+        if self.group_result and self.group_result.value is not None:
+            self.safety.reset()  # a real sensor measures the room: no correction in use
+            self._unavailable_for = 0.0
+        else:
+            target = self.ctrl.target if self.ctrl.heating_permitted else None
+            self.safety.advance(seconds, self.stage, self.estimator.reading, self.estimator.room, target)
+            if any(s.include and s.weight > 0 for s in self.group):
+                self._unavailable_for += seconds
+        self.estimator.fade = self.safety.factor
+        self.estimator.limit()
+        self.shared = sensor_used_elsewhere(self.hass, self.ctrl.entry.entry_id, [s.entity_id for s in self.group])
+        self._sync_issues()
+
+    @property
+    def warnings(self) -> list:
+        """What the user should know about the measurement, as {code, ...} for the page and Repairs."""
+        out = []
+        if self._unavailable_for >= SENSOR_GRACE_SECONDS:
+            sensors = [s.entity_id for s in self.group if s.include and s.weight > 0]
+            out.append({"code": "room_sensor_unavailable", "entity_id": sensors[0], "sensors": sensors,
+                        "minutes": round(self._unavailable_for / 60)})
+        if self.shared:
+            out.append({"code": "sensor_shared", "entity_id": sorted(self.shared)[0], "sensors": sorted(self.shared),
+                        "heaters": sorted(set(self.shared.values()))})
+        if self.safety.trips >= SAFETY_NET_WARN_TRIPS:
+            out.append({"code": "reads_too_warm_often", "trips": self.safety.trips})
+        cap = self.estimator.max_lead
+        for stage in ("low", "medium", "high"):
+            learned = self.lead_learner.value(stage)
+            if cap is not None and learned is not None and learned > cap + 0.5:
+                out.append({"code": "learned_reads_too_warm", "stage": stage, "learned": round(learned, 1),
+                            "maximum": round(cap, 1),
+                            "message": f"Learned: the Eurom reads {learned:.1f} °C too warm on {stage}; "
+                                       f"only {cap:.1f} °C counts. Raise the maximum to use it, or keep a room sensor."})
+                break
+        if self.safety.active:
+            out.append({"code": "safety_net_active", "factor": round(self.safety.factor, 2)})
+        return out
+
+    def _sync_issues(self):
+        self._issues = sync_issues(self.hass, self.ctrl.entry, self.warnings, self._issues)
+
     def heater_reading(self, reading):
         """Called by the controller on every Eurom state change."""
         if reading is None:
             return
         if not self._started:
+            self._apply_settings()
             self.estimator.start(reading, self.stage, self._restored_lead())
             self._started = True
+            self._raw = float(reading)
             return
-        previous = self.estimator.reading
+        previous, self._raw = self._raw, float(reading)
         self.estimator.observe(reading)
         if previous is not None and abs(float(reading) - previous) == 1:
             self._learn_lead((float(reading) + previous) / 2)

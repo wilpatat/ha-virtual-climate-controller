@@ -10,7 +10,7 @@ from homeassistant.components import websocket_api
 from homeassistant.core import callback
 
 from .const import DOMAIN
-from .panel_data import heater_list, panel_state
+from .panel_data import area_list, heater_list, panel_state
 from .panel_log import DecisionLog
 
 LOGS = f"{DOMAIN}_panel_logs"
@@ -51,7 +51,7 @@ def _controller(hass, connection, msg):
 @websocket_api.websocket_command({vol.Required("type"): WS_LIST})
 @callback
 def ws_heaters(hass, connection, msg):
-    connection.send_result(msg["id"], {"heaters": heater_list(hass),
+    connection.send_result(msg["id"], {"heaters": heater_list(hass), "areas": area_list(hass),
                                        "is_admin": bool(connection.user and connection.user.is_admin)})
 
 
