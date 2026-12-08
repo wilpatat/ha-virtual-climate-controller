@@ -252,13 +252,18 @@ def test_lead_learner_keeps_when_and_with_which_sensor():
     assert LeadLearner.from_dict({"high": [5.2, 4]}).meta == {}  # older saved data still loads
 
 
-def test_lead_never_goes_negative_with_a_zero_target():
+def test_lead_stays_bounded_with_a_zero_target():
     """0.8.1b4 bug: with lead_per_stage all 0 (the new factory default), a
     rising trend between whole-degree steps drove the lead negative without
-    bound, which let the room estimate overshoot the reading by more than the
-    normal half-degree band (the clamp only bounds reading minus lead, so a
-    negative lead let the room run ahead of the reading instead of behind it)."""
-    est = LeadEstimator()  # factory default: lead_per_stage all 0.0
+    any bound, which let the room estimate overshoot the reading without
+    limit. limit() now keeps the lead within [-cap, cap] on both sides (a
+    small correction either way, matching the Eurom sometimes reading a
+    little cooler than the room too), so it can no longer run away in
+    either direction. A negative lead means the room sits a little above
+    the reading (the Eurom reads cool), bounded by max_lead rather than
+    the usual half-degree band, which only applies on the "reads warm"
+    side."""
+    est = LeadEstimator(max_lead=1.0)  # production default: lead_cap = 1.0
     est.start(15, "high")
     for _ in range(4):
         est.advance(30, "high")
@@ -266,5 +271,5 @@ def test_lead_never_goes_negative_with_a_zero_target():
         est.observe(reading)
         for _ in range(30):
             est.advance(30, "high")
-        assert est.lead >= 0.0
-        assert est.room <= reading + 0.5
+        assert abs(est.lead) <= 1.0
+        assert est.room <= reading + 1.5  # bounded (self-corrects back to the reading), not runaway
