@@ -30,6 +30,7 @@ Regels voor elke wijziging aan het zijpaneel (`frontend/vcc-panel.js`). Zo blijf
 
 ## 5. Plaatjes
 - Het **ruimteplaatje** is een doorsnede van één ruimte: kachels met hun meting en stand (golfjes: 1 Low, 2 Medium, 3 High), hoeveel elke Eurom te warm meet, de geschatte kamer, het doel, buiten en het warmteverlies (pijlen door de muur, dikker bij meer verlies, met het geleerde verlies). Geen heel huis.
+- Elk onderdeel van een plaatje toont details bij aanwijzen, tikken of focus (toetsenbord). Tikken zet ze vast, tikken ernaast sluit. De details blijven open als de pagina ververst.
 - Bewegingen stoppen bij `prefers-reduced-motion`. Elk plaatje heeft een `aria-label`.
 - Instellingen krijgen een plaatje als dat de keuze duidelijker maakt: de **schaal** voor de drempels en de **vermogensbalken** per stand. Ze werken bij tijdens het typen.
 

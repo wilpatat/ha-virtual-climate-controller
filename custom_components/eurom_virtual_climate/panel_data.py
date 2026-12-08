@@ -144,7 +144,11 @@ def panel_state(hass, ctrl):
         # Phase D and C (optional until those land).
         "decision": json_safe(getattr(ctrl, "decision", None)),
         "measurement": _optional(measurement, "room_temperature", "room_source", "lead",
-                                 "outdoor_temperature", "group_result", "lead_learned", "lead_reason"),
+                                 "outdoor_temperature", "group_result", "lead_learned", "lead_reason", "warnings"),
+        # The room sensors of this heater with their weight and correction, for the room picture.
+        "room_sensors": [{"entity_id": g.entity_id, "include": g.include, "weight": g.weight, "correction": g.correction}
+                         for g in getattr(measurement, "group", None) or []],
+        "outdoor_entity": getattr(measurement, "weather", None) or getattr(measurement, "outdoor_sensor", None),
         "powers": json_safe(getattr(ctrl, "powers", None)),
         "outdoor": _optional(getattr(measurement, "outdoor", None), "source", "age"),
         "learner": _optional(learner, "samples", "last_reason", "skipped", "sums"),

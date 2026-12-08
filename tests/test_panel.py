@@ -164,9 +164,13 @@ async def test_decision_log_stops_on_unload(hass: HomeAssistant, controller):
 async def test_state_includes_measurement(hass: HomeAssistant, controller, hass_ws_client):
     client = await hass_ws_client(hass)
     await client.send_json({"id": 1, "type": f"{DOMAIN}/panel/state", "entry_id": controller.entry.entry_id})
-    m = (await client.receive_json())["result"]["measurement"]
+    result = (await client.receive_json())["result"]
+    m = result["measurement"]
     assert m["room_source"] in ("heater_reading", "heater_minus_lead", "sensor_group", "none")
     assert "room_temperature" in m
+    assert isinstance(m["warnings"], list)  # the page shows these above the room picture
+    assert isinstance(result["room_sensors"], list)
+    assert all({"entity_id", "include", "weight", "correction"} <= set(x) for x in result["room_sensors"])
 
 
 async def test_forecasts_stored_per_block(hass: HomeAssistant, controller, hass_ws_client, freezer):
