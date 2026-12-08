@@ -39,6 +39,24 @@
       "reset_learning": {
         "name": "Reset learned values"
       }
+    },
+    "sensor": {
+      "situation": {
+        "name": "Situation",
+        "state": {
+          "heating": "Heating",
+          "at_target": "At target",
+          "too_warm": "Too warm",
+          "waiting": "Waiting",
+          "manual": "Manual stage",
+          "hand_control": "Hand control",
+          "off": "Off",
+          "eco": "Eco",
+          "passthrough": "Passthrough",
+          "starting": "Starting",
+          "unavailable": "Heater unavailable"
+        }
+      }
     }
   },
   "options": {
@@ -55,6 +73,36 @@
       "sensors": {
         "title": "Room sensors",
         "description": "Per sensor: include it in the average, its weight, and a correction in °C added to its value."
+      }
+    }
+  },
+  "services": {
+    "generate_dashboard": {
+      "name": "Make dashboard",
+      "description": "Returns a ready dashboard in YAML for all VCC heaters, built from Home Assistant's own cards (or Mushroom cards): an overview of the whole house and a view per heater. Paste it in a new dashboard with Edit dashboard, three dots, Raw configuration editor.",
+      "fields": {
+        "style": {
+          "name": "Style",
+          "description": "standard: only cards that come with Home Assistant. mushroom: Mushroom cards (install Mushroom from HACS first)."
+        }
+      }
+    }
+  },
+  "issues": {
+    "mushroom_missing": {
+      "title": "Mushroom cards are missing",
+      "description": "The VCC dashboard in the Mushroom style needs the Mushroom cards, but no Mushroom resource is loaded in your dashboards. Install Mushroom from HACS (Frontend), or make the dashboard in the standard style, which needs nothing extra."
+    },
+    "ha_too_old": {
+      "title": "Home Assistant is too old for the VCC dashboard",
+      "description": "VCC's dashboard cards need Home Assistant {needed} or newer; this is {current}. The heaters keep working, but some cards of the generated dashboard will not show. Update Home Assistant."
+    }
+  },
+  "selector": {
+    "dashboard_style": {
+      "options": {
+        "standard": "Standard Home Assistant cards",
+        "mushroom": "Mushroom cards"
       }
     }
   }

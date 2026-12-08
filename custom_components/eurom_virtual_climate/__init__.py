@@ -1,14 +1,25 @@
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
 
 from .const import DOMAIN
 from .controller import Controller
+from . import dashboard
 from .panel import async_setup_panel, async_start_heater, async_unload_heater
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 PLATFORMS = ["button", "climate", "number", "sensor", "select", "switch"]
 
 # Entities that no longer exist. Power Control Enabled became the
 # Operating mode select in 0.7.0.
 REMOVED_ENTITIES = (("switch", "power_control_enabled"),)
+
+
+async def async_setup(hass, config):
+    """Actions that work for all heaters at once."""
+    dashboard.async_register(hass)
+    await dashboard.async_check_versions(hass)
+    return True
 
 
 async def async_setup_entry(hass, entry):

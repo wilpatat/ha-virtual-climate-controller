@@ -26,17 +26,20 @@ def _version():
 
 async def async_setup_panel(hass):
     """Register the static files, websocket commands and the sidebar entry once."""
+    # Several heaters start at the same time: mark each step as done before the
+    # first await, or a second heater registers it again and fails to set up.
     if not hass.data.get(_STATIC_DONE):
         # Static routes and commands cannot be removed; register them once per run.
+        hass.data[_STATIC_DONE] = True
         panel_ws.async_register(hass)
         panel_settings.async_register(hass)
         if hass.http is not None:
             await hass.http.async_register_static_paths(
                 [StaticPathConfig(STATIC_URL, str(FRONTEND_DIR), False)])
-        hass.data[_STATIC_DONE] = True
     if hass.data.get(_PANEL_DONE) or "frontend" not in hass.config.components:
         # Without the frontend (tests, headless installs) there is no sidebar.
         return
+    hass.data[_PANEL_DONE] = True
     version = await hass.async_add_executor_job(_version)
     await panel_custom.async_register_panel(
         hass,
@@ -48,7 +51,6 @@ async def async_setup_panel(hass):
         require_admin=False,
         config={"domain": DOMAIN},
     )
-    hass.data[_PANEL_DONE] = True
 
 
 async def async_start_heater(hass, ctrl):

@@ -1,0 +1,15 @@
+# Keeps the CI actions and the test dependency (which pins the Home Assistant
+# version the tests run against) up to date. Each update opens a PR, and the
+# test workflow runs on it before anything is merged.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+    allow:
+      - dependency-name: pytest-homeassistant-custom-component

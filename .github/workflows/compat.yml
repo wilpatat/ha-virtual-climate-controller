@@ -1,0 +1,53 @@
+name: Compatibility
+
+# Weekly, and by hand: do the tests still pass on the newest Home Assistant, and
+# is there a Mushroom release newer than the one the dashboard was checked with?
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  newest-home-assistant:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      # The pinned test package fixes one Home Assistant version; the newest one
+      # pulls the newest Home Assistant release.
+      - run: pip install -r requirements_test.txt && pip install -U pytest-homeassistant-custom-component
+      - run: python -c "from homeassistant.const import __version__ as v; print('Home Assistant', v)"
+      - run: python -m pytest -q
+      - name: Open an issue when it fails
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title="Tests fail on the newest Home Assistant"
+          if ! gh issue list --state open --search "$title in:title" --json number --jq '.[0].number' | grep -q .; then
+            gh issue create --title "$title" --body "The weekly compatibility run failed: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          fi
+
+  mushroom-release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compare with the version the Mushroom dashboard was checked with
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          checked=$(jq -r .mushroom_checked custom_components/eurom_virtual_climate/dashboard_dependencies.json)
+          latest=$(gh api repos/piitaya/lovelace-mushroom/releases/latest --jq .tag_name | sed 's/^v//')
+          echo "Checked with Mushroom $checked, newest is $latest"
+          if [ "$checked" != "$latest" ]; then
+            title="Check the VCC dashboard with Mushroom $latest"
+            if ! gh issue list --state open --search "$title in:title" --json number --jq '.[0].number' | grep -q .; then
+              gh issue create --title "$title" --body "Mushroom $latest is out; the Mushroom style of the VCC dashboard was checked with $checked. Generate the dashboard with style mushroom on a test install, check the cards, then set mushroom_checked in custom_components/eurom_virtual_climate/dashboard_dependencies.json. Release notes: https://github.com/piitaya/lovelace-mushroom/releases/tag/v$latest"
+            fi
+          fi
