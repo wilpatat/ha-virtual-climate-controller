@@ -10,7 +10,7 @@ from homeassistant.util import dt as dt_util
 
 from .core.band import STAGE_PERCENT, BandSettings, band_advice, stage_powers
 from .core.learn import Advisor, Executor, Learner, forecast_room, mix
-from .core.measure import LeadLearner
+from .core.measure import CALIBRATION_MARGIN, LeadLearner
 
 SAVE_EVERY = 600  # seconds
 
@@ -45,6 +45,10 @@ class LearningControl:
         estimator.lead_per_stage.update({
             stage: learned.value(stage) if learned.value(stage) is not None else v[f"lead_{stage}"]
             for stage in ("low", "medium", "high")})
+        # A calibrated stage (measured with a room sensor) counts with its own
+        # measured lead plus a margin, above the general maximum.
+        estimator.stage_max = {stage: learned.value(stage) + CALIBRATION_MARGIN
+                               for stage in ("low", "medium", "high") if learned.calibrated(stage)}
         estimator.lag_minutes = v["lag_minutes"]
         if self.executor.powers != self.powers:
             self.executor = Executor(powers=self.powers)
@@ -69,13 +73,23 @@ class LearningControl:
                                                 "lead_learned": self.measurement.lead_learner.to_dict()})
 
     async def reset_learning(self):
+        """Wipe the learned loss numbers. The calibration of reads too warm stays:
+        it was measured with a room sensor that may be gone now."""
         self.learner.reset()
-        self.measurement.lead_learner.reset()
         self.advisor.slow = 0.0
         self.executor = Executor(powers=self.powers)
         self.apply_tuning()
         await self.save_learning()
         self.log("Learned values reset")
+        self.update_decision()
+        self.notify()
+
+    async def reset_calibration(self):
+        """Wipe what was learned about reads too warm per stage; the settings count again."""
+        self.measurement.lead_learner.reset()
+        self.apply_tuning()
+        await self.save_learning()
+        self.log("Calibration of reads too warm reset")
         self.update_decision()
         self.notify()
 

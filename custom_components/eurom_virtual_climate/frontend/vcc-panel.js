@@ -586,7 +586,7 @@ class VccPanel extends HTMLElement {
         this._settings = res; this._drafts = {};
         this._notice = { text: t("Opgeslagen.") };
       } else {
-        this._notice = { text: payload.type.endsWith("reset_learning") ? t("Geleerde waarden gewist.") : t("Opgeslagen.") };
+        this._notice = { text: payload.type.endsWith("reset_learning") ? t("Geleerde waarden gewist.") : payload.type.endsWith("reset_calibration") ? t("Kalibratie gewist.") : t("Opgeslagen.") };
       }
     } catch (err) {
       const m = err?.code === "sensor_shared" && /^(\S+) is already used by (.+)$/.exec(err.message || "");
@@ -791,6 +791,10 @@ class VccPanel extends HTMLElement {
     root.querySelectorAll("button.reset-learning").forEach((wipe) => wipe.addEventListener("click", () => {
       if (this._confirmWipe) { this._confirmWipe = false; this._save({ type: `${DOMAIN}/panel/reset_learning` }, false); }
       else { this._confirmWipe = true; this._render(); }
+    }));
+    root.querySelectorAll("button.reset-cal").forEach((b) => b.addEventListener("click", () => {
+      if (this._confirmCal) { this._confirmCal = false; this._save({ type: `${DOMAIN}/panel/reset_calibration` }, false); }
+      else { this._confirmCal = true; this._render(); }
     }));
     const exp = root.querySelector("button.export");
     if (exp) exp.addEventListener("click", () => this._export());
@@ -1019,15 +1023,22 @@ class VccPanel extends HTMLElement {
       return `<svg width="52" height="84" viewBox="0 0 52 84" aria-hidden="true">${w}<rect x="10" y="26" width="32" height="56" rx="6" fill="#3b4048"/><rect x="14" y="31" width="24" height="12" rx="2" fill="#101317"/>${[0, 1, 2].map((i) => `<rect x="14" y="${54 + i * 8}" width="24" height="2.5" fill="#2a2e34"/>`).join("")}</svg>`;
     };
     return `<div class="leadcards">${["low", "medium", "high"].map((st, i) => {
-      const x = LL[st] || {}, set = x.setting ?? v[`lead_${st}`], cnt = x.samples ?? 0, used = x.used ?? set;
-      const note = cnt >= 3 ? (sensor ? T`nagemeten, ${cnt} metingen` : T`nagemeten en bewaard, ${cnt} metingen`)
-        : !sensor ? t("startwaarde") : T`${cnt} van 3 metingen, nog startwaarde`;
-      return `<div class="card leadcard">${icon(i + 1)}<h3>${stage(st)}</h3><div class="big">+${fmt(used, 1, " °C")}</div><div class="sub">${note}</div>
+      const x = LL[st] || {}, set = x.setting ?? v[`lead_${st}`], cnt = x.samples ?? 0, used = num(x.used ?? set);
+      const max = num(x.maximum), counts = max !== null && used !== null ? Math.min(used, max) : used;
+      const cal = x.calibrated ?? cnt >= 3;
+      const when = x.at ? new Date(x.at).toLocaleDateString(LOC, { day: "numeric", month: "long" }) : null;
+      const names = (x.sensors || []).map((e) => this._entityName(e)).join(", ");
+      const note = cal ? (when ? T`gekalibreerd op ${when}, ${cnt} metingen` : T`gekalibreerd, ${cnt} metingen`) + (names ? ` · ${T`met ${names}`}` : "")
+        : sensor && cnt ? T`${cnt} van 3 metingen, nog startwaarde` : t("startwaarde");
+      const capped = !cal && counts !== null && used !== null && counts < used - 0.05 ? `<div class="sub">${T`ingesteld ${fmt(used, 1, " °C")}, telt hooguit ${fmt(counts, 1, " °C")} (maximum)`}</div>` : "";
+      return `<div class="card leadcard">${icon(i + 1)}<h3>${stage(st)}</h3><div class="big">+${fmt(counts, 1, " °C")}</div><div class="sub">${note}</div>${capped}
         <div class="pips">${[0, 1, 2].map((j) => `<i class="${j < Math.min(3, cnt) ? "on" : ""}"></i>`).join("")}</div></div>`;
     }).join("")}</div>
       <p class="sub"><b>${t("Wat is een meting?")}</b> ${t("Als de kachel lang genoeg in dezelfde stand staat, ongeveer drie keer de naijltijd, is de meter in de Eurom op temperatuur: dan is ongeveer 95 % van het verschil bereikt. Het verschil tussen de Eurom en de kamersensor op dat moment is één meting.")}
         <b>${t("Waarom 3?")}</b> ${t("Eén meting kan toevallig mis zijn, door een open deur of zon op de sensor. Vanaf 3 metingen vertrouwt VCC het gemiddelde; elke nieuwe meting telt daarna voor een vijfde mee.")}
-        ${sensor ? "" : `<b>${t("Zonder kamersensor?")}</b> ${t("Koppel tijdelijk een losse sensor, laat elke stand een tijdje draaien en haal hem weer weg: wat VCC dan leert blijft bewaard en wordt gebruikt. Beter nog is een vaste tweede sensor.")}`}</p>`;
+        ${sensor ? "" : `<b>${t("Zonder kamersensor?")}</b> ${t("Koppel tijdelijk een losse sensor (Sensoren, Kamersensoren), laat elke stand ongeveer een uur draaien en haal hem weer weg. Een gekalibreerde stand telt daarna volledig mee, niet alleen het maximum, en blijft bewaard. Beter nog is een vaste tweede sensor.")}`}</p>
+      <p class="sub">${t("Zonder sensor leert VCC dit niet bij, dus de kalibratie verandert pas als je weer een sensor koppelt. Leerdata wissen laat de kalibratie staan.")}</p>
+      ${this._isAdmin && Object.values(LL).some((x) => x && x.samples) ? `<button class="btn ${this._confirmCal ? "primary" : ""} reset-cal">${this._confirmCal ? t("Zeker weten? Klik nogmaals om de kalibratie te wissen") : t("Kalibratie wissen")}</button>` : ""}`;
   }
 
   // Settings: where each stage starts, drawn on a scale around the target.
@@ -1170,7 +1181,7 @@ class VccPanel extends HTMLElement {
         <div class="desc">${t("De ruimte is het gebied in Home Assistant, net als bij Apparaten. Nieuwe ruimtes maak je in Home Assistant onder Instellingen, Gebieden.")}</div></div>
       <div class="grp"><h4>${t("Data")}</h4>
         ${admin ? `<button class="btn ${this._confirmWipe ? "primary" : ""} reset-learning">${this._confirmWipe ? t("Zeker weten? Klik nogmaals om te wissen") : t("Leerdata wissen")}</button>` : `<span class="muted">${t("Alleen een beheerder kan dit.")}</span>`}
-        <div class="desc">${t("Wist de geleerde warmteverliezen. De kachel regelt daarna weer op de band tot er genoeg geleerd is.")}</div></div>
+        <div class="desc">${t("Wist de geleerde warmteverliezen. De kachel regelt daarna weer op de band tot er genoeg geleerd is. De kalibratie van te warm gemeten blijft staan.")}</div></div>
     </div>${h.climate ? "" : `<div class="note err">${t("Geen virtuele thermostaat gevonden.")}</div>`}${this._notes()}`;
   }
 
@@ -1743,7 +1754,7 @@ class VccPanel extends HTMLElement {
       const set = x.setting ?? v[`lead_${st}`];
       return `<tr><td>${stage(st)}</td><td>${P[st] === undefined ? "–" : fmt(P[st], 0, "%")}</td><td>${fmt(set, 1, " °C")}</td>
         <td>${x.learned == null ? "–" : fmt(x.learned, 2, " °C")} <span class="muted">(${x.samples ?? 0}×)</span></td>
-        <td><b>${fmt(x.used ?? set, 1, " °C")}</b></td></tr>`;
+        <td><b>${fmt(num(x.maximum) !== null ? Math.min(num(x.used ?? set), num(x.maximum)) : (x.used ?? set), 1, " °C")}</b></td></tr>`;
     }).join("");
     const leadUsed = ["low", "medium", "high"].filter((st) => (m.lead_learned?.[st]?.samples ?? 0) >= 3);
     const lstory = this._story([
@@ -2863,6 +2874,13 @@ const EN = {
   "doorleren staat uit": "keep learning is off",
   // notes written by the integration
   "Geleerde waarden gewist": "Learned values reset",
+  // calibration (0.8.1b4)
+  "gekalibreerd op {}, {} metingen": "calibrated on {}, {} samples", "gekalibreerd, {} metingen": "calibrated, {} samples", "met {}": "with {}",
+  "ingesteld {}, telt hooguit {} (maximum)": "set {}, counts at most {} (maximum)",
+  "Koppel tijdelijk een losse sensor (Sensoren, Kamersensoren), laat elke stand ongeveer een uur draaien en haal hem weer weg. Een gekalibreerde stand telt daarna volledig mee, niet alleen het maximum, en blijft bewaard. Beter nog is een vaste tweede sensor.": "Link a separate sensor for a while (Sensors, Room sensors), let each stage run for about an hour and remove it again. A calibrated stage then counts in full, not just the maximum, and is kept. A permanent second sensor is better still.",
+  "Zonder sensor leert VCC dit niet bij, dus de kalibratie verandert pas als je weer een sensor koppelt. Leerdata wissen laat de kalibratie staan.": "Without a sensor VCC does not learn this, so the calibration only changes when you link a sensor again. Reset learned data keeps the calibration.",
+  "Zeker weten? Klik nogmaals om de kalibratie te wissen": "Sure? Click again to reset the calibration", "Kalibratie wissen": "Reset calibration", "Kalibratie gewist.": "Calibration reset.",
+  "Wist de geleerde warmteverliezen. De kachel regelt daarna weer op de band tot er genoeg geleerd is. De kalibratie van te warm gemeten blijft staan.": "Discards the learned heat losses. The heater then uses band control until enough is learned again. The calibration of reads too warm stays.",
   // second sensor, warnings, safety net (0.8.1b3)
   "Een kamersensor is onbeschikbaar of weg. VCC rekent nu met de Eurom-meting min te warm gemeten, tot de sensor terug is.": "A room sensor is unavailable or gone. VCC now uses the Eurom reading minus reads too warm, until the sensor is back.",
   "Een kamersensor zit ook bij een andere kachel in een andere ruimte. Een sensor hoort bij één ruimte; haal hem bij een van beide weg.": "A room sensor is also used by a heater in another room. A sensor belongs to one room; remove it from one of them.",

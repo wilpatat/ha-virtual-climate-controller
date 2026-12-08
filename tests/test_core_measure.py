@@ -212,3 +212,38 @@ def test_safety_net_off_and_trips_age_out():
     assert net.trips == 1
     _run_net(net, 24 * 60, "off", 15, 15)
     assert net.trips == 0
+
+
+def test_calibrated_stage_counts_above_the_maximum():
+    from custom_components.eurom_virtual_climate.core.measure import CALIBRATION_MARGIN, LeadEstimator
+    est = LeadEstimator(lead_per_stage={"off": 0.0, "low": 2.3, "medium": 3.5, "high": 5.9}, max_lead=1.0)
+    est.stage_max = {"medium": 3.5 + CALIBRATION_MARGIN}  # medium calibrated at 3.5 °C
+    assert est._target("medium") == 3.5
+    assert est._target("high") == 1.0  # not calibrated: the maximum holds
+    est.start(20, "medium")
+    assert est.lead == 3.5 and est.room == 16.5
+    est.fade = 0.5  # the safety net still scales a calibrated stage
+    assert est.cap_for("medium") == 2.0
+
+
+def test_safety_net_trusts_a_calibrated_lead():
+    from custom_components.eurom_virtual_climate.core.measure import LeadSafetyNet
+    net = LeadSafetyNet(fade_after=60)
+    # Reading 20, target 18, estimate 16.5: with 3.5 °C calibrated the room is really below target.
+    for _ in range(10):
+        net.advance(30, "medium", 20, 16.5, 18, trusted=3.5)
+    assert net.factor == 1.0 and net.relied == 0
+    # Without calibration the same situation relies on the correction.
+    for _ in range(10):
+        net.advance(30, "medium", 20, 16.5, 18)
+    assert net.relied > 60 and net.factor < 1.0
+
+
+def test_lead_learner_keeps_when_and_with_which_sensor():
+    from custom_components.eurom_virtual_climate.core.measure import LeadLearner
+    learner = LeadLearner(learned={"high": [5.2, 4]})
+    learner.note("high", "2026-12-01T10:00:00+00:00", ["sensor.demo"])
+    back = LeadLearner.from_dict(learner.to_dict())
+    assert back.learned == {"high": [5.2, 4]} and back.calibrated("high") and not back.calibrated("low")
+    assert back.meta["high"] == {"at": "2026-12-01T10:00:00+00:00", "sensors": ["sensor.demo"]}
+    assert LeadLearner.from_dict({"high": [5.2, 4]}).meta == {}  # older saved data still loads
