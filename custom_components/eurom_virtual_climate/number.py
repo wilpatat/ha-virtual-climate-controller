@@ -20,6 +20,8 @@ SPECS = {
     "lag_minutes": ("Heater lead lag", 5, 60, 1, "min"),
     "power_low": ("Power on Low", 5, 95, 1, "%"),
     "power_medium": ("Power on Medium", 10, 99, 1, "%"),
+    "lead_cap": ("Maximum reads too warm", 0, 3, 0.1, "°C"),
+    "lead_fade_after": ("Safety net: fade out reads too warm after", 0, 480, 15, "min"),
 }
 DESCRIPTIONS = {
     "medium": "Temperature difference at which medium heating power becomes eligible. Hysteresis and stability delay also apply.",
@@ -38,6 +40,8 @@ DESCRIPTIONS = {
     "power_low": "Power of Low as a percent of High (Alutherm 2000: 800 of 2000 W = 40 %). Used by learning control and the block planner. Changing it changes what the learned loss number means: reset the learned data after a big change.",
     "power_medium": "Power of Medium as a percent of High (Alutherm 2000: 1200 of 2000 W = 60 %). Must be above Low.",
     "lag_minutes": "How quickly the heater lead builds up or fades after a stage change (time constant).",
+    "lead_cap": "Without a room sensor the Eurom's own reading is the truth: the 'reads too warm' correction (the heater lead) counts for at most this much. Default 1 °C smooths the whole degrees; raise it only when a reference thermometer shows the Eurom reads much too warm.",
+    "lead_fade_after": "Safety net: when heating has relied on the 'reads too warm' correction this long (the Eurom already reads the target, the estimate does not), the correction fades out in 30 minutes and the bare reading decides. It comes back after 30 minutes off. 0 switches the net off.",
     "manual_expiry": "How long a manual power stage (Low, Medium, High, Off) and hand control on the Eurom last before VCC regulates again (default 120 minutes, the same as Smart Heating Control's manual change). 0 keeps a manual stage until changed; hand control then lasts 120 minutes.",
 }
 

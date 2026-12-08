@@ -2,6 +2,7 @@ from homeassistant.helpers import entity_registry as er
 
 from .const import DOMAIN
 from .controller import Controller
+from .sensor_check import clear_issues
 from .panel import async_setup_panel, async_start_heater, async_unload_heater
 
 PLATFORMS = ["button", "climate", "number", "sensor", "select", "switch"]
@@ -42,3 +43,8 @@ async def async_unload_entry(hass, entry):
         hass.data[DOMAIN].pop(entry.entry_id).stop()
         await async_unload_heater(hass, entry.entry_id)
     return ok
+
+
+async def async_remove_entry(hass, entry):
+    """The heater is removed: its Repairs issues go with it."""
+    clear_issues(hass, entry)

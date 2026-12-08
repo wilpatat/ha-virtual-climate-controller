@@ -9,6 +9,13 @@ LeadEstimator follows that lead and the sensor value between whole degrees
 ("transition estimator"): when the reading steps from n to n+1 the sensor is
 at n + 0.5 at that moment; in between it moves with the lead and stays within
 half a degree of the reading.
+
+Since 0.8.1 the Eurom's reading is the truth and the lead only a small
+correction: it never counts for more than max_lead (default 1 °C, "reads too
+warm" maximum). LeadSafetyNet fades even that correction out when heating has
+relied on it for too long, and lets it back in after a real off period. A step
+of the reading that flips back within flicker_seconds is ignored, so the room
+estimate stays calm when the Eurom's sensor sits right at a half degree.
 """
 import math
 from dataclasses import dataclass, field
@@ -31,19 +38,44 @@ class LeadEstimator:
 
     lead_per_stage: dict = field(default_factory=lambda: dict(DEFAULT_LEAD))
     lag_minutes: float = DEFAULT_LAG_MINUTES
+    max_lead: float | None = None  # the lead never counts for more than this
+    fade: float = 1.0              # 0..1 from the safety net, scales max_lead
+    flicker_seconds: float = 0.0   # a reading step must hold this long
     lead: float = 0.0
     room_estimate: float | None = None
     trend: float = 0.0  # °C per hour
     reading: float | None = None
     _since: float = 0.0
     _anchor: tuple | None = None  # (boundary, room) at the last useful step
+    _pending: list | None = None  # [reading, seconds held] of a step not yet taken
 
     def start(self, reading: float, stage: str, lead: float | None = None) -> None:
         """Start from a known lead (saved before a restart), else assume a steady state."""
-        self.lead = self.lead_per_stage.get(stage, 0.0) if lead is None else max(0.0, float(lead))
+        self.lead = self._target(stage) if lead is None else max(0.0, float(lead))
+        self.lead = min(self.lead, self.cap) if self.cap is not None else self.lead
         self.reading = float(reading)
         self.room_estimate = float(reading) - self.lead
-        self.trend, self._since, self._anchor = 0.0, 0.0, None
+        self.trend, self._since, self._anchor, self._pending = 0.0, 0.0, None, None
+
+    @property
+    def cap(self) -> float | None:
+        """What the lead may count for now: the maximum, scaled by the safety net."""
+        if self.max_lead is None:
+            return None
+        return max(0.0, float(self.max_lead)) * max(0.0, min(1.0, self.fade))
+
+    def _target(self, stage) -> float:
+        target = self.lead_per_stage.get(stage, 0.0)
+        cap = self.cap
+        return min(target, cap) if cap is not None else target
+
+    def limit(self) -> None:
+        """Bring the lead under the cap; the sensor stays where it is, so the room rises."""
+        cap = self.cap
+        if cap is None or self.room_estimate is None or self.lead <= cap:
+            return
+        self.room_estimate += self.lead - cap
+        self.lead = cap
 
     def restored_lead(self, saved: dict | None, elapsed: float) -> float | None:
         """The lead saved before a restart, moved on over the time the heater kept its stage."""
@@ -59,12 +91,18 @@ class LeadEstimator:
             return
         hours = seconds / 3600
         rate = 60.0 / self.lag_minutes  # 1/h
-        target = self.lead_per_stage.get(stage, 0.0)
+        target = self._target(stage)
         rise = self.trend * hours
         self.room_estimate += rise
         self.lead = target + (self.lead - target) * math.exp(-rate * hours) - rise
         self.trend *= math.exp(-hours / 2)  # forget an old trend in about two hours
         self._since += seconds
+        self.limit()
+        if self._pending is not None:
+            self._pending[1] += seconds
+            if self._pending[1] >= self.flicker_seconds:
+                reading, self._pending = self._pending[0], None
+                self._step(reading)
         self._clamp()
 
     def observe(self, reading: float) -> None:
@@ -72,6 +110,18 @@ class LeadEstimator:
         if self.room_estimate is None or self.reading is None:
             self.start(reading, "off")
             return
+        if self.flicker_seconds > 0 and abs(reading - self.reading) <= 1:
+            # Only a one-degree step can be flicker; a bigger jump is taken at once.
+            if reading == self.reading:
+                self._pending = None  # flipped back: it was flicker
+            elif self._pending is None or self._pending[0] != reading:
+                self._pending = [reading, 0.0]
+            return
+        self._pending = None
+        self._step(reading)
+        self._clamp()
+
+    def _step(self, reading: float) -> None:
         if reading != self.reading:
             if abs(reading - self.reading) == 1:
                 boundary = (reading + self.reading) / 2
@@ -84,12 +134,12 @@ class LeadEstimator:
                     self._anchor, self._since = (boundary, room), 0.0
                 self.room_estimate = room
             self.reading = reading
-        self._clamp()
 
     def _clamp(self) -> None:
         """The sensor (room + lead) is always within half a degree of the reading."""
         if self.reading is None or self.room_estimate is None:
             return
+        self.limit()
         sensor = self.room_estimate + self.lead
         low, high = self.reading - 0.5, self.reading + 0.5
         if sensor < low:
@@ -104,6 +154,64 @@ class LeadEstimator:
     @property
     def room(self) -> float | None:
         return self.room_estimate
+
+
+@dataclass
+class LeadSafetyNet:
+    """Stops the lead correction from keeping the heater on for hours.
+
+    Heating "relies on the correction" when the Eurom's reading is already at
+    or above the target but the room estimate (reading minus lead) is still
+    below it. Once that has added up to fade_after seconds in one heating
+    run, the correction fades to nothing over fade_seconds: from then on the
+    bare reading decides. A run where it was not needed slowly pays the
+    count back. The correction only returns after the heater has been off for
+    restore_after seconds, and then comes back over restore_seconds; a stage
+    change alone does not bring it back (that would restart the loop).
+    trips counts the runs in the last 24 hours in which the net acted.
+    """
+
+    fade_after: float = 90 * 60   # seconds; 0 switches the net off
+    fade_seconds: float = 30 * 60
+    restore_after: float = 30 * 60
+    restore_seconds: float = 30 * 60
+    factor: float = 1.0
+    relied: float = 0.0
+    off_for: float = 0.0
+    tripped: bool = False
+    trip_ages: list = field(default_factory=list)  # seconds since each trip
+
+    def advance(self, seconds: float, stage: str, reading, room, target) -> float:
+        if seconds <= 0:
+            return self.factor
+        self.trip_ages = [age + seconds for age in self.trip_ages if age + seconds < 24 * 3600]
+        if stage in (None, "off"):
+            self.relied, self.tripped = 0.0, False
+            self.off_for += seconds
+            if self.off_for > self.restore_after:
+                self.factor = min(1.0, self.factor + seconds / self.restore_seconds)
+            return self.factor
+        self.off_for = 0.0
+        relies = None not in (reading, room, target) and float(reading) >= float(target) > float(room)
+        self.relied = self.relied + seconds if relies else max(0.0, self.relied - seconds)
+        if self.fade_after > 0 and self.relied >= self.fade_after:
+            if not self.tripped:
+                self.tripped = True
+                self.trip_ages.append(0.0)
+            self.factor = max(0.0, self.factor - seconds / self.fade_seconds)
+        return self.factor
+
+    def reset(self) -> None:
+        """A real room sensor took over: the correction is not used, start clean."""
+        self.factor, self.relied, self.off_for, self.tripped = 1.0, 0.0, 0.0, False
+
+    @property
+    def active(self) -> bool:
+        return self.factor < 1.0
+
+    @property
+    def trips(self) -> int:
+        return len(self.trip_ages)
 
 
 LEAD_STEADY_LAGS = 3.0     # a stage counts as steady after 3 lag times

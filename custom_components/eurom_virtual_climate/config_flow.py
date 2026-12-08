@@ -10,6 +10,7 @@ from .const import (
     CONF_ROOM_SENSORS,
     DOMAIN,
 )
+from .sensor_check import sensor_used_elsewhere
 
 
 class EuromVirtualClimateConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -38,11 +39,19 @@ class MeasuringOptionsFlow(config_entries.OptionsFlow):
     async def async_step_init(self, user_input=None):
         options = self.config_entry.options
         current = [s["entity_id"] for s in options.get(CONF_ROOM_SENSORS, [])]
+        errors, placeholders = {}, {}
         if user_input is not None:
-            self._choice = user_input
-            if user_input.get(CONF_ROOM_SENSORS):
-                return await self.async_step_sensors()
-            return self._finish([])
+            shared = sensor_used_elsewhere(self.hass, self.config_entry.entry_id, user_input.get(CONF_ROOM_SENSORS))
+            if shared:
+                # One sensor, one room: another VCC heater already regulates on it.
+                errors[CONF_ROOM_SENSORS] = "sensor_shared"
+                placeholders = {"sensors": ", ".join(sorted(shared)), "heaters": ", ".join(sorted(set(shared.values())))}
+                current = list(user_input.get(CONF_ROOM_SENSORS) or [])
+            else:
+                self._choice = user_input
+                if user_input.get(CONF_ROOM_SENSORS):
+                    return await self.async_step_sensors()
+                return self._finish([])
         defaults = {
             CONF_ROOM_SENSORS: current,
             CONF_OUTDOOR_WEATHER: options.get(CONF_OUTDOOR_WEATHER),
@@ -56,7 +65,8 @@ class MeasuringOptionsFlow(config_entries.OptionsFlow):
             vol.Optional(CONF_OUTDOOR_SENSOR, description={"suggested_value": defaults[CONF_OUTDOOR_SENSOR]}):
                 selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor", device_class="temperature")),
         })
-        return self.async_show_form(step_id="init", data_schema=schema)
+        return self.async_show_form(step_id="init", data_schema=schema, errors=errors,
+                                    description_placeholders=placeholders or {"sensors": "", "heaters": ""})
 
     async def async_step_sensors(self, user_input=None):
         chosen = self._choice[CONF_ROOM_SENSORS]

@@ -45,7 +45,10 @@ async def _configure(hass, controller, sensors, outdoor_weather=None, outdoor_se
 
 
 async def test_without_sensors_room_is_reading_minus_lead(hass, eurom, controller, freezer):
+    """A calibrated heater (maximum raised): the full modelled lead counts."""
     controller = await _configure(hass, controller, [])
+    await controller.set_value("lead_cap", 10)
+    await controller.set_value("lead_fade_after", 0)
     eurom.set_room(15, sensor=False)
     await controller.set_climate_request(hvac_mode="heat", temperature=20)
     await _advance(hass, freezer, 60)
@@ -62,6 +65,21 @@ async def test_without_sensors_room_is_reading_minus_lead(hass, eurom, controlle
     # Since 0.8.0b3 band control regulates on the room as the thermostat shows it.
     assert controller.delta == round(20 - controller.room_temperature, 3)
     assert eurom.hvac_mode != "off"  # reading 19 at target 20, but the room is still cold
+
+
+async def test_without_sensors_the_reading_is_the_truth(hass, eurom, controller, freezer):
+    """Default since 0.8.1: the 'reads too warm' correction is at most 1 °C."""
+    controller = await _configure(hass, controller, [])
+    eurom.set_room(15, sensor=False)
+    await controller.set_climate_request(hvac_mode="heat", temperature=20)
+    await _advance(hass, freezer, 120)
+    for reading in (16, 17, 18, 19):
+        eurom.set_room(reading, sensor=False)
+        await _advance(hass, freezer, 15 * 60)
+    m = controller.measurement
+    assert m.lead <= 1.0
+    assert 18.0 <= controller.room_temperature <= 19.5
+    assert m.warnings == []
 
 
 async def test_sensor_group_with_weights_and_corrections(hass, eurom, controller):
@@ -197,3 +215,81 @@ async def test_keep_learning_off_freezes_what_was_learned(hass, eurom, controlle
     assert await hass.config_entries.async_reload(controller.entry.entry_id)
     await hass.async_block_till_done()
     assert hass.data[DOMAIN][controller.entry.entry_id].keep_learning is False
+
+
+# --- 0.8.1: warnings and Repairs ------------------------------------------
+
+from homeassistant.helpers import issue_registry as ir  # noqa: E402
+from pytest_homeassistant_custom_component.common import MockConfigEntry  # noqa: E402
+
+from custom_components.eurom_virtual_climate.const import CONF_HEATER_ENTITY  # noqa: E402
+
+
+def _issue(hass, code, ctrl):
+    return ir.async_get(hass).async_get_issue(DOMAIN, f"{code}_{ctrl.entry.entry_id}")
+
+
+async def test_unavailable_room_sensor_warns_and_falls_back(hass, eurom, controller, freezer):
+    hass.states.async_set("sensor.kamer", "18.0", {"device_class": "temperature", "unit_of_measurement": "°C"})
+    ctrl = await _configure(hass, controller, [("sensor.kamer", True, 1.0, 0.0)])
+    await _advance(hass, freezer, 60)
+    assert ctrl.measurement.room_source == "sensor_group" and ctrl.measurement.warnings == []
+    hass.states.async_set("sensor.kamer", "unavailable")
+    await _advance(hass, freezer, 240)
+    assert ctrl.measurement.room_source == "heater_minus_lead"  # falls back at once
+    assert ctrl.measurement.warnings == []  # a short drop-out is not worth a warning
+    await _advance(hass, freezer, 120)
+    codes = [w["code"] for w in ctrl.measurement.warnings]
+    assert codes == ["room_sensor_unavailable"]
+    assert ctrl.measurement.warnings[0]["sensors"] == ["sensor.kamer"]
+    assert _issue(hass, "room_sensor_unavailable", ctrl) is not None
+    hass.states.async_remove("sensor.kamer")  # removed altogether: still the same warning
+    await _advance(hass, freezer, 60)
+    assert _issue(hass, "room_sensor_unavailable", ctrl) is not None
+    hass.states.async_set("sensor.kamer", "18.2", {"device_class": "temperature", "unit_of_measurement": "°C"})
+    await _advance(hass, freezer, 60)
+    assert ctrl.measurement.warnings == []
+    assert _issue(hass, "room_sensor_unavailable", ctrl) is None
+
+
+async def test_a_sensor_of_another_room_is_refused(hass, eurom, controller):
+    hass.states.async_set("sensor.kamer", "18.0", {"device_class": "temperature", "unit_of_measurement": "°C"})
+    other = MockConfigEntry(domain=DOMAIN, data={CONF_HEATER_ENTITY: "climate.other"}, title="Virtual Other",
+                            options={"room_sensors": [{"entity_id": "sensor.kamer"}]})
+    other.add_to_hass(hass)
+    result = await hass.config_entries.options.async_init(controller.entry.entry_id)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"room_sensors": ["sensor.kamer"]})
+    assert result["type"] is FlowResultType.FORM and result["step_id"] == "init"
+    assert result["errors"] == {"room_sensors": "sensor_shared"}
+    assert "Virtual Other" in result["description_placeholders"]["heaters"]
+
+
+async def test_a_sensor_shared_before_the_rule_is_reported(hass, eurom, controller, freezer):
+    ctrl = await _configure(hass, controller, [("sensor.kamer", True, 1.0, 0.0)])
+    other = MockConfigEntry(domain=DOMAIN, data={CONF_HEATER_ENTITY: "climate.other"}, title="Virtual Other",
+                            options={"room_sensors": [{"entity_id": "sensor.kamer"}]})
+    other.add_to_hass(hass)
+    await _advance(hass, freezer, 60)
+    shared = [w for w in ctrl.measurement.warnings if w["code"] == "sensor_shared"]
+    assert shared and shared[0]["heaters"] == ["Virtual Other"]
+    assert _issue(hass, "sensor_shared", ctrl).severity == ir.IssueSeverity.ERROR
+
+
+async def test_safety_net_takes_over_when_heating_leans_on_the_correction(hass, eurom, controller, freezer):
+    ctrl = await _configure(hass, controller, [])
+    await ctrl.set_value("lead_fade_after", 30)
+    ctrl.values.update({"delay": 10.0})
+    eurom.set_room(15, sensor=False)
+    await ctrl.set_climate_request(hvac_mode="heat", temperature=15)
+    await _advance(hass, freezer, 60)
+    m = ctrl.measurement
+    # Force heating on the correction: the reading sits at the target, the estimate just below it.
+    for _ in range(3):
+        m.safety.advance(30 * 60, "medium", 15, 14.5, 15)
+    assert m.safety.active and m.safety.trips == 1
+    assert {"code": "safety_net_active", "factor": round(m.safety.factor, 2)} in m.warnings
+    m.safety.trip_ages += [0.0, 0.0]
+    await _advance(hass, freezer, 60)
+    assert any(w["code"] == "reads_too_warm_often" for w in m.warnings)
+    assert _issue(hass, "reads_too_warm_often", ctrl) is not None
+    assert m.lead <= 1.0 * m.safety.factor + 1e-9

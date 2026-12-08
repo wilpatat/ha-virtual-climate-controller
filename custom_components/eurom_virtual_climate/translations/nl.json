@@ -45,7 +45,7 @@
     "step": {
       "init": {
         "title": "Meten",
-        "description": "Kamersensoren geven de kamertemperatuur als gewogen gemiddelde. Zonder sensoren schat VCC de kamer uit de Eurom-meting min de kachelvoorsprong. De buitentemperatuur komt eerst van de weer-entiteit, dan van de sensor; de laatste waarde blijft 3 uur geldig.",
+        "description": "Kamersensoren geven de kamertemperatuur als gewogen gemiddelde. Een sensor hoort bij één ruimte: twee VCC-kachels kunnen hem niet allebei gebruiken. Zonder kamersensoren is de Eurom-meting de waarheid, met hooguit een kleine correctie voor te warm meten. De buitentemperatuur komt eerst van de weer-entiteit, dan van de sensor; de laatste waarde blijft 3 uur geldig.",
         "data": {
           "room_sensors": "Kamertemperatuursensoren",
           "outdoor_weather": "Weer (buitentemperatuur)",
@@ -56,6 +56,23 @@
         "title": "Kamersensoren",
         "description": "Per sensor: of hij meedoet in het gemiddelde, zijn gewicht, en een correctie in °C die bij zijn waarde wordt opgeteld."
       }
+    },
+    "error": {
+      "sensor_shared": "{sensors} is al de kamersensor van {heaters}. Een sensor hoort bij één ruimte: kies een andere sensor."
+    }
+  },
+  "issues": {
+    "room_sensor_unavailable": {
+      "title": "Kamersensor onbeschikbaar bij {name}",
+      "description": "De kamersensor {sensors} van {name} geeft al {minutes} minuten geen waarde, of is verwijderd. VCC regelt nu op de eigen meting van de Eurom. Controleer de sensor (batterij, verbinding) of haal hem weg in de VCC-instellingen."
+    },
+    "sensor_shared": {
+      "title": "Kamersensor in twee ruimtes ({name})",
+      "description": "{sensors} is ook de kamersensor van {heaters}. Een sensor hoort bij één ruimte: de verwarming van de ene ruimte zou de andere uitzetten. Kies een andere sensor in de VCC-instellingen."
+    },
+    "reads_too_warm_often": {
+      "title": "De Eurom meet vaak te warm ({name})",
+      "description": "Het vangnet van {name} greep {trips} keer in 24 uur in: het stoken bleef leunen op de correctie voor te warm meten. Plaats een tweede kamersensor uit de buurt van de kachel, op zithoogte, voor een betrouwbare regeling."
     }
   }
 }
