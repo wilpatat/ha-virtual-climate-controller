@@ -11,7 +11,16 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
 - **Settings as a wizard**, with *All settings in one list* folded below it: the shared settings in four steps (choosing the stage, learning, safety, your own control), each value with a line on what it does, updated while you type.
 - **Shared and per-heater settings**: Settings first shows what applies to all heaters (saving writes it to every heater, and a badge shows where heaters still differ), then per heater what belongs to that heater: power per stage, heater lead, lag and the hard limit on the Eurom reading.
 - **Keep learning** on or off, per heater, in Controls and as a switch entity. VCC learns continuously by default (newer samples count most); off freezes what was learned and keeps using it.
-- **Last hour** next to 6, 12 and 24 hours and 7 days on the charts.
+- **Chart ranges** are now Last hour, 4, 6, 12 and 24 hours, plus Custom period; zoom buttons, slider, drag-to-zoom, hover and legend toggles stay.
+- **Rooms**: a bar at the top lists every Home Assistant area with a heater (average room temperature, stages, number of heaters); one click switches room and every tab shows only that room's heaters. The room of a heater is the area of its VCC device, else the Eurom's. *Controls → Room* changes it (new websocket command `panel/set_area`, admins only, noted in the log).
+- **Room picture** on the overview: a cutaway of the room with each heater, its reading and stage, how much it reads too warm, the estimated room, the target and outside, plus four cards (room, target, heaters, outside).
+- **Learning pictures**: *Heat needed per outdoor temperature* (learned points per 2 °C band, the line VCC derives, the start assumption, Low and now), *What is a quiet period?* explained, and cards per stage for how much the Eurom reads too warm with its samples (and why 3).
+- **Settings pictures**: the thresholds as a scale around the target, and the power per stage with the intervention factor as bars; both update while you type.
+- **Intervention factor per heater**: it moved from the shared settings to each heater.
+- Wording: "heater lead" is now **reads too warm** (NL *te warm gemeten*) on the page.
+- [docs/dashboard-richtlijnen.md](docs/dashboard-richtlijnen.md): rules the panel follows.
+
+![Overview with the room bar and room picture](https://raw.githubusercontent.com/wilpatat/ha-virtual-climate-controller/main/docs/images/panel-overzicht.png)
 - Leren, *Heater model*: clearer text on power versus lead, and a clear warning when there is no room sensor (then VCC cannot measure the lead and the room estimate depends on the set values).
 
 ### Fixed in 0.8.1b2

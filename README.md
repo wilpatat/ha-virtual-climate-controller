@@ -12,7 +12,7 @@ Virtual Climate Controller (VCC) puts a plain, well-behaved thermostat in front 
 
 It was built for, and has only been tested with, a **Eurom** heater in Home Assistant. That heater has no reliable setpoint control (a setpoint switches it to its own Auto mode), reports its temperature in whole degrees from a sensor in the warm air stream, and has three power stages. VCC turns that into a normal room thermostat.
 
-![The VCC sidebar page: overview of one heater](docs/images/overzicht.png)
+![The VCC sidebar page: room bar and the picture of the living room (demo data)](docs/images/panel-overzicht.png)
 
 *Screenshots in this README use demo data.*
 

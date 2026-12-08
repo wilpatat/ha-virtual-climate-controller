@@ -132,3 +132,31 @@ async def test_reset_learning_without_learner(hass: HomeAssistant, controller, h
     admin = await hass_ws_client(hass)
     msg = await _call(admin, {"type": f"{DOMAIN}/panel/reset_learning", "entry_id": controller.entry.entry_id})
     assert msg["error"]["code"] == "not_supported"
+
+
+async def test_set_area_puts_heater_in_a_room(hass: HomeAssistant, controller, hass_ws_client):
+    from homeassistant.helpers import area_registry as ar
+
+    room = ar.async_get(hass).async_create("Woonkamer")
+    client = await hass_ws_client(hass)
+    msg = await _call(client, {"type": f"{DOMAIN}/panel/heaters"})
+    assert msg["result"]["heaters"][0]["area_id"] is None
+    assert {"area_id": room.id, "name": "Woonkamer"} in msg["result"]["areas"]
+    msg = await _call(client, {"type": f"{DOMAIN}/panel/set_area", "entry_id": controller.entry.entry_id, "area_id": room.id}, 2)
+    assert msg["success"] and msg["result"] == {"area_id": room.id}
+    msg = await _call(client, {"type": f"{DOMAIN}/panel/heaters"}, 3)
+    assert msg["result"]["heaters"][0]["area_id"] == room.id
+    assert decision_log(hass, controller).records[-1]["note"] == "Ruimte: Woonkamer"
+    msg = await _call(client, {"type": f"{DOMAIN}/panel/set_area", "entry_id": controller.entry.entry_id, "area_id": None}, 4)
+    assert msg["success"]
+    msg = await _call(client, {"type": f"{DOMAIN}/panel/heaters"}, 5)
+    assert msg["result"]["heaters"][0]["area_id"] is None
+
+
+async def test_set_area_rejects_unknown_area_and_viewers(hass: HomeAssistant, controller, hass_ws_client, hass_read_only_access_token):
+    client = await hass_ws_client(hass)
+    msg = await _call(client, {"type": f"{DOMAIN}/panel/set_area", "entry_id": controller.entry.entry_id, "area_id": "nope"})
+    assert not msg["success"] and msg["error"]["code"] == "not_found"
+    viewer = await hass_ws_client(hass, hass_read_only_access_token)
+    msg = await _call(viewer, {"type": f"{DOMAIN}/panel/set_area", "entry_id": controller.entry.entry_id, "area_id": None}, 2)
+    assert not msg["success"] and msg["error"]["code"] == "unauthorized"

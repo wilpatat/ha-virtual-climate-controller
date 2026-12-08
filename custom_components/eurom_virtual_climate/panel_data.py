@@ -11,7 +11,7 @@ from datetime import date, datetime
 from enum import Enum
 import math
 
-from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
@@ -65,6 +65,30 @@ def device_ids(hass, ctrl):
     return {"vcc": vcc.id if vcc else None, "eurom": reg.device_id if reg else None}
 
 
+def vcc_device(hass, ctrl):
+    return dr.async_get(hass).async_get_device(identifiers={(DOMAIN, ctrl.entry.entry_id)})
+
+
+def room_area(hass, ctrl):
+    """The heater's room: the area of the VCC device, else that of the Eurom (entity, then device)."""
+    vcc = vcc_device(hass, ctrl)
+    if vcc and vcc.area_id:
+        return vcc.area_id
+    reg = er.async_get(hass).async_get(ctrl.source)
+    if reg is None:
+        return None
+    if reg.area_id:
+        return reg.area_id
+    device = dr.async_get(hass).async_get(reg.device_id) if reg.device_id else None
+    return device.area_id if device else None
+
+
+def area_list(hass):
+    """All Home Assistant areas, for the room bar and the room picker."""
+    areas = [{"area_id": a.id, "name": a.name} for a in ar.async_get(hass).async_list_areas()]
+    return sorted(areas, key=lambda a: str(a["name"]).lower())
+
+
 def friendly_name(hass, entity_id):
     state = hass.states.get(entity_id) if entity_id else None
     return state.attributes.get("friendly_name") if state else None
@@ -79,7 +103,8 @@ def heater_list(hass):
         climate = virtual_entity_id(hass, ctrl)
         out.append({"entry_id": entry_id, "name": ctrl.name, "source": ctrl.source,
                     "source_name": friendly_name(hass, ctrl.source), "climate": climate,
-                    "climate_name": friendly_name(hass, climate), "devices": device_ids(hass, ctrl)})
+                    "climate_name": friendly_name(hass, climate), "devices": device_ids(hass, ctrl),
+                    "area_id": room_area(hass, ctrl)})
     return sorted(out, key=lambda h: str(h["name"]).lower())
 
 
