@@ -881,6 +881,7 @@ class VccPanel extends HTMLElement {
         : t("Een kamersensor is onbeschikbaar of weg. VCC rekent nu met de Eurom-meting min te warm gemeten, tot de sensor terug is.");
       case "sensor_shared": return ent ? T`De kamersensor "${ent}" zit ook bij een andere kachel in een andere ruimte. Een sensor hoort bij één ruimte; haal hem bij een van beide weg.`
         : t("Een kamersensor zit ook bij een andere kachel in een andere ruimte. Een sensor hoort bij één ruimte; haal hem bij een van beide weg.");
+      case "room_sensor_missing": return T`De kamersensor "${ent}" geeft nu geen waarde. VCC rekent met de andere sensoren, of met de Eurom-meting als er geen andere is.`;
       case "reads_too_warm_often": return t("De Eurom meet vaak veel te warm: het vangnet greep in of de correctie zat aan de grens. Plaats een tweede sensor in de kamer, op ooghoogte en uit de buurt van de kachel; dan regelt VCC op die sensor.");
       case "learned_reads_too_warm": return T`VCC heeft geleerd dat de Eurom op ${stage(x.stage)} ${fmt(x.learned, 1, " °C")} te warm meet, meer dan het maximum van ${fmt(x.maximum, 1, " °C")}. VCC trekt hooguit het maximum af, dus de kamer kan kouder blijven dan het doel. Een vaste tweede sensor lost dat op.`;
       case "safety_net_active": return t("Het vangnet is nu actief: de Eurom-meting zit al op het doel, dus VCC bouwt de correctie af en gaat uit van de Eurom-meting.");
@@ -934,6 +935,9 @@ class VccPanel extends HTMLElement {
         ${(() => { const L = this._roomLoss(hs, room, out); return L ? `<div class="sub">${hs.length > 1 ? T`De ruimte verliest nu ongeveer ${fmt(L.pct, 0, "%")} van het volle vermogen van de kachels samen` : T`De kamer verliest nu ongeveer ${fmt(L.pct, 0, "%")} van vol vermogen`} (${T`${fmt(L.q, 1)} %/°C`}, ${L.learned ? t("geleerd") : t("nog de startaanname")}).</div>` : ""; })()}</div></div>`;
     const sum = [fmt(room, 1, " °C"), off ? t("uit") : T`doel ${fmt(target, 1, " °C")}`, hs.map((x) => `${x.h.name}: ${stage(x.s.actual_power)}`).join(", ")].join(" · ");
     const warns = hs.flatMap((x) => this._warnList(x.s).map((w) => ({ name: hs.length > 1 ? x.h.name : "", x: w })));
+    const told = new Set(warns.filter((w) => w.x.code === "room_sensor_unavailable").flatMap((w) => [w.x.entity_id, ...(w.x.sensors || [])]));
+    this._roomSensors(hs).filter((x) => x.include && x.weight > 0 && !x.available && !told.has(x.entity_id))
+      .forEach((x) => warns.push({ name: hs.length > 1 ? x.heaters.join(", ") : "", x: { code: "room_sensor_missing", entity_id: x.entity_id } }));
     return this._sec("room", esc(r.name), this._warnBox(warns) + this._sceneSvg(hs, room, target, out) + cards
       + `<p class="muted" style="font-size:12px;margin:8px 0 0">${t("Te warm gemeten: de meter zit in de Eurom zelf. Als de kachel stookt, voelt die meter de kachel en geeft hij meer aan dan de kamer echt is. VCC trekt dat eraf.")}</p>`, sum, true, "roomsec");
   }
@@ -970,18 +974,23 @@ class VccPanel extends HTMLElement {
         ${narrow ? "" : `<text class="lab" x="${kx}" y="${gy + 18}" font-size="12">${esc(x.h.name)}</text>`}</g>`;
     });
     // The room sensors on the back wall, each with its value; a dashed line to the room.
-    const sens = this._roomSensors(hs).slice(0, narrow ? 2 : 4);
+    // Only linked sensors that count and have a value; a missing one is a warning above the picture.
+    const live = this._roomSensors(hs).filter((x) => x.include && x.weight > 0 && x.available);
+    const sens = live.slice(0, narrow ? 2 : 4), more = live.length - sens.length;
     let sensors = "";
     sens.forEach((x, i) => {
       const bw = narrow ? 38 : 46, bh = 22, bx = sx - (narrow ? 44 : 52) - bw - i * (bw + 8), by = iy + 8;
       const v = x.value === null ? "–" : fmt(x.value, 1, "°");
-      const dim = x.include && x.available ? "" : ` opacity=".5"`;
-      sensors += `<g class="hit" data-tip="s${i}" tabindex="0"${dim}>
+      sensors += `<g class="hit" data-tip="s${i}" tabindex="0">
         ${room === null ? "" : `<path pointer-events="none" d="M${bx + bw / 2} ${by + bh} C ${bx + bw / 2} ${sy}, ${bx + bw / 2} ${sy}, ${sx - sr - 5} ${sy}" fill="none" stroke="var(--primary-text-color)" stroke-width="1" stroke-dasharray="2 3"/>`}
         <rect x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="5" fill="var(--card-background-color)" stroke="var(--vcc-room)" stroke-width="1.5"/>
-        <circle cx="${bx + 8}" cy="${by + bh / 2}" r="3" fill="${x.available ? "var(--vcc-delivered)" : "var(--error-color, #db4437)"}"/>
+        <circle cx="${bx + 8}" cy="${by + bh / 2}" r="3" fill="var(--vcc-delivered)"/>
         <text x="${bx + bw / 2 + 5}" y="${by + 15}" text-anchor="middle" font-size="${narrow ? 10 : 12}" font-weight="600" fill="var(--primary-text-color)">${v}</text></g>`;
     });
+    if (more > 0 && sens.length) {
+      const bw = narrow ? 38 : 46, last = sx - (narrow ? 44 : 52) - bw - (sens.length - 1) * (bw + 8);
+      sensors += `<text class="lab" x="${last - 6}" y="${iy + 23}" text-anchor="end" font-size="11">${T`+${more}`}</text>`;
+    }
     const nArrows = out === null || room === null ? 2 : Math.max(2, Math.min(5, Math.round((room - out) / 4)));
     const L = this._roomLoss(hs, room, out);
     const sw = L ? Math.max(2, Math.min(6, 1.5 + L.pct / 25)) : 2.6;  // thicker arrows for more loss
@@ -989,9 +998,10 @@ class VccPanel extends HTMLElement {
     for (let i = 0; i < nArrows; i++) { const y = iy + ih * (0.12 + i * (0.5 / Math.max(1, nArrows - 1))); loss += `<path d="M${hx + hw - 3} ${y} h ${narrow ? 10 : 24}" stroke="#7c9cbf" stroke-width="${sw.toFixed(1)}" stroke-linecap="round" marker-end="url(#vcc-ar)"/>`; }
     if (L) {
       const lx = hx + hw + 4, ly = iy + ih * (narrow ? 0.8 : 0.76);
-      loss += `<text class="lab" x="${lx}" y="${ly}" font-size="${narrow ? 11 : 12}" style="fill:#5b7fa6">${t("verlies")}</text>
-        <text class="lab" x="${lx}" y="${ly + (narrow ? 13 : 15)}" font-size="${narrow ? 13 : 15}" font-weight="600" style="fill:#5b7fa6">${fmt(L.pct, 0, "%")}</text>
-        ${narrow ? "" : `<text class="lab" x="${lx}" y="${ly + 28}" font-size="11" style="fill:#5b7fa6">${T`${fmt(L.q, 1)} %/°C`}${L.learned ? "" : " *"}</text>`}`;
+      const lc = night ? "fill:#dbe7f5;stroke:none" : "fill:#5b7fa6";  // the label sits on the sky
+      loss += `<text class="lab" x="${lx}" y="${ly}" font-size="${narrow ? 11 : 12}" style="${lc}">${t("verlies")}</text>
+        <text class="lab" x="${lx}" y="${ly + (narrow ? 13 : 15)}" font-size="${narrow ? 13 : 15}" font-weight="600" style="${lc}">${fmt(L.pct, 0, "%")}</text>
+        ${narrow ? "" : `<text class="lab" x="${lx}" y="${ly + 28}" font-size="11" style="${lc}">${T`${fmt(L.q, 1)} %/°C`}${L.learned ? "" : " *"}</text>`}`;
     }
     loss += "</g>";
     const sun = night ? `<circle cx="${ox}" cy="${H * 0.14}" r="13" fill="#f3efe0"/><circle cx="${ox + 6}" cy="${H * 0.14 - 4}" r="11" fill="${sky[0]}"/>` : `<circle cx="${ox}" cy="${H * 0.14}" r="16" fill="#ffd166"/>`;
@@ -3028,6 +3038,8 @@ const EN = {
   "doorleren staat uit": "keep learning is off",
   // notes written by the integration
   "Geleerde waarden gewist": "Learned values reset",
+  "De kamersensor \"{}\" geeft nu geen waarde. VCC rekent met de andere sensoren, of met de Eurom-meting als er geen andere is.": "The room sensor \"{}\" has no value right now. VCC uses the other sensors, or the Eurom reading if there is none.",
+  "+{}": "+{}",
   // details on the room picture
   "Wijs een onderdeel aan of tik erop voor details.": "Point at a part or tap it for details.",
   "Te warm gemeten nu": "Reads too warm now", "Kamer volgens deze kachel": "Room according to this heater", "onbeschikbaar": "unavailable",

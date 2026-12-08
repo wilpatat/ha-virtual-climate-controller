@@ -13,7 +13,7 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
 - The warning *learned reads too warm above the maximum* is gone: a calibrated stage now counts in full.
 - **Heat loss at the room picture**: arrows through the wall (thicker for more loss) with what the room loses now, as a part of its heaters' full power, and the learned loss per °C between inside and outside; the *Outside* card says the same in words. With nothing learned yet it is the start assumption, marked with *.
 - **Room picture details**: point at, tap or focus a part of the picture for its details: a heater (reading, stage, reads too warm, its thermostat's target and control mode, status), a room sensor (value, correction, weight, whether it counts, which heater), the room (per heater what it measures and from where, the targets), outside (value, source) and the heat loss. A tap pins the details, a tap elsewhere closes them.
-- **Room sensors on the wall** of the picture, with their value; an unavailable or excluded sensor is dimmed. The dashed lines to the room are in the text colour.
+- **Room sensors on the wall** of the picture, with their value: only linked sensors that count and have a value (up to 4, +N for more). A linked sensor without a value is a warning above the picture instead. The dashed lines to the room are in the text colour.
 - Panel state now includes `measurement.warnings`, `room_sensors` and `outdoor_entity` (the warnings did not reach the page before).
 
 ### Added in 0.8.1b3
