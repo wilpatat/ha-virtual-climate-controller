@@ -11,6 +11,11 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
 - **Kept**, now in the device's *Diagnostic* section: Room temperature (now with its source and the sensors used as attributes), Outdoor temperature, Control status (with the last reason, action, feedback and change source as attributes) and Requested power percent. Heater lead, Band advice and Learned advice stay available but are disabled by default for new installations; existing ones keep their setting.
 - The forecasts in the attributes of Requested power percent are no longer stored in the recorder (the sidebar keeps its own copy for 7 days).
 
+### Added
+- **Power per stage is a setting**: *Power on Low* and *Power on Medium*, as a percent of High (default 40 and 60 %, the Alutherm 2000). Learning control, the block planner and the advice use the heater's own values. After a big change, reset the learned data: the learned loss number is in the same percent.
+- **VCC learns the heater lead per stage** when there is a room sensor: at each step of the Eurom reading, once the stage has run for three lag times, it compares the Eurom's sensor with the room. From 3 samples per stage the learned lead replaces the setting, which is now the start value. Not learned without a room sensor, under hand control or a manual stage, while off, or with another heat source. *Reset learned data* also resets these.
+- The Leren tab shows per stage the power, the lead setting, what was learned (with the number of samples) and what is used.
+
 ### Changed (panel)
 - **Every tab lists the heaters**: the heater drop-down in the top bar is gone. Each tab shows every heater as a fold with a one-line summary; opening one shows everything that tab has for it, one heater at a time.
 - **Uniform sections**: every block on every tab folds to one line with a summary, like the layers of the calculation path. *Controls* is one of them, on every tab; *Calculation path now* sits under the heater on the Control path tab.

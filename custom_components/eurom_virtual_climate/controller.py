@@ -358,7 +358,7 @@ class Controller(EuromCommands, LearningControl):
         self.notify()
 
     def _desired(self, d):
-        advice = band_advice(d, self.commanded, self.fan, BandSettings.from_values(self.values))
+        advice = band_advice(d, self.commanded, self.fan, BandSettings.from_values(self.values), self.powers)
         self.advice = advice
         return advice.stage
 
@@ -712,7 +712,7 @@ class Controller(EuromCommands, LearningControl):
             await self.set_power_control(True)
         if value in ("learning", "band") and self.strategy != value:
             self.strategy = value
-            self.executor = self.executor.__class__()
+            self.executor = self.executor.__class__(powers=self.powers)
             self._resync = True
             await self.save()
             self.log(f"Strategy -> {value}")
@@ -738,6 +738,8 @@ class Controller(EuromCommands, LearningControl):
         new[key] = float(value)
         if new["high"] <= new["medium"]:
             raise ValueError("High threshold must exceed medium threshold")
+        if not 0 < new["power_low"] < new["power_medium"] < 100:
+            raise ValueError("Power on Low must be below power on Medium, and both below High (100 %)")
         self.values = new
         await self.save()
         self.log(f"Setting {key} -> {value}; reevaluation queued", "detail")
@@ -753,7 +755,7 @@ class Controller(EuromCommands, LearningControl):
             self.update_decision()
             return
         if key == "intervention":
-            self.executor = self.executor.__class__()
+            self.executor = self.executor.__class__(powers=self.powers)
             self.advisor.slow = 0.0
             self._resync = True
         if key == "manual_expiry":

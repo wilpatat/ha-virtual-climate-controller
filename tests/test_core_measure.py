@@ -80,3 +80,36 @@ def test_restored_lead_after_restart():
     assert est.room > 15.5
     assert est.restored_lead({"lead": 2.0, "stage": "off"}, 7 * 3600) is None
     assert est.restored_lead(None, 10) is None
+
+
+def test_lead_learner_learns_per_stage_only_when_steady():
+    from custom_components.eurom_virtual_climate.core.measure import LeadLearner
+    lead = LeadLearner()
+    assert not lead.observe("high", 20.5, 15.5, 10 * 60, 22)  # stage not settled
+    assert lead.last_reason == "stage not steady yet"
+    assert not lead.observe("high", 20.5, None, 3 * 3600, 22)  # no room sensor
+    assert lead.last_reason == "no room sensor"
+    assert not lead.observe("off", 20.5, 15.5, 3 * 3600, 22)
+    assert not lead.observe("high", 20.5, 15.5, 3 * 3600, 22, usable=False, why_not="manual stage")
+    assert lead.last_reason == "manual stage"
+    assert not lead.observe("high", 40.5, 15.5, 3 * 3600, 22)  # 25 °C lead is not plausible
+    for boundary in (20.5, 21.5, 20.5):
+        assert lead.observe("high", boundary, 15.5, 3 * 3600, 22)
+    assert lead.samples("high") == 3
+    assert 5.0 <= lead.value("high") <= 6.0
+    assert lead.value("low") is None  # nothing learned on Low
+    again = LeadLearner.from_dict(lead.to_dict())
+    assert again.value("high") == lead.value("high")
+    lead.reset()
+    assert lead.value("high") is None
+
+
+def test_lead_learner_needs_three_samples():
+    from custom_components.eurom_virtual_climate.core.measure import LeadLearner
+    lead = LeadLearner()
+    lead.observe("low", 18.5, 16.0, 3 * 3600, 22)
+    lead.observe("low", 18.5, 16.0, 3 * 3600, 22)
+    assert lead.value("low") is None
+    lead.observe("low", 18.5, 16.0, 3 * 3600, 22)
+    assert lead.value("low") == 2.5
+    assert LeadLearner.from_dict({"low": ["x", 1]}.get("none")).learned == {}

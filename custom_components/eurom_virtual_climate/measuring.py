@@ -16,7 +16,7 @@ from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import dt as dt_util
 
 from .const import CONF_OUTDOOR_SENSOR, CONF_OUTDOOR_WEATHER, CONF_ROOM_SENSORS, MEASURE_INTERVAL
-from .core.measure import GroupSensor, HeldValue, LeadEstimator, group_average
+from .core.measure import GroupSensor, HeldValue, LeadEstimator, LeadLearner, group_average
 from .timers import call_later
 
 STAGES = ("off", "low", "medium", "high")
@@ -51,6 +51,9 @@ class Measurement:
         self.weather = options.get(CONF_OUTDOOR_WEATHER) or None
         self.outdoor_sensor = options.get(CONF_OUTDOOR_SENSOR) or None
         self.estimator = LeadEstimator()
+        self.lead_learner = LeadLearner()
+        self._steady_stage = None
+        self._steady_seconds = 0.0  # how long the current stage has run
         self.outdoor = HeldValue()
         self.group_result = None
         self._unsubs = []
@@ -87,6 +90,7 @@ class Measurement:
         seconds = (now - self._last_tick).total_seconds() if self._last_tick else MEASURE_INTERVAL
         self._last_tick = now
         self.estimator.advance(seconds, self.stage)
+        self._track_stage(seconds)
         self.outdoor.tick(seconds)
         self._refresh_inputs()
         self.ctrl.learn_tick(seconds)
@@ -108,6 +112,13 @@ class Measurement:
         power = self.ctrl.actual_power
         return power if power in STAGES else "off"
 
+    def _track_stage(self, seconds=0.0):
+        stage = self.stage
+        if stage != self._steady_stage:
+            self._steady_stage, self._steady_seconds = stage, 0.0
+        else:
+            self._steady_seconds += seconds
+
     def heater_reading(self, reading):
         """Called by the controller on every Eurom state change."""
         if reading is None:
@@ -115,8 +126,39 @@ class Measurement:
         if not self._started:
             self.estimator.start(reading, self.stage, self._restored_lead())
             self._started = True
-        else:
-            self.estimator.observe(reading)
+            return
+        previous = self.estimator.reading
+        self.estimator.observe(reading)
+        if previous is not None and abs(float(reading) - previous) == 1:
+            self._learn_lead((float(reading) + previous) / 2)
+
+    def _learn_lead(self, boundary):
+        """A step of the reading: the Eurom's sensor is at the boundary; learn the lead from a room sensor."""
+        self._track_stage()
+        self._refresh_group()
+        room = self.group_result.value if self.group_result else None
+        usable, why = self.ctrl.learning_usable
+        if usable and getattr(self.ctrl.learner, "_disturbed_for", 0) > 0:
+            usable, why = False, "other heat source"
+        if self.lead_learner.observe(self.stage, boundary, room, self._steady_seconds,
+                                     self.estimator.lag_minutes, usable, why):
+            self.ctrl.apply_tuning()
+
+    @property
+    def lead_learned(self):
+        """Per stage: the setting, what was learned, and what is used."""
+        v = self.ctrl.values
+        out = {}
+        for stage in ("low", "medium", "high"):
+            learned = self.lead_learner.value(stage)
+            raw = self.lead_learner.learned.get(stage, (None, 0))
+            out[stage] = {"setting": v.get(f"lead_{stage}"), "learned": raw[0], "samples": raw[1],
+                          "used": learned if learned is not None else v.get(f"lead_{stage}")}
+        return out
+
+    @property
+    def lead_reason(self):
+        return self.lead_learner.last_reason
 
     def _restored_lead(self):
         saved, self.saved_lead = self.saved_lead, None

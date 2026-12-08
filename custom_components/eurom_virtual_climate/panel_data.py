@@ -119,7 +119,8 @@ def panel_state(hass, ctrl):
         # Phase D and C (optional until those land).
         "decision": json_safe(getattr(ctrl, "decision", None)),
         "measurement": _optional(measurement, "room_temperature", "room_source", "lead",
-                                 "outdoor_temperature", "group_result"),
+                                 "outdoor_temperature", "group_result", "lead_learned", "lead_reason"),
+        "powers": json_safe(getattr(ctrl, "powers", None)),
         "outdoor": _optional(getattr(measurement, "outdoor", None), "source", "age"),
         "learner": _optional(learner, "samples", "last_reason", "skipped", "sums"),
         "learning_active": json_safe(getattr(ctrl, "learning_active", None)),

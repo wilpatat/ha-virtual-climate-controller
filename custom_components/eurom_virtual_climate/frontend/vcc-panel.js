@@ -1101,7 +1101,19 @@ class VccPanel extends HTMLElement {
     const errs = this._history && !this._history.error && this._forecasts
       ? forecastErrors(this._forecasts, chartSeries(this._history.data, this._history.heater).room, Date.now()) : [];
     const mae = errs.length ? errs.reduce((a, e) => a + Math.abs(e.error), 0) / errs.length : null;
-    const leadRow = (k, label) => v[k] === undefined ? "" : `<tr><td>${label}</td><td>${fmt(v[k], 1, " °C")}</td></tr>`;
+    const LL = m.lead_learned || {};
+    const P = s.powers || {};
+    const LEAD_REASONS = { learned: "geleerd", "heater off": "kachel uit", "no room sensor": "geen kamersensor",
+      "stage not steady yet": "stand nog niet lang genoeg aan", "implausible sample": "onwaarschijnlijke meting", "other heat source": "andere warmtebron",
+      "manual stage": "handmatige stand", "hand control on the Eurom": "handbediening op de Eurom", "thermostat off": "thermostaat uit",
+      "VCC does not choose the stage": "VCC kiest de stand niet", "heater unavailable": "kachel onbereikbaar" };
+    const modelRows = ["low", "medium", "high"].map((st) => {
+      const x = LL[st] || {};
+      const set = x.setting ?? v[`lead_${st}`];
+      return `<tr><td>${stage(st)}</td><td>${P[st] === undefined ? "–" : fmt(P[st], 0, "%")}</td><td>${fmt(set, 1, " °C")}</td>
+        <td>${x.learned == null ? "–" : fmt(x.learned, 2, " °C")} <span class="muted">(${x.samples ?? 0}×)</span></td>
+        <td><b>${fmt(x.used ?? set, 1, " °C")}</b></td></tr>`;
+    }).join("");
     return `
       ${this._notes()}
       ${this._sec("status", t("Leerstatus"), `<div class="grid">
@@ -1118,10 +1130,13 @@ class VccPanel extends HTMLElement {
         <p class="sub">${t("Basisvermogen = verliesgetal × (doel − buiten). Geleerd uit rustige periodes van 30 minuten. Grenzen: 0 tot 100%.")}</p>`)}
       ${this._sec("whatif", t("Wat lerend zou doen bij elke ingrijpfactor"), `
         <table class="form"><tr><th>${t("Ingrijpfactor")}</th><th>${t("Gevraagd vermogen")}</th><th>${t("Ongeveer per blok van 30 min")}</th></tr>${what}</table>`, "", false)}
-      ${this._sec("model", t("Kachelmodel (instellingen)"), `
-        <table class="form">${leadRow("lead_low", t("Kachelvoorsprong Low"))}${leadRow("lead_medium", t("Kachelvoorsprong Medium"))}
-          ${leadRow("lead_high", t("Kachelvoorsprong High"))}${v.lag_minutes === undefined ? "" : `<tr><td>${t("Naijltijd")}</td><td>${fmt(v.lag_minutes, 0, " min")}</td></tr>`}</table>
-        <p class="sub">${t("Aanpassen kan in Instellingen.")}</p>`, [v.lead_low, v.lead_medium, v.lead_high].map((x) => fmt(x, 1)).join(" / ") + " °C")}
+      ${this._sec("model", t("Kachelmodel"), `
+        <div class="scroll"><table class="form"><tr><th>${t("Stand")}</th><th>${t("Vermogen")}</th><th>${t("Voorsprong instelling")}</th>
+          <th>${t("Geleerd")}</th><th>${t("Gebruikt")}</th></tr>${modelRows}</table></div>
+        <p class="sub">${T`Naijltijd ${fmt(v.lag_minutes, 0, " min")}.`} ${t("De voorsprong wordt per stand geleerd met een kamersensor, als de stand drie naijltijden aan staat; vanaf 3 metingen gebruikt VCC de geleerde waarde. Vermogen en startwaarden pas je aan in Instellingen.")}
+          ${m.lead_reason ? T`Laatste: ${esc(LEAD_REASONS[m.lead_reason] ? t(LEAD_REASONS[m.lead_reason]) : m.lead_reason)}.` : ""}</p>`,
+        T`voorsprong ${["low", "medium", "high"].map((st) => fmt(LL[st]?.used ?? v[`lead_${st}`], 1)).join(" / ")} °C`
+          + (P.low !== undefined ? " · " + T`vermogen ${fmt(P.low, 0)} / ${fmt(P.medium, 0)} / 100 %` : ""))}
       ${skipped ? this._sec("skipped", t("Overgeslagen periodes"), `<table class="form">${skipped}</table>`, "", false) : ""}
       ${admin ? `<button class="btn ${this._confirmWipe ? "primary" : ""} reset-learning">${this._confirmWipe ? t("Zeker weten? Klik nogmaals om te wissen") : t("Geleerde waarden wissen")}</button>` : ""}`;
   }
@@ -1490,12 +1505,13 @@ const KINDS = [
 
 const SETTING_GROUPS = [
   { label: "Lerende regeling", keys: ["intervention", "kp", "ki"] },
-  { label: "Kachelmodel", keys: ["lead_low", "lead_medium", "lead_high", "lag_minutes"] },
+  { label: "Kachelmodel", keys: ["power_low", "power_medium", "lead_low", "lead_medium", "lead_high", "lag_minutes"] },
   { label: "Bandregeling", keys: ["medium", "high", "hysteresis", "delay"] },
   { label: "Veiligheid", keys: ["max_overshoot", "heater_limit"] },
   { label: "Bediening en terugmelding", keys: ["manual_expiry", "feedback_delay"] },
 ];
 const SPEC_NAMES = {
+  power_low: "Vermogen Low", power_medium: "Vermogen Medium",
   intervention: "Ingrijpfactor", kp: "Bijstuurkracht", ki: "Trage correctie", lead_low: "Kachelvoorsprong Low",
   lead_medium: "Kachelvoorsprong Medium", lead_high: "Kachelvoorsprong High", lag_minutes: "Naijltijd",
   medium: "Drempel Medium", high: "Drempel High", hysteresis: "Opnieuw aan vanaf", delay: "Stabiliteitsvertraging",
@@ -1515,9 +1531,11 @@ const SPEC_DESC_NL = {
   heater_limit: "Harde grens op de eigen meting van de Eurom (die loopt voor op de kamer). Op of boven deze waarde gaat de kachel uit, in elke regeling behalve 1-op-1 doorgeven.",
   kp: "Lerende regeling: extra procent vermogen per °C dat de kamer onder het doel zit.",
   ki: "Lerende regeling: hoe snel de trage correctie opbouwt, in procent per °C per uur (begrensd op ±20 %).",
-  lead_low: "Hoeveel de eigen meting van de Eurom voorloopt op de kamer na een tijdje op Low.",
-  lead_medium: "Hoeveel de eigen meting van de Eurom voorloopt op de kamer na een tijdje op Medium.",
-  lead_high: "Hoeveel de eigen meting van de Eurom voorloopt op de kamer na een tijdje op High.",
+  lead_low: "Hoeveel de eigen meting van de Eurom voorloopt op de kamer na een tijdje op Low. Startwaarde: met een kamersensor leert VCC dit zelf.",
+  lead_medium: "Hoeveel de eigen meting van de Eurom voorloopt op de kamer na een tijdje op Medium. Startwaarde: met een kamersensor leert VCC dit zelf.",
+  lead_high: "Hoeveel de eigen meting van de Eurom voorloopt op de kamer na een tijdje op High. Startwaarde: met een kamersensor leert VCC dit zelf.",
+  power_low: "Vermogen van Low als procent van High (Alutherm 2000: 800 van 2000 W = 40 %). Gebruikt door de lerende regeling en de blokplanner. Een andere waarde verandert wat het geleerde verliesgetal betekent: wis de leerdata na een grote wijziging.",
+  power_medium: "Vermogen van Medium als procent van High (Alutherm 2000: 1200 van 2000 W = 60 %). Moet boven Low liggen.",
   lag_minutes: "Hoe snel de voorsprong opbouwt of wegzakt na een standwissel (tijdconstante).",
   manual_expiry: "Zo lang duren een handmatige stand en handbediening op de Eurom voordat VCC weer regelt (standaard 120 minuten, net als een handmatige wijziging in Smart Heating Control). 0 houdt een handmatige stand vast tot je hem wijzigt; handbediening duurt dan 120 minuten.",
 };
@@ -2065,6 +2083,12 @@ const EN = {
   "gevraagd {}": "requested {}", "stand {}": "stage {}", "{} in deze periode": "{} in this period",
   "{} uit {} van {} sensoren": "{} from {} of {} sensors", "Doel en waarschuwingen": "Target and warnings",
   "{} waarschuwingen": "{} warnings", "{} wijzigingen": "{} changes", "{} opdrachten": "{} commands",
+  "Vermogen": "Power", "Voorsprong instelling": "Lead setting", "Geleerd": "Learned", "Gebruikt": "Used", "Naijltijd {}.": "Lag {}.",
+  "De voorsprong wordt per stand geleerd met een kamersensor, als de stand drie naijltijden aan staat; vanaf 3 metingen gebruikt VCC de geleerde waarde. Vermogen en startwaarden pas je aan in Instellingen.":
+    "The lead is learned per stage with a room sensor, once the stage has run for three lag times; from 3 samples VCC uses the learned value. Power and start values are set in Settings.",
+  "Laatste: {}.": "Last: {}.", "voorsprong {} °C": "lead {} °C", "vermogen {} / {} / 100 %": "power {} / {} / 100 %",
+  "kachel uit": "heater off", "geen kamersensor": "no room sensor", "stand nog niet lang genoeg aan": "stage not on long enough yet",
+  "onwaarschijnlijke meting": "implausible sample", "handbediening op de Eurom": "hand control on the Eurom", "Vermogen Low": "Power on Low", "Vermogen Medium": "Power on Medium",
   // notes written by the integration
   "Geleerde waarden gewist": "Learned values reset",
 };

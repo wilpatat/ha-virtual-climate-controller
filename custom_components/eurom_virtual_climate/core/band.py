@@ -1,6 +1,7 @@
 """Band control (the 0.6.x strategy) as an adviser in percent.
 
 Power stages of the Eurom as a fraction of High (Alutherm 2000: 800/1200/2000 W).
+The default is 40/60/100 %; Low and Medium can be set per heater (stage_powers).
 """
 from dataclasses import dataclass
 
@@ -8,9 +9,14 @@ STAGE_PERCENT = {"off": 0, "low": 40, "medium": 60, "high": 100}
 STAGES = ("off", "low", "medium", "high")
 
 
-def stage_percent(stage: str) -> int:
+def stage_powers(low: float, medium: float) -> dict:
+    """Percent of full power per stage for a heater whose Low and Medium are set."""
+    return {"off": 0, "low": float(low), "medium": float(medium), "high": 100}
+
+
+def stage_percent(stage: str, powers: dict | None = None) -> float:
     """Percent of full power for a stage; unknown counts as off."""
-    return STAGE_PERCENT.get(stage, 0)
+    return (powers or STAGE_PERCENT).get(stage, 0)
 
 
 @dataclass(frozen=True)
@@ -74,7 +80,7 @@ def band_stage(delta: float, active: str, manual: str, settings: BandSettings) -
     return "off"
 
 
-def band_advice(delta: float, active: str, manual: str, settings: BandSettings) -> BandAdvice:
+def band_advice(delta: float, active: str, manual: str, settings: BandSettings, powers: dict | None = None) -> BandAdvice:
     stage = band_stage(delta, active, manual, settings)
     if manual != "auto":
         why = f"manual stage {manual}"
@@ -83,4 +89,4 @@ def band_advice(delta: float, active: str, manual: str, settings: BandSettings) 
     else:
         why = (f"shortfall {delta:.2f} with thresholds medium {settings.medium:.2f}, "
                f"high {settings.high:.2f}, hysteresis {settings.hysteresis:.2f}; was {active}")
-    return BandAdvice(stage, stage_percent(stage), why)
+    return BandAdvice(stage, stage_percent(stage, powers), why)

@@ -57,3 +57,11 @@ def test_percent_and_explanation():
     advice = band_advice(1.0, "off", "auto", LIVE)
     assert (advice.stage, advice.percent) == ("medium", 60)
     assert "shortfall 1.00" in advice.explanation
+
+
+def test_stage_powers_can_be_set_per_heater():
+    from custom_components.eurom_virtual_climate.core.band import stage_powers
+    powers = stage_powers(30, 55)
+    assert [stage_percent(s, powers) for s in ("off", "low", "medium", "high", "unknown")] == [0, 30, 55, 100, 0]
+    assert band_advice(1.0, "off", "auto", LIVE, powers).percent in (30, 55, 100)
+    assert band_advice(1.0, "off", "auto", LIVE).percent in (40, 60, 100)

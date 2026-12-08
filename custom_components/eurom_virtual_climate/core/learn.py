@@ -234,9 +234,10 @@ def mix(band_percent, learned_percent, factor, shortfall):
 PAIRS = (("off", "low"), ("low", "medium"), ("medium", "high"))
 
 
-def stage_pair(percent):
+def stage_pair(percent, powers=None):
+    powers = powers or STAGE_PERCENT
     for lower, upper in PAIRS:
-        if percent <= STAGE_PERCENT[upper]:
+        if percent <= powers[upper]:
             return lower, upper
     return "medium", "high"
 
@@ -267,10 +268,11 @@ class Executor:
     rest: float = 0.0              # upper-stage seconds carried to the next block
     plan: BlockPlan | None = None
     elapsed: float = 0.0
+    powers: dict = field(default_factory=lambda: dict(STAGE_PERCENT))  # percent per stage of this heater
 
     def _new_plan(self, percent):
-        lower, upper = stage_pair(percent)
-        lo, hi = STAGE_PERCENT[lower], STAGE_PERCENT[upper]
+        lower, upper = stage_pair(percent, self.powers)
+        lo, hi = self.powers[lower], self.powers[upper]
         share = 0.0 if hi == lo else (percent - lo) / (hi - lo)
         wanted = share * self.block_seconds + self.rest
         upper_s = wanted
@@ -291,7 +293,7 @@ class Executor:
         replan = (
             self.plan is None
             or self.elapsed >= self.block_seconds
-            or not STAGE_PERCENT[self.plan.lower] <= percent <= STAGE_PERCENT[self.plan.upper]
+            or not self.powers[self.plan.lower] <= percent <= self.powers[self.plan.upper]
         )
         if replan:
             if self.plan is not None and self.elapsed < self.block_seconds:
@@ -299,7 +301,7 @@ class Executor:
             self._new_plan(percent)
         elif percent != self.plan.percent and self.elapsed < self.plan.upper_seconds:
             # Same pair, new percent: stretch or shorten the upper part of this block.
-            lo, hi = STAGE_PERCENT[self.plan.lower], STAGE_PERCENT[self.plan.upper]
+            lo, hi = self.powers[self.plan.lower], self.powers[self.plan.upper]
             share = 0.0 if hi == lo else (percent - lo) / (hi - lo)
             upper = max(self.elapsed, min(self.block_seconds, share * self.block_seconds))
             self.plan = BlockPlan(self.plan.lower, self.plan.upper, upper, self.block_seconds - upper, percent)

@@ -145,3 +145,35 @@ async def test_removed_diagnostic_sensors_are_cleaned_up(hass, eurom, controller
     assert _diag(hass, "room") is not None and _diag(hass, "status") is not None
     lead = registry.async_get(registry.async_get_entity_id("sensor", DOMAIN, f"{DOMAIN}_{PHYSICAL}_diag_lead"))
     assert lead.disabled_by is not None
+
+
+async def test_heater_lead_is_learned_from_the_room_sensor(hass, eurom, controller, freezer):
+    """With a room sensor, VCC learns the lead per stage at each step of the
+    Eurom reading once the stage has settled, and uses it instead of the setting."""
+    eurom.set_room(15)
+    await controller.set_climate_request(hvac_mode="heat", temperature=25)
+    await _advance(hass, freezer, 60)
+    await _advance(hass, freezer, 60)
+    assert eurom.fan_mode == "high"
+    await _advance(hass, freezer, 70 * 60, step=60)  # High has run for more than 3 lag times
+    for reading in (20, 21, 20, 21):
+        eurom.set_room(reading, sensor=False)  # the room sensor stays at 15
+        await _advance(hass, freezer, 60)
+    learned = controller.measurement.lead_learned["high"]
+    assert learned["samples"] == 3, controller.measurement.lead_reason
+    assert 5.0 <= learned["used"] <= 6.0
+    assert controller.measurement.estimator.lead_per_stage["high"] == learned["used"]
+    await controller.reset_learning()
+    assert controller.measurement.lead_learned["high"]["samples"] == 0
+    assert controller.measurement.estimator.lead_per_stage["high"] == controller.values["lead_high"]
+
+
+async def test_power_per_stage_is_a_setting(hass, eurom, controller):
+    import pytest
+    await controller.set_value("power_low", 30)
+    await controller.set_value("power_medium", 50)
+    assert controller.powers == {"off": 0, "low": 30.0, "medium": 50.0, "high": 100}
+    assert controller.executor.powers == controller.powers
+    with pytest.raises(ValueError):
+        await controller.set_value("power_medium", 25)
+    assert controller.values["power_medium"] == 50.0
