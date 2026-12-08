@@ -6,7 +6,7 @@ from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import callback, CoreState
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import dt as dt_util
-from .const import CONF_HEATER_ENTITY, DEFAULTS, TUNING
+from .const import CONF_HEATER_ENTITY, DEFAULTS, OLD_LEAD_DEFAULTS, TUNING
 from .core.band import BandSettings, band_advice
 from .measuring import Measurement
 from .feedback import FeedbackMonitor, PENDING_GRACE_SECONDS
@@ -153,10 +153,26 @@ class Controller(EuromCommands, LearningControl):
         for listener in list(self._listeners):
             listener()
 
+    def _migrate_lead_defaults(self, saved):
+        """0.8.1b4: the factory lead values (2.3/3.5/5.9) moved to 0.0.
+
+        An installation that still has exactly the old factory values (never
+        changed, and not learned from a room sensor) is reset once to 0.0: the
+        heater lead now counts for at most lead_cap anyway, so these never did
+        anything on their own; keeping them risks the 2026-12-08 overheating
+        if someone later raises lead_cap without calibrating first.
+        """
+        if saved.get("lead_defaults_migrated"):
+            return
+        self.values["lead_defaults_migrated"] = 1.0  # marker; never read back as a tuning value
+        if all(saved.get(k) == v for k, v in OLD_LEAD_DEFAULTS.items()):
+            self.values.update({k: 0.0 for k in OLD_LEAD_DEFAULTS})
+
     async def start(self):
         self.store = SettingsStore(self.hass, self.entry.entry_id)
         saved = await self.store.async_load() or {}
         self.values.update({k: float(saved[k]) for k in DEFAULTS if k in saved})
+        self._migrate_lead_defaults(saved)
         self.apply_tuning()
         physical = self.physical
         initial = physical.attributes.get("temperature") if physical else None

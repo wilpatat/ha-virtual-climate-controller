@@ -6,6 +6,13 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
 
 ## 0.8.1 - Fewer diagnostic entities (unreleased)
 
+### Added in 0.8.1b4
+- **Heater lead on Low/Medium/High now default to 0 °C**, not the old fitted 2.3/3.5/5.9 °C. Those values came from one heater's history and, with the *reads too warm* maximum (0.8.1b3) already capping what they count for, they served no purpose except as a hidden risk: raising the maximum later without calibrating would have silently brought them back. Without a sensor or calibration there is no way to know whether, or how much, a given heater reads too warm, so VCC now assumes none. A migration resets an existing installation's Low/Medium/High to 0 once, only when all three still have the exact old factory values (a deliberately set value is left alone).
+- Wording: the wizard, README and KNOWN_ISSUES now say plainly that without a room sensor VCC regulates on the Eurom's own reading, and that only a room sensor or calibration can tell you whether a heater reads too warm.
+- KNOWN_ISSUES KI-19: evidence from 2026-12-08 (a reference sensor compared to the Eurom's own reading, in the room and then right next to the heater) suggests the Eurom's own sensor reads fairly accurately for where it sits, and that the rest of the room runs warmer while heating. One evening; not a hardware test.
+- docs/TESTING.md: phase F split into F1 (a second sensor) and F2 (raising the intervention factor). A second sensor is required to test and release F2, not for VCC to run.
+
+
 ### Added after 0.8.1b3
 - **Calibration is kept and used**: a stage with 3 or more samples measured with a room sensor is *calibrated*. It counts with its measured *reads too warm* (up to that value plus 0.5 °C) instead of the general maximum of 1 °C, also after the sensor is removed. The safety net trusts the calibrated part and only acts beyond it.
 - **Reset learned data keeps the calibration**; a separate *Reset calibration* (page: Learning, Heater model, and websocket `panel/reset_calibration`, admins only) wipes it.

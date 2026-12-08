@@ -20,7 +20,7 @@ estimate stays calm when the Eurom's sensor sits right at a half degree.
 import math
 from dataclasses import dataclass, field
 
-DEFAULT_LEAD = {"off": 0.0, "low": 2.3, "medium": 3.5, "high": 5.9}
+DEFAULT_LEAD = {"off": 0.0, "low": 0.0, "medium": 0.0, "high": 0.0}  # trust the Eurom reading until calibrated
 DEFAULT_LAG_MINUTES = 22.0
 CALIBRATION_MARGIN = 0.5  # a calibrated stage may count up to its measured lead plus this
 
