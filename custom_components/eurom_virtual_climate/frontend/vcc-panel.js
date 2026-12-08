@@ -840,6 +840,23 @@ class VccPanel extends HTMLElement {
     return num(s.decision?.room ?? s.measurement?.room_temperature ?? s.eurom_reading);
   }
 
+  // The learned loss of one heater in % of its High per °C inside-outside, with the start assumption weighed in.
+  _qOf(s) {
+    const sums = s?.learner?.sums || {};
+    let w = 0, wq = 0;
+    for (const [k, v] of Object.entries(sums)) if (k !== "none" && v && v[0] > 0) { w += v[0]; wq += v[1]; }
+    return { q: (wq + 0.5 * 4) / (w + 0.5), learned: w > 0.05 };
+  }
+
+  // The room's heat loss now: per heater its learned share, added up (in % of one heater's full power).
+  _roomLoss(hs, room, out) {
+    if (room === null || out === null || room <= out) return null;
+    const qs = hs.map((x) => this._qOf(x.s));
+    // Each heater learned the share it covers; together, as a part of all their full power.
+    const q = qs.reduce((a, x) => a + x.q, 0) / qs.length;
+    return { q, pct: q * (room - out), learned: qs.some((x) => x.learned) };
+  }
+
   // Warnings from the integration (measurement.warnings): codes, or objects with a code.
   _warnList(s) {
     const w = s && !s.error ? s.measurement?.warnings : null;
@@ -902,7 +919,8 @@ class VccPanel extends HTMLElement {
       <div class="card layer-execute"><h3>${hs.length > 1 ? t("Kachels") : t("Stand")}</h3><div class="big${hs.length > 1 ? " many" : ""}">${hs.map((x) => stage(x.s.actual_power)).join(" + ")}</div>
         <div class="sub">${T`${fmt(hs.reduce((a, x) => a + P(x), 0) / hs.length, 0, "%")} van vol vermogen`}</div></div>
       <div class="card layer-effect"><h3>${t("Buiten")}</h3><div class="big">${fmt(out, 1, " °C")}</div>
-        <div class="sub">${out === null || room === null ? t("geen buitentemperatuur") : T`${fmt(room - out, 1, " °C")} kouder dan binnen`}</div></div></div>`;
+        <div class="sub">${out === null || room === null ? t("geen buitentemperatuur") : T`${fmt(room - out, 1, " °C")} kouder dan binnen`}</div>
+        ${(() => { const L = this._roomLoss(hs, room, out); return L ? `<div class="sub">${hs.length > 1 ? T`De ruimte verliest nu ongeveer ${fmt(L.pct, 0, "%")} van het volle vermogen van de kachels samen` : T`De kamer verliest nu ongeveer ${fmt(L.pct, 0, "%")} van vol vermogen`} (${T`${fmt(L.q, 1)} %/°C`}, ${L.learned ? t("geleerd") : t("nog de startaanname")}).</div>` : ""; })()}</div></div>`;
     const sum = [fmt(room, 1, " °C"), off ? t("uit") : T`doel ${fmt(target, 1, " °C")}`, hs.map((x) => `${x.h.name}: ${stage(x.s.actual_power)}`).join(", ")].join(" · ");
     const warns = hs.flatMap((x) => this._warnList(x.s).map((w) => ({ name: hs.length > 1 ? x.h.name : "", x: w })));
     return this._sec("room", esc(r.name), this._warnBox(warns) + this._sceneSvg(hs, room, target, out) + cards
@@ -941,13 +959,21 @@ class VccPanel extends HTMLElement {
         ${narrow ? "" : `<text class="lab" x="${kx}" y="${gy + 18}" font-size="12">${esc(x.h.name)}</text>`}`;
     });
     const nArrows = out === null || room === null ? 2 : Math.max(2, Math.min(5, Math.round((room - out) / 4)));
+    const L = this._roomLoss(hs, room, out);
+    const sw = L ? Math.max(2, Math.min(6, 1.5 + L.pct / 25)) : 2.6;  // thicker arrows for more loss
     let loss = "";
-    for (let i = 0; i < nArrows; i++) { const y = iy + ih * (0.2 + i * (0.6 / Math.max(1, nArrows - 1))); loss += `<path d="M${hx + hw - 3} ${y} h ${narrow ? 10 : 24}" stroke="#7c9cbf" stroke-width="2.6" stroke-linecap="round" marker-end="url(#vcc-ar)"/>`; }
+    for (let i = 0; i < nArrows; i++) { const y = iy + ih * (0.12 + i * (0.5 / Math.max(1, nArrows - 1))); loss += `<path d="M${hx + hw - 3} ${y} h ${narrow ? 10 : 24}" stroke="#7c9cbf" stroke-width="${sw.toFixed(1)}" stroke-linecap="round" marker-end="url(#vcc-ar)"/>`; }
+    if (L) {
+      const lx = hx + hw + 4, ly = iy + ih * (narrow ? 0.8 : 0.76);
+      loss += `<text class="lab" x="${lx}" y="${ly}" font-size="${narrow ? 11 : 12}" style="fill:#5b7fa6">${t("verlies")}</text>
+        <text class="lab" x="${lx}" y="${ly + (narrow ? 13 : 15)}" font-size="${narrow ? 13 : 15}" font-weight="600" style="fill:#5b7fa6">${fmt(L.pct, 0, "%")}</text>
+        ${narrow ? "" : `<text class="lab" x="${lx}" y="${ly + 28}" font-size="11" style="fill:#5b7fa6">${T`${fmt(L.q, 1)} %/°C`}${L.learned ? "" : " *"}</text>`}`;
+    }
     const sun = night ? `<circle cx="${ox}" cy="${H * 0.14}" r="13" fill="#f3efe0"/><circle cx="${ox + 6}" cy="${H * 0.14 - 4}" r="11" fill="${sky[0]}"/>` : `<circle cx="${ox}" cy="${H * 0.14}" r="16" fill="#ffd166"/>`;
     const ph = narrow ? gy - top + 10 : 74;
     return `<svg class="scene" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${t("Doorsnede van de kamer met kachels, kamertemperatuur en buiten")}">
       <defs><linearGradient id="vcc-sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${sky[0]}"/><stop offset="1" stop-color="${sky[1]}"/></linearGradient>
-        <marker id="vcc-ar" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0 L10 5 L0 10z" fill="#7c9cbf"/></marker></defs>
+        <marker id="vcc-ar" viewBox="0 0 10 10" refX="6" refY="5" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" orient="auto"><path d="M0 0 L10 5 L0 10z" fill="#7c9cbf"/></marker></defs>
       <rect width="${W}" height="${H}" fill="url(#vcc-sky)"/>${sun}
       <rect y="${gy}" width="${W}" height="${H - gy}" fill="var(--vcc-ground)"/>
       <path d="M${hx - 10} ${top + 2} L${hx + hw / 2} ${ridge} L${hx + hw + 10} ${top + 2}z" fill="#8b5a45"/>
@@ -2874,6 +2900,10 @@ const EN = {
   "doorleren staat uit": "keep learning is off",
   // notes written by the integration
   "Geleerde waarden gewist": "Learned values reset",
+  // heat loss at the room picture
+  "nog de startaanname": "still the start assumption", "verlies": "loss", "{} %/°C": "{} %/°C",
+  "De ruimte verliest nu ongeveer {} van het volle vermogen van de kachels samen": "The room now loses about {} of the full power of its heaters together",
+  "De kamer verliest nu ongeveer {} van vol vermogen": "The room now loses about {} of full power",
   // calibration (0.8.1b4)
   "gekalibreerd op {}, {} metingen": "calibrated on {}, {} samples", "gekalibreerd, {} metingen": "calibrated, {} samples", "met {}": "with {}",
   "ingesteld {}, telt hooguit {} (maximum)": "set {}, counts at most {} (maximum)",

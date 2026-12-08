@@ -29,7 +29,7 @@ Regels voor elke wijziging aan het zijpaneel (`frontend/vcc-panel.js`). Zo blijf
 ![Warmte nodig per buitentemperatuur](images/panel-leren-warmte.png)
 
 ## 5. Plaatjes
-- Het **ruimteplaatje** is een doorsnede van één ruimte: kachels met hun meting en stand (golfjes: 1 Low, 2 Medium, 3 High), hoeveel elke Eurom te warm meet, de geschatte kamer, het doel en buiten. Geen heel huis.
+- Het **ruimteplaatje** is een doorsnede van één ruimte: kachels met hun meting en stand (golfjes: 1 Low, 2 Medium, 3 High), hoeveel elke Eurom te warm meet, de geschatte kamer, het doel, buiten en het warmteverlies (pijlen door de muur, dikker bij meer verlies, met het geleerde verlies). Geen heel huis.
 - Bewegingen stoppen bij `prefers-reduced-motion`. Elk plaatje heeft een `aria-label`.
 - Instellingen krijgen een plaatje als dat de keuze duidelijker maakt: de **schaal** voor de drempels en de **vermogensbalken** per stand. Ze werken bij tijdens het typen.
 
