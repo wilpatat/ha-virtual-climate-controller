@@ -94,6 +94,10 @@ async def test_full_intervention_on_the_estimate_alone(hass, eurom, controller, 
     ctrl = await _setup(hass, controller, room, sensor=False)
     await ctrl.set_value("lead_cap", 10)
     await ctrl.set_value("lead_fade_after", 0)
+    # The fitted lead (2.3/3.5/5.9 °C), as if calibrated: the factory default is 0 since 0.8.1b4.
+    await ctrl.set_value("lead_low", 2.3)
+    await ctrl.set_value("lead_medium", 3.5)
+    await ctrl.set_value("lead_high", 5.9)
     await ctrl.set_climate_request(hvac_mode="heat", temperature=18)
     trace = []
     await _run(hass, freezer, eurom, room, 6 * 3600, trace)

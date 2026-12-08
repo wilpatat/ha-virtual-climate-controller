@@ -107,8 +107,9 @@ class LeadEstimator:
         self.room_estimate += rise
         self.lead = target + (self.lead - target) * math.exp(-rate * hours)
         if stage != "off":
-            self.lead -= rise  # heating: the sensor node also warms with the room
+            self.lead = max(0.0, self.lead - rise)  # heating: the sensor node also warms with the room
         # Off: the sensor just falls back to the room; a falling room must not grow the lead.
+        # The lead itself never goes negative: the Eurom does not read below the room while heating.
         self.trend *= math.exp(-hours / 2)  # forget an old trend in about two hours
         self._since += seconds
         self.limit()
