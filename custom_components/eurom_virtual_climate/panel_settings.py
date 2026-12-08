@@ -12,6 +12,7 @@ from homeassistant.components import websocket_api
 from homeassistant.core import callback
 from homeassistant.helpers import area_registry as ar, device_registry as dr
 
+from .sensor_check import sensor_used_elsewhere
 from .const import CONF_OUTDOOR_SENSOR, CONF_OUTDOOR_WEATHER, CONF_ROOM_SENSORS, DOMAIN
 from .controller import OPERATING_MODES
 from .number import DESCRIPTIONS, SPECS
@@ -161,6 +162,11 @@ async def ws_set_options(hass, connection, msg):
         ids = [s["entity_id"] for s in msg["room_sensors"]]
         if len(ids) != len(set(ids)):
             connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, "A sensor is listed twice")
+            return
+        shared = sensor_used_elsewhere(hass, ctrl.entry.entry_id, ids)
+        if shared:
+            entity_id, heater = next(iter(shared.items()))
+            connection.send_error(msg["id"], "sensor_shared", f"{entity_id} is already used by {heater}")
             return
         options[CONF_ROOM_SENSORS] = [dict(s) for s in msg["room_sensors"]]
         changed.append("kamersensoren")

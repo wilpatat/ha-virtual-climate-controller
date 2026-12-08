@@ -160,3 +160,19 @@ async def test_set_area_rejects_unknown_area_and_viewers(hass: HomeAssistant, co
     viewer = await hass_ws_client(hass, hass_read_only_access_token)
     msg = await _call(viewer, {"type": f"{DOMAIN}/panel/set_area", "entry_id": controller.entry.entry_id, "area_id": None}, 2)
     assert not msg["success"] and msg["error"]["code"] == "unauthorized"
+
+
+async def test_set_options_refuses_a_sensor_of_another_heater(hass: HomeAssistant, controller, hass_ws_client):
+    """One sensor belongs to one room: the page refuses a sensor another VCC heater uses."""
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    other = MockConfigEntry(domain=DOMAIN, title="Andere kachel", data={}, options={"room_sensors": [{"entity_id": "sensor.gedeeld"}]})
+    other.add_to_hass(hass)
+    client = await hass_ws_client(hass)
+    msg = await _call(client, {"type": f"{DOMAIN}/panel/set_options", "entry_id": controller.entry.entry_id,
+                               "room_sensors": [{"entity_id": "sensor.gedeeld"}]})
+    assert not msg["success"]
+    assert msg["error"]["code"] == "sensor_shared"
+    assert msg["error"]["message"] == "sensor.gedeeld is already used by Andere kachel"
+    assert controller.entry.options.get("room_sensors", []) == [] or all(
+        s["entity_id"] != "sensor.gedeeld" for s in controller.entry.options.get("room_sensors", []))

@@ -236,8 +236,8 @@ const STYLE = `
     padding: 6px 12px; border-radius: 12px; border: 1px solid var(--vcc-line); background: var(--card-background-color);
     color: var(--primary-text-color); cursor: pointer; min-width: 120px; }
   .roombar button b { font-weight: 500; font-size: 14px; }
-  .roombar button span { font-size: 12px; color: var(--vcc-muted); display: flex; align-items: center; gap: 5px; white-space: nowrap; }
-  .roombar button span i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }
+  .roombar button > span { font-size: 12px; color: var(--vcc-muted); display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+  .roombar button > span i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }
   .roombar button:hover { border-color: var(--primary-color, #03a9f4); }
   .roombar button[aria-selected="true"] { border-color: var(--primary-color, #03a9f4); box-shadow: inset 0 0 0 1px var(--primary-color, #03a9f4);
     background: color-mix(in srgb, var(--primary-color, #03a9f4) 10%, var(--card-background-color, #fff)); }
@@ -589,8 +589,10 @@ class VccPanel extends HTMLElement {
         this._notice = { text: payload.type.endsWith("reset_learning") ? t("Geleerde waarden gewist.") : t("Opgeslagen.") };
       }
     } catch (err) {
-      this._notice = { text: T`Niet opgeslagen: ${err.message || String(err)}`, error: true };
-      if (reload) this._sensorDraft = null;
+      const m = err?.code === "sensor_shared" && /^(\S+) is already used by (.+)$/.exec(err.message || "");
+      this._notice = m ? { text: T`Niet opgeslagen: ${this._entityName(m[1])} hoort al bij ${m[2]}. Een sensor hoort bij één ruimte; kies een andere sensor of haal hem daar eerst weg.`, error: true }
+        : { text: T`Niet opgeslagen: ${err.message || String(err)}`, error: true };
+      if (reload && !m) this._sensorDraft = null;
     }
     this._render();
   }
@@ -848,6 +850,8 @@ class VccPanel extends HTMLElement {
       case "sensor_shared": return ent ? T`De kamersensor "${ent}" zit ook bij een andere kachel in een andere ruimte. Een sensor hoort bij één ruimte; haal hem bij een van beide weg.`
         : t("Een kamersensor zit ook bij een andere kachel in een andere ruimte. Een sensor hoort bij één ruimte; haal hem bij een van beide weg.");
       case "reads_too_warm_often": return t("De Eurom meet vaak veel te warm: het vangnet greep in of de correctie zat aan de grens. Plaats een tweede sensor in de kamer, op ooghoogte en uit de buurt van de kachel; dan regelt VCC op die sensor.");
+      case "learned_reads_too_warm": return T`VCC heeft geleerd dat de Eurom op ${stage(x.stage)} ${fmt(x.learned, 1, " °C")} te warm meet, meer dan het maximum van ${fmt(x.maximum, 1, " °C")}. VCC trekt hooguit het maximum af, dus de kamer kan kouder blijven dan het doel. Een vaste tweede sensor lost dat op.`;
+      case "safety_net_active": return t("Het vangnet is nu actief: de Eurom-meting zit al op het doel, dus VCC bouwt de correctie af en gaat uit van de Eurom-meting.");
       default: return x.message ? String(x.message) : T`Melding: ${x.code}`;
     }
   }
@@ -868,7 +872,7 @@ class VccPanel extends HTMLElement {
       const avg = temps.length ? temps.reduce((a, b) => a + b, 0) / temps.length : null;
       const on = st.map((s) => s.actual_power).filter((p) => p && p !== "off");
       const top = on.reduce((a, p) => ((STAGE_PCT[p] ?? 0) > (STAGE_PCT[a] ?? 0) ? p : a), "off");
-      const warn = st.some((s) => this._warnList(s).length);
+      const warn = st.some((s) => this._warnList(s).some((w) => w.code !== "safety_net_active"));
       return `<button role="tab" data-room="${esc(r.key)}" aria-selected="${r.key === cur?.key}"><b>${esc(r.name)}${warn ? ` <span class="wmark" title="${t("Er is een melding")}">⚠</span>` : ""}</b>
         <span><i style="background:${top === "off" ? "var(--vcc-line)" : STAGE_FILL[top]}"></i>${avg === null ? "–" : fmt(avg, 1, "°")} · ${on.length ? on.map(stage).join(" + ") : t("uit")}${r.heaters.length > 1 ? " · " + T`${r.heaters.length} kachels` : ""}</span></button>`;
     }).join("")}</div>`;
@@ -2876,6 +2880,9 @@ const EN = {
   "Effect: na {} minuten stoken met de Eurom-meting op het doel bouwt de correctie in 30 minuten af naar 0.": "Effect: after {} minutes of heating with the Eurom reading at the target, the correction fades to 0 in 30 minutes.",
   "Maximaal te warm gemeten": "Maximum reads too warm",
   "Vangnet: te warm gemeten afbouwen na": "Safety net: fade out reads too warm after",
+  "Niet opgeslagen: {} hoort al bij {}. Een sensor hoort bij één ruimte; kies een andere sensor of haal hem daar eerst weg.": "Not saved: {} already belongs to {}. A sensor belongs to one room; pick another sensor or remove it there first.",
+  "VCC heeft geleerd dat de Eurom op {} {} te warm meet, meer dan het maximum van {}. VCC trekt hooguit het maximum af, dus de kamer kan kouder blijven dan het doel. Een vaste tweede sensor lost dat op.": "VCC learned that on {0} the Eurom reads {1} too warm, more than the maximum of {2}. VCC subtracts at most the maximum, so the room may stay colder than the target. A permanent second sensor solves that.",
+  "Het vangnet is nu actief: de Eurom-meting zit al op het doel, dus VCC bouwt de correctie af en gaat uit van de Eurom-meting.": "The safety net is active now: the Eurom reading is already at the target, so VCC fades out the correction and goes by the Eurom reading.",
   // rooms and pictures (0.8.1b2)
   "Zonder ruimte": "No room",
   "Ruimtes": "Rooms",
