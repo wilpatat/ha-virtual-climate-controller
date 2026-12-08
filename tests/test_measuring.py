@@ -186,6 +186,25 @@ async def test_heater_lead_is_learned_from_the_room_sensor(hass, eurom, controll
     assert controller.measurement.estimator.lead_per_stage["high"] == controller.values["lead_high"]
 
 
+async def test_learned_lead_stays_after_the_room_sensor_is_removed(hass, eurom, controller, freezer):
+    """Calibration: link a room sensor for a while, then remove it. What VCC
+    learned about the lead per stage is kept and used without the sensor."""
+    eurom.set_room(15)
+    await controller.set_climate_request(hvac_mode="heat", temperature=25)
+    await _advance(hass, freezer, 60)
+    await _advance(hass, freezer, 60)
+    await _advance(hass, freezer, 70 * 60, step=60)
+    for reading in (20, 21, 20, 21):
+        eurom.set_room(reading, sensor=False)
+        await _advance(hass, freezer, 60)
+    used = controller.measurement.lead_learned["high"]["used"]
+    assert controller.measurement.lead_learned["high"]["samples"] == 3
+    assert used != controller.values["lead_high"]
+    controller = await _configure(hass, controller, [])  # sensor removed, entry reloads
+    assert controller.measurement.lead_learned["high"]["samples"] == 3
+    assert controller.measurement.estimator.lead_per_stage["high"] == used
+
+
 async def test_power_per_stage_is_a_setting(hass, eurom, controller):
     import pytest
     await controller.set_value("power_low", 30)

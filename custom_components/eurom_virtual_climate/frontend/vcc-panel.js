@@ -222,6 +222,11 @@ const STYLE = `
   .wfield .effect { grid-column: 1 / -1; font-size: 14px; color: var(--primary-color, #03a9f4); }
   .wnav { display: flex; gap: 8px; align-items: center; margin-top: 12px; flex-wrap: wrap; }
   /* rooms and pictures */
+  .warnbox { border: 1px solid color-mix(in srgb, var(--warning-color, #ffa600) 60%, transparent); border-left-width: 4px; border-radius: 10px;
+    background: color-mix(in srgb, var(--warning-color, #ffa600) 12%, var(--card-background-color, #fff)); padding: 8px 12px; margin: 0 0 12px; font-size: 14px; }
+  .warnbox p { margin: 4px 0; line-height: 1.45; }
+  .warnbox p::before { content: "⚠ "; color: var(--warning-color, #ffa600); }
+  .roombar .wmark { color: var(--warning-color, #ffa600); }
   :host { --vcc-wall: color-mix(in srgb, #c8b6a0 70%, var(--card-background-color, #fff));
     --vcc-inside: color-mix(in srgb, #f6eadb 55%, var(--card-background-color, #fff));
     --vcc-ground: color-mix(in srgb, #7aa364 70%, var(--card-background-color, #fff)); }
@@ -829,6 +834,29 @@ class VccPanel extends HTMLElement {
     return num(s.decision?.room ?? s.measurement?.room_temperature ?? s.eurom_reading);
   }
 
+  // Warnings from the integration (measurement.warnings): codes, or objects with a code.
+  _warnList(s) {
+    const w = s && !s.error ? s.measurement?.warnings : null;
+    return Array.isArray(w) ? w.map((x) => (typeof x === "string" ? { code: x } : x || {})).filter((x) => x.code) : [];
+  }
+
+  _warnText(x) {
+    const ent = x.entity_id ? (this._hass?.states?.[x.entity_id]?.attributes?.friendly_name || x.entity_id) : null;
+    switch (x.code) {
+      case "room_sensor_unavailable": return ent ? T`De kamersensor "${ent}" is onbeschikbaar of weg. VCC rekent nu met de Eurom-meting min te warm gemeten, tot de sensor terug is.`
+        : t("Een kamersensor is onbeschikbaar of weg. VCC rekent nu met de Eurom-meting min te warm gemeten, tot de sensor terug is.");
+      case "sensor_shared": return ent ? T`De kamersensor "${ent}" zit ook bij een andere kachel in een andere ruimte. Een sensor hoort bij één ruimte; haal hem bij een van beide weg.`
+        : t("Een kamersensor zit ook bij een andere kachel in een andere ruimte. Een sensor hoort bij één ruimte; haal hem bij een van beide weg.");
+      case "reads_too_warm_often": return t("De Eurom meet vaak veel te warm: het vangnet greep in of de correctie zat aan de grens. Plaats een tweede sensor in de kamer, op ooghoogte en uit de buurt van de kachel; dan regelt VCC op die sensor.");
+      default: return x.message ? String(x.message) : T`Melding: ${x.code}`;
+    }
+  }
+
+  _warnBox(items) {
+    if (!items.length) return "";
+    return `<div class="warnbox" role="status">${items.map(({ name, x }) => `<p>${name ? `<b>${esc(name)}:</b> ` : ""}${esc(this._warnText(x))}</p>`).join("")}</div>`;
+  }
+
   // The bar with every room: always visible, one click to switch.
   _roomBar() {
     const rooms = this._rooms();
@@ -840,7 +868,8 @@ class VccPanel extends HTMLElement {
       const avg = temps.length ? temps.reduce((a, b) => a + b, 0) / temps.length : null;
       const on = st.map((s) => s.actual_power).filter((p) => p && p !== "off");
       const top = on.reduce((a, p) => ((STAGE_PCT[p] ?? 0) > (STAGE_PCT[a] ?? 0) ? p : a), "off");
-      return `<button role="tab" data-room="${esc(r.key)}" aria-selected="${r.key === cur?.key}"><b>${esc(r.name)}</b>
+      const warn = st.some((s) => this._warnList(s).length);
+      return `<button role="tab" data-room="${esc(r.key)}" aria-selected="${r.key === cur?.key}"><b>${esc(r.name)}${warn ? ` <span class="wmark" title="${t("Er is een melding")}">⚠</span>` : ""}</b>
         <span><i style="background:${top === "off" ? "var(--vcc-line)" : STAGE_FILL[top]}"></i>${avg === null ? "–" : fmt(avg, 1, "°")} · ${on.length ? on.map(stage).join(" + ") : t("uit")}${r.heaters.length > 1 ? " · " + T`${r.heaters.length} kachels` : ""}</span></button>`;
     }).join("")}</div>`;
   }
@@ -867,7 +896,8 @@ class VccPanel extends HTMLElement {
       <div class="card layer-effect"><h3>${t("Buiten")}</h3><div class="big">${fmt(out, 1, " °C")}</div>
         <div class="sub">${out === null || room === null ? t("geen buitentemperatuur") : T`${fmt(room - out, 1, " °C")} kouder dan binnen`}</div></div></div>`;
     const sum = [fmt(room, 1, " °C"), off ? t("uit") : T`doel ${fmt(target, 1, " °C")}`, hs.map((x) => `${x.h.name}: ${stage(x.s.actual_power)}`).join(", ")].join(" · ");
-    return this._sec("room", esc(r.name), this._sceneSvg(hs, room, target, out) + cards
+    const warns = hs.flatMap((x) => this._warnList(x.s).map((w) => ({ name: hs.length > 1 ? x.h.name : "", x: w })));
+    return this._sec("room", esc(r.name), this._warnBox(warns) + this._sceneSvg(hs, room, target, out) + cards
       + `<p class="muted" style="font-size:12px;margin:8px 0 0">${t("Te warm gemeten: de meter zit in de Eurom zelf. Als de kachel stookt, voelt die meter de kachel en geeft hij meer aan dan de kamer echt is. VCC trekt dat eraf.")}</p>`, sum, true, "roomsec");
   }
 
@@ -986,12 +1016,14 @@ class VccPanel extends HTMLElement {
     };
     return `<div class="leadcards">${["low", "medium", "high"].map((st, i) => {
       const x = LL[st] || {}, set = x.setting ?? v[`lead_${st}`], cnt = x.samples ?? 0, used = x.used ?? set;
-      const note = !sensor ? t("startwaarde") : cnt >= 3 ? T`nagemeten, ${cnt} metingen` : T`${cnt} van 3 metingen, nog startwaarde`;
+      const note = cnt >= 3 ? (sensor ? T`nagemeten, ${cnt} metingen` : T`nagemeten en bewaard, ${cnt} metingen`)
+        : !sensor ? t("startwaarde") : T`${cnt} van 3 metingen, nog startwaarde`;
       return `<div class="card leadcard">${icon(i + 1)}<h3>${stage(st)}</h3><div class="big">+${fmt(used, 1, " °C")}</div><div class="sub">${note}</div>
         <div class="pips">${[0, 1, 2].map((j) => `<i class="${j < Math.min(3, cnt) ? "on" : ""}"></i>`).join("")}</div></div>`;
     }).join("")}</div>
       <p class="sub"><b>${t("Wat is een meting?")}</b> ${t("Als de kachel lang genoeg in dezelfde stand staat, ongeveer drie keer de naijltijd, is de meter in de Eurom op temperatuur: dan is ongeveer 95 % van het verschil bereikt. Het verschil tussen de Eurom en de kamersensor op dat moment is één meting.")}
-        <b>${t("Waarom 3?")}</b> ${t("Eén meting kan toevallig mis zijn, door een open deur of zon op de sensor. Vanaf 3 metingen vertrouwt VCC het gemiddelde; elke nieuwe meting telt daarna voor een vijfde mee.")}</p>`;
+        <b>${t("Waarom 3?")}</b> ${t("Eén meting kan toevallig mis zijn, door een open deur of zon op de sensor. Vanaf 3 metingen vertrouwt VCC het gemiddelde; elke nieuwe meting telt daarna voor een vijfde mee.")}
+        ${sensor ? "" : `<b>${t("Zonder kamersensor?")}</b> ${t("Koppel tijdelijk een losse sensor, laat elke stand een tijdje draaien en haal hem weer weg: wat VCC dan leert blijft bewaard en wordt gebruikt. Beter nog is een vaste tweede sensor.")}`}</p>`;
   }
 
   // Settings: where each stage starts, drawn on a scale around the target.
@@ -1372,6 +1404,7 @@ class VccPanel extends HTMLElement {
       <div class="card section wizard">
         <h3>${g ? T`Stap ${i + 1} van ${steps.length}: ${t(step.title)}` : t(step.title)}</h3>
         <p class="wintro">${t(step.intro)}</p>
+        ${g ? "" : this._warnBox(this._warnList(this._state).map((x) => ({ name: "", x })))}
         ${step.keys.includes("medium") ? `<div data-scale="${ctx.sc}">${this._scaleHtml(ctx)}</div>` : ""}
         ${step.keys.includes("power_low") ? `<div data-pwbars>${this._powerBars(ctx)}</div>` : ""}
         ${specs.map(field).join("")}
@@ -1418,6 +1451,8 @@ class VccPanel extends HTMLElement {
         return T`Op ${stage(st)} gaat VCC ervan uit dat de Eurom ${c(v)} meer meet dan de kamer.`
           + (L && L.samples >= 3 ? " " + T`Geleerd: ${c(L.learned, 2)}, dat wordt nu gebruikt.` : L && L.samples ? " " + T`Al ${L.samples} van de 3 metingen geleerd.` : "");
       }
+      case "lead_cap": return v ? T`Effect: VCC schat de kamer hooguit ${c(v)} lager dan de Eurom meet.` : t("Effect: VCC trekt niets af en neemt de Eurom-meting als kamer.");
+      case "lead_fade_after": return v ? T`Effect: na ${fmt(v, 0)} minuten stoken met de Eurom-meting op het doel bouwt de correctie in 30 minuten af naar 0.` : t("Effect: het vangnet staat uit.");
       case "lag_minutes": return T`Na een standwissel is het te warm meten na ongeveer ${fmt(v, 0)} minuten grotendeels aangepast.`;
       case "max_overshoot": return target !== null ? T`Effect: bij doel ${c(target)} gaat de kachel altijd uit boven ${c(target + v)}.` : T`De kachel gaat altijd uit ${c(v)} boven het doel.`;
       case "heater_limit": return T`Effect: meet de Eurom zelf ${c(v, 0)} of meer, dan gaat de kachel uit.`;
@@ -2124,8 +2159,8 @@ const WIZARD = [
     intro: "De bandregeling kiest de stand uit hoeveel graden het te koud is: een klein verschil geeft Low, groter Medium, veel te koud High." },
   { short: "Bijsturen", title: "Hoe fel stuurt VCC bij?", keys: ["kp", "ki"],
     intro: "VCC leert hoeveel warmte je kamer nodig heeft. Hier bepaal je hoe fel VCC bijstuurt als het te koud is. Hoeveel het geleerde meetelt (de ingrijpfactor) stel je per kachel in, want een nieuwe kachel weet nog niets." },
-  { short: "Jouw kachel", title: "Hoe werkt deze kachel?", scope: "heater", keys: ["intervention", "power_low", "power_medium", "lead_low", "lead_medium", "lead_high", "lag_minutes", "heater_limit"],
-    intro: "Dit hoort bij deze kachel alleen. Vermogen: hoe hard hij stookt op Low en Medium, als deel van High. Te warm gemeten: hoeveel graden de meter in de Eurom per stand meer aangeeft dan de kamer. Met een kamersensor meet VCC dat zelf; dan zijn dit startwaarden. Ingrijpfactor: hoeveel het geleerde van deze kachel meestuurt; een nieuwe kachel begint op 0 % en leert eerst." },
+  { short: "Jouw kachel", title: "Hoe werkt deze kachel?", scope: "heater", keys: ["intervention", "power_low", "power_medium", "lead_low", "lead_medium", "lead_high", "lead_cap", "lead_fade_after", "lag_minutes", "heater_limit"],
+    intro: "Dit hoort bij deze kachel alleen. Vermogen: hoe hard hij stookt op Low en Medium, als deel van High. Te warm gemeten: hoeveel graden de meter in de Eurom per stand meer aangeeft dan de kamer. Met een kamersensor meet VCC dat zelf; dan zijn dit startwaarden. Hoeveel VCC hooguit aftrekt, en het vangnet als de Eurom al op het doel zit, stel je hier ook in. Ingrijpfactor: hoeveel het geleerde van deze kachel meestuurt; een nieuwe kachel begint op 0 % en leert eerst." },
   { short: "Veiligheid", title: "Wanneer moet de kachel altijd uit?", keys: ["max_overshoot"],
     intro: "Een grens boven het doel waarboven de kachel altijd uit gaat. Dit komt bovenop de beveiliging van de kachel zelf, het vervangt die niet." },
   { short: "Zelf bedienen", title: "Als je zelf de stand kiest", keys: ["manual_expiry", "feedback_delay"],
@@ -2133,11 +2168,11 @@ const WIZARD = [
 ];
 
 // Settings that describe the heater itself; everything else is shared by all heaters.
-const HEATER_KEYS = ["intervention", "power_low", "power_medium", "lead_low", "lead_medium", "lead_high", "lag_minutes", "heater_limit"];
+const HEATER_KEYS = ["intervention", "power_low", "power_medium", "lead_low", "lead_medium", "lead_high", "lead_cap", "lead_fade_after", "lag_minutes", "heater_limit"];
 
 const SETTING_GROUPS = [
   { label: "Lerende regeling", keys: ["intervention", "kp", "ki"] },
-  { label: "Kachelmodel", keys: ["power_low", "power_medium", "lead_low", "lead_medium", "lead_high", "lag_minutes", "heater_limit"] },
+  { label: "Kachelmodel", keys: ["power_low", "power_medium", "lead_low", "lead_medium", "lead_high", "lead_cap", "lead_fade_after", "lag_minutes", "heater_limit"] },
   { label: "Bandregeling", keys: ["medium", "high", "hysteresis", "delay"] },
   { label: "Veiligheid", keys: ["max_overshoot"] },
   { label: "Bediening en terugmelding", keys: ["manual_expiry", "feedback_delay"] },
@@ -2146,6 +2181,7 @@ const SPEC_NAMES = {
   power_low: "Vermogen Low", power_medium: "Vermogen Medium",
   intervention: "Ingrijpfactor", kp: "Bijstuurkracht", ki: "Trage correctie", lead_low: "Te warm gemeten op Low",
   lead_medium: "Te warm gemeten op Medium", lead_high: "Te warm gemeten op High", lag_minutes: "Naijltijd",
+  lead_cap: "Maximaal te warm gemeten", lead_fade_after: "Vangnet: te warm gemeten afbouwen na",
   medium: "Drempel Medium", high: "Drempel High", hysteresis: "Opnieuw aan vanaf", delay: "Stabiliteitsvertraging",
   max_overshoot: "Maximale overshoot", heater_limit: "Harde grens Eurom-meting", manual_expiry: "Handmatige stand en handbediening duren",
   feedback_delay: "Wachttijd terugmelding",
@@ -2169,6 +2205,8 @@ const SPEC_DESC_NL = {
   power_low: "Vermogen van Low als procent van High (Alutherm 2000: 800 van 2000 W = 40 %). Gebruikt door de lerende regeling en de blokplanner. Een andere waarde verandert wat het geleerde verliesgetal betekent: wis de leerdata na een grote wijziging.",
   power_medium: "Vermogen van Medium als procent van High (Alutherm 2000: 1200 van 2000 W = 60 %). Moet boven Low liggen.",
   lag_minutes: "Hoe snel het te warm meten opbouwt of wegzakt na een standwissel (tijdconstante).",
+  lead_cap: "Zoveel graden trekt VCC hooguit af van de Eurom-meting, wat er ook geleerd of ingesteld is. Een kleine correctie is veilig; meet de Eurom veel meer te warm, plaats dan een tweede sensor.",
+  lead_fade_after: "Vangnet: zit de Eurom-meting al op het doel maar de schatting niet, en stookt de kachel al zo lang achter elkaar, dan bouwt VCC de correctie in 30 minuten af naar 0. Na 30 minuten uit geldt de gewone correctie weer. 0 zet het vangnet uit.",
   manual_expiry: "Zo lang duren een handmatige stand en handbediening op de Eurom voordat VCC weer regelt (standaard 120 minuten, net als een handmatige wijziging in Smart Heating Control). 0 houdt een handmatige stand vast tot je hem wijzigt; handbediening duurt dan 120 minuten.",
 };
 
@@ -2726,7 +2764,7 @@ const EN = {
   "Per kachel: vermogen, te warm gemeten, ingrijpfactor en grens": "Per heater: power, reads too warm, intervention factor and limit", "Deze kachel: vermogen, te warm gemeten, ingrijpfactor en grens": "This heater: power, reads too warm, intervention factor and limit",
   "verschilt per kachel: {}": "differs per heater: {}", "Opgeslagen voor alle kachels.": "Saved for all heaters.",
   "Hoe werkt deze kachel?": "How does this heater work?",
-  "Dit hoort bij deze kachel alleen. Vermogen: hoe hard hij stookt op Low en Medium, als deel van High. Te warm gemeten: hoeveel graden de meter in de Eurom per stand meer aangeeft dan de kamer. Met een kamersensor meet VCC dat zelf; dan zijn dit startwaarden. Ingrijpfactor: hoeveel het geleerde van deze kachel meestuurt; een nieuwe kachel begint op 0 % en leert eerst.": "This belongs to this heater only. Power: how hard it heats on Low and Medium, as part of High. Reads too warm: how many degrees the Eurom's own sensor shows above the room, per stage. With a room sensor VCC measures this itself; these are then start values. Intervention factor: how much the learned part of this heater steers; a new heater starts at 0 % and learns first.",
+  "Dit hoort bij deze kachel alleen. Vermogen: hoe hard hij stookt op Low en Medium, als deel van High. Te warm gemeten: hoeveel graden de meter in de Eurom per stand meer aangeeft dan de kamer. Met een kamersensor meet VCC dat zelf; dan zijn dit startwaarden. Hoeveel VCC hooguit aftrekt, en het vangnet als de Eurom al op het doel zit, stel je hier ook in. Ingrijpfactor: hoeveel het geleerde van deze kachel meestuurt; een nieuwe kachel begint op 0 % en leert eerst.": "This belongs to this heater only. Power: how hard it heats on Low and Medium, as part of High. Reads too warm: how many degrees the Eurom's own sensor shows above the room, per stage. With a room sensor VCC measures this itself; these are then start values. How much VCC subtracts at most, and the safety net for when the Eurom already reads the target, are set here too. Intervention factor: how much the learned part of this heater steers; a new heater starts at 0 % and learns first.",
   "Een grens boven het doel waarboven de kachel altijd uit gaat. Dit komt bovenop de beveiliging van de kachel zelf, het vervangt die niet.": "A limit above the target where the heater always goes off. This comes on top of the heater's own protection; it does not replace it.",
   "Opslaan zet dit voor alle kachels. Elke wijziging werkt meteen en komt in het Regelpad.": "Saving sets this for all heaters. Every change works at once and appears in the Control path.",
   "Elke wijziging werkt meteen en komt in het Regelpad.": "Every change works at once and appears in the Control path.",
@@ -2821,6 +2859,23 @@ const EN = {
   "doorleren staat uit": "keep learning is off",
   // notes written by the integration
   "Geleerde waarden gewist": "Learned values reset",
+  // second sensor, warnings, safety net (0.8.1b3)
+  "Een kamersensor is onbeschikbaar of weg. VCC rekent nu met de Eurom-meting min te warm gemeten, tot de sensor terug is.": "A room sensor is unavailable or gone. VCC now uses the Eurom reading minus reads too warm, until the sensor is back.",
+  "Een kamersensor zit ook bij een andere kachel in een andere ruimte. Een sensor hoort bij één ruimte; haal hem bij een van beide weg.": "A room sensor is also used by a heater in another room. A sensor belongs to one room; remove it from one of them.",
+  "De Eurom meet vaak veel te warm: het vangnet greep in of de correctie zat aan de grens. Plaats een tweede sensor in de kamer, op ooghoogte en uit de buurt van de kachel; dan regelt VCC op die sensor.": "The Eurom often reads much too warm: the safety net stepped in or the correction was at its limit. Place a second sensor in the room, at eye level and away from the heater; VCC then controls on that sensor.",
+  "Er is een melding": "There is a warning",
+  "Zonder kamersensor?": "No room sensor?",
+  "Koppel tijdelijk een losse sensor, laat elke stand een tijdje draaien en haal hem weer weg: wat VCC dan leert blijft bewaard en wordt gebruikt. Beter nog is een vaste tweede sensor.": "Link a separate sensor for a while, let each stage run for some time and remove it again: what VCC learns is kept and used. A permanent second sensor is better still.",
+  "Effect: VCC trekt niets af en neemt de Eurom-meting als kamer.": "Effect: VCC subtracts nothing and takes the Eurom reading as the room.",
+  "Effect: het vangnet staat uit.": "Effect: the safety net is off.",
+  "De kamersensor \"{}\" is onbeschikbaar of weg. VCC rekent nu met de Eurom-meting min te warm gemeten, tot de sensor terug is.": "The room sensor \"{}\" is unavailable or gone. VCC now uses the Eurom reading minus reads too warm, until the sensor is back.",
+  "De kamersensor \"{}\" zit ook bij een andere kachel in een andere ruimte. Een sensor hoort bij één ruimte; haal hem bij een van beide weg.": "The room sensor \"{}\" is also used by a heater in another room. A sensor belongs to one room; remove it from one of them.",
+  "Melding: {}": "Warning: {}",
+  "nagemeten en bewaard, {} metingen": "measured and kept, {} samples",
+  "Effect: VCC schat de kamer hooguit {} lager dan de Eurom meet.": "Effect: VCC estimates the room at most {} below the Eurom reading.",
+  "Effect: na {} minuten stoken met de Eurom-meting op het doel bouwt de correctie in 30 minuten af naar 0.": "Effect: after {} minutes of heating with the Eurom reading at the target, the correction fades to 0 in 30 minutes.",
+  "Maximaal te warm gemeten": "Maximum reads too warm",
+  "Vangnet: te warm gemeten afbouwen na": "Safety net: fade out reads too warm after",
   // rooms and pictures (0.8.1b2)
   "Zonder ruimte": "No room",
   "Ruimtes": "Rooms",
