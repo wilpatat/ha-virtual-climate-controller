@@ -38,16 +38,18 @@ async def test_true_reader_reaches_the_target_without_overheating(hass, eurom, c
 
 
 async def test_old_full_lead_overheats_a_true_reader(hass, eurom, controller, freezer):
-    """The full modelled lead keeps a true reader heating."""
+    """The full modelled lead (as if calibrated; the factory default is 0 since 0.8.1b4) keeps a true reader heating."""
     room = _true_reader()
-    _, trace = await _heat(hass, freezer, eurom, controller, room, 18, 6, lead_cap=10, lead_fade_after=0)
+    _, trace = await _heat(hass, freezer, eurom, controller, room, 18, 6, lead_cap=10, lead_fade_after=0,
+                           lead_low=2.3, lead_medium=3.5, lead_high=5.9)
     settled = [r for _, r in trace[3 * 360:]]
     assert sum(settled) / len(settled) > 19.5
 
 
 async def test_safety_net_limits_the_overheating_of_a_raised_maximum(hass, eurom, controller, freezer):
     room = _true_reader()
-    _, trace = await _heat(hass, freezer, eurom, controller, room, 18, 6, lead_cap=10, lead_fade_after=60)
+    _, trace = await _heat(hass, freezer, eurom, controller, room, 18, 6, lead_cap=10, lead_fade_after=60,
+                           lead_low=2.3, lead_medium=3.5, lead_high=5.9)
     settled = [r for _, r in trace[3 * 360:]]
     assert sum(settled) / len(settled) < 19.5
 

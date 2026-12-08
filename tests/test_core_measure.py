@@ -124,7 +124,7 @@ from custom_components.eurom_virtual_climate.core.measure import LeadSafetyNet  
 
 
 def test_lead_counts_for_at_most_the_maximum():
-    est = LeadEstimator(max_lead=1.0)
+    est = LeadEstimator(lead_per_stage={"off": 0.0, "low": 2.3, "medium": 3.5, "high": 5.9}, max_lead=1.0)
     est.start(19, "high")
     assert est.lead == 1.0 and est.room == 18.0
     for _ in range(120):
@@ -134,7 +134,7 @@ def test_lead_counts_for_at_most_the_maximum():
 
 
 def test_lowering_the_cap_keeps_the_sensor_and_raises_the_room():
-    est = LeadEstimator(max_lead=3.0)
+    est = LeadEstimator(lead_per_stage={"off": 0.0, "low": 2.3, "medium": 3.5, "high": 5.9}, max_lead=3.0)
     est.start(19, "medium")
     sensor = est.sensor
     est.fade = 0.5
@@ -250,3 +250,21 @@ def test_lead_learner_keeps_when_and_with_which_sensor():
     assert back.learned == {"high": [5.2, 4]} and back.calibrated("high") and not back.calibrated("low")
     assert back.meta["high"] == {"at": "2026-12-01T10:00:00+00:00", "sensors": ["sensor.demo"]}
     assert LeadLearner.from_dict({"high": [5.2, 4]}).meta == {}  # older saved data still loads
+
+
+def test_lead_never_goes_negative_with_a_zero_target():
+    """0.8.1b4 bug: with lead_per_stage all 0 (the new factory default), a
+    rising trend between whole-degree steps drove the lead negative without
+    bound, which let the room estimate overshoot the reading by more than the
+    normal half-degree band (the clamp only bounds reading minus lead, so a
+    negative lead let the room run ahead of the reading instead of behind it)."""
+    est = LeadEstimator()  # factory default: lead_per_stage all 0.0
+    est.start(15, "high")
+    for _ in range(4):
+        est.advance(30, "high")
+    for reading in (16, 17, 18, 19):
+        est.observe(reading)
+        for _ in range(30):
+            est.advance(30, "high")
+        assert est.lead >= 0.0
+        assert est.room <= reading + 0.5
