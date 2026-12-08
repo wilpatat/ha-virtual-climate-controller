@@ -124,7 +124,7 @@ from custom_components.eurom_virtual_climate.core.measure import LeadSafetyNet  
 
 
 def test_lead_counts_for_at_most_the_maximum():
-    est = LeadEstimator(max_lead=1.0)
+    est = LeadEstimator(lead_per_stage={"off": 0.0, "low": 2.3, "medium": 3.5, "high": 5.9}, max_lead=1.0)
     est.start(19, "high")
     assert est.lead == 1.0 and est.room == 18.0
     for _ in range(120):
@@ -134,7 +134,7 @@ def test_lead_counts_for_at_most_the_maximum():
 
 
 def test_lowering_the_cap_keeps_the_sensor_and_raises_the_room():
-    est = LeadEstimator(max_lead=3.0)
+    est = LeadEstimator(lead_per_stage={"off": 0.0, "low": 2.3, "medium": 3.5, "high": 5.9}, max_lead=3.0)
     est.start(19, "medium")
     sensor = est.sensor
     est.fade = 0.5
@@ -250,3 +250,25 @@ def test_lead_learner_keeps_when_and_with_which_sensor():
     assert back.learned == {"high": [5.2, 4]} and back.calibrated("high") and not back.calibrated("low")
     assert back.meta["high"] == {"at": "2026-12-01T10:00:00+00:00", "sensors": ["sensor.demo"]}
     assert LeadLearner.from_dict({"high": [5.2, 4]}).meta == {}  # older saved data still loads
+
+
+def test_lead_stays_bounded_with_a_zero_target():
+    """0.8.1b4 bug: with lead_per_stage all 0 (the new factory default), a
+    rising trend between whole-degree steps drove the lead negative without
+    any bound. limit() now keeps the lead within [-cap, cap] on both sides
+    (a small correction either way, matching the Eurom sometimes reading a
+    little cooler than the room too, observed 2026-12-08), so it can no
+    longer run away in either direction. A negative lead means the room
+    sits a little above the reading (the Eurom reads cool), bounded by
+    max_lead rather than the half-degree band, which only applies to the
+    sensor, not the room."""
+    est = LeadEstimator(max_lead=1.0)  # production default: lead_cap = 1.0
+    est.start(15, "high")
+    for _ in range(4):
+        est.advance(30, "high")
+    for reading in (16, 17, 18, 19):
+        est.observe(reading)
+        for _ in range(30):
+            est.advance(30, "high")
+        assert abs(est.lead) <= 1.0
+        assert est.room <= reading + 1.5  # bounded (self-corrects back to the reading), not runaway

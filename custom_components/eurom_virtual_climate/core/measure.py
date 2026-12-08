@@ -11,11 +11,16 @@ at n + 0.5 at that moment; in between it moves with the lead and stays within
 half a degree of the reading.
 
 Since 0.8.1 the Eurom's reading is the truth and the lead only a small
-correction: it never counts for more than max_lead (default 1 °C, "reads too
-warm" maximum). LeadSafetyNet fades even that correction out when heating has
-relied on it for too long, and lets it back in after a real off period. A step
-of the reading that flips back within flicker_seconds is ignored, so the room
-estimate stays calm when the Eurom's sensor sits right at a half degree.
+correction, bounded to within max_lead on either side (default 1 °C, "reads
+too warm" maximum): the Eurom can read a little warmer than the room (the
+usual case while heating) or a little cooler (observed in practice too, e.g.
+on 2026-12-08, the Eurom read 1-2 °C under an external sensor for part of an
+evening), but never more than that either way - limit() clamps the lead into
+[-cap, cap] after every step. LeadSafetyNet fades a positive correction out
+when heating has relied on it for too long, and lets it back in after a real
+off period. A step of the reading that flips back within flicker_seconds is
+ignored, so the room estimate stays calm when the Eurom's sensor sits right
+at a half degree.
 """
 import math
 from dataclasses import dataclass, field
@@ -80,12 +85,16 @@ class LeadEstimator:
         return min(target, cap) if cap is not None else target
 
     def limit(self) -> None:
-        """Bring the lead under the cap; the sensor stays where it is, so the room rises."""
+        """Keep the lead within [-cap, cap]; the sensor stays where it is, the room moves instead."""
         cap = self.cap
-        if cap is None or self.room_estimate is None or self.lead <= cap:
+        if cap is None or self.room_estimate is None:
             return
-        self.room_estimate += self.lead - cap
-        self.lead = cap
+        if self.lead > cap:
+            self.room_estimate += self.lead - cap
+            self.lead = cap
+        elif self.lead < -cap:
+            self.room_estimate += self.lead + cap
+            self.lead = -cap
 
     def restored_lead(self, saved: dict | None, elapsed: float) -> float | None:
         """The lead saved before a restart, moved on over the time the heater kept its stage."""
@@ -107,8 +116,10 @@ class LeadEstimator:
         self.room_estimate += rise
         self.lead = target + (self.lead - target) * math.exp(-rate * hours)
         if stage != "off":
-            self.lead -= rise  # heating: the sensor node also warms with the room
+            self.lead -= rise  # heating: the sensor node also warms with the room too
         # Off: the sensor just falls back to the room; a falling room must not grow the lead.
+        # limit() below keeps the lead within [-cap, cap] either way: a small correction, never
+        # more than max_lead, whichever direction the Eurom actually reads off from the room.
         self.trend *= math.exp(-hours / 2)  # forget an old trend in about two hours
         self._since += seconds
         self.limit()
