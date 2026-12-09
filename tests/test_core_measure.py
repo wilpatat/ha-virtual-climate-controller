@@ -118,6 +118,39 @@ def test_lead_learner_needs_three_samples():
     assert LeadLearner.from_dict({"low": ["x", 1]}.get("none")).learned == {}
 
 
+def test_coarse_sample_needs_less_steady_time_but_counts_for_less():
+    """A stage held near its target rarely steps a whole degree at all, so a
+    coarse sample (the plain current reading, no step) is the only way it
+    calibrates in practice. It needs only 1.5 lag times, not 3, but counts
+    for less (COARSE_WEIGHT) than an exact one."""
+    from custom_components.eurom_virtual_climate.core.measure import LeadLearner
+    lead = LeadLearner()
+    # Too short even for a coarse sample (1.5 lags of 22 min = 33 min).
+    assert not lead.observe("low", 20, 16.0, 30 * 60, 22, exact=False)
+    assert lead.last_reason == "stage not steady yet"
+    # Long enough for a coarse sample, nowhere near 3 lags for an exact one.
+    assert lead.observe("low", 20, 16.0, 35 * 60, 22, exact=False)
+    assert lead.last_reason == "learned (coarse)"
+    assert lead.value("low") is None  # one coarse sample alone is not enough weight
+    assert lead.learned["low"][1] == 0.3  # weight, not yet enough to round to 1
+
+
+def test_coarse_samples_accumulate_towards_calibrated():
+    """Ten short, never-settled-enough-for-an-exact-sample runs (0.3 weight
+    each = 3.0) calibrate a stage that a run of exact samples never would,
+    because it never steps a whole degree at all."""
+    from custom_components.eurom_virtual_climate.core.measure import LeadLearner
+    lead = LeadLearner()
+    for _ in range(10):
+        lead.observe("low", 20, 16.0, 35 * 60, 22, exact=False)
+    assert lead.samples("low") == 3  # 10 * 0.3 = 3.0, rounded
+    assert lead.value("low") == 4.0
+    # A later exact sample still counts for a full point, same weight as before.
+    before = lead.samples("low")
+    lead.observe("low", 20, 16.0, 3 * 3600, 22)
+    assert lead.samples("low") == before + 1
+
+
 # --- 0.8.1: the reading is the truth, the lead a small correction ---------
 
 from custom_components.eurom_virtual_climate.core.measure import LeadSafetyNet  # noqa: E402
@@ -272,3 +305,23 @@ def test_lead_stays_bounded_with_a_zero_target():
             est.advance(30, "high")
         assert abs(est.lead) <= 1.0
         assert est.room <= reading + 1.5  # bounded (self-corrects back to the reading), not runaway
+
+
+def test_real_capture_never_steps_so_needs_the_coarse_sample():
+    """Grounds the coarse-sample fix in a real capture
+    (tests/data/stable_cycling_with_external_room_sensor_20261209.json): with
+    a room sensor present and the room held near target, the Eurom's
+    whole-degree reading stayed at 17 for the entire ~2h45, cycling between
+    low and medium throughout. With exact (step-based) samples only, this
+    real session would never have produced a single one, however long it
+    ran - exactly the "almost never calibrates in practice" problem this
+    fix addresses."""
+    import json
+    from pathlib import Path
+
+    data = json.loads((Path(__file__).parent / "data" /
+                       "stable_cycling_with_external_room_sensor_20261209.json").read_text())
+    readings = {s["eurom_reading"] for s in data["samples"]}
+    assert readings == {17}  # confirms: no whole-degree step ever happened in this session
+    stages = {s["stage"] for s in data["samples"]}
+    assert stages >= {"low", "medium"}  # yet the heater was actively cycling, not idle
