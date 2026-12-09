@@ -216,12 +216,14 @@ const STYLE = `
   .story p.more { font-size: 12px; margin: 4px 0 0; }
   .wsteps .chip { font-size: 13px; }
   .wizard .wintro { font-size: 15px; line-height: 1.5; margin: 4px 0 12px; }
-  .wfield { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; padding: 8px 0; border-top: 1px solid var(--divider-color, rgba(0,0,0,0.12)); }
-  .wfield .wlabel { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-  .wfield .winput { white-space: nowrap; align-self: start; }
+  .wfields { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); margin: 12px 0; }
+  .wfield { display: flex; flex-direction: column; gap: 4px; }
+  .wfield .wlabel { display: flex; align-items: center; gap: 6px; }
+  .wfield .sym { font-size: 12px; color: var(--vcc-muted); }
+  .wfield .winput { white-space: nowrap; }
   .wfield .winput input { width: 90px; }
-  .wfield .desc { flex-basis: 100%; font-size: 12px; color: var(--vcc-muted); margin-top: 2px; }
-  .wfield .effect { flex-basis: 100%; font-size: 14px; color: var(--primary-color, #03a9f4); }
+  .wfield .desc { font-size: 12px; color: var(--vcc-muted); margin-top: 2px; }
+  .wfield .effect { font-size: 13px; color: var(--primary-color, #03a9f4); }
   .wnav { display: flex; gap: 8px; align-items: center; margin-top: 12px; flex-wrap: wrap; }
   /* rooms and pictures */
   .scenewrap { position: relative; }
@@ -294,7 +296,6 @@ const STYLE = `
   .pwbars .err { color: var(--error-color, #db4437); font-size: 12px; }
   .mix { display: flex; height: 18px; border-radius: 6px; overflow: hidden; margin-top: 8px; font-size: 11px; }
   .mix span { display: flex; align-items: center; justify-content: center; white-space: nowrap; overflow: hidden; transition: flex-basis .2s; }
-  @media (max-width: 600px) { .wfield { grid-template-columns: minmax(0, 1fr); } }
 `;
 
 class VccPanel extends HTMLElement {
@@ -1593,12 +1594,12 @@ class VccPanel extends HTMLElement {
         : `<b>${fmt(x.value, digits)}</b> <span class="muted">${esc(x.unit)}</span>`;
       const ikey = `wiz|${ctx.sc}|${x.key}`;
       const open = this._openInfo.has(ikey);
-      return `<div class="wfield"><div class="wlabel"><b>${esc(SPEC_NAMES[x.key] ? t(SPEC_NAMES[x.key]) : x.name)}</b> ${g ? this._differs(x.key) : ""}
-          <span class="sym">(${T`${esc(x.min)} tot ${esc(x.max)}`} ${esc(x.unit)})</span>
-          <button class="i" data-key="${esc(ikey)}" title="${t("Uitleg")}" aria-expanded="${open}">i</button>
-          ${open ? `<div class="desc">${esc(LANG === "nl" && SPEC_DESC_NL[x.key] ? SPEC_DESC_NL[x.key] : x.description || "")}</div>
-            <div class="effect" data-effect="${ctx.sc}|${x.key}">${esc(this._effect(x.key, ctx))}</div>` : ""}</div>
-        <div class="winput">${input}</div></div>`;
+      return `<div class="card wfield"><div class="wlabel"><b>${esc(SPEC_NAMES[x.key] ? t(SPEC_NAMES[x.key]) : x.name)}</b> ${g ? this._differs(x.key) : ""}
+          <button class="i" data-key="${esc(ikey)}" title="${t("Uitleg")}" aria-expanded="${open}">i</button></div>
+        <div class="sym">(${T`${esc(x.min)} tot ${esc(x.max)}`} ${esc(x.unit)})</div>
+        <div class="winput">${input}</div>
+        ${open ? `<div class="desc">${esc(LANG === "nl" && SPEC_DESC_NL[x.key] ? SPEC_DESC_NL[x.key] : x.description || "")}</div>
+          <div class="effect" data-effect="${ctx.sc}|${x.key}">${esc(this._effect(x.key, ctx))}</div>` : ""}</div>`;
     };
     const save = admin ? `<button class="btn primary" ${g ? `data-wiz="save"` : `data-hsave`} ${dirty ? "" : "disabled"}>${g ? t("Deze stap opslaan") : t("Opslaan")}</button>` : "";
     return `${chips}
@@ -1608,7 +1609,7 @@ class VccPanel extends HTMLElement {
         ${g ? "" : this._warnBox(this._warnList(this._state).map((x) => ({ name: "", x })))}
         ${step.keys.includes("medium") ? `<div data-scale="${ctx.sc}">${this._scaleHtml(ctx)}</div>` : ""}
         ${step.keys.includes("power_low") ? `<div data-pwbars>${this._powerBars(ctx)}</div>` : ""}
-        ${specs.map(field).join("")}
+        <div class="grid wfields">${specs.map(field).join("")}</div>
         <div class="wnav">
           ${g ? `<button class="btn" data-wiz="prev" ${i === 0 ? "disabled" : ""}>${t("Vorige")}</button>` : ""}
           <span class="spacer"></span>${save}
