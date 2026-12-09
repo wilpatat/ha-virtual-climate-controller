@@ -1434,6 +1434,17 @@ class VccPanel extends HTMLElement {
     const gap = num(s.target) !== null && num(roomNow) !== null ? num(s.target) - num(roomNow) : null;
     const fc = Array.isArray(d.forecast) && d.forecast.length ? d.forecast[d.forecast.length - 1] : null;
     const L = s.learner || {};
+    const LL = m.lead_learned || {};
+    const hasRoomSensor = m.room_source === "sensor_group";
+    const calStages = ["low", "medium", "high"];
+    const calDone = calStages.filter((st) => LL[st]?.calibrated);
+    const calBusy = calStages.find((st) => !LL[st]?.calibrated && (LL[st]?.samples ?? 0) > 0);
+    const calCard = hasRoomSensor ? `<div class="card ${calDone.length === 3 ? "layer-execute" : "layer-measure"}"><h3>${t("Kalibratie (kamersensor)")}</h3>
+      <div class="big">${calDone.length}/3</div>
+      <div class="sub">${calDone.length === 3 ? t("Alle standen gekalibreerd")
+        : calDone.length ? T`Gekalibreerd: ${calDone.map((st) => stage(st)).join(", ")}`
+        : t("Nog geen stand gekalibreerd")}${calBusy ? " · " + T`${stage(calBusy)}: ${LL[calBusy].samples ?? 0} van 3 metingen` : ""}
+      · ${t("Details bij Leren → Kachelmodel")}</div></div>` : "";
     const story = this._story([
       s.available === false ? `<b>${t("De kachel is nu niet bereikbaar. VCC stuurt niets tot hij terug is.")}</b>` : null,
       off ? t("De thermostaat staat uit. De kachel blijft uit tot de thermostaat weer op Automatisch gaat.")
@@ -1469,6 +1480,7 @@ class VccPanel extends HTMLElement {
           <div class="big ${this._changed("actual_power")}">${stage(s.actual_power)}</div>
           <div class="sub">${T`Gevraagd ${stage(shown)}`}${s.pending ? T`, wacht nog ${s.remaining} s` : ""}
           ${d.plan ? `<br>${T`Blok: ${esc(d.plan)}`}` : ""}</div></div>
+        ${calCard}
       </div>`, plain, false) + this._sec("why", t("Waarom"), `
         <p><b>${esc(statusText(s.status))}</b><span class="badge">${esc(modeName(s.operating_mode))}</span>
           ${s.manual_power && s.manual_power !== "auto" ? `<span class="badge">${T`Handmatig ${stage(s.manual_power)}`}</span>` : ""}
@@ -2860,6 +2872,8 @@ const EN = {
   "Basisvermogen = verliesgetal × (doel − buiten). Geleerd uit rustige periodes van 30 minuten. Grenzen: 0 tot 100%.": "Base power = loss factor × (target − outdoor). Learned from calm 30-minute periods. Bounds: 0 to 100%.",
   "Wat lerend zou doen bij elke ingrijpfactor": "What learning would do at each intervention factor", "Ongeveer per blok van 30 min": "Roughly per 30-minute block",
   "Kachelmodel (instellingen)": "Heater model (settings)", "Aanpassen kan in Instellingen.": "Change these in Settings.", "Overgeslagen periodes": "Skipped periods",
+  "Kalibratie (kamersensor)": "Calibration (room sensor)", "Alle standen gekalibreerd": "All stages calibrated", "Gekalibreerd: {}": "Calibrated: {}",
+  "Nog geen stand gekalibreerd": "No stage calibrated yet", "{}: {} van 3 metingen": "{}: {} of 3 readings", "Details bij Leren → Kachelmodel": "Details under Learning → Heater model",
   "Geleerde waarden wissen": "Reset learned values",
   // SHC
   "<b>{}</b> <span class=\"muted\">({})</span> stuurt {}": "<b>{}</b> <span class=\"muted\">({})</span> controls {}", "in kamer <b>{}</b>": "in room <b>{}</b>",
