@@ -2,7 +2,7 @@
   "config": {
     "step": {
       "user": {
-        "title": "Eurom Virtual Climate",
+        "title": "Virtual Climate Controller",
         "description": "Choose the physical heater to control.",
         "data": {
           "heater_entity": "Physical heater"
@@ -20,7 +20,7 @@
         "state": {
           "learning": "Learning control",
           "band": "Band control",
-          "eco": "Eurom Eco",
+          "eco": "Heater eco",
           "passthrough": "1:1 passthrough"
         }
       },
@@ -63,7 +63,7 @@
     "step": {
       "init": {
         "title": "Measuring",
-        "description": "Room sensors give the room temperature as a weighted average. A sensor belongs to one room: it cannot be used by two VCC heaters. Without room sensors the Eurom reading is the truth, with at most a small 'reads too warm' correction. The outdoor temperature comes from the weather entity first, then the sensor; the last value is kept for 3 hours.",
+        "description": "Room sensors give the room temperature as a weighted average. A sensor belongs to one room: it cannot be used by two VCC heaters. Without room sensors the heater's own reading is the truth, with at most a small 'reads too warm' correction. The outdoor temperature comes from the weather entity first, then the sensor; the last value is kept for 3 hours.",
         "data": {
           "room_sensors": "Room temperature sensors",
           "outdoor_weather": "Weather (outdoor temperature)",
@@ -82,14 +82,14 @@
   "issues": {
     "room_sensor_unavailable": {
       "title": "Room sensor unavailable for {name}",
-      "description": "The room sensor {sensors} of {name} has had no value for {minutes} minutes, or was removed. VCC now regulates on the Eurom's own reading. Check the sensor (battery, connection) or remove it in the VCC settings."
+      "description": "The room sensor {sensors} of {name} has had no value for {minutes} minutes, or was removed. VCC now regulates on the heater's own reading. Check the sensor (battery, connection) or remove it in the VCC settings."
     },
     "sensor_shared": {
       "title": "Room sensor used in two rooms ({name})",
       "description": "{sensors} is also the room sensor of {heaters}. One sensor belongs to one room: one room's heating would switch the other off. Choose another sensor in the VCC settings."
     },
     "reads_too_warm_often": {
-      "title": "The Eurom often reads too warm ({name})",
+      "title": "The heater often reads too warm ({name})",
       "description": "The safety net of {name} acted {trips} times in 24 hours: heating kept relying on the 'reads too warm' correction. Place a second room sensor away from the heater, at sitting height, for reliable control."
     }
   },

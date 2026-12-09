@@ -1,6 +1,6 @@
 {
   "domain": "eurom_virtual_climate",
-  "name": "Eurom Virtual Climate",
+  "name": "Virtual Climate Controller",
   "after_dependencies": [
     "frontend",
     "panel_custom"

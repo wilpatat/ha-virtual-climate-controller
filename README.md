@@ -35,7 +35,7 @@ It was built for, and has only been tested with, a **Eurom** heater in Home Assi
 
 ## What you get
 
-Per heater, one device **Eurom Virtual Climate** with:
+Per heater, one device **Virtual Climate Controller** with:
 
 - **A virtual thermostat** (`climate`) with the controls of a normal thermostat card:
   - modes **Off** and **Auto**. *Auto* means VCC heats to the target by itself. A manual stage is a fan button, or a stage set by hand on the Eurom; choosing Auto again clears it. There is deliberately no Heat: Smart Heating Control always picks Heat when a thermostat offers it (and switches Auto back to Heat), and sends Auto only when Heat is missing. A Heat request from an automation or `turn_on` is taken as Auto. Only you or a scheduler change the mode: a fan button or hand control never does.
@@ -56,7 +56,7 @@ The integration domain is `eurom_virtual_climate`. It keeps that name so existin
 
 1. In Home Assistant open **HACS → ⋮ → Custom repositories**.
 2. Add `https://github.com/wilpatat/ha-virtual-climate-controller` with type **Integration**.
-3. Search for **Eurom Virtual Climate**, open it and choose **Download**.
+3. Search for **Virtual Climate Controller**, open it and choose **Download**.
 4. Restart Home Assistant.
 
 New versions then appear under **Settings → Updates**, with their release notes. If you installed by hand before, HACS takes over the existing folder; settings and entity IDs are kept.
@@ -73,7 +73,7 @@ New versions then appear under **Settings → Updates**, with their release note
 
 ## First setup
 
-1. **Settings → Devices & services → Add integration → Eurom Virtual Climate**, and pick the physical `climate` entity of the heater.
+1. **Settings → Devices & services → Add integration → Virtual Climate Controller**, and pick the physical `climate` entity of the heater.
 2. Open **Configure** on the integration to add room temperature sensors and an outdoor source (optional, but needed for learning control; see [Room and outdoor temperature](#room-and-outdoor-temperature)).
 3. Point your scheduler or dashboard at the **virtual** thermostat, not at the heater.
 4. For a first test, choose Operating mode **1:1 passthrough** or **Band control**, check that the heater responds as expected, and only then use **Learning control**.
@@ -107,7 +107,7 @@ The learned values survive restarts. **Reset learned values** (button, or the Le
 
 ## Room and outdoor temperature
 
-Open **Settings → Devices & services → Eurom Virtual Climate → Configure**:
+Open **Settings → Devices & services → Virtual Climate Controller → Configure**:
 
 - **Room temperature sensors**: one or more sensors; per sensor *include*, *weight* and *correction* (°C). The room temperature is their weighted average. Sensors without a value drop out.
 - Without room sensors, the heater's own reading is the truth, minus a small correction because its sensor reads too warm while it heats (*Maximum reads too warm*, default 1 °C). *Heater lead on Low/Medium/High* default to 0 °C: without a sensor or calibration VCC has no way to know whether, or how much, a given heater reads too warm, so it assumes none and trusts the reading. A safety net fades even the maximum correction out when heating keeps relying on it. A sensor that becomes unavailable or is used by another VCC heater raises a warning (Repairs and the page).
@@ -141,7 +141,7 @@ The charts have a period picker (6, 12, 24 hours, 7 days or *Eigen periode* with
 
 VCC ships no dashboard card of its own. It gives the entities, a house picture per situation and a ready dashboard made of Home Assistant's own cards, the same cards Smart Heating Control uses. Home Assistant keeps those cards working across updates.
 
-Run the action **Eurom Virtual Climate: Make dashboard** (`eurom_virtual_climate.generate_dashboard`) in *Developer tools → Actions*, copy the `yaml` from the response, and paste it in a new dashboard under *Edit dashboard → ⋮ → Raw configuration editor*. You get a **Huis** view with the whole house (heaters on, average and coldest room, a table of all rooms, a 24-hour chart) and a view per heater with the house picture, the thermostat, the readings and the reason in plain words. With `style: mushroom` it uses Mushroom cards instead (install Mushroom from HACS first).
+Run the action **Virtual Climate Controller: Make dashboard** (`eurom_virtual_climate.generate_dashboard`) in *Developer tools → Actions*, copy the `yaml` from the response, and paste it in a new dashboard under *Edit dashboard → ⋮ → Raw configuration editor*. You get a **Huis** view with the whole house (heaters on, average and coldest room, a table of all rooms, a 24-hour chart) and a view per heater with the house picture, the thermostat, the readings and the reason in plain words. With `style: mushroom` it uses Mushroom cards instead (install Mushroom from HACS first).
 
 ![Dashboard from standard cards: one room](docs/images/dashboard-ruimte.png)
 
