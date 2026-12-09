@@ -243,5 +243,8 @@ async def ws_import_settings(hass, connection, msg):
     except ValueError as err:
         connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, str(err))
         return
+    # import_backup may have reloaded the entry synchronously (no options
+    # change): look the controller up again rather than note() a stale one.
+    ctrl = panel_ws._controller(hass, connection, msg) or ctrl
     panel_ws.decision_log(hass, ctrl).note("Instellingen en geleerde waarden herladen uit backup", _user(connection))
     connection.send_result(msg["id"], {"restored": True})
