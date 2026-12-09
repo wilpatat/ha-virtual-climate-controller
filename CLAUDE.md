@@ -27,3 +27,19 @@
   - Claude decides whether a given capture is worth keeping and for what - a regression-pinning
     replay test, a core-logic edge case independent of Home Assistant, or future tuning of the
     learning/forecast model - not every session's data is worth adding.
+  - A derived/summarized form (chosen fields, renamed, not the raw export) is fine too - mark it
+    with a `"format"` field (e.g. `"derived_samples_v1"`) so it is never mistaken for the export
+    itself.
+  - **Validate before it goes in**: scan the series for a jump or dip that heating behavior
+    (stage, target, outdoor) doesn't explain, and give each one an `anomalies` entry rather than
+    letting it pass as unremarked normal data:
+    `{"sample_index": <int or [start, end]>, "label": "<category>", "reason": "<one sentence,
+    what was seen and why that category>"}`. Reuse a label where it fits
+    (`model_artifact_lead_buildup`, `sensor_fault_flicker`, `external_disturbance_suspected` - an
+    open door/window, sun on the sensor - `unexplained` when the cause genuinely isn't clear);
+    add a new one when none fits. No unexplained jump goes in silently.
+  - A clear, already-known category (like the lead-buildup dip): label it directly, and still
+    tell the person briefly what was found. An anomaly that doesn't clearly fit an existing label,
+    or that Claude is unsure how to classify: summarize it to the person and ask their judgment
+    before it is locked in as a label/testdata - don't guess a category for something genuinely
+    ambiguous.
