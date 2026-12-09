@@ -1,7 +1,19 @@
 # Roadmap
 
 Phases that are agreed but not started yet, so expectations are set before
-work on them begins.
+work on them begins. Finished releases are in [`CHANGELOG.md`](../CHANGELOG.md).
+
+## Setpoint thermostats (central heating)
+
+Design agreed, not started: see [`docs/design/setpoint-thermostats.md`](design/setpoint-thermostats.md)
+for how a setpoint-only thermostat (Heat/Off plus a target, no stages; the first case is a Tado
+thermostat via Matter) joins fan-mode heaters under VCC. Starts **after** the domain rename below.
+
+## Generic fan-mode control
+
+Make the band/learning/block control that is now Eurom-specific as device-independent as
+practical, on the fixed assumption that every fan-mode heater has the same four stages in the
+same ratio (0/40/60/100 %). See the same design document as the setpoint phase above.
 
 ## Rename the integration domain (drop "eurom")
 
@@ -39,6 +51,11 @@ users a way to back up and restore a heater, and gives the domain-rename
 phase above a way to carry a heater's state across the rename without
 needing code that can read the old domain's storage.
 
+## Move the export button
+
+The export/restore action on the panel moves to Settings, as its own "Export" section; tracked in
+a separate thread.
+
 ## Dashboard clarity pass, data retention, external-sensor calibration visibility
 
 Tracked separately; see the project thread for the current state of each.
@@ -55,3 +72,10 @@ does (learning, the room picture, forecast), use real captured data from
 `tests/data/` - with names and IDs already stripped - instead of a generic demo, so
 screenshots show real behaviour. Deliberately not rushed into this release; a
 dedicated pass follows.
+
+## Direction, not yet planned
+
+- Coordination between multiple controlled heat sources (a heater, central heating, radiator
+  valves) in the same room: relevant once radiator valves (TRVs) are added.
+- Anticipation/pre-heating on the central-heating setpoint as its own learning model (the first
+  version may also just pass the setpoint through 1:1).
