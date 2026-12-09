@@ -256,6 +256,7 @@ const STYLE = `
   @keyframes vcc-rise { 0% { opacity: 0; transform: translateY(6px); } 40% { opacity: .9; } 100% { opacity: 0; transform: translateY(-10px); } }
   @media (prefers-reduced-motion: reduce) { svg.scene .wave { animation: none; opacity: .7; } }
   svg .lab { fill: var(--primary-text-color); paint-order: stroke; stroke: var(--card-background-color, #fff); stroke-width: 3px; stroke-linejoin: round; }
+  svg .link { stroke: #000; }
   .rcards { margin-top: 12px; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
   .rcards .big.many { font-size: 20px; }
   .legend.static span { display: inline-flex; align-items: center; gap: 4px; }
@@ -969,7 +970,8 @@ class VccPanel extends HTMLElement {
         ${[0, 1, 2, 3].map((j) => `<rect x="${kx + 6}" y="${ky + 60 + j * ((hh - 70) / 4)}" width="${hhW - 12}" height="2.5" rx="1" fill="#2a2e34"/>`).join("")}
         <rect x="${kx + 4}" y="${ky + 8}" width="${hhW - 8}" height="30" rx="3" fill="#101317"/>
         <text x="${kx + hhW / 2}" y="${ky + 29}" text-anchor="middle" font-size="16" font-weight="600" fill="#ffb07c">${s.eurom_reading == null ? "–" : Math.round(s.eurom_reading)}°</text>${dots}
-        ${room === null ? "" : `<path pointer-events="none" d="M${kx + hhW + 5} ${ky + 22} C ${lx} ${ky + 22}, ${lx} ${sy}, ${sx - sr - 5} ${sy}" fill="none" stroke="var(--primary-text-color)" stroke-width="1.4" stroke-dasharray="4 4"/>`}
+        ${room === null ? "" : `<path pointer-events="none" d="M${kx + hhW + 5} ${ky + 22} C ${lx} ${ky + 22}, ${lx} ${sy}, ${sx - sr - 5} ${sy}" fill="none" stroke="var(--card-background-color, #fff)" stroke-opacity=".8" stroke-width="3.4"/>
+        <path pointer-events="none" class="link" d="M${kx + hhW + 5} ${ky + 22} C ${lx} ${ky + 22}, ${lx} ${sy}, ${sx - sr - 5} ${sy}" fill="none" stroke-width="1.4" stroke-dasharray="4 4"/>`}
         ${lead === null ? "" : `<text class="lab" x="${kx + hhW + 6}" y="${ky + 14}" font-size="${narrow ? 11 : 13}">− ${fmt(lead, 1, narrow ? "°" : " °C")}</text>`}
         ${narrow ? "" : `<text class="lab" x="${kx}" y="${gy + 18}" font-size="12">${esc(x.h.name)}</text>`}</g>`;
     });
@@ -982,7 +984,8 @@ class VccPanel extends HTMLElement {
       const bw = narrow ? 38 : 46, bh = 22, bx = sx - (narrow ? 44 : 52) - bw - i * (bw + 8), by = iy + 8;
       const v = x.value === null ? "–" : fmt(x.value, 1, "°");
       sensors += `<g class="hit" data-tip="s${i}" tabindex="0">
-        ${room === null ? "" : `<path pointer-events="none" d="M${bx + bw / 2} ${by + bh} C ${bx + bw / 2} ${sy}, ${bx + bw / 2} ${sy}, ${sx - sr - 5} ${sy}" fill="none" stroke="var(--primary-text-color)" stroke-width="1" stroke-dasharray="2 3"/>`}
+        ${room === null ? "" : `<path pointer-events="none" d="M${bx + bw / 2} ${by + bh} C ${bx + bw / 2} ${sy}, ${bx + bw / 2} ${sy}, ${sx - sr - 5} ${sy}" fill="none" stroke="var(--card-background-color, #fff)" stroke-opacity=".8" stroke-width="3"/>
+        <path pointer-events="none" class="link" d="M${bx + bw / 2} ${by + bh} C ${bx + bw / 2} ${sy}, ${bx + bw / 2} ${sy}, ${sx - sr - 5} ${sy}" fill="none" stroke-width="1" stroke-dasharray="2 3"/>`}
         <rect x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="5" fill="var(--card-background-color)" stroke="var(--vcc-room)" stroke-width="1.5"/>
         <circle cx="${bx + 8}" cy="${by + bh / 2}" r="3" fill="var(--vcc-delivered)"/>
         <text x="${bx + bw / 2 + 5}" y="${by + 15}" text-anchor="middle" font-size="${narrow ? 10 : 12}" font-weight="600" fill="var(--primary-text-color)">${v}</text></g>`;
