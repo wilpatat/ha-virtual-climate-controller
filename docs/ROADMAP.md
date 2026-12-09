@@ -42,3 +42,16 @@ needing code that can read the old domain's storage.
 ## Dashboard clarity pass, data retention, external-sensor calibration visibility
 
 Tracked separately; see the project thread for the current state of each.
+
+## README overhaul
+
+Requested for the 0.8.1b5 release, not done as part of it: the README (installation,
+first setup, operating modes, learning control, settings, diagnostics, device
+compatibility, safety) has grown section by section across many releases and is due a
+substantial rewrite - not just new bullets, but a pass over structure, wording and
+screenshots so it reads as one coherent document for a new user, not a changelog of
+features bolted on over time. Where a chart or picture would help explain what VCC
+does (learning, the room picture, forecast), use real captured data from
+`tests/data/` - with names and IDs already stripped - instead of a generic demo, so
+screenshots show real behaviour. Deliberately not rushed into this release; a
+dedicated pass follows.

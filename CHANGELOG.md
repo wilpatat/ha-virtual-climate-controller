@@ -6,7 +6,7 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
 
 ## 0.8.1 - Fewer diagnostic entities (unreleased)
 
-### Fixed (unreleased)
+### Fixed in 0.8.1b5
 - **Learned outdoor-temperature bands no longer fade just from calendar time.** The per-2°C-band
   loss factor (`Learner`, used for base power) used to decay *every* band by the same 7-day
   half-life on every tick, whether or not that band was the one being measured - a band nothing
@@ -17,6 +17,18 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
   undamaged, the next time it's needed. Per-stage heater-lead calibration (`LeadLearner`) was
   checked for the same issue and already updates only on a genuine new sample for that stage,
   with no time-based decay at all - no change needed there.
+
+### Added in 0.8.1b5
+- **Settings and learned data export/restore**: the panel can export one heater's config entry
+  options, settings and learned data (learner and heater lead) as a single file, and import it
+  back with full validation before anything is applied (admin only). Besides a backup, this is
+  what later lets the domain-rename phase (see the roadmap) carry a heater's state across the
+  rename without reading the old domain's storage directly.
+- Room picture: the dotted connection lines (heater → room, sensor → room) are now always black
+  with a light halo, so they stay readable on the dark theme, where they used to nearly disappear.
+- Overview: a **Calibration (room sensor)** card, shown only when a room sensor is linked, shows
+  how many stages (of 3) are calibrated, which ones, and the progress of the one still being
+  measured - that status already existed on the Learning tab, but not where it's seen first.
 
 ### Added in 0.8.1b4
 - **Generic naming**: the integration is shown in Home Assistant, HACS and the wizard as **Virtual Climate Controller**, not "Eurom Virtual Climate" — it is meant for more than one heater brand, with a central-heating (CV) controller planned. The technical domain (`eurom_virtual_climate`) and existing entity IDs are unchanged, so existing installations keep working without any action. The "Eurom Eco" operating mode is now labelled "Eco van de kachel" / "Heater eco" for the same reason; its stored value is unchanged.
