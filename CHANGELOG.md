@@ -6,6 +6,25 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
 
 ## 0.8.1 - Fewer diagnostic entities (unreleased)
 
+### Added in 0.8.1b6
+- **Export and restore from the panel**: each heater's Settings tab gets a collapsed **Export**
+  section with *Export control path* (the same diagnostic export that used to sit on the Control
+  path tab, moved here so every export/restore action lives in one place, open to everyone),
+  *Download backup* (admin only, saves settings and learned data as `vcc-backup-<heater>.json`)
+  and *Restore backup* (admin only, validates the file and reloads the heater on success).
+- **Settings and Learning are more compact.** Settings: each field now shows only its label,
+  range and value; the explanation and its effect sit behind a small **(i)** button, the same
+  pattern the Control path already uses for its calculation blocks - nothing is removed, a click
+  shows it again. Learning → Heater model: the per-stage numbers table and the "what is a
+  measurement?" explanation move behind their own folds; the calibration cards (value, samples,
+  calibration date, sensor) stay visible as before.
+- **Room picture: "power drawn" instead of a misleading "loss"**, and the room shows **"room,
+  current"** once a room sensor counts towards it, not just "room, estimated". The arrows out of
+  the wall no longer carry a number; the percentage sits at the heater itself as "power drawn",
+  with a tooltip explaining it mixes heat loss and the room still warming up, not loss alone. The
+  separate sensor dots in the picture are gone; the room circle's tooltip now lists every counted
+  sensor with its weight, and the per-heater estimate without a sensor for comparison.
+
 ### Fixed (unreleased)
 - **A stage held near its target now calibrates its heater lead too.** `LeadLearner` could only
   ever learn from a *step* of the Eurom's whole-degree reading, taken once the stage had been
