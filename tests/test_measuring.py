@@ -197,6 +197,32 @@ async def test_heater_lead_is_learned_from_the_room_sensor(hass, eurom, controll
     assert controller.measurement.estimator.lead_per_stage["high"] == controller.values["lead_high"]
 
 
+async def test_heater_lead_learns_coarse_when_the_reading_never_steps(hass, eurom, controller, freezer):
+    """A stage held near its target can hold the Eurom's whole-degree reading
+    steady for hours without ever stepping it (seen on a real installation:
+    ~2h45 of low/medium cycling with the reading pinned at one value) - with
+    only exact, step-based samples this would never calibrate at all, no
+    matter how long it ran. A coarse sample (the plain reading, no step)
+    fills that gap once the stage has been steady for 1.5 lag times."""
+    eurom.set_room(15)
+    await controller.set_climate_request(hvac_mode="heat", temperature=25)
+    await _advance(hass, freezer, 60)
+    await _advance(hass, freezer, 60)
+    assert eurom.fan_mode == "high"
+    eurom.set_room(20, sensor=False)  # the reading steps once, then holds - the sensor stays at 15
+    eurom.calls.clear()
+    await _advance(hass, freezer, 30 * 60, step=60)  # under 1.5 lag times (33 min): nothing yet
+    assert controller.measurement.lead_learned["high"]["samples"] == 0
+    await _advance(hass, freezer, 10 * 60, step=60)  # past 1.5 lag times, reading still hasn't stepped
+    learned = controller.measurement.lead_learned["high"]
+    assert learned["learned"] == 5.0  # the plain reading (20) minus the room (15)
+    assert 0 < controller.measurement.lead_learner.learned["high"][1] < 1
+    # One coarse sample per steady run: running on (still without a step) does not add more.
+    weight_after_first = controller.measurement.lead_learner.learned["high"][1]
+    await _advance(hass, freezer, 60 * 60, step=60)
+    assert controller.measurement.lead_learner.learned["high"][1] == weight_after_first
+
+
 async def test_learned_lead_stays_after_the_room_sensor_is_removed(hass, eurom, controller, freezer):
     """Calibration: link a room sensor for a while, then remove it. What VCC
     learned about the lead per stage is kept and used without the sensor."""

@@ -244,9 +244,11 @@ class LeadSafetyNet:
         return len(self.trip_ages)
 
 
-LEAD_STEADY_LAGS = 3.0     # a stage counts as steady after 3 lag times
-LEAD_MIN_SAMPLES = 3       # learned lead is used from this many samples
-LEAD_ALPHA = 0.2           # weight of a new sample once there are enough
+LEAD_STEADY_LAGS = 3.0     # an exact (whole-degree step) sample needs this many lag times
+COARSE_STEADY_LAGS = 1.5   # a coarse (plain reading, no step) sample needs this many
+COARSE_WEIGHT = 0.3        # a coarse sample counts for less than an exact one: see below
+LEAD_MIN_SAMPLES = 3       # learned lead is used from this much weight (exact-sample units)
+LEAD_ALPHA = 0.2           # weight of a new exact sample once there are enough
 LEAD_BOUNDS = (0.0, 15.0)  # a sample outside these is not plausible
 LEARNED_STAGES = ("low", "medium", "high")
 
@@ -257,45 +259,68 @@ class LeadLearner:
 
     At each step of the whole-degree reading the Eurom's sensor is exactly at
     the half degree between the two readings, so sensor minus room is known
-    there. Taken only when the stage has run for at least three lag times
-    (the lead has settled), and only while the period is usable for learning.
+    there with no rounding error: an *exact* sample, taken once the stage has
+    run steady for three lag times (the lead has settled) and the period is
+    usable for learning.
+
+    A stage held near its target rarely steps a whole degree at all (band and
+    learned control hold the room, not push it through a degree), so exact
+    samples alone would mean this almost never calibrates in practice. A
+    *coarse* sample fills that gap: the heater's current whole-degree reading
+    minus the room, taken directly (no step needed) once the stage has been
+    steady for 1.5 lag times - close to settled, but with up to half a degree
+    of rounding in either direction. One coarse sample is taken per steady
+    run (not repeated every tick, which would just reinforce the same
+    rounding error instead of averaging over different ones) and counts for
+    less (`COARSE_WEIGHT`) than an exact sample, so it nudges the learned
+    value without a single noisy reading dominating it; many coarse samples
+    across different runs and room/outdoor conditions average their rounding
+    out, the same way `CALIBRATION_MARGIN` already treats half a degree as
+    within tolerance elsewhere.
+
     Without a room sensor nothing is learned: the room would then be the
     reading minus the lead itself.
     """
 
-    learned: dict = field(default_factory=dict)  # stage -> [lead, samples]
+    learned: dict = field(default_factory=dict)  # stage -> [lead, weight]
     meta: dict = field(default_factory=dict)     # stage -> {"at": iso time, "sensors": [entity ids]}
     last_reason: str | None = None
 
-    def observe(self, stage, boundary, room, steady_seconds, lag_minutes, usable=True, why_not=None) -> bool:
+    def observe(self, stage, boundary, room, steady_seconds, lag_minutes, usable=True, why_not=None,
+                exact=True) -> bool:
+        needed = (LEAD_STEADY_LAGS if exact else COARSE_STEADY_LAGS) * lag_minutes * 60
         if stage not in LEARNED_STAGES:
             self.last_reason = "heater off"
         elif room is None:
             self.last_reason = "no room sensor"
         elif not usable:
             self.last_reason = why_not or "not usable"
-        elif steady_seconds < LEAD_STEADY_LAGS * lag_minutes * 60:
+        elif steady_seconds < needed:
             self.last_reason = "stage not steady yet"
         else:
             sample = float(boundary) - float(room)
             if not LEAD_BOUNDS[0] <= sample <= LEAD_BOUNDS[1]:
                 self.last_reason = "implausible sample"
                 return False
-            value, count = self.learned.get(stage, (None, 0))
-            alpha = max(LEAD_ALPHA, 1.0 / (count + 1))
+            weight = 1.0 if exact else COARSE_WEIGHT
+            value, count = self.learned.get(stage, (None, 0.0))
+            alpha = max(LEAD_ALPHA, weight / (count + weight))
             value = sample if value is None else value + alpha * (sample - value)
-            self.learned[stage] = [round(value, 3), count + 1]
-            self.last_reason = "learned"
+            self.learned[stage] = [round(value, 3), count + weight]
+            self.last_reason = "learned" if exact else "learned (coarse)"
             return True
         return False
 
     def value(self, stage):
         """The learned lead for a stage, once there are enough samples."""
-        value, count = self.learned.get(stage, (None, 0))
-        return value if value is not None and count >= LEAD_MIN_SAMPLES else None
+        value, count = self.learned.get(stage, (None, 0.0))
+        # A tiny epsilon: many coarse samples can land just under the threshold
+        # from float accumulation (e.g. 10 * 0.3 == 2.9999999999999996).
+        return value if value is not None and count >= LEAD_MIN_SAMPLES - 1e-9 else None
 
     def samples(self, stage) -> int:
-        return int(self.learned.get(stage, (None, 0))[1])
+        """Weighted sample count, in exact-sample units, rounded for display."""
+        return round(self.learned.get(stage, (None, 0.0))[1])
 
     def calibrated(self, stage) -> bool:
         """Measured with a real room sensor often enough to trust it over the maximum."""
@@ -318,7 +343,7 @@ class LeadLearner:
         learner = cls()
         for stage, item in (data or {}).items():
             if stage in LEARNED_STAGES and isinstance(item, (list, tuple)) and len(item) == 2:
-                value, count = float(item[0]), int(item[1])
+                value, count = float(item[0]), float(item[1])
                 if LEAD_BOUNDS[0] <= value <= LEAD_BOUNDS[1] and count >= 0:
                     learner.learned[stage] = [value, count]
         meta = (data or {}).get("_meta") if isinstance(data, dict) else None

@@ -6,6 +6,19 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
 
 ## 0.8.1 - Fewer diagnostic entities (unreleased)
 
+### Fixed (unreleased)
+- **A stage held near its target now calibrates its heater lead too.** `LeadLearner` could only
+  ever learn from a *step* of the Eurom's whole-degree reading, taken once the stage had been
+  steady for three lag times (~66 minutes). In normal use the room is held near its target by
+  short low/medium runs, and the reading often never steps a whole degree at all - on a real
+  session (`tests/data/stable_cycling_with_external_room_sensor_20261209.json`) it stayed pinned
+  at one value for 2h45 of active cycling, so that stage would never have calibrated, however
+  long it ran. A stage now also takes one *coarse* sample per steady run directly from the plain
+  current reading, once steady for 1.5 lag times (no step needed) - up to half a degree less
+  precise than a step, so it counts for less in the running average and needs several such runs
+  to calibrate on its own, same as a few exact samples would. Short, interrupted cycling across
+  many runs and conditions now adds up to a calibration instead of never reaching one.
+
 ### Fixed in 0.8.1b5
 - **Learned outdoor-temperature bands no longer fade just from calendar time.** The per-2°C-band
   loss factor (`Learner`, used for base power) used to decay *every* band by the same 7-day

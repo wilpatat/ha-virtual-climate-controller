@@ -21,7 +21,8 @@ from homeassistant.util import dt as dt_util
 
 from .const import (CONF_OUTDOOR_SENSOR, CONF_OUTDOOR_WEATHER, CONF_ROOM_SENSORS, FLICKER_SECONDS,
                     MEASURE_INTERVAL, SENSOR_GRACE_SECONDS)
-from .core.measure import GroupSensor, HeldValue, LeadEstimator, LeadLearner, LeadSafetyNet, group_average
+from .core.measure import (COARSE_STEADY_LAGS, GroupSensor, HeldValue, LeadEstimator, LeadLearner, LeadSafetyNet,
+                           group_average)
 from .sensor_check import clear_issues, sensor_used_elsewhere, sync_issues
 from .timers import call_later
 
@@ -66,6 +67,7 @@ class Measurement:
         self._issues = set()
         self._steady_stage = None
         self._steady_seconds = 0.0  # how long the current stage has run
+        self._coarse_learned = False  # a coarse lead sample already taken this steady run
         self.outdoor = HeldValue()
         self.group_result = None
         self._unsubs = []
@@ -109,6 +111,7 @@ class Measurement:
         self._apply_settings()
         self.estimator.advance(seconds, self.stage)
         self._track_stage(seconds)
+        self._maybe_learn_lead_coarse()
         self.outdoor.tick(seconds)
         self._refresh_inputs()
         self._guard(seconds)
@@ -135,8 +138,29 @@ class Measurement:
         stage = self.stage
         if stage != self._steady_stage:
             self._steady_stage, self._steady_seconds = stage, 0.0
+            self._coarse_learned = False
         else:
             self._steady_seconds += seconds
+
+    def _maybe_learn_lead_coarse(self):
+        """Once a stage has been steady long enough, learn one coarse sample from the
+        plain current reading - for a stage that rarely steps a whole degree at all
+        (held near its target), this is the only way it ever calibrates in practice."""
+        if self._coarse_learned or self.estimator.reading is None:
+            return
+        if self._steady_seconds < COARSE_STEADY_LAGS * self.estimator.lag_minutes * 60:
+            return
+        self._refresh_group()
+        room = self.group_result.value if self.group_result else None
+        usable, why = self.ctrl.learning_usable
+        if usable and getattr(self.ctrl.learner, "_disturbed_for", 0) > 0:
+            usable, why = False, "other heat source"
+        if self.lead_learner.observe(self.stage, self.estimator.reading, room, self._steady_seconds,
+                                     self.estimator.lag_minutes, usable, why, exact=False):
+            self._coarse_learned = True
+            used = self.group_result.used if self.group_result else []
+            self.lead_learner.note(self.stage, dt_util.utcnow().isoformat(), used)
+            self.ctrl.apply_tuning()
 
     def _apply_settings(self):
         v = self.ctrl.values
@@ -219,7 +243,8 @@ class Measurement:
             learned = self.lead_learner.value(stage)
             raw = self.lead_learner.learned.get(stage, (None, 0))
             meta = self.lead_learner.meta.get(stage, {})
-            out[stage] = {"setting": v.get(f"lead_{stage}"), "learned": raw[0], "samples": raw[1],
+            out[stage] = {"setting": v.get(f"lead_{stage}"), "learned": raw[0],
+                          "samples": self.lead_learner.samples(stage),
                           "used": learned if learned is not None else v.get(f"lead_{stage}"),
                           "calibrated": learned is not None, "at": meta.get("at"), "sensors": meta.get("sensors", []),
                           "maximum": self.estimator.cap_for(stage) if self.estimator.max_lead is not None else None}
