@@ -1811,19 +1811,23 @@ class VccPanel extends HTMLElement {
     const skipped = Object.fromEntries((group.skipped || []).map((x) => (Array.isArray(x) ? x : [x, ""])));
     const SKIP = { "not included": t("telt niet mee"), "no value": t("geen waarde"), outlier: t("wijkt af, tijdelijk uitgesloten") };
     const states = this._hass.states || {};
+    const weightTotal = d.room_sensors.filter((x) => used.has(x.entity_id)).reduce((s, x) => s + (num(x.weight) ?? 0), 0);
     const rows = d.room_sensors.map((x, i) => {
       const raw = num(states[x.entity_id]?.state);
       const name = states[x.entity_id]?.attributes?.friendly_name || x.entity_id;
-      const status = used.has(x.entity_id) ? t("gebruikt")
+      const isUsed = used.has(x.entity_id);
+      const status = isUsed ? t("gebruikt")
         : skipped[x.entity_id] !== undefined ? (SKIP[skipped[x.entity_id]] || skipped[x.entity_id] || t("niet gebruikt"))
         : (d.saving ? t("wordt opgeslagen…") : "–");
       const corr = num(x.correction) ?? 0;
+      const pct = isUsed && weightTotal > 0 ? ((num(x.weight) ?? 0) / weightTotal) * 100 : null;
       return `<tr><td>${this._link(x.entity_id, name)}${states[x.entity_id] ? "" : `<div class="desc">${t("niet gevonden")}</div>`}</td>
         <td>${fmt(raw, 1, " °C")}</td>
         <td>${admin ? `<input type="number" step="0.1" min="-10" max="10" data-sensor="${i}|correction" value="${esc(x.correction)}">` : fmt(corr, 1, " °C")}</td>
         <td>${fmt(raw === null ? null : raw + corr, 1, " °C")}</td>
         <td>${admin ? `<input type="checkbox" data-sensor="${i}|include" ${x.include ? "checked" : ""}>` : (x.include ? t("ja") : t("nee"))}</td>
         <td>${admin ? `<input type="number" step="0.1" min="0" max="10" data-sensor="${i}|weight" value="${esc(x.weight)}">` : fmt(x.weight, 1)}</td>
+        <td>${pct === null ? "–" : fmt(pct, 0, "%")}</td>
         <td>${esc(status)}</td>
         <td>${admin ? `<button class="btn" data-remove="${i}" title="${t("Verwijderen")}">✕</button>` : ""}</td></tr>`;
     }).join("");
@@ -1835,7 +1839,7 @@ class VccPanel extends HTMLElement {
     const sstory = this._story([
       inc.length ? T`De kamertemperatuur (${fmt(room, 1, " °C")}) is het gemiddelde van ${inc.map((x) => esc(this._entityName(x.entity_id))).join(", ")}.`
         : t("Er telt geen kamersensor mee. VCC schat de kamer dan uit de meting van de Eurom zelf, die warmer is dan de kamer. Een kamersensor maakt de regeling veel beter."),
-      t("Gewicht: een sensor met gewicht 2 telt twee keer zo zwaar. Correctie: een vaste plus of min als een sensor te hoog of te laag meet."),
+      t("Gewicht is relatief, geen percentage: een sensor met gewicht 2 telt twee keer zo zwaar als een met gewicht 1, ongeacht het getal zelf. De kolom Aandeel toont hoeveel procent elke sensor nu echt meetelt. Correctie: een vaste plus of min als een sensor te hoog of te laag meet."),
       m.outdoor_temperature != null ? T`Buiten is het ${fmt(m.outdoor_temperature, 1, " °C")}. VCC gebruikt dat om te leren hoeveel warmte je kamer verliest.`
         : t("Er is geen buitentemperatuur. Kies een weerbron, dan kan VCC leren hoeveel warmte je kamer verliest."),
     ]);
@@ -1845,7 +1849,7 @@ class VccPanel extends HTMLElement {
       ${sstory}
       ${this._sec("room", t("Kamersensoren"), `
         ${d.room_sensors.length ? `<div class="scroll"><table class="form"><tr><th>${t("Sensor")}</th><th>${t("Waarde")}</th><th>${t("Correctie")}</th><th>${t("Gecorrigeerd")}</th>
-          <th>${t("Telt mee")}</th><th>${t("Gewicht")}</th><th>${t("Status")}</th><th></th></tr>${rows}</table></div>`
+          <th>${t("Telt mee")}</th><th>${t("Gewicht")}</th><th>${t("Aandeel")}</th><th>${t("Status")}</th><th></th></tr>${rows}</table></div>`
           : `<div class="muted">${t("Geen kamersensoren. VCC schat de kamer uit de Eurom-meting min wat de Eurom te warm meet.")}</div>`}
         <p class="sub">${T`Kamertemperatuur nu: <b>${fmt(room, 2, " °C")}</b> (${esc(SOURCE_NAMES[m.room_source] ? t(SOURCE_NAMES[m.room_source]) : m.room_source || "–")}).`}
           ${t("Een sensor zonder waarde valt weg en de andere gewichten schalen mee.")}</p>
@@ -2831,7 +2835,7 @@ const EN = {
   "telt niet mee": "not included", "geen waarde": "no value", "wijkt af, tijdelijk uitgesloten": "deviates, temporarily excluded",
   "gebruikt": "used", "niet gebruikt": "not used", "wordt opgeslagen…": "saving…", "niet gevonden": "not found", "ja": "yes", "nee": "no",
   "Verwijderen": "Remove", "Je kunt de sensoren bekijken. Alleen een beheerder kan ze wijzigen.": "You can view the sensors. Only an administrator can change them.",
-  "Kamersensoren": "Room sensors", "Sensor": "Sensor", "Waarde": "Value", "Gecorrigeerd": "Corrected", "Telt mee": "Included", "Status": "Status",
+  "Kamersensoren": "Room sensors", "Sensor": "Sensor", "Waarde": "Value", "Gecorrigeerd": "Corrected", "Telt mee": "Included", "Aandeel": "Share", "Status": "Status",
   "Geen kamersensoren. VCC schat de kamer uit de Eurom-meting min wat de Eurom te warm meet.": "No room sensors. VCC estimates the room from the Eurom reading minus how much the Eurom reads too warm.",
   "Kamertemperatuur nu: <b>{}</b> ({}).": "Room temperature now: <b>{}</b> ({}).",
   "Een sensor zonder waarde valt weg en de andere gewichten schalen mee.": "A sensor without a value drops out and the other weights scale along.",
@@ -2980,7 +2984,7 @@ const EN = {
   "Let op: Low moet lager zijn dan Medium.": "Note: Low must be below Medium.",
   "Effect: een stand die je zelf kiest blijft staan tot je hem verandert.": "Effect: a stage you choose yourself stays until you change it.",
   "Er telt geen kamersensor mee. VCC schat de kamer dan uit de meting van de Eurom zelf, die warmer is dan de kamer. Een kamersensor maakt de regeling veel beter.": "No room sensor counts. VCC then estimates the room from the Eurom's own reading, which is warmer than the room. A room sensor makes control much better.",
-  "Gewicht: een sensor met gewicht 2 telt twee keer zo zwaar. Correctie: een vaste plus of min als een sensor te hoog of te laag meet.": "Weight: a sensor with weight 2 counts twice as much. Correction: a fixed plus or minus when a sensor reads too high or too low.",
+  "Gewicht is relatief, geen percentage: een sensor met gewicht 2 telt twee keer zo zwaar als een met gewicht 1, ongeacht het getal zelf. De kolom Aandeel toont hoeveel procent elke sensor nu echt meetelt. Correctie: een vaste plus of min als een sensor te hoog of te laag meet.": "Weight is relative, not a percentage: a sensor with weight 2 counts twice as much as one with weight 1, whatever the number itself is. The Share column shows what percentage each sensor actually counts for right now. Correction: a fixed plus or minus when a sensor reads too high or too low.",
   "Er is geen buitentemperatuur. Kies een weerbron, dan kan VCC leren hoeveel warmte je kamer verliest.": "There is no outdoor temperature. Choose a weather source, so VCC can learn how much heat your room loses.",
   "VCC heeft nog niets geleerd. Het leert van rustige perioden van een half uur, als de kamer stabiel is en er geen andere warmtebron is.": "VCC has not learned anything yet. It learns from calm half hours, when the room is steady and there is no other heat source.",
   "Het geleerde stuurt nu mee bij het kiezen van de stand.": "What it learned now helps choose the stage.",
