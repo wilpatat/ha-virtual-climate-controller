@@ -25,7 +25,7 @@ Tests (pytest, hassfest, HACS validation) run on every pull request and on every
 
 1. On `develop`, set `version` in `manifest.json` to a beta, for example `0.8.0b1`, `0.8.0b2`.
 2. Push or merge to `develop`. The Release workflow creates the GitHub pre-release `v0.8.0b1`, with the notes of the `## 0.8.0` section (or a `## 0.8.0b1` section if there is one).
-3. In Home Assistant, turn on the **Pre-release** switch of this repository in HACS (Settings → Devices & services → HACS → the *Eurom Virtual Climate* device; the switch is disabled by default and must be enabled first). The beta then appears as an update. Without that switch HACS only offers final releases.
+3. In Home Assistant, turn on the **Pre-release** switch of this repository in HACS (Settings → Devices & services → HACS → the *Virtual Climate Controller* device; the switch is disabled by default and must be enabled first). The beta then appears as an update. Without that switch HACS only offers final releases.
 
 ## Final release
 

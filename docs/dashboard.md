@@ -8,7 +8,7 @@ VCC does not ship a dashboard card of its own. A custom card is JavaScript that 
 
 ## Making the dashboard
 
-1. *Developer tools → Actions*, pick **Eurom Virtual Climate: Make dashboard**, choose the style and press *Perform action*.
+1. *Developer tools → Actions*, pick **Virtual Climate Controller: Make dashboard**, choose the style and press *Perform action*.
 2. Copy the text under `yaml:` from the response.
 3. *Settings → Dashboards → Add dashboard → New dashboard from scratch*, open it, *Edit dashboard → ⋮ → Raw configuration editor*, paste and save.
 
