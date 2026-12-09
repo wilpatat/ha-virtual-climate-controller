@@ -937,16 +937,17 @@ class VccPanel extends HTMLElement {
     const off = hs.every((x) => x.s.mode === "off");
     const gap = room !== null && target !== null ? target - room : null;
     const P = (x) => num(x.s.powers?.[x.s.actual_power]) ?? STAGE_PCT[x.s.actual_power] ?? 0;
+    const hasSensor = this._roomSensors(hs).some((x) => x.include && x.weight > 0 && x.available);
     const cards = `<div class="grid rcards">
-      <div class="card layer-measure"><h3>${t("Kamer, geschat")}</h3><div class="big">${fmt(room, 1, " °C")}</div>
-        <div class="sub">${hs.length > 1 ? T`gemiddelde van ${hs.length} kachels` : t("Eurom-meting min te warm gemeten")}</div></div>
+      <div class="card layer-measure"><h3>${hasSensor ? t("Kamer, actueel") : t("Kamer, geschat")}</h3><div class="big">${fmt(room, 1, " °C")}</div>
+        <div class="sub">${hasSensor ? t("gewogen waarde van de kamersensoren") : hs.length > 1 ? T`gemiddelde van ${hs.length} kachels` : t("Eurom-meting min te warm gemeten")}</div></div>
       <div class="card layer-measure"><h3>${t("Doel")}</h3><div class="big">${off ? t("uit") : fmt(target, 1, " °C")}</div>
         <div class="sub">${gap === null || off ? "" : gap > 0.2 ? T`${fmt(gap, 1, " °C")} te koud` : gap < -0.2 ? T`${fmt(-gap, 1, " °C")} te warm` : t("op doel")}</div></div>
       <div class="card layer-execute"><h3>${hs.length > 1 ? t("Kachels") : t("Stand")}</h3><div class="big${hs.length > 1 ? " many" : ""}">${hs.map((x) => stage(x.s.actual_power)).join(" + ")}</div>
         <div class="sub">${T`${fmt(hs.reduce((a, x) => a + P(x), 0) / hs.length, 0, "%")} van vol vermogen`}</div></div>
       <div class="card layer-effect"><h3>${t("Buiten")}</h3><div class="big">${fmt(out, 1, " °C")}</div>
         <div class="sub">${out === null || room === null ? t("geen buitentemperatuur") : T`${fmt(room - out, 1, " °C")} kouder dan binnen`}</div>
-        ${(() => { const L = this._roomLoss(hs, room, out); return L ? `<div class="sub">${hs.length > 1 ? T`De ruimte verliest nu ongeveer ${fmt(L.pct, 0, "%")} van het volle vermogen van de kachels samen` : T`De kamer verliest nu ongeveer ${fmt(L.pct, 0, "%")} van vol vermogen`} (${T`${fmt(L.q, 1)} %/°C`}, ${L.learned ? t("geleerd") : t("nog de startaanname")}).</div>` : ""; })()}</div></div>`;
+        ${(() => { const L = this._roomLoss(hs, room, out); return L ? `<div class="sub">${hs.length > 1 ? T`De kachels nemen nu samen ongeveer ${fmt(L.pct, 0, "%")} van hun volle vermogen op` : T`De kachel neemt nu ongeveer ${fmt(L.pct, 0, "%")} van vol vermogen op`} (${T`${fmt(L.q, 1)} %/°C`}, ${L.learned ? t("geleerd") : t("nog de startaanname")}).</div>` : ""; })()}</div></div>`;
     const sum = [fmt(room, 1, " °C"), off ? t("uit") : T`doel ${fmt(target, 1, " °C")}`, hs.map((x) => `${x.h.name}: ${stage(x.s.actual_power)}`).join(", ")].join(" · ");
     const warns = hs.flatMap((x) => this._warnList(x.s).map((w) => ({ name: hs.length > 1 ? x.h.name : "", x: w })));
     const told = new Set(warns.filter((w) => w.x.code === "room_sensor_unavailable").flatMap((w) => [w.x.entity_id, ...(w.x.sensors || [])]));
@@ -988,41 +989,26 @@ class VccPanel extends HTMLElement {
         ${lead === null ? "" : `<text class="lab" x="${kx + hhW + 6}" y="${ky + 14}" font-size="${narrow ? 11 : 13}">− ${fmt(lead, 1, narrow ? "°" : " °C")}</text>`}
         ${narrow ? "" : `<text class="lab" x="${kx}" y="${gy + 18}" font-size="12">${esc(x.h.name)}</text>`}</g>`;
     });
-    // The room sensors on the back wall, each with its value; a dashed line to the room.
-    // Only linked sensors that count and have a value; a missing one is a warning above the picture.
+    // Room sensors are no longer drawn as separate bubbles: the room circle below shows
+    // the weighted result, and the hover on it lists every sensor with its weight.
     const live = this._roomSensors(hs).filter((x) => x.include && x.weight > 0 && x.available);
-    const sens = live.slice(0, narrow ? 2 : 4), more = live.length - sens.length;
-    let sensors = "";
-    sens.forEach((x, i) => {
-      const bw = narrow ? 38 : 46, bh = 22, bx = sx - (narrow ? 44 : 52) - bw - i * (bw + 8), by = iy + 8;
-      const v = x.value === null ? "–" : fmt(x.value, 1, "°");
-      sensors += `<g class="hit" data-tip="s${i}" tabindex="0">
-        ${room === null ? "" : `<path pointer-events="none" d="M${bx + bw / 2} ${by + bh} C ${bx + bw / 2} ${sy}, ${bx + bw / 2} ${sy}, ${sx - sr - 5} ${sy}" fill="none" stroke="var(--card-background-color, #fff)" stroke-opacity=".8" stroke-width="3"/>
-        <path pointer-events="none" class="link" d="M${bx + bw / 2} ${by + bh} C ${bx + bw / 2} ${sy}, ${bx + bw / 2} ${sy}, ${sx - sr - 5} ${sy}" fill="none" stroke-width="1" stroke-dasharray="2 3"/>`}
-        <rect x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="5" fill="var(--card-background-color)" stroke="var(--vcc-room)" stroke-width="1.5"/>
-        <circle cx="${bx + 8}" cy="${by + bh / 2}" r="3" fill="var(--vcc-delivered)"/>
-        <text x="${bx + bw / 2 + 5}" y="${by + 15}" text-anchor="middle" font-size="${narrow ? 10 : 12}" font-weight="600" fill="var(--primary-text-color)">${v}</text></g>`;
-    });
-    if (more > 0 && sens.length) {
-      const bw = narrow ? 38 : 46, last = sx - (narrow ? 44 : 52) - bw - (sens.length - 1) * (bw + 8);
-      sensors += `<text class="lab" x="${last - 6}" y="${iy + 23}" text-anchor="end" font-size="11">${T`+${more}`}</text>`;
-    }
+    const hasSensor = live.length > 0;
     const nArrows = out === null || room === null ? 2 : Math.max(2, Math.min(5, Math.round((room - out) / 4)));
     const L = this._roomLoss(hs, room, out);
-    const sw = L ? Math.max(2, Math.min(6, 1.5 + L.pct / 25)) : 2.6;  // thicker arrows for more loss
-    let loss = `<g class="hit" data-tip="loss" tabindex="0"><rect x="${hx + hw - 6}" y="${iy}" width="${narrow ? 40 : 60}" height="${ih}" fill="transparent"/>`;
+    const sw = L ? Math.max(2, Math.min(6, 1.5 + L.pct / 25)) : 2.6;  // thicker arrows for more heat flowing out
+    let loss = "";
     for (let i = 0; i < nArrows; i++) { const y = iy + ih * (0.12 + i * (0.5 / Math.max(1, nArrows - 1))); loss += `<path d="M${hx + hw - 3} ${y} h ${narrow ? 10 : 24}" stroke="#7c9cbf" stroke-width="${sw.toFixed(1)}" stroke-linecap="round" marker-end="url(#vcc-ar)"/>`; }
+    // The arrows carry no number: it isn't a pure heat-loss figure. The power behind it
+    // sits with the heater(s) instead, as "opgenomen vermogen" (power drawn).
+    let power = "";
     if (L) {
-      const lx = hx + hw + 4, ly = iy + ih * (narrow ? 0.8 : 0.76);
-      const lc = night ? "fill:#dbe7f5;stroke:none" : "fill:#5b7fa6";  // the label sits on the sky
-      loss += `<text class="lab" x="${lx}" y="${ly}" font-size="${narrow ? 11 : 12}" style="${lc}">${t("verlies")}</text>
-        <text class="lab" x="${lx}" y="${ly + (narrow ? 13 : 15)}" font-size="${narrow ? 13 : 15}" font-weight="600" style="${lc}">${fmt(L.pct, 0, "%")}</text>
-        ${narrow ? "" : `<text class="lab" x="${lx}" y="${ly + 28}" font-size="11" style="${lc}">${T`${fmt(L.q, 1)} %/°C`}${L.learned ? "" : " *"}</text>`}`;
+      const px = ix + 8, py = iy + (narrow ? 20 : 22);
+      power = `<g class="hit" data-tip="power" tabindex="0"><rect x="${px - 4}" y="${py - 15}" width="${narrow ? 96 : 118}" height="22" fill="transparent"/>
+        <text class="lab" x="${px}" y="${py}" font-size="${narrow ? 10 : 12}">${t("opgenomen vermogen")} <tspan font-weight="600">${fmt(L.pct, 0, "%")}</tspan></text></g>`;
     }
-    loss += "</g>";
     const sun = night ? `<circle cx="${ox}" cy="${H * 0.14}" r="13" fill="#f3efe0"/><circle cx="${ox + 6}" cy="${H * 0.14 - 4}" r="11" fill="${sky[0]}"/>` : `<circle cx="${ox}" cy="${H * 0.14}" r="16" fill="#ffd166"/>`;
     const ph = narrow ? gy - top + 10 : 74;
-    this._tips = this._sceneTips(hs, sens, room, target, out, L);
+    this._tips = this._sceneTips(hs, live, room, target, out, L, hasSensor);
     return `<div class="scenewrap"><svg class="scene" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${t("Doorsnede van de kamer met kachels, kamertemperatuur en buiten")}">
       <defs><linearGradient id="vcc-sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${sky[0]}"/><stop offset="1" stop-color="${sky[1]}"/></linearGradient>
         <marker id="vcc-ar" viewBox="0 0 10 10" refX="6" refY="5" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" orient="auto"><path d="M0 0 L10 5 L0 10z" fill="#7c9cbf"/></marker></defs>
@@ -1031,12 +1017,11 @@ class VccPanel extends HTMLElement {
       <path d="M${hx - 10} ${top + 2} L${hx + hw / 2} ${ridge} L${hx + hw + 10} ${top + 2}z" fill="#8b5a45"/>
       <rect x="${hx}" y="${top}" width="${hw}" height="${gy - top}" fill="var(--vcc-wall)"/>
       <rect x="${ix}" y="${iy}" width="${iw}" height="${ih}" fill="var(--vcc-inside)"/>
-      ${loss}${heaters}
+      ${loss}${power}${heaters}
       ${room === null ? "" : `<g class="hit" data-tip="room" tabindex="0"><circle cx="${sx}" cy="${sy}" r="${sr}" fill="var(--card-background-color)" stroke="var(--vcc-room)" stroke-width="3" stroke-dasharray="5 4"/>
         <text x="${sx}" y="${sy + 5}" text-anchor="middle" font-size="${narrow ? 14 : 17}" font-weight="600" fill="var(--vcc-room)">${fmt(room, 1)}</text>
-        <text class="lab" x="${sx}" y="${sy + sr + 16}" text-anchor="middle" font-size="12">${t("kamer, geschat")}</text>
+        <text class="lab" x="${sx}" y="${sy + sr + 16}" text-anchor="middle" font-size="12">${hasSensor ? t("kamer, actueel") : t("kamer, geschat")}</text>
         ${target === null ? "" : `<text class="lab" x="${sx}" y="${sy - sr - 8}" text-anchor="middle" font-size="12" style="fill:var(--vcc-target)">${T`doel ${fmt(target, 1, " °C")}`}</text>`}</g>`}
-      ${sensors}
       <g class="hit" data-tip="out" tabindex="0" transform="translate(${ox},${gy})"><rect x="-2.5" y="-${ph}" width="5" height="${ph}" fill="#6b7280"/>
         <rect x="-${narrow ? 26 : 34}" y="-${ph + 42}" width="${narrow ? 52 : 68}" height="44" rx="7" fill="var(--card-background-color)" stroke="var(--vcc-line)"/>
         <text y="-${ph + 26}" text-anchor="middle" font-size="12" fill="var(--secondary-text-color)">${t("buiten")}</text>
@@ -1101,7 +1086,7 @@ class VccPanel extends HTMLElement {
   }
 
   // The details shown when you point at or tap a part of the room picture.
-  _sceneTips(hs, sens, room, target, out, L) {
+  _sceneTips(hs, live, room, target, out, L, hasSensor) {
     const row = (k, v) => `<div class="r"><span>${k}</span><span>${v}</span></div>`;
     const SRC = { sensor_group: "kamersensoren", heater_minus_lead: "Eurom-meting min te warm gemeten", heater_reading: "Eurom-meting", none: "geen meting" };
     const tips = {};
@@ -1118,30 +1103,26 @@ class VccPanel extends HTMLElement {
         ${s.status ? `<div class="dec">${esc(s.status)}</div>` : ""}
         ${w.length ? `<div class="dec">⚠ ${esc(this._warnText(w[0]))}</div>` : ""}`;
     });
-    sens.forEach((x, i) => {
-      tips[`s${i}`] = `<div class="t">${esc(x.name)}</div>
-        ${row(t("Waarde"), x.value === null ? t("onbeschikbaar") : fmt(x.value, 1, " °C"))}
-        ${row(t("Correctie"), fmt(x.correction, 1, " °C"))}
-        ${row(t("Gewicht"), fmt(x.weight, 1))}
-        ${row(t("Telt mee"), !x.include ? t("nee, uitgezet") : x.used ? t("ja") : x.why ? esc(x.why) : x.available ? t("ja") : t("nee, geen waarde"))}
-        <div class="dec">${T`Hoort bij ${esc(x.heaters.join(", "))}. Gewicht en correctie pas je aan onder Sensoren.`}</div>`;
-    });
     const per = hs.map((x) => row(esc(x.h.name), `${fmt(this._roomOf(x.s), 1, " °C")} <small>(${t(SRC[x.s.measurement?.room_source] || "Eurom-meting")})</small>`)).join("");
+    const sensorRows = live.map((x) => row(esc(x.name), `${fmt(x.value, 1, " °C")} <small>(${T`gewicht ${fmt(x.weight, 1)}`})</small>`)).join("");
     const targets = [...new Set(hs.map((x) => (x.s.mode === "off" ? null : num(x.s.target))).filter((v) => v !== null))];
-    tips.room = `<div class="t">${t("Kamer, geschat")}: ${fmt(room, 1, " °C")}</div>${per}
-      <div class="dec">${targets.length > 1 ? T`De kachels hebben elk een eigen doel: ${targets.map((v) => fmt(v, 1, " °C")).join(", ")}.` : targets.length ? T`Doel ${fmt(targets[0], 1, " °C")}.` : t("De thermostaat staat uit.")}
-      ${hs.length > 1 ? " " + t("Het plaatje toont het gemiddelde van de kachels.") : ""}</div>`;
+    const targetLine = targets.length > 1 ? T`De kachels hebben elk een eigen doel: ${targets.map((v) => fmt(v, 1, " °C")).join(", ")}.` : targets.length ? T`Doel ${fmt(targets[0], 1, " °C")}.` : t("De thermostaat staat uit.");
+    tips.room = `<div class="t">${hasSensor ? t("Kamer, actueel") : t("Kamer, geschat")}: ${fmt(room, 1, " °C")}</div>
+      ${hasSensor ? sensorRows : per}
+      <div class="dec">${hasSensor ? t("Gewogen waarde van deze kamersensor(en). Gewicht en correctie pas je aan onder Sensoren.") : ""} ${targetLine}
+      ${hs.length > 1 ? " " + t("Het plaatje toont het gemiddelde van de kachels.") : ""}</div>
+      ${hasSensor ? `<div class="dec">${t("Zonder kamersensor zou dit de schatting per kachel zijn:")}${per}</div>` : ""}`;
     const src = hs.map((x) => x.s.outdoor_entity).find(Boolean);
     tips.out = `<div class="t">${t("Buiten")}: ${fmt(out, 1, " °C")}</div>
       ${row(t("Bron"), src ? esc(this._entityName(src)) : t("niet ingesteld"))}
       ${room !== null && out !== null ? row(t("Verschil met binnen"), fmt(room - out, 1, " °C")) : ""}
       <div class="dec">${t("Hoe kouder buiten, hoe meer warmte de kamer verliest. VCC leert dat per 2 °C buitentemperatuur.")}</div>`;
     const periods = hs.reduce((a, x) => a + Object.entries(x.s.learner?.sums || {}).filter(([k]) => k !== "none").reduce((b, [, v]) => b + (v?.[0] || 0), 0), 0);
-    tips.loss = L ? `<div class="t">${t("Warmteverlies")}: ${fmt(L.pct, 0, "%")}</div>
+    tips.power = L ? `<div class="t">${t("Opgenomen vermogen")}: ${fmt(L.pct, 0, "%")}</div>
       ${row(t("Per °C binnen min buiten"), T`${fmt(L.q, 1)} %/°C`)}
       ${row(t("Geleerd uit"), L.learned ? T`${fmt(periods, 1)} rustige periodes` : t("nog niets: startaanname"))}
-      <div class="dec">${hs.length > 1 ? t("Als deel van het volle vermogen van de kachels samen.") : t("Als deel van het volle vermogen van de kachel.")} ${t("Dikkere pijlen betekenen meer verlies. De grafiek staat onder Leren.")}</div>`
-      : `<div class="t">${t("Warmteverlies")}</div><div class="dec">${t("Zonder buitentemperatuur kan VCC het verlies niet tonen.")}</div>`;
+      <div class="dec">${hs.length > 1 ? t("Deel van het volle vermogen van de kachels samen, nu nodig om op temperatuur te komen of te blijven.") : t("Deel van het volle vermogen van de kachel, nu nodig om op temperatuur te komen of te blijven.")} ${t("Dit is niet alleen het warmteverlies: ook de kamer die nog opwarmt telt mee. Dikkere pijlen naar buiten tonen hoeveel warmte er nu wegstroomt; de grafiek staat onder Leren.")}</div>`
+      : `<div class="t">${t("Opgenomen vermogen")}</div><div class="dec">${t("Zonder buitentemperatuur kan VCC dit niet tonen.")}</div>`;
     return tips;
   }
 
@@ -3138,17 +3119,23 @@ const EN = {
   "Het plaatje toont het gemiddelde van de kachels.": "The picture shows the average of the heaters.", "Bron": "Source", "niet ingesteld": "not set",
   "Verschil met binnen": "Difference with inside",
   "Hoe kouder buiten, hoe meer warmte de kamer verliest. VCC leert dat per 2 °C buitentemperatuur.": "The colder outside, the more heat the room loses. VCC learns this per 2 °C of outdoor temperature.",
-  "Warmteverlies": "Heat loss", "Per °C binnen min buiten": "Per °C inside minus outside", "Geleerd uit": "Learned from", "nog niets: startaanname": "nothing yet: start assumption",
-  "Als deel van het volle vermogen van de kachels samen.": "As a part of the full power of the heaters together.", "Als deel van het volle vermogen van de kachel.": "As a part of the heater's full power.",
-  "Dikkere pijlen betekenen meer verlies. De grafiek staat onder Leren.": "Thicker arrows mean more loss. The chart is under Learning.",
-  "Zonder buitentemperatuur kan VCC het verlies niet tonen.": "Without an outdoor temperature VCC cannot show the loss.",
+  "Opgenomen vermogen": "Power drawn", "Per °C binnen min buiten": "Per °C inside minus outside", "Geleerd uit": "Learned from", "nog niets: startaanname": "nothing yet: start assumption",
+  "Deel van het volle vermogen van de kachels samen, nu nodig om op temperatuur te komen of te blijven.": "Part of the full power of the heaters together, now needed to reach or hold temperature.",
+  "Deel van het volle vermogen van de kachel, nu nodig om op temperatuur te komen of te blijven.": "Part of the heater's full power, now needed to reach or hold temperature.",
+  "Dit is niet alleen het warmteverlies: ook de kamer die nog opwarmt telt mee. Dikkere pijlen naar buiten tonen hoeveel warmte er nu wegstroomt; de grafiek staat onder Leren.":
+    "This isn't only heat loss: a room still warming up counts too. Thicker arrows to the outside show how much heat is flowing out now; the chart is under Learning.",
+  "Zonder buitentemperatuur kan VCC dit niet tonen.": "Without an outdoor temperature VCC cannot show this.",
   "Hoort bij {}. Gewicht en correctie pas je aan onder Sensoren.": "Belongs to {}. Change weight and correction under Sensors.",
   "De kachels hebben elk een eigen doel: {}.": "The heaters each have their own target: {}.", "Doel {}.": "Target {}.",
   "kamersensoren": "room sensors", "geen meting": "no reading",
-  // heat loss at the room picture
-  "nog de startaanname": "still the start assumption", "verlies": "loss", "{} %/°C": "{} %/°C",
-  "De ruimte verliest nu ongeveer {} van het volle vermogen van de kachels samen": "The room now loses about {} of the full power of its heaters together",
-  "De kamer verliest nu ongeveer {} van vol vermogen": "The room now loses about {} of full power",
+  // the room picture: power drawn, now and weighted
+  "nog de startaanname": "still the start assumption", "{} %/°C": "{} %/°C",
+  "De kachels nemen nu samen ongeveer {} van hun volle vermogen op": "The heaters together now draw about {} of their full power",
+  "De kachel neemt nu ongeveer {} van vol vermogen op": "The heater now draws about {} of full power",
+  "opgenomen vermogen": "power drawn", "gewicht {}": "weight {}",
+  "gewogen waarde van de kamersensoren": "weighted value of the room sensors",
+  "Gewogen waarde van deze kamersensor(en). Gewicht en correctie pas je aan onder Sensoren.": "Weighted value of this room sensor (or sensors). Change weight and correction under Sensors.",
+  "Zonder kamersensor zou dit de schatting per kachel zijn:": "Without a room sensor this would be the estimate per heater:",
   // calibration (0.8.1b4)
   "gekalibreerd op {}, {} metingen": "calibrated on {}, {} samples", "gekalibreerd, {} metingen": "calibrated, {} samples", "met {}": "with {}",
   "ingesteld {}, telt hooguit {} (maximum)": "set {}, counts at most {} (maximum)",
@@ -3193,6 +3180,7 @@ const EN = {
   "Zonder ruimte": "No room",
   "Ruimtes": "Rooms",
   "Kamer, geschat": "Room, estimated",
+  "Kamer, actueel": "Room, current",
   "op doel": "at target",
   "Kachels": "Heaters",
   "Buiten": "Outside",
@@ -3200,6 +3188,7 @@ const EN = {
   "Te warm gemeten: de meter zit in de Eurom zelf. Als de kachel stookt, voelt die meter de kachel en geeft hij meer aan dan de kamer echt is. VCC trekt dat eraf.": "Reads too warm: the sensor sits inside the Eurom. While the heater runs, that sensor feels the heater and shows more than the room really is. VCC subtracts that.",
   "Doorsnede van de kamer met kachels, kamertemperatuur en buiten": "Cutaway of the room with heaters, room temperature and outside",
   "kamer, geschat": "room, estimated",
+  "kamer, actueel": "room, current",
   "buiten": "outside",
   "buitentemperatuur": "outdoor temperature",
   "periodes": "periods",
