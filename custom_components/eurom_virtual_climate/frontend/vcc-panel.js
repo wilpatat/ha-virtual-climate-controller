@@ -172,7 +172,7 @@ const STYLE = `
   .block .name { flex: 1; font-size: 13px; }
   .block .val { font-size: 18px; margin: 2px 0; }
   .block .tag { font-size: 11px; color: var(--vcc-muted); }
-  .block button.i { background: none; border: 1px solid var(--vcc-line); border-radius: 50%; width: 20px; height: 20px;
+  .block button.i, .wfield button.i { background: none; border: 1px solid var(--vcc-line); border-radius: 50%; width: 20px; height: 20px;
     font: italic 12px serif; color: var(--vcc-muted); cursor: pointer; padding: 0; }
   .block details { font-size: 12px; margin-top: 4px; }
   .block details summary { cursor: pointer; color: var(--vcc-muted); }
@@ -216,10 +216,12 @@ const STYLE = `
   .story p.more { font-size: 12px; margin: 4px 0 0; }
   .wsteps .chip { font-size: 13px; }
   .wizard .wintro { font-size: 15px; line-height: 1.5; margin: 4px 0 12px; }
-  .wfield { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; padding: 12px 0; border-top: 1px solid var(--divider-color, rgba(0,0,0,0.12)); }
+  .wfield { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; padding: 8px 0; border-top: 1px solid var(--divider-color, rgba(0,0,0,0.12)); }
+  .wfield .wlabel { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
   .wfield .winput { white-space: nowrap; align-self: start; }
   .wfield .winput input { width: 90px; }
-  .wfield .effect { grid-column: 1 / -1; font-size: 14px; color: var(--primary-color, #03a9f4); }
+  .wfield .desc { flex-basis: 100%; font-size: 12px; color: var(--vcc-muted); margin-top: 2px; }
+  .wfield .effect { flex-basis: 100%; font-size: 14px; color: var(--primary-color, #03a9f4); }
   .wnav { display: flex; gap: 8px; align-items: center; margin-top: 12px; flex-wrap: wrap; }
   /* rooms and pictures */
   .scenewrap { position: relative; }
@@ -1201,10 +1203,11 @@ class VccPanel extends HTMLElement {
       return `<div class="card leadcard">${icon(i + 1)}<h3>${stage(st)}</h3><div class="big">+${fmt(counts, 1, " °C")}</div><div class="sub">${note}</div>${capped}
         <div class="pips">${[0, 1, 2].map((j) => `<i class="${j < Math.min(3, cnt) ? "on" : ""}"></i>`).join("")}</div></div>`;
     }).join("")}</div>
-      <p class="sub"><b>${t("Wat is een meting?")}</b> ${t("Als de kachel lang genoeg in dezelfde stand staat, ongeveer drie keer de naijltijd, is de meter in de Eurom op temperatuur: dan is ongeveer 95 % van het verschil bereikt. Het verschil tussen de Eurom en de kamersensor op dat moment is één meting.")}
+      <details class="fold"><summary>${t("Wat is een meting?")}</summary>
+      <p class="sub">${t("Als de kachel lang genoeg in dezelfde stand staat, ongeveer drie keer de naijltijd, is de meter in de Eurom op temperatuur: dan is ongeveer 95 % van het verschil bereikt. Het verschil tussen de Eurom en de kamersensor op dat moment is één meting.")}
         <b>${t("Waarom 3?")}</b> ${t("Eén meting kan toevallig mis zijn, door een open deur of zon op de sensor. Vanaf 3 metingen vertrouwt VCC het gemiddelde; elke nieuwe meting telt daarna voor een vijfde mee.")}
         ${sensor ? "" : `<b>${t("Zonder kamersensor?")}</b> ${t("Koppel tijdelijk een losse sensor (Sensoren, Kamersensoren), laat elke stand ongeveer een uur draaien en haal hem weer weg. Een gekalibreerde stand telt daarna volledig mee, niet alleen het maximum, en blijft bewaard. Beter nog is een vaste tweede sensor.")}`}</p>
-      <p class="sub">${t("Zonder sensor leert VCC dit niet bij, dus de kalibratie verandert pas als je weer een sensor koppelt. Leerdata wissen laat de kalibratie staan.")}</p>
+      <p class="sub">${t("Zonder sensor leert VCC dit niet bij, dus de kalibratie verandert pas als je weer een sensor koppelt. Leerdata wissen laat de kalibratie staan.")}</p></details>
       ${this._isAdmin && Object.values(LL).some((x) => x && x.samples) ? `<button class="btn ${this._confirmCal ? "primary" : ""} reset-cal">${this._confirmCal ? t("Zeker weten? Klik nogmaals om de kalibratie te wissen") : t("Kalibratie wissen")}</button>` : ""}`;
   }
 
@@ -1588,11 +1591,14 @@ class VccPanel extends HTMLElement {
       const input = admin
         ? `<input type="number" ${A.spec}="${x.key}" min="${x.min}" max="${x.max}" step="${x.step}" value="${esc(val)}"> <span class="muted">${esc(x.unit)}</span>`
         : `<b>${fmt(x.value, digits)}</b> <span class="muted">${esc(x.unit)}</span>`;
+      const ikey = `wiz|${ctx.sc}|${x.key}`;
+      const open = this._openInfo.has(ikey);
       return `<div class="wfield"><div class="wlabel"><b>${esc(SPEC_NAMES[x.key] ? t(SPEC_NAMES[x.key]) : x.name)}</b> ${g ? this._differs(x.key) : ""}
-          <div class="desc">${esc(LANG === "nl" && SPEC_DESC_NL[x.key] ? SPEC_DESC_NL[x.key] : x.description || "")}
-            <span class="sym">(${T`${esc(x.min)} tot ${esc(x.max)}`} ${esc(x.unit)})</span></div></div>
-        <div class="winput">${input}</div>
-        <div class="effect" data-effect="${ctx.sc}|${x.key}">${esc(this._effect(x.key, ctx))}</div></div>`;
+          <span class="sym">(${T`${esc(x.min)} tot ${esc(x.max)}`} ${esc(x.unit)})</span>
+          <button class="i" data-key="${esc(ikey)}" title="${t("Uitleg")}" aria-expanded="${open}">i</button>
+          ${open ? `<div class="desc">${esc(LANG === "nl" && SPEC_DESC_NL[x.key] ? SPEC_DESC_NL[x.key] : x.description || "")}</div>
+            <div class="effect" data-effect="${ctx.sc}|${x.key}">${esc(this._effect(x.key, ctx))}</div>` : ""}</div>
+        <div class="winput">${input}</div></div>`;
     };
     const save = admin ? `<button class="btn primary" ${g ? `data-wiz="save"` : `data-hsave`} ${dirty ? "" : "disabled"}>${g ? t("Deze stap opslaan") : t("Opslaan")}</button>` : "";
     return `${chips}
@@ -1974,15 +1980,16 @@ class VccPanel extends HTMLElement {
       ${this._sec("whatif", t("Wat lerend zou doen bij elke ingrijpfactor"), `
         <table class="form"><tr><th>${t("Ingrijpfactor")}</th><th>${t("Gevraagd vermogen")}</th><th>${t("Ongeveer per blok van 30 min")}</th></tr>${what}</table>`, "", false)}
       ${this._sec("model", t("Kachelmodel"), `${this._leadCards(s)}
-        <p class="sub">${t("Vermogen: hoe hard deze kachel stookt per stand, als deel van High. Dat leert VCC niet; je stelt het in.")}<br>
-          ${t("Te warm gemeten: de meter zit in de Eurom zelf en voelt de warmte van de kachel, dus terwijl hij stookt geeft hij meer aan dan de kamer echt is. Zonder kamersensor trekt VCC dit af van de Eurom-meting om de kamer te schatten; klopt het niet, dan zit de geschatte kamer ernaast.")}</p>
-        <div class="scroll"><table class="form"><tr><th>${t("Stand")}</th><th>${t("Vermogen")}</th><th>${t("Te warm gemeten, ingesteld")}</th>
-          <th>${t("Te warm gemeten, nagemeten")}</th><th>${t("Gebruikt")}</th></tr>${modelRows}</table></div>
         <p class="sub">${m.room_source === "sensor_group"
           ? t("Je hebt een kamersensor: VCC meet zelf hoeveel de Eurom te warm meet als de kachel ruim een uur op dezelfde stand staat, en gebruikt de gemeten waarde vanaf 3 metingen.")
           : `<b>${t("Er is geen kamersensor, dus VCC kan niet nameten hoeveel de Eurom te warm meet en gebruikt de ingestelde waarden. Voeg een kamersensor toe op het tabblad Sensoren voor een betrouwbare kamertemperatuur.")}</b>`}
           ${T`Naijltijd ${fmt(v.lag_minutes, 0, " min")}.`} ${t("Instellen doe je bij Instellingen, onder deze kachel.")}
-          ${m.lead_reason ? T`Laatste: ${esc(LEAD_REASONS[m.lead_reason] ? t(LEAD_REASONS[m.lead_reason]) : m.lead_reason)}.` : ""}</p>`,
+          ${m.lead_reason ? T`Laatste: ${esc(LEAD_REASONS[m.lead_reason] ? t(LEAD_REASONS[m.lead_reason]) : m.lead_reason)}.` : ""}</p>
+        <details class="fold"><summary>${t("Cijfers per stand")}</summary>
+        <p class="sub">${t("Vermogen: hoe hard deze kachel stookt per stand, als deel van High. Dat leert VCC niet; je stelt het in.")}<br>
+          ${t("Te warm gemeten: de meter zit in de Eurom zelf en voelt de warmte van de kachel, dus terwijl hij stookt geeft hij meer aan dan de kamer echt is. Zonder kamersensor trekt VCC dit af van de Eurom-meting om de kamer te schatten; klopt het niet, dan zit de geschatte kamer ernaast.")}</p>
+        <div class="scroll"><table class="form"><tr><th>${t("Stand")}</th><th>${t("Vermogen")}</th><th>${t("Te warm gemeten, ingesteld")}</th>
+          <th>${t("Te warm gemeten, nagemeten")}</th><th>${t("Gebruikt")}</th></tr>${modelRows}</table></div></details>`,
         T`te warm gemeten ${["low", "medium", "high"].map((st) => fmt(LL[st]?.used ?? v[`lead_${st}`], 1)).join(" / ")} °C`
           + (P.low !== undefined ? " · " + T`vermogen ${fmt(P.low, 0)} / ${fmt(P.medium, 0)} / 100 %` : ""))}
       ${skipped ? this._sec("skipped", t("Overgeslagen periodes"), `<table class="form">${skipped}</table>`, "", false) : ""}
@@ -2791,7 +2798,7 @@ const EN = {
   "Overzicht": "Overview", "Regelpad": "Control path", "Leren": "Learning", "Sensoren": "Sensors", "Instellingen": "Settings",
   "SHC-koppeling": "SHC link", "Uit": "Off", "Automatisch": "Automatic", "Onbekend": "Unknown", "uit": "off", "automatisch": "automatic",
   "Lerende regeling": "Learning control", "Bandregeling": "Band control", "Eco van de Eurom": "Eurom Eco", "1-op-1 doorgeven": "1:1 passthrough",
-  "Stand": "Stage", "Veiligheid": "Safety", "SHC": "SHC", "Handbediening": "Hand control", "Kachelmodel": "Heater model",
+  "Stand": "Stage", "Veiligheid": "Safety", "SHC": "SHC", "Handbediening": "Hand control", "Kachelmodel": "Heater model", "Cijfers per stand": "Figures per stage",
   "Bediening en terugmelding": "Operation and feedback", "Overig": "Other",
   "Meten": "Measure", "Beslissen": "Decide", "Mengen": "Mix", "Uitvoeren": "Execute", "Effect": "Effect",
   "Temperatuur": "Temperature", "Kamer": "Room", "Doel": "Target", "Kamer en verwachting": "Room and forecast",
