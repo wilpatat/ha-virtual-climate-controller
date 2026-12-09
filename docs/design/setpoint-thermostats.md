@@ -1,8 +1,12 @@
 # Setpoint-thermostaten (CV) in VCC: ontwerp en open vragen
 
-Status: **voorstel, nog niet gebouwd**. Dit document legt vast wat er is onderzocht
-zodat de keuzes en aannames navolgbaar zijn, en vraagt op een aantal punten een
-beslissing voordat we beginnen met bouwen.
+Status: **akkoord op de open vragen, nog niet gebouwd**. Dit document legt vast
+wat er is onderzocht zodat de keuzes en aannames navolgbaar zijn. Bouwen start
+pas na de naamswijziging naar Virtual Climate Controller (zie
+[`docs/roadmap.md`](../roadmap.md)).
+
+De CV-thermostaat is `climate.huis_woonkamer_thermostaat`, een Tado-thermostaat
+via Matter.
 
 ## Aanleiding
 
@@ -87,17 +91,22 @@ een onderscheid invoeren tussen **hoe het vermogen wordt gevraagd**:
    - Mode: Verwarmen zodra er een tekort is en verwarmen is toegestaan, anders
      Uit (vergelijkbaar met de huidige `heating_permitted`/overshoot-logica,
      zonder de kachel-limiet).
-   - Setpoint: in de eenvoudigste vorm gewoon de virtuele target doorzetten
-     (1:1), want de CV-thermostaat regelt zelf de laatste meters naar zijn
-     setpoint. Dat is vergelijkbaar met het bestaande "1:1 passthrough" bij de
-     Eurom, maar dan als hoofdstrategie in plaats van uitzondering.
-   - Optioneel, hergebruik van wat er al is: **anticipatie**. VCC leert nu al
-     een voorloop/tijdconstante (`lead_*`, `lag_minutes`) om te weten hoe lang
-     een kachel erover doet om de kamer te beïnvloeden. Voor een CV kan een
-     vergelijkbaar, veel eenvoudiger mechanisme het setpoint iets eerder of
-     iets hoger zetten dan strikt nodig (bijvoorbeeld bij een geplande
-     temperatuurverhoging), zodat de kamer op tijd op temperatuur is. Dit is
-     geen harde eis voor een eerste versie.
+   - Setpoint: **vooruitsturen is akkoord** — VCC mag het setpoint dat het
+     écht naar de CV-thermostaat stuurt afwijken van wat de kaart (en de
+     gebruiker) als target ziet, bijvoorbeeld eerder of hoger zetten om de
+     kamer op tijd op temperatuur te krijgen. Belangrijk ontwerppunt: de
+     thermostaat-kaart blijft de **virtuele** target tonen (wat de gebruiker
+     heeft ingesteld), niet het intern verstuurde, mogelijk afwijkende
+     setpoint. Dat is dezelfde scheiding die er nu al is tussen `target` (virtueel)
+     en wat er daadwerkelijk naar het fysieke apparaat gaat.
+   - Hergebruik van wat er al is: VCC leert nu al een voorloop/tijdconstante
+     (`lead_*`, `lag_minutes`) om te weten hoe lang een kachel erover doet om
+     de kamer te beïnvloeden. Voor de CV is een vergelijkbaar, eenvoudiger
+     mechanisme het idee: leer per buitenband hoeveel eerder/hoger het
+     setpoint moet om op tijd aan te komen. Dit is nieuw leerwerk (geen
+     percentage-gebaseerd advies zoals nu), en kán in een latere stap: de
+     eerste versie mag ook simpelweg 1:1 doorzetten en de anticipatie later
+     toevoegen zonder dat de kaart/entiteit-interface verandert.
    - Leren van basisvermogen (% per °C) heeft bij een setpoint-apparaat geen
      directe betekenis (er wordt geen percentage gevraagd). Wat wel zinvol
      blijft: per-ruimte/ per-buitenband bijhouden *hoeveel eerder* het setpoint
@@ -118,18 +127,19 @@ pad.
 
 ## CV en kachel samen in één ruimte
 
-Wilfried noemt dat kachel én CV in dezelfde ruimte kunnen voorkomen. Voorstel:
-dit laten we in eerste instantie **twee onafhankelijke VCC-apparaten** zijn die
-toevallig dezelfde kamersensoren gebruiken, met:
-- de bestaande storingsdetectie (`Learner`'s "andere warmtebron") die al
-  precies dit scenario dekt voor de kachel die leert;
-- een eenvoudige prioriteitsregel zodat ze elkaar niet opjagen (bv. CV is de
-  basislast, kachel bijverwarmen alleen onder een eigen drempel) — dit is een
-  open vraag, zie hieronder, en geen dag-1-vereiste.
+Op dit moment is dit **niet aan de orde**: elke VCC-config entry regelt één
+fysiek apparaat, en Wilfried heeft (nog) geen ruimte met zowel een kachel als
+een CV die allebei door VCC geregeld worden. Voor nu dus **twee onafhankelijke
+VCC-apparaten**, elk met zijn eigen regeling, die toevallig dezelfde
+kamersensoren kunnen gebruiken. De bestaande storingsdetectie (`Learner`'s
+"andere warmtebron") dekt al dat een kachel die leert, pauzeert zodra de kamer
+warmt terwijl de kachel zelf uit staat (bijvoorbeeld omdat de CV warmt).
 
-Een losse, aparte "meta-regelaar" die kachel en CV gezamenlijk optimaliseert is
-bewust *niet* het voorstel voor nu: te complex voor wat terugverdiend wordt,
-en lastig te doorzien in de sidebar.
+Een samenwerking die weet "in deze ruimte staat ook nog een andere warmtebron"
+en daar actief op afstemt, komt pas in beeld zodra er **thermostaatkranen**
+(TRV's) bijkomen — dat is latere richting, geen onderdeel van dit voorstel. Een
+aparte "meta-regelaar" die kachel en CV gezamenlijk optimaliseert is dus nu
+bewust niet het plan.
 
 ## Nieuw vs. bestaand project
 
@@ -143,36 +153,36 @@ waarschijnlijk kachel én CV in hetzelfde dashboard. Een apart thread voor de
 uitwerking/bouw (zodra akkoord) is wel zinvol om dit ontwerp-thread overzichtelijk
 te houden.
 
-## Open vragen voor Wilfried
+## Beantwoorde vragen (akkoord van Wilfried, 2026-12-09)
 
-1. **Generieke fan-mode-aanname.** Klopt het dat we voor *alle* kachels met fan
-   mode mogen aannemen: altijd exact de vier standen off/low/medium/high, in
-   de verhouding 0/40/60/100 %? Of moet dat per apparaat instelbaar worden
-   (aantal standen, percentages)? Dat scheelt nogal in de omvang van de
-   generalisatie.
-2. **CV-setpoint: 1:1 doorzetten of eigen regelmarge?** Is "gewoon de virtuele
-   target doorzetten aan de CV-thermostaat, CV regelt zelf" voldoende, of wil
-   je dat VCC een eigen correctie/anticipatie op het setpoint toepast (sneller
-   opstoken, voorverwarmen voor een geplande verhoging)? Dat laatste is meer
-   bouwwerk en vraagt een eigen, nieuw leermodel (niet het bestaande
-   percentage-gebaseerde).
-3. **Kachel + CV in dezelfde ruimte.** Volstaat "ieder apparaat regelt
-   onafhankelijk, met de bestaande storingsdetectie", of wil je een
-   prioriteit/samenwerking (bv. CV is basis, kachel alleen bijverwarmen boven
-   een eigen drempel, of juist andersom)?
-4. **Naamswijziging.** Je noemt dat je de naamswijziging (Eurom Virtual Climate
-   → Virtual Climate Controller) en je eigen CV tegelijk aanpakt. Wil je dat we
-   de naamswijziging eerst afronden en releasen, en de CV-regeling daarna als
-   volgende stap? Of beide in dezelfde beta-cyclus?
-5. **Welke CV-thermostaat-integratie(s)?** Werkt de "Woonkamer thermostaat" via
-   een specifieke HA-integratie (bv. Honeywell, Nest, generieke CV-regelaar)?
-   Zijn er bijzonderheden (minimum-stapgrootte van het setpoint, een aparte
-   "boiler aan/uit"-entiteit naast de thermostaat) die de aansturing beïnvloeden?
+1. **Generieke fan-mode-aanname**: akkoord, voor nu vaste aanname off/low/medium/high
+   op 0/40/60/100 %, niet per apparaat instelbaar.
+2. **CV-setpoint**: vooruitsturen mag. De kaart toont de virtuele target; VCC
+   mag op de achtergrond een ander setpoint naar de CV sturen.
+3. **Kachel + CV samen in één ruimte**: nu niet van toepassing (geen
+   meerdere geregelde warmtebronnen per ruimte vandaag). Relevant wordt het
+   pas zodra er thermostaatkranen (TRV's) bijkomen; dan moet VCC weten of een
+   ruimte ook een elektrische kachel heeft, met als doel beide gezamenlijk het
+   eindresultaat te laten halen. Dat is latere richting, geen onderdeel van dit
+   voorstel.
+4. **Volgorde t.o.v. naamswijziging**: CV-regeling komt **na** de
+   naamswijziging.
+5. **CV-integratie**: Tado-thermostaat via Matter,
+   `climate.huis_woonkamer_thermostaat`.
+
+## Nog openstaand
+
+- Of en hoe snel de anticipatie (vooruitsturen) een eigen leermodel krijgt, of
+  dat de eerste versie 1:1 doorzet en dit later toevoegt — dit mag in de
+  implementatiefase bepaald worden, geen blokkade voor starten.
+- Matter/Tado-bijzonderheden (stapgrootte van het setpoint, eventuele aparte
+  boiler-entiteit) worden bij de implementatie uitgezocht; vooralsnog geen
+  reden om het ontwerp aan te passen.
 
 ## Niet in scope van dit voorstel
 
-- Er wordt in deze fase niets gebouwd: config flow, entiteiten en sidebar
-  blijven ongewijzigd tot akkoord op bovenstaande vragen.
+- Er wordt in deze fase nog niets gebouwd: config flow, entiteiten en sidebar
+  blijven ongewijzigd tot na de naamswijziging.
 - Testdata-afronding en het dashboard-compacter-maken worden in aparte threads
   opgepakt (zie project-chat), niet hier.
 
