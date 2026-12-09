@@ -1,0 +1,12 @@
+- platform: template
+  sensors:
+    mock_room_sensor:
+      friendly_name: "Mock kamersensor"
+      unit_of_measurement: "°C"
+      device_class: temperature
+      value_template: "{{ states('input_number.mock_room_temp') }}"
+    mock_outdoor_sensor:
+      friendly_name: "Mock buitensensor"
+      unit_of_measurement: "°C"
+      device_class: temperature
+      value_template: "{{ states('input_number.mock_outdoor_temp') }}"
