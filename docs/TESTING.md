@@ -1,6 +1,6 @@
 # Testing
 
-Virtual Climate Controller is tested in two ways: automated tests that run on every pull request, and a short hardware checklist for changes that affect how the heater is controlled.
+Virtual Climate Controller is tested in three ways: automated tests that run on every pull request, a local test Home Assistant for the UI (the sidebar page, a dashboard, Settings), and a short hardware checklist for changes that affect how the heater is controlled.
 
 > **Experimental heating controller.** Test on hardware only under direct supervision, keep the physical Off button within reach, and do not rely on Home Assistant as a safety cutoff.
 
@@ -32,6 +32,22 @@ pytest
 | `tests/test_reads_too_warm.py` | Without a room sensor: a Eurom that measures the room well reaches the target, the old full lead overheats it, the safety net, the known shortfall of a Eurom that really reads much too warm, and a wobbling reading. |
 
 `tests/conftest.py` contains a fake Eurom that behaves like the real device: no setpoint without firmware Auto, fan off together with HVAC off, Medium and High switch it on, and optionally late state reports.
+
+## Local test Home Assistant (the UI)
+
+For a change to the sidebar page, a dashboard, or anything else that needs a
+real browser, run it in a local, disposable Home Assistant instead of the
+maintainer's own:
+
+```bash
+scripts/local_ha/setup_local_ha.sh   # once
+scripts/local_ha/start_local_ha.sh   # every time
+```
+
+See [LOCAL_HA.md](LOCAL_HA.md) for what it sets up (a mock Eurom heater and
+mock sensors, an admin and a non-admin user) and its limits (no multi-day
+heat-up, which still needs the maintainer's own exports and hardware
+checklist below).
 
 GitHub Actions (`.github/workflows/tests.yml`) runs pytest, hassfest and the HACS validation on every push and pull request.
 

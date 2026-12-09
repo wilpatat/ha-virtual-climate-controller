@@ -7,8 +7,16 @@
   guessing at test outcomes from reading the code - it has caused real bugs to merge unnoticed.
 - **Always run the tests before pushing**, and don't merge, or ask to be merged, while CI is red.
   A failing local run (or one you could not actually run) is not something to push past "for now."
+- **UI changes** (the VCC sidebar panel, a dashboard, Settings): try them in the local test Home
+  Assistant, not the owner's own. `scripts/local_ha/setup_local_ha.sh` (once) and
+  `scripts/local_ha/start_local_ha.sh`; see [docs/LOCAL_HA.md](docs/LOCAL_HA.md). It covers a mock
+  heater and mock sensors, an admin user and a non-admin user, but not multi-day heat-up behavior
+  (H14, H15, H29 and the like) - that still needs the owner's own exports and the hardware
+  checklist in [docs/TESTING.md](docs/TESTING.md).
 - **Sidebar panel** (`custom_components/eurom_virtual_climate/frontend/vcc-panel.js`): follow [docs/dashboard-richtlijnen.md](docs/dashboard-richtlijnen.md) for every change to the panel (navigation, cards, plain-language explanation, charts, colours, wording, per-heater data, NL/EN, never removing existing features).
 - **No personal data**: screenshots, docs and demos use made-up demo data only.
+- **Never put the owner's name anywhere in git** (commits, PR titles/descriptions, code, docs,
+  test data, releases). Write "the owner" instead, and leave out a "Requested by ..." line.
 - **Real measurements as test data**: the panel's Regelpad "Exporteren" button (`vcc-panel.js`)
   downloads `{heater, exported, state, records}` with every decision (Eurom reading, room
   estimate, outdoor temperature, stage, forecast, lead, warnings) and a timestamp. That export is

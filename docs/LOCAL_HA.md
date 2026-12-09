@@ -1,0 +1,92 @@
+# Local test Home Assistant
+
+A disposable Home Assistant, running on this machine, with Virtual Climate
+Controller, a mock Eurom heater and mock sensors. Use it to click through the
+VCC sidebar page, build a dashboard, and check a UI change actually works,
+without touching the maintainer's own Home Assistant.
+
+It cannot replace multi-day hardware tests (H14, H15, H29 and the like): the
+mock heater only reacts to commands the way the real Eurom does, it does not
+model room heat-up over hours or days. Those still need the maintainer's own
+exports and hardware checklist in [TESTING.md](TESTING.md).
+
+## What it sets up
+
+- Home Assistant core 2024.12.5 (Python 3.12), in its own venv — no
+  Home Assistant OS, no Docker.
+- Virtual Climate Controller (`custom_components/eurom_virtual_climate`,
+  symlinked from this checkout, so an edit is picked up on the next restart).
+- A mock Eurom heater (`scripts/local_ha/custom_components/mock_eurom`):
+  the same fan-mode and HVAC-mode behavior as the real device, as described
+  in `tests/conftest.py`'s `FakeEurom` (no `hvac_action`, fan modes
+  off/low/medium/high, Medium/High switch the heater on from Off, HVAC off
+  also reports fan_mode off).
+- A mock room sensor and outdoor sensor, each backed by a slider
+  (`input_number.mock_room_temp`, `input_number.mock_outdoor_temp`) so a
+  value can be changed from the dashboard while clicking around.
+- Two users: `admin` / `localtest123` (administrator) and `viewer` /
+  `localtest123` (no admin rights — for the H17-style "sidebar as a
+  non-admin" check).
+
+Everything lives under `.local_ha/` at the repository root (git-ignored):
+a Python venv and a Home Assistant config directory. Nothing is installed
+outside the repository, and nothing here reaches the maintainer's own
+Home Assistant.
+
+## Requirements
+
+- [`uv`](https://docs.astral.sh/uv/).
+- A Python 3.12 build uv can use (uv downloads one automatically if needed).
+- Network access to PyPI, once, to install Home Assistant.
+
+Home Assistant's own dependencies pull in `PyRIC`, a Bluetooth package whose
+`setup.py` no longer builds on current Python/setuptools. The setup script
+builds a tiny empty stub package instead (`scripts/local_ha/pyric_stub`) and
+installs that; VCC's test setup has no Bluetooth hardware and never uses it.
+
+## Use
+
+```bash
+scripts/local_ha/setup_local_ha.sh   # once, or after deleting .local_ha/
+scripts/local_ha/start_local_ha.sh   # every time; Ctrl-C to stop
+```
+
+Then open `http://localhost:8123` and log in as `admin` / `localtest123`.
+Both integrations are symlinked into the config directory, so an edit to
+`custom_components/eurom_virtual_climate` is picked up on the next restart
+without rerunning setup.
+
+The mock heater and sensors are on the Overview dashboard from the start.
+Add Virtual Climate Controller itself once, the same way a user would:
+**Settings → Devices & services → Add integration → Eurom Virtual
+Climate**, pick `Mock Eurom kachel` as the heater, then open its
+**Configure** to add `Mock kamersensor` as a room sensor and `Mock
+buitensensor` as the outdoor sensor. The VCC sidebar page appears once it
+is configured.
+
+To skip that clicking (for example from an automated check), run the same
+steps through Home Assistant's own config-entry API:
+
+```bash
+node scripts/local_ha/configure_vcc.js
+```
+
+This needs Node with Playwright's Chromium, already present in Claude's
+cloud sessions; elsewhere, `npm install playwright` first.
+
+## Resetting
+
+```bash
+rm -rf .local_ha
+scripts/local_ha/setup_local_ha.sh
+```
+
+## What this does not cover
+
+- Real heat-up and cool-down over hours or days (H12, H14, H15, H16, H29):
+  the mock heater has no thermal model of a room.
+- The physical Eurom's own quirks beyond what `tests/conftest.py` already
+  encodes (late feedback, firmware Auto on a dial turn, and so on) — those
+  are covered by the automated tests in [TESTING.md](TESTING.md), not here.
+- Anything that needs the maintainer's real sensors, network, or Smart
+  Heating Control installation.
