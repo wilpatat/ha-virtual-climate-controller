@@ -1529,8 +1529,7 @@ class VccPanel extends HTMLElement {
     return story + this._sec("calc", t("Rekenpad nu"), this._calcView(this._state, "live"), calcSum, false)
       + this._sec("expected", t("Verwacht en gedaan"), this._rangeBar() + this._expectedChart(), this._rangeLabel(), true, "chart")
       + this._sec("log", t("Beslissingen"), `
-      <div class="toolbar"><span class="spacer"></span>${chips}
-        <button class="chip export" title="${t("Download als JSON voor diagnose")}">${t("Exporteren")}</button></div>
+      <div class="toolbar"><span class="spacer"></span>${chips}</div>
       <div class="timeline">${timeline}</div>`, this._records ? T`${n} in deze periode` : "");
   }
 
@@ -1726,19 +1725,24 @@ class VccPanel extends HTMLElement {
     const st = this._settings;
     if (!st) return `<div class="soon">${t("Laden…")}</div>`;
     if (st.error) return `<div class="card">${T`Fout: ${esc(st.error)}`}</div>`;
-    return this._notes() + this._settingsBody(this._scope("h")) + this._backupSection();
+    return this._notes() + this._settingsBody(this._scope("h")) + this._exportSection();
   }
 
-  // Export/import of one heater's config, settings and learned data (panel/export_settings,
-  // panel/import_settings): a JSON file, meant to leave the integration, not a Store file.
-  _backupSection() {
-    if (!this._isAdmin) return "";
-    return this._sec("backup", t("Backup: instellingen en geleerde data"), `
-      <p>${t("Hiermee sla je de instellingen van deze kachel, de kamer- en buitenbron en wat VCC heeft geleerd op als één bestand: handig voor als je de kachel opnieuw instelt, of straks overzet. De geleerde waarden van de kachel zelf (verliesgetal, te warm gemeten) zitten erin; de Regelpad-geschiedenis niet.")}</p>
+  // Export section: the Regelpad diagnostic export (everyone) and, for admins, the
+  // config/settings/learned-data backup (panel/export_settings, panel/import_settings) -
+  // a JSON file meant to leave the integration, not a Store file.
+  _exportSection() {
+    const admin = this._isAdmin;
+    return this._sec("export", t("Export"), `
+      <p>${t("Regelpad-export: de geschiedenis van metingen, beslissingen en verwachtingen van deze kachel, voor diagnose of om een melding bij toe te voegen.")}</p>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px"><button class="btn export" title="${t("Download als JSON voor diagnose")}">${t("Regelpad exporteren")}</button></div>
+      ${admin ? `
+      <p>${t("Instellingen-backup: de instellingen van deze kachel, de kamer- en buitenbron en wat VCC heeft geleerd, als één bestand: handig voor als je de kachel opnieuw instelt, of straks overzet. De geleerde waarden van de kachel zelf (verliesgetal, te warm gemeten) zitten erin; de Regelpad-geschiedenis niet.")}</p>
       <p>${t("Herstellen vervangt de huidige instellingen en geleerde data van deze kachel door die uit het bestand, en herlaadt de kachel. VCC controleert het bestand eerst (versie, integratie, elke waarde); klopt er iets niet, dan verandert er niets.")}</p>
       <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn export-backup">${t("Backup downloaden")}</button>
       <button class="btn import-backup">${t("Backup herstellen")}</button>
-      <input type="file" class="backup-file" accept="application/json" hidden></div>`,
+      <input type="file" class="backup-file" accept="application/json" hidden></div>`
+      : `<p class="muted">${t("Instellingen en geleerde data herstellen uit een backup kan alleen een beheerder.")}</p>`}`,
       "", false);
   }
 
@@ -3144,13 +3148,16 @@ const EN = {
   "Zonder sensor leert VCC dit niet bij, dus de kalibratie verandert pas als je weer een sensor koppelt. Leerdata wissen laat de kalibratie staan.": "Without a sensor VCC does not learn this, so the calibration only changes when you link a sensor again. Reset learned data keeps the calibration.",
   "Zeker weten? Klik nogmaals om de kalibratie te wissen": "Sure? Click again to reset the calibration", "Kalibratie wissen": "Reset calibration", "Kalibratie gewist.": "Calibration reset.",
   "Wist de geleerde warmteverliezen. De kachel regelt daarna weer op de band tot er genoeg geleerd is. De kalibratie van te warm gemeten blijft staan.": "Discards the learned heat losses. The heater then uses band control until enough is learned again. The calibration of reads too warm stays.",
-  // export/import of settings and learned data
-  "Backup: instellingen en geleerde data": "Backup: settings and learned data", "Backup downloaden": "Download backup",
+  // export/import of settings and learned data, and the Regelpad export (moved here from the Regelpad tab)
+  "Export": "Export", "Regelpad exporteren": "Export control path", "Backup downloaden": "Download backup",
   "Backup herstellen": "Restore backup",
-  "Hiermee sla je de instellingen van deze kachel, de kamer- en buitenbron en wat VCC heeft geleerd op als één bestand: handig voor als je de kachel opnieuw instelt, of straks overzet. De geleerde waarden van de kachel zelf (verliesgetal, te warm gemeten) zitten erin; de Regelpad-geschiedenis niet.":
-    "This saves this heater's settings, its room/outdoor source and what VCC has learned as one file: useful when you set the heater up again, or move it later. The heater's own learned values (loss factor, reads too warm) are in it; the Control path history is not.",
+  "Regelpad-export: de geschiedenis van metingen, beslissingen en verwachtingen van deze kachel, voor diagnose of om een melding bij toe te voegen.":
+    "Control path export: this heater's history of measurements, decisions and forecasts, for diagnosis or to attach to a report.",
+  "Instellingen-backup: de instellingen van deze kachel, de kamer- en buitenbron en wat VCC heeft geleerd, als één bestand: handig voor als je de kachel opnieuw instelt, of straks overzet. De geleerde waarden van de kachel zelf (verliesgetal, te warm gemeten) zitten erin; de Regelpad-geschiedenis niet.":
+    "Settings backup: this heater's settings, its room/outdoor source and what VCC has learned, as one file: useful when you set the heater up again, or move it later. The heater's own learned values (loss factor, reads too warm) are in it; the Control path history is not.",
   "Herstellen vervangt de huidige instellingen en geleerde data van deze kachel door die uit het bestand, en herlaadt de kachel. VCC controleert het bestand eerst (versie, integratie, elke waarde); klopt er iets niet, dan verandert er niets.":
     "Restoring replaces this heater's current settings and learned data with those from the file, and reloads the heater. VCC checks the file first (version, integration, every value); if anything is wrong, nothing changes.",
+  "Instellingen en geleerde data herstellen uit een backup kan alleen een beheerder.": "Only an admin can restore settings and learned data from a backup.",
   "Niet gelukt: {}": "Failed: {}", "Herstellen mislukt: {}": "Restore failed: {}",
   "Herstellen gelukt. De kachel herlaadt met de instellingen en geleerde data uit het bestand.":
     "Restore successful. The heater reloads with the settings and learned data from the file.",
