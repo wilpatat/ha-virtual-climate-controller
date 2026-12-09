@@ -6,6 +6,18 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
 
 ## 0.8.1 - Fewer diagnostic entities (unreleased)
 
+### Fixed (unreleased)
+- **Learned outdoor-temperature bands no longer fade just from calendar time.** The per-2°C-band
+  loss factor (`Learner`, used for base power) used to decay *every* band by the same 7-day
+  half-life on every tick, whether or not that band was the one being measured - a band nothing
+  was learned for in a while (say, a mild spell before a frost week) still lost ~95% of its
+  learned weight after 30 days and >99% after 60, purely because time passed elsewhere. Each band
+  now only decays - by the time since *its own* last sample - at the moment a new sample for that
+  same band actually arrives, so a frost band learned in an earlier cold spell is still there,
+  undamaged, the next time it's needed. Per-stage heater-lead calibration (`LeadLearner`) was
+  checked for the same issue and already updates only on a genuine new sample for that stage,
+  with no time-based decay at all - no change needed there.
+
 ### Added in 0.8.1b4
 - **Generic naming**: the integration is shown in Home Assistant, HACS and the wizard as **Virtual Climate Controller**, not "Eurom Virtual Climate" — it is meant for more than one heater brand, with a central-heating (CV) controller planned. The technical domain (`eurom_virtual_climate`) and existing entity IDs are unchanged, so existing installations keep working without any action. The "Eurom Eco" operating mode is now labelled "Eco van de kachel" / "Heater eco" for the same reason; its stored value is unchanged.
 - **Heater lead on Low/Medium/High now default to 0 °C**, not the old fitted 2.3/3.5/5.9 °C. Those values came from one heater's history and, with the *reads too warm* maximum (0.8.1b3) already capping what they count for, they served no purpose except as a hidden risk: raising the maximum later without calibrating would have silently brought them back. Without a sensor or calibration there is no way to know whether, or how much, a given heater reads too warm, so VCC now assumes none. A migration resets an existing installation's Low/Medium/High to 0 once, only when all three still have the exact old factory values (a deliberately set value is left alone).
