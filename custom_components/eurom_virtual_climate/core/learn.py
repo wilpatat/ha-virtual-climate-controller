@@ -5,7 +5,11 @@ Everything is in percent of full power until the very end.
 Learned advice = base power + correction for the shortfall + slow correction
   base power: what holds the target at this outdoor temperature. VCC learns a
     loss factor q (percent per °C between room and outdoor) from steady
-    periods, per outdoor band of 2 °C, with a half-life of 7 days.
+    periods, per outdoor band of 2 °C, with a half-life of 7 days *of that
+    band's own time since it was last measured* - a band nothing was learned
+    for in a while (a mild spell, say) does not fade just because other
+    bands keep being measured; it only decays, from whenever it was last
+    touched, once a new sample for that same band arrives.
   correction: Kp percent per °C of shortfall (target minus room).
   slow correction: an integrator that removes a small lasting error.
 
@@ -61,11 +65,12 @@ class Learner:
     _disturbed_for: float = 0.0
     _off_for: float = 0.0
     _last_room: float | None = None
+    _since: dict = field(default_factory=dict)      # band -> seconds since its own last sample
     last_reason: str = "starting"
 
     # -- persistence ----------------------------------------------------
     def to_dict(self):
-        return {"sums": self.sums, "samples": self.samples}
+        return {"sums": self.sums, "samples": self.samples, "since": self._since}
 
     @classmethod
     def from_dict(cls, data):
@@ -73,6 +78,7 @@ class Learner:
         if data:
             learner.sums = {k: list(v) for k, v in (data.get("sums") or {}).items()}
             learner.samples = int(data.get("samples", 0))
+            learner._since = {k: float(v) for k, v in (data.get("since") or {}).items()}
         return learner
 
     def reset(self):
@@ -81,6 +87,7 @@ class Learner:
         self.skipped.clear()
         self._window.clear()
         self._window_seconds = 0.0
+        self._since.clear()
 
     # -- learning -------------------------------------------------------
     def _skip(self, reason):
@@ -93,11 +100,10 @@ class Learner:
         """Feed one interval: the power that ran (percent) and the room temperature."""
         if seconds <= 0 or room is None:
             return
-        # Decay all knowledge with the half-life.
-        factor = 0.5 ** (seconds / 3600 / HALF_LIFE_HOURS)
-        for pair in self.sums.values():
-            pair[0] *= factor
-            pair[1] *= factor
+        # Every band ages by real time, whether or not this interval was its own -
+        # only a new sample for a band decays (and resets) that band's own weight.
+        for key in self.sums:
+            self._since[key] = self._since.get(key, 0.0) + seconds
         # Warming without the heater means another heat source (central heating).
         # Not in the first hour after switching off: the room estimate still
         # settles then (the Eurom sensor cools down, heat comes out of the heater).
@@ -136,8 +142,12 @@ class Learner:
         else:
             q, band = mean_power / max(1.0, mean_room - outdoor), outdoor_band(outdoor)
         pair = self.sums.setdefault(band, [0.0, 0.0])
+        factor = 0.5 ** (self._since.get(band, 0.0) / 3600 / HALF_LIFE_HOURS)
+        pair[0] *= factor
+        pair[1] *= factor
         pair[0] += 1.0
         pair[1] += q
+        self._since[band] = 0.0
         self.samples += 1
         self.last_reason = "learned"
 

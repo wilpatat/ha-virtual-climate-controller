@@ -57,12 +57,39 @@ def test_rise_in_first_hour_after_off_is_not_another_heat_source():
     assert not fresh.skipped.get("other heat source")
 
 
-def test_half_life_and_reset():
+def test_a_quiet_band_does_not_fade_on_its_own():
+    """A band only decays, from its own last sample, once a new sample for it
+    arrives - time passing while other bands are learned (or nothing is
+    learned at all) does not fade a band nobody has measured again."""
     learner = Learner()
     _feed(learner, 2 * 60, power=40, room=18.0, outdoor=6.0)
     weight = learner.weight(6.0)
+    # A week with no usable sample at all for band 6: untouched, so unchanged.
     _feed(learner, 7 * 24 * 60, power=0, room=18.0, outdoor=6.0, step=600, usable=False)
-    assert abs(learner.weight(6.0) - weight / 2) < 0.05
+    assert learner.weight(6.0) == weight
+    # A week learning a *different* band: band 6 still untouched.
+    _feed(learner, 7 * 24 * 60, power=60, room=18.0, outdoor=0.0, step=600)
+    assert learner.weight(6.0) == weight
+    # Only once a new sample for band 6 itself arrives does it decay (by the
+    # time since its own last sample) and then pick back up.
+    _feed(learner, 2 * 60, power=40, room=18.0, outdoor=6.0)
+    assert weight / 2 < learner.weight(6.0) < weight * 2
+
+
+def test_half_life_decays_a_band_from_its_own_last_sample():
+    learner = Learner()
+    _feed(learner, 2 * 60, power=40, room=18.0, outdoor=6.0)
+    weight = learner.weight(6.0)
+    # A week passes with nothing learned anywhere, then one more sample at
+    # band 6: that sample's own gap (one half-life) halves what came before.
+    _feed(learner, 7 * 24 * 60, power=0, room=18.0, outdoor=6.0, step=600, usable=False)
+    _feed(learner, 30, power=40, room=18.0, outdoor=6.0, step=600)
+    assert abs(learner.weight(6.0) - (weight / 2 + 1)) < 0.1
+
+
+def test_reset_and_restore():
+    learner = Learner()
+    _feed(learner, 2 * 60, power=40, room=18.0, outdoor=6.0)
     learner.reset()
     assert learner.base_power(18.0, 6.0)[1] == "default"
     restored = Learner.from_dict({"sums": {"6": [2.0, 6.0]}, "samples": 2})
