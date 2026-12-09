@@ -3,7 +3,7 @@
 Status: **akkoord op de open vragen, nog niet gebouwd**. Dit document legt vast
 wat er is onderzocht zodat de keuzes en aannames navolgbaar zijn. Bouwen start
 pas na de naamswijziging naar Virtual Climate Controller (zie
-[`docs/roadmap.md`](../roadmap.md)).
+[`docs/ROADMAP.md`](../ROADMAP.md)).
 
 De CV-thermostaat is `climate.huis_woonkamer_thermostaat`, een Tado-thermostaat
 via Matter.
@@ -188,4 +188,4 @@ te houden.
 
 ## Vervolg
 
-Zie [`docs/roadmap.md`](../roadmap.md) voor waar dit in de planning staat.
+Zie [`docs/ROADMAP.md`](../ROADMAP.md) voor waar dit in de planning staat.
