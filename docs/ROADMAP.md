@@ -1,0 +1,44 @@
+# Roadmap
+
+Phases that are agreed but not started yet, so expectations are set before
+work on them begins.
+
+## Rename the integration domain (drop "eurom")
+
+The integration's domain is `eurom_virtual_climate`. The name predates
+support for other brands and no longer fits where VCC is heading. Renaming
+it is a **separate phase**, not part of the settings export/import work
+below, and has not started.
+
+Renaming only the `custom_components/eurom_virtual_climate` folder is **not
+enough**: Home Assistant keys a config entry, and every one of VCC's
+storage files (settings, learned data, decision log, forecasts, SHC watch),
+by the domain string. A folder rename alone leaves the old config entry and
+storage behind under the old domain and starts the new folder with nothing
+configured — effectively a fresh install that has lost its settings and
+learned data.
+
+The migration needs to, for each existing config entry:
+1. Create a new config entry under the new domain with the same data/options.
+2. Carry over the settings and learned data (now possible without new code,
+   by piping an [export](#settings-and-learned-data-export-restore) of the
+   old entry into an import on the new one).
+3. Remove the old config entry and its storage files, and the entity
+   registry entries under the old domain (so existing automations and
+   dashboards need their entity IDs updated — this is a breaking change for
+   users, to be called out clearly in the release notes).
+
+Until this phase starts, the domain stays `eurom_virtual_climate`.
+
+## Settings and learned data export/restore
+
+Done. `backup.py` exports one heater's config entry options, settings and
+learned data as a single JSON-able object (`panel/export_settings`,
+`panel/import_settings`, admin only), validated on import. This both gives
+users a way to back up and restore a heater, and gives the domain-rename
+phase above a way to carry a heater's state across the rename without
+needing code that can read the old domain's storage.
+
+## Dashboard clarity pass, data retention, external-sensor calibration visibility
+
+Tracked separately; see the project thread for the current state of each.

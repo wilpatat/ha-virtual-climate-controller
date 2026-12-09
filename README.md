@@ -28,6 +28,7 @@ It was built for, and has only been tested with, a **Eurom** heater in Home Assi
 - [A dashboard from standard cards](#a-dashboard-from-standard-cards)
 - [Using it with Smart Heating Control](#using-it-with-smart-heating-control)
 - [Settings](#settings)
+- [Export and restore settings](#export-and-restore-settings)
 - [Diagnostic entities](#diagnostic-entities)
 - [Device compatibility](#device-compatibility)
 - [Safety](#safety)
@@ -179,6 +180,15 @@ All settings are entities of the device (the *Configuration* section) and are al
 | Logging level | Basis | Basis / Detail / Debug |
 | Learning response to shortfall, slow correction | 30 %/°C, 10 %/°C/h | Tuning of the learned advice (entities disabled by default) |
 | Heater lead on Low / Medium / High, lead lag | 2.3 / 3.5 / 5.9 °C, 22 min | Heater model for the room estimate (entities disabled by default) |
+
+## Export and restore settings
+
+An admin can export one heater's settings, room/outdoor sources and learned
+data as a single backup from the Instellingen tab, and restore it on the
+same or a re-added heater. Restoring validates the backup first (version,
+domain, and every value) and refuses it, unchanged, if anything fails that
+check; a valid restore reloads the heater. See [docs/ROADMAP.md](docs/ROADMAP.md)
+for why this exists ahead of the planned domain rename.
 
 ## Diagnostic entities
 

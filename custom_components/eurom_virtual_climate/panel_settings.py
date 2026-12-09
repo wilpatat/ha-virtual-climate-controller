@@ -12,6 +12,7 @@ from homeassistant.components import websocket_api
 from homeassistant.core import callback
 from homeassistant.helpers import area_registry as ar, device_registry as dr
 
+from .backup import export_backup, import_backup
 from .sensor_check import sensor_used_elsewhere
 from .const import CONF_OUTDOOR_SENSOR, CONF_OUTDOOR_WEATHER, CONF_ROOM_SENSORS, DOMAIN
 from .controller import OPERATING_MODES
@@ -27,11 +28,14 @@ WS_RESET_LEARNING = f"{DOMAIN}/panel/reset_learning"
 WS_RESET_CALIBRATION = f"{DOMAIN}/panel/reset_calibration"
 WS_KEEP_LEARNING = f"{DOMAIN}/panel/set_keep_learning"
 WS_SET_AREA = f"{DOMAIN}/panel/set_area"
+WS_EXPORT = f"{DOMAIN}/panel/export_settings"
+WS_IMPORT = f"{DOMAIN}/panel/import_settings"
 
 
 @callback
 def async_register(hass):
-    for handler in (ws_settings, ws_set_value, ws_set_mode, ws_set_options, ws_reset_learning, ws_reset_calibration, ws_keep_learning, ws_set_area):
+    for handler in (ws_settings, ws_set_value, ws_set_mode, ws_set_options, ws_reset_learning, ws_reset_calibration,
+                     ws_keep_learning, ws_set_area, ws_export_settings, ws_import_settings):
         websocket_api.async_register_command(hass, handler)
 
 
@@ -215,3 +219,32 @@ async def ws_reset_calibration(hass, connection, msg):
     await reset()
     panel_ws.decision_log(hass, ctrl).note("Kalibratie te warm gemeten gewist", _user(connection))
     connection.send_result(msg["id"], {"reset": True})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): WS_EXPORT, vol.Required("entry_id"): str})
+@callback
+def ws_export_settings(hass, connection, msg):
+    ctrl = panel_ws._controller(hass, connection, msg)
+    if ctrl is not None:
+        connection.send_result(msg["id"], {"backup": export_backup(ctrl)})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): WS_IMPORT, vol.Required("entry_id"): str,
+                                  vol.Required("backup"): dict})
+@websocket_api.async_response
+async def ws_import_settings(hass, connection, msg):
+    ctrl = panel_ws._controller(hass, connection, msg)
+    if ctrl is None:
+        return
+    try:
+        await import_backup(hass, ctrl, msg["backup"])
+    except ValueError as err:
+        connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, str(err))
+        return
+    # import_backup may have reloaded the entry synchronously (no options
+    # change): look the controller up again rather than note() a stale one.
+    ctrl = panel_ws._controller(hass, connection, msg) or ctrl
+    panel_ws.decision_log(hass, ctrl).note("Instellingen en geleerde waarden herladen uit backup", _user(connection))
+    connection.send_result(msg["id"], {"restored": True})
