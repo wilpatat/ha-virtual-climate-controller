@@ -11,13 +11,13 @@ via Matter.
 ## Aanleiding
 
 VCC regelt vandaag een Eurom-kachel: een apparaat met discrete standen (Off/Low/
-Medium/High), aangestuurd via `fan_mode`. Wilfried wil daarnaast zijn CV
+Medium/High), aangestuurd via `fan_mode`. De gebruiker wil daarnaast zijn CV
 (centrale verwarming) laten meeregelen. De CV-thermostaat (zie screenshot
 "Woonkamer thermostaat") kent alleen **Verwarmen/Uit** en een **setpoint**; geen
 standen, geen fan mode. Dat is fundamenteel eenvoudiger dan de Eurom, maar vraagt
 een eigen aansturing.
 
-Tegelijk wil Wilfried dat de "fan mode"-aanpak van de Eurom generiek wordt, met
+Tegelijk is gevraagd dat de "fan mode"-aanpak van de Eurom generiek wordt, met
 de aanname dat elke kachel met fan mode zich hetzelfde gedraagt (dezelfde vier
 standen, dezelfde manier van aansturen). Dit document behandelt beide punten,
 omdat de CV-toevoeging de eerste gelegenheid is om die knip te maken.
@@ -128,7 +128,7 @@ pad.
 ## CV en kachel samen in één ruimte
 
 Op dit moment is dit **niet aan de orde**: elke VCC-config entry regelt één
-fysiek apparaat, en Wilfried heeft (nog) geen ruimte met zowel een kachel als
+fysiek apparaat, en er is (nog) geen ruimte met zowel een kachel als
 een CV die allebei door VCC geregeld worden. Voor nu dus **twee onafhankelijke
 VCC-apparaten**, elk met zijn eigen regeling, die toevallig dezelfde
 kamersensoren kunnen gebruiken. De bestaande storingsdetectie (`Learner`'s
@@ -153,7 +153,7 @@ waarschijnlijk kachel én CV in hetzelfde dashboard. Een apart thread voor de
 uitwerking/bouw (zodra akkoord) is wel zinvol om dit ontwerp-thread overzichtelijk
 te houden.
 
-## Beantwoorde vragen (akkoord van Wilfried, 2026-12-09)
+## Beantwoorde vragen (akkoord, 2026-12-09)
 
 1. **Generieke fan-mode-aanname**: akkoord, voor nu vaste aanname off/low/medium/high
    op 0/40/60/100 %, niet per apparaat instelbaar.
