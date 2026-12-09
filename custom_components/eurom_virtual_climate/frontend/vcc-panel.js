@@ -810,6 +810,16 @@ class VccPanel extends HTMLElement {
     }));
     const exp = root.querySelector("button.export");
     if (exp) exp.addEventListener("click", () => this._export());
+    const expBackup = root.querySelector("button.export-backup");
+    if (expBackup) expBackup.addEventListener("click", () => this._exportBackup());
+    const impBackup = root.querySelector("button.import-backup");
+    const backupFile = root.querySelector("input.backup-file");
+    if (impBackup && backupFile) impBackup.addEventListener("click", () => backupFile.click());
+    if (backupFile) backupFile.addEventListener("change", () => {
+      const file = backupFile.files[0];
+      backupFile.value = "";
+      if (file) this._importBackup(file);
+    });
     root.querySelector(".menu").addEventListener("click", () =>
       this.dispatchEvent(new Event("hass-toggle-menu", { bubbles: true, composed: true })));
   }
@@ -1716,7 +1726,51 @@ class VccPanel extends HTMLElement {
     const st = this._settings;
     if (!st) return `<div class="soon">${t("Laden…")}</div>`;
     if (st.error) return `<div class="card">${T`Fout: ${esc(st.error)}`}</div>`;
-    return this._notes() + this._settingsBody(this._scope("h"));
+    return this._notes() + this._settingsBody(this._scope("h")) + this._backupSection();
+  }
+
+  // Export/import of one heater's config, settings and learned data (panel/export_settings,
+  // panel/import_settings): a JSON file, meant to leave the integration, not a Store file.
+  _backupSection() {
+    if (!this._isAdmin) return "";
+    return this._sec("backup", t("Backup: instellingen en geleerde data"), `
+      <p>${t("Hiermee sla je de instellingen van deze kachel, de kamer- en buitenbron en wat VCC heeft geleerd op als één bestand: handig voor als je de kachel opnieuw instelt, of straks overzet. De geleerde waarden van de kachel zelf (verliesgetal, te warm gemeten) zitten erin; de Regelpad-geschiedenis niet.")}</p>
+      <p>${t("Herstellen vervangt de huidige instellingen en geleerde data van deze kachel door die uit het bestand, en herlaadt de kachel. VCC controleert het bestand eerst (versie, integratie, elke waarde); klopt er iets niet, dan verandert er niets.")}</p>
+      <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn export-backup">${t("Backup downloaden")}</button>
+      <button class="btn import-backup">${t("Backup herstellen")}</button>
+      <input type="file" class="backup-file" accept="application/json" hidden></div>`,
+      "", false);
+  }
+
+  async _exportBackup() {
+    this._notice = null;
+    try {
+      const heater = this._heaters.find((h) => h.entry_id === this._entry) || {};
+      const res = await this._hass.callWS({ type: `${DOMAIN}/panel/export_settings`, entry_id: this._entry });
+      const blob = new Blob([JSON.stringify(res.backup, null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `vcc-backup-${(heater.name || "kachel").replace(/\W+/g, "_")}.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    } catch (err) {
+      this._notice = { text: T`Niet gelukt: ${err.message || String(err)}`, error: true };
+      this._render();
+    }
+  }
+
+  async _importBackup(file) {
+    this._notice = null;
+    try {
+      const backup = JSON.parse(await file.text());
+      await this._hass.callWS({ type: `${DOMAIN}/panel/import_settings`, entry_id: this._entry, backup });
+      this._notice = { text: T`Herstellen gelukt. De kachel herlaadt met de instellingen en geleerde data uit het bestand.` };
+      this._render();
+      this._afterReload(this._entry, 0);
+    } catch (err) {
+      this._notice = { text: T`Herstellen mislukt: ${err.message || String(err)}`, error: true };
+      this._render();
+    }
   }
 
   // Settings that apply to every heater, above the heater folds.
@@ -3090,6 +3144,16 @@ const EN = {
   "Zonder sensor leert VCC dit niet bij, dus de kalibratie verandert pas als je weer een sensor koppelt. Leerdata wissen laat de kalibratie staan.": "Without a sensor VCC does not learn this, so the calibration only changes when you link a sensor again. Reset learned data keeps the calibration.",
   "Zeker weten? Klik nogmaals om de kalibratie te wissen": "Sure? Click again to reset the calibration", "Kalibratie wissen": "Reset calibration", "Kalibratie gewist.": "Calibration reset.",
   "Wist de geleerde warmteverliezen. De kachel regelt daarna weer op de band tot er genoeg geleerd is. De kalibratie van te warm gemeten blijft staan.": "Discards the learned heat losses. The heater then uses band control until enough is learned again. The calibration of reads too warm stays.",
+  // export/import of settings and learned data
+  "Backup: instellingen en geleerde data": "Backup: settings and learned data", "Backup downloaden": "Download backup",
+  "Backup herstellen": "Restore backup",
+  "Hiermee sla je de instellingen van deze kachel, de kamer- en buitenbron en wat VCC heeft geleerd op als één bestand: handig voor als je de kachel opnieuw instelt, of straks overzet. De geleerde waarden van de kachel zelf (verliesgetal, te warm gemeten) zitten erin; de Regelpad-geschiedenis niet.":
+    "This saves this heater's settings, its room/outdoor source and what VCC has learned as one file: useful when you set the heater up again, or move it later. The heater's own learned values (loss factor, reads too warm) are in it; the Control path history is not.",
+  "Herstellen vervangt de huidige instellingen en geleerde data van deze kachel door die uit het bestand, en herlaadt de kachel. VCC controleert het bestand eerst (versie, integratie, elke waarde); klopt er iets niet, dan verandert er niets.":
+    "Restoring replaces this heater's current settings and learned data with those from the file, and reloads the heater. VCC checks the file first (version, integration, every value); if anything is wrong, nothing changes.",
+  "Niet gelukt: {}": "Failed: {}", "Herstellen mislukt: {}": "Restore failed: {}",
+  "Herstellen gelukt. De kachel herlaadt met de instellingen en geleerde data uit het bestand.":
+    "Restore successful. The heater reloads with the settings and learned data from the file.",
   // second sensor, warnings, safety net (0.8.1b3)
   "Een kamersensor is onbeschikbaar of weg. VCC rekent nu met de Eurom-meting min te warm gemeten, tot de sensor terug is.": "A room sensor is unavailable or gone. VCC now uses the Eurom reading minus reads too warm, until the sensor is back.",
   "Een kamersensor zit ook bij een andere kachel in een andere ruimte. Een sensor hoort bij één ruimte; haal hem bij een van beide weg.": "A room sensor is also used by a heater in another room. A sensor belongs to one room; remove it from one of them.",
