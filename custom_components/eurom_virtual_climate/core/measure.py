@@ -245,7 +245,7 @@ class LeadSafetyNet:
 
 
 LEAD_STEADY_LAGS = 3.0     # an exact (whole-degree step) sample needs this many lag times
-COARSE_STEADY_LAGS = 1.5   # a coarse (plain reading, no step) sample needs this many
+COARSE_STEADY_LAGS = 1.0   # a coarse (plain reading, no step) sample needs this many
 STAGE_GAP_LAGS = 1.0       # a stage interrupted for less than this many lag times keeps its progress
 COARSE_WEIGHT = 0.3        # a coarse sample counts for less than an exact one: see below
 LEAD_MIN_SAMPLES = 3       # learned lead is used from this much weight (exact-sample units)
@@ -269,7 +269,7 @@ class LeadLearner:
     samples alone would mean this almost never calibrates in practice. A
     *coarse* sample fills that gap: the heater's current whole-degree reading
     minus the room, taken directly (no step needed) once the stage has been
-    steady for 1.5 lag times - close to settled, but with up to half a degree
+    steady for one lag time - close to settled, but with up to half a degree
     of rounding in either direction. One coarse sample is taken per steady
     run (not repeated every tick, which would just reinforce the same
     rounding error instead of averaging over different ones) and counts for
