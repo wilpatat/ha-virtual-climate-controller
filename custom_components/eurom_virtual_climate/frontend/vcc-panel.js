@@ -214,6 +214,8 @@ const STYLE = `
   .lgroup { font-size: 13px; font-weight: 500; margin: 12px 0 4px; color: var(--vcc-muted); }
   .story p { margin: 0 0 8px; font-size: 15px; line-height: 1.5; }
   .story p.more { font-size: 12px; margin: 4px 0 0; }
+  .storyline { font-size: 15px; line-height: 1.5; margin: 8px 0; }
+  .storyline button.i { margin-left: 4px; }
   .wsteps .chip { font-size: 13px; }
   .wizard .wintro { font-size: 15px; line-height: 1.5; margin: 4px 0 12px; }
   .wfields { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); margin: 12px 0; }
@@ -1261,12 +1263,14 @@ class VccPanel extends HTMLElement {
     });
   }
 
-  // A plain-language block at the top of a tab, for people who are not technical.
+  // A plain-language line at the top of a tab, for people who are not technical: the first
+  // sentence always shows, the rest sits behind an info button instead of its own card.
   _story(lines) {
     const ps = lines.filter(Boolean);
-    return this._sec("story", t("In gewone taal"), `<div class="story">${ps.map((x) => `<p>${x}</p>`).join("")}
-      <p class="muted more">${t("De cijfers en berekeningen staan in de ingeklapte blokken hieronder.")}</p></div>`,
-      ps[0] ? ps[0].replace(/<[^>]*>/g, "") : "", false, "story");
+    if (!ps.length) return "";
+    const key = `story|${this._tab}|${this._entry}`, open = this._openInfo.has(key);
+    return `<p class="storyline">${ps[0]}${ps.length > 1 ? ` <button class="i" data-key="${esc(key)}" title="${t("Meer uitleg")}" aria-expanded="${open}">i</button>` : ""}</p>
+      ${open ? `<div class="story desc">${ps.slice(1).map((x) => `<p>${x}</p>`).join("")}</div>` : ""}`;
   }
 
   // A section of a tab: a card that folds to one line with a summary, the same on every tab.
@@ -2017,13 +2021,14 @@ class VccPanel extends HTMLElement {
         <div class="card layer-effect"><h3>${t("Voorspelfout na een uur")}</h3><div class="big">${mae === null ? "–" : fmt(mae, 2, " °C")}</div>
           <div class="sub">${errs.length ? T`gemiddeld over ${errs.length} verwachtingen` : t("nog geen verwachtingen die een uur oud zijn")}</div></div>
       </div>`, T`${L.samples ?? 0} bruikbare periodes geleerd`)}
-      ${this._sec("lossviz", t("Warmte nodig per buitentemperatuur"), this._lossChart(s), T`${L.samples ?? 0} rustige periodes`, false, "chart")}
-      ${this._sec("quiet", t("Wat is een rustige periode?"), this._quietText(), t("een half uur waarin VCC zuiver kan meten"), false)}
+      ${this._sec("lossviz", t("Warmte nodig per buitentemperatuur"), `${this._lossChart(s)}
+        <details class="fold" data-fold="${esc(`quiet|${this._entry}`)}" ${this._foldOpen(`quiet|${this._entry}`) ? "open" : ""}><summary>${t("Wat is een rustige periode?")}</summary>
+        ${this._quietText()}</details>`, T`${L.samples ?? 0} rustige periodes`, false, "chart")}
       ${this._sec("loss", t("Basisvermogen: verliesgetal per buitentemperatuur"), `
         ${bandRows ? `<div class="scroll"><table class="form">${bandRows}</table></div>` : `<div class="muted">${t("Nog niets geleerd. VCC gebruikt het startgetal (4 %/°C, Low houdt 18 °C bij 8 °C buiten).")}</div>`}
-        <p class="sub">${t("Basisvermogen = verliesgetal × (doel − buiten). Geleerd uit rustige periodes van 30 minuten. Grenzen: 0 tot 100%.")}</p>`, "", false)}
-      ${this._sec("whatif", t("Wat lerend zou doen bij elke ingrijpfactor"), `
-        <table class="form"><tr><th>${t("Ingrijpfactor")}</th><th>${t("Gevraagd vermogen")}</th><th>${t("Ongeveer per blok van 30 min")}</th></tr>${what}</table>`, "", false)}
+        <p class="sub">${t("Basisvermogen = verliesgetal × (doel − buiten). Geleerd uit rustige periodes van 30 minuten. Grenzen: 0 tot 100%.")}</p>
+        <details class="fold" data-fold="${esc(`whatif|${this._entry}`)}" ${this._foldOpen(`whatif|${this._entry}`) ? "open" : ""}><summary>${t("Wat lerend zou doen bij elke ingrijpfactor")}</summary>
+        <table class="form"><tr><th>${t("Ingrijpfactor")}</th><th>${t("Gevraagd vermogen")}</th><th>${t("Ongeveer per blok van 30 min")}</th></tr>${what}</table></details>`, "", false)}
       ${(() => { const infoKey = `model-info|${this._entry}`, infoOpen = this._openInfo.has(infoKey); return this._sec("model", t("Kachelmodel"), `${this._leadCards(s)}
         <p class="sub">${m.room_source === "sensor_group" ? t("Kamersensor aanwezig: VCC meet zelf na.") : `<b>${t("Geen kamersensor: VCC gebruikt de ingestelde waarden.")}</b>`}
           <button class="i" data-key="${esc(infoKey)}" title="${t("Uitleg")}" aria-expanded="${infoOpen}">i</button></p>
