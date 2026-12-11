@@ -25,7 +25,7 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
   separate sensor dots in the picture are gone; the room circle's tooltip now lists every counted
   sensor with its weight, and the per-heater estimate without a sensor for comparison.
 
-### Fixed (unreleased)
+### Fixed in 0.8.1b7
 - **Short, interrupted stage runs now add up towards a calibration too**, not only a long
   uninterrupted one. On a real installation (0.8.1b6, after the previous fix below) a heater
   cycling low/medium on and off every 5-25 minutes against its target still calibrated nothing
