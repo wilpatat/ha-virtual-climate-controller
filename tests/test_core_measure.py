@@ -121,15 +121,15 @@ def test_lead_learner_needs_three_samples():
 def test_coarse_sample_needs_less_steady_time_but_counts_for_less():
     """A stage held near its target rarely steps a whole degree at all, so a
     coarse sample (the plain current reading, no step) is the only way it
-    calibrates in practice. It needs only 1.5 lag times, not 3, but counts
+    calibrates in practice. It needs only one lag time, not 3, but counts
     for less (COARSE_WEIGHT) than an exact one."""
     from custom_components.eurom_virtual_climate.core.measure import LeadLearner
     lead = LeadLearner()
-    # Too short even for a coarse sample (1.5 lags of 22 min = 33 min).
-    assert not lead.observe("low", 20, 16.0, 30 * 60, 22, exact=False)
+    # Too short even for a coarse sample (1 lag of 22 min).
+    assert not lead.observe("low", 20, 16.0, 15 * 60, 22, exact=False)
     assert lead.last_reason == "stage not steady yet"
     # Long enough for a coarse sample, nowhere near 3 lags for an exact one.
-    assert lead.observe("low", 20, 16.0, 35 * 60, 22, exact=False)
+    assert lead.observe("low", 20, 16.0, 25 * 60, 22, exact=False)
     assert lead.last_reason == "learned (coarse)"
     assert lead.value("low") is None  # one coarse sample alone is not enough weight
     assert lead.learned["low"][1] == 0.3  # weight, not yet enough to round to 1

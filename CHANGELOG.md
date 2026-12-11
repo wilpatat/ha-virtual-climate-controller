@@ -6,6 +6,15 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
 
 ## 0.8.1 - Fewer diagnostic entities (unreleased)
 
+### Changed (unreleased)
+- **A coarse lead sample now needs only one lag time steady (was 1.5), not three.** On a real
+  installation (0.8.1b7, after the accumulation fix above) Low still took about five days to
+  calibrate, because most of its real runs are 10-25 minutes and the sample itself needed 33
+  minutes steady. At one lag time (22 minutes here) the heater has already reached about 63% of
+  its steady lead, so the systematic shortfall stays small; any point below one lag time was
+  judged too large a bias to accept just for speed. Expected effect on the same real data: about
+  1.5x more coarse samples per day for a stage like this.
+
 ### Added in 0.8.1b6
 - **Export and restore from the panel**: each heater's Settings tab gets a collapsed **Export**
   section with *Export control path* (the same diagnostic export that used to sit on the Control

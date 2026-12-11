@@ -186,10 +186,10 @@ async def test_heater_lead_is_learned_from_the_room_sensor(hass, eurom, controll
         eurom.set_room(reading, sensor=False)  # the room sensor stays at 15
         await _advance(hass, freezer, 60)
     learned = controller.measurement.lead_learned["high"]
-    # 3 exact samples (weight 1.0 each) plus 2 coarse samples taken during the long
-    # steady wait before any step (weight 0.3 each, once per 1.5 lag times): 3.6, rounds to 4.
+    # 3 exact samples (weight 1.0 each) plus 3 coarse samples taken during the long
+    # steady wait before any step (weight 0.3 each, once per lag time): 3.9, rounds to 4.
     assert learned["samples"] == 4, controller.measurement.lead_reason
-    assert 4.5 <= learned["used"] <= 6.0
+    assert 4.0 <= learned["used"] <= 6.0
     assert controller.measurement.estimator.lead_per_stage["high"] == learned["used"]
     assert learned["calibrated"] and learned["at"] and learned["sensors"]
     await controller.reset_learning()  # the loss numbers only: the calibration stays
@@ -205,7 +205,7 @@ async def test_heater_lead_learns_coarse_when_the_reading_never_steps(hass, euro
     ~2h45 of low/medium cycling with the reading pinned at one value) - with
     only exact, step-based samples this would never calibrate at all, no
     matter how long it ran. A coarse sample (the plain reading, no step)
-    fills that gap once the stage has been steady for 1.5 lag times."""
+    fills that gap once the stage has been steady for one lag time."""
     eurom.set_room(15)
     await controller.set_climate_request(hvac_mode="heat", temperature=25)
     await _advance(hass, freezer, 60)
@@ -213,13 +213,14 @@ async def test_heater_lead_learns_coarse_when_the_reading_never_steps(hass, euro
     assert eurom.fan_mode == "high"
     eurom.set_room(20, sensor=False)  # the reading steps once, then holds - the sensor stays at 15
     eurom.calls.clear()
-    await _advance(hass, freezer, 30 * 60, step=60)  # under 1.5 lag times (33 min): nothing yet
+    await _advance(hass, freezer, 15 * 60, step=60)  # under one lag time (22 min): nothing yet
     assert controller.measurement.lead_learned["high"]["samples"] == 0
-    await _advance(hass, freezer, 10 * 60, step=60)  # past 1.5 lag times, reading still hasn't stepped
+    assert controller.measurement.lead_learner.learned.get("high", (None, 0.0))[1] == 0.0
+    await _advance(hass, freezer, 10 * 60, step=60)  # past one lag time, reading still hasn't stepped
     learned = controller.measurement.lead_learned["high"]
     assert learned["learned"] == 5.0  # the plain reading (20) minus the room (15)
     assert 0 < controller.measurement.lead_learner.learned["high"][1] < 1
-    # A further 1.5 lag times of the same steady run earns another coarse sample
+    # A further lag time of the same steady run earns another coarse sample
     # (not a repeat of the same one): running on keeps adding, every interval.
     weight_after_first = controller.measurement.lead_learner.learned["high"][1]
     await _advance(hass, freezer, 60 * 60, step=60)
@@ -228,20 +229,23 @@ async def test_heater_lead_learns_coarse_when_the_reading_never_steps(hass, euro
 
 async def test_short_cycling_runs_still_add_up_to_a_calibration(hass, eurom, controller, freezer, monkeypatch):
     """Real installation data (a Regelpad export, 2026-12-11): a heater with its target
-    mostly met cycles low/medium on and off every 5-25 minutes, each run far short of
-    even the coarse steady threshold (1.5 lag times = 33 minutes here). Before this fix,
-    any drop to "off" reset the steady-time counter to zero, so a stage held near its
-    target like this one never calibrated at all, no matter how long it ran in total.
-    This replays that exact stage/duration sequence and checks it now does calibrate,
-    by accumulating steady time across the short "off" gaps in between."""
+    mostly met cycles low/medium on and off every 5-25 minutes. Some of these runs are
+    short enough that, alone, they would never reach even the coarse steady threshold
+    (one lag time). Before this fix, any drop to "off" reset the steady-time counter to
+    zero, so a stage held near its target like this one almost never calibrated, no
+    matter how long it ran in total. This replays that exact stage/duration sequence and
+    checks it now does calibrate, by accumulating steady time across the short "off"
+    gaps in between."""
     import json
     from pathlib import Path
 
-    from custom_components.eurom_virtual_climate.core.measure import LeadLearner
+    from custom_components.eurom_virtual_climate.core.measure import COARSE_STEADY_LAGS, LeadLearner
 
     capture = json.loads((Path(__file__).parent / "data" / "stage_cycling_short_bursts_20261211.json").read_text())
     segments = [(s["stage"], s["seconds"]) for s in capture["segments"]]
-    assert max(seconds for stage, seconds in segments if stage != "off") < 33 * 60  # no run reaches it alone
+    lag_seconds = capture["lag_minutes"] * 60
+    shortest_active = min(seconds for stage, seconds in segments if stage != "off")
+    assert shortest_active < COARSE_STEADY_LAGS * lag_seconds  # too short to calibrate alone
 
     eurom.set_room(15)
     await controller.set_climate_request(hvac_mode="heat", temperature=25)
