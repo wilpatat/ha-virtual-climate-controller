@@ -1266,7 +1266,7 @@ class VccPanel extends HTMLElement {
     const ps = lines.filter(Boolean);
     return this._sec("story", t("In gewone taal"), `<div class="story">${ps.map((x) => `<p>${x}</p>`).join("")}
       <p class="muted more">${t("De cijfers en berekeningen staan in de ingeklapte blokken hieronder.")}</p></div>`,
-      ps[0] ? ps[0].replace(/<[^>]*>/g, "") : "", true, "story");
+      ps[0] ? ps[0].replace(/<[^>]*>/g, "") : "", false, "story");
   }
 
   // A section of a tab: a card that folds to one line with a summary, the same on every tab.
@@ -2017,7 +2017,7 @@ class VccPanel extends HTMLElement {
         <div class="card layer-effect"><h3>${t("Voorspelfout na een uur")}</h3><div class="big">${mae === null ? "–" : fmt(mae, 2, " °C")}</div>
           <div class="sub">${errs.length ? T`gemiddeld over ${errs.length} verwachtingen` : t("nog geen verwachtingen die een uur oud zijn")}</div></div>
       </div>`, T`${L.samples ?? 0} bruikbare periodes geleerd`)}
-      ${this._sec("lossviz", t("Warmte nodig per buitentemperatuur"), this._lossChart(s), T`${L.samples ?? 0} rustige periodes`, true, "chart")}
+      ${this._sec("lossviz", t("Warmte nodig per buitentemperatuur"), this._lossChart(s), T`${L.samples ?? 0} rustige periodes`, false, "chart")}
       ${this._sec("quiet", t("Wat is een rustige periode?"), this._quietText(), t("een half uur waarin VCC zuiver kan meten"), false)}
       ${this._sec("loss", t("Basisvermogen: verliesgetal per buitentemperatuur"), `
         ${bandRows ? `<div class="scroll"><table class="form">${bandRows}</table></div>` : `<div class="muted">${t("Nog niets geleerd. VCC gebruikt het startgetal (4 %/°C, Low houdt 18 °C bij 8 °C buiten).")}</div>`}
@@ -2038,7 +2038,7 @@ class VccPanel extends HTMLElement {
         <p class="desc">${t("Vermogen: hoe hard deze kachel stookt per stand, als deel van High. Dat leert VCC niet; je stelt het in.")}
           ${t("Te warm gemeten: de meter zit in de Eurom zelf en voelt de warmte van de kachel, dus terwijl hij stookt geeft hij meer aan dan de kamer echt is. Zonder kamersensor trekt VCC dit af van de Eurom-meting om de kamer te schatten; klopt het niet, dan zit de geschatte kamer ernaast.")}</p></details>`,
         T`te warm gemeten ${["low", "medium", "high"].map((st) => fmt(LL[st]?.used ?? v[`lead_${st}`], 1)).join(" / ")} °C`
-          + (P.low !== undefined ? " · " + T`vermogen ${fmt(P.low, 0)} / ${fmt(P.medium, 0)} / 100 %` : "")); })()}
+          + (P.low !== undefined ? " · " + T`vermogen ${fmt(P.low, 0)} / ${fmt(P.medium, 0)} / 100 %` : ""), false); })()}
       ${skipped ? this._sec("skipped", t("Overgeslagen periodes"), `<table class="form">${skipped}</table>`, "", false) : ""}
       ${admin ? `<button class="btn ${this._confirmWipe ? "primary" : ""} reset-learning">${this._confirmWipe ? t("Zeker weten? Klik nogmaals om te wissen") : t("Geleerde waarden wissen")}</button>` : ""}`;
   }
