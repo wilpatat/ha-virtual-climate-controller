@@ -1449,8 +1449,7 @@ class VccPanel extends HTMLElement {
     const story = this._story([
       s.available === false ? `<b>${t("De kachel is nu niet bereikbaar. VCC stuurt niets tot hij terug is.")}</b>` : null,
       off ? t("De thermostaat staat uit. De kachel blijft uit tot de thermostaat weer op Automatisch gaat.")
-        : T`De kamer is <b>${fmt(roomNow, 1, " °C")}</b> en moet naar <b>${fmt(s.target, 1, " °C")}</b>.` + " "
-          + (gap !== null && gap > 0
+        : (gap !== null && gap > 0
             ? T`Het is nog ${fmt(gap, 1, " °C")} te koud, daarom staat de kachel op <b>${stage(s.actual_power)}</b>.`
             : s.actual_power === "off" ? t("Het is warm genoeg, daarom staat de kachel uit.") : T`Het doel is bereikt; de kachel draait nog op ${stage(s.actual_power)} en gaat zo terug.`),
       s.manual_power && s.manual_power !== "auto" ? T`Je hebt de stand zelf op ${stage(s.manual_power)} gezet. Na de ingestelde tijd kiest VCC weer zelf.` : null,
@@ -2000,7 +1999,7 @@ class VccPanel extends HTMLElement {
     }).join("");
     const leadUsed = ["low", "medium", "high"].filter((st) => (m.lead_learned?.[st]?.samples ?? 0) >= 3);
     const lstory = this._story([
-      L.samples ? T`VCC heeft <b>${L.samples}</b> rustige periodes geleerd. Daaruit weet het hoeveel vermogen je kamer nodig heeft bij elke buitentemperatuur.`
+      L.samples ? t("VCC leert hoeveel vermogen je kamer nodig heeft bij elke buitentemperatuur, uit rustige periodes (zie Leerstatus hieronder voor het aantal).")
         : t("VCC heeft nog niets geleerd. Het leert van rustige perioden van een half uur, als de kamer stabiel is en er geen andere warmtebron is."),
       s.keep_learning === false ? `<b>${t("Doorleren staat uit: VCC leert niets bij en gebruikt wat het al weet. Aanzetten kan bij Bediening.")}</b>`
         : t("Doorleren staat aan: VCC leert doorlopend bij, niet eenmalig. Nieuwe metingen tellen het zwaarst; na een week telt een meting nog half."),
