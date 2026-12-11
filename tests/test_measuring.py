@@ -186,12 +186,14 @@ async def test_heater_lead_is_learned_from_the_room_sensor(hass, eurom, controll
         eurom.set_room(reading, sensor=False)  # the room sensor stays at 15
         await _advance(hass, freezer, 60)
     learned = controller.measurement.lead_learned["high"]
-    assert learned["samples"] == 3, controller.measurement.lead_reason
-    assert 5.0 <= learned["used"] <= 6.0
+    # 3 exact samples (weight 1.0 each) plus 2 coarse samples taken during the long
+    # steady wait before any step (weight 0.3 each, once per 1.5 lag times): 3.6, rounds to 4.
+    assert learned["samples"] == 4, controller.measurement.lead_reason
+    assert 4.5 <= learned["used"] <= 6.0
     assert controller.measurement.estimator.lead_per_stage["high"] == learned["used"]
     assert learned["calibrated"] and learned["at"] and learned["sensors"]
     await controller.reset_learning()  # the loss numbers only: the calibration stays
-    assert controller.measurement.lead_learned["high"]["samples"] == 3
+    assert controller.measurement.lead_learned["high"]["samples"] == 4
     await controller.reset_calibration()
     assert controller.measurement.lead_learned["high"]["samples"] == 0
     assert controller.measurement.estimator.lead_per_stage["high"] == controller.values["lead_high"]
@@ -217,10 +219,53 @@ async def test_heater_lead_learns_coarse_when_the_reading_never_steps(hass, euro
     learned = controller.measurement.lead_learned["high"]
     assert learned["learned"] == 5.0  # the plain reading (20) minus the room (15)
     assert 0 < controller.measurement.lead_learner.learned["high"][1] < 1
-    # One coarse sample per steady run: running on (still without a step) does not add more.
+    # A further 1.5 lag times of the same steady run earns another coarse sample
+    # (not a repeat of the same one): running on keeps adding, every interval.
     weight_after_first = controller.measurement.lead_learner.learned["high"][1]
     await _advance(hass, freezer, 60 * 60, step=60)
-    assert controller.measurement.lead_learner.learned["high"][1] == weight_after_first
+    assert controller.measurement.lead_learner.learned["high"][1] > weight_after_first
+
+
+async def test_short_cycling_runs_still_add_up_to_a_calibration(hass, eurom, controller, freezer, monkeypatch):
+    """Real installation data (a Regelpad export, 2026-12-11): a heater with its target
+    mostly met cycles low/medium on and off every 5-25 minutes, each run far short of
+    even the coarse steady threshold (1.5 lag times = 33 minutes here). Before this fix,
+    any drop to "off" reset the steady-time counter to zero, so a stage held near its
+    target like this one never calibrated at all, no matter how long it ran in total.
+    This replays that exact stage/duration sequence and checks it now does calibrate,
+    by accumulating steady time across the short "off" gaps in between."""
+    import json
+    from pathlib import Path
+
+    from custom_components.eurom_virtual_climate.core.measure import LeadLearner
+
+    capture = json.loads((Path(__file__).parent / "data" / "stage_cycling_short_bursts_20261211.json").read_text())
+    segments = [(s["stage"], s["seconds"]) for s in capture["segments"]]
+    assert max(seconds for stage, seconds in segments if stage != "off") < 33 * 60  # no run reaches it alone
+
+    eurom.set_room(15)
+    await controller.set_climate_request(hvac_mode="heat", temperature=25)
+    measurement = controller.measurement
+    monkeypatch.setattr(measurement, "_refresh_group", lambda: None)
+    from custom_components.eurom_virtual_climate.core.measure import GroupResult
+    measurement.group_result = GroupResult(15.0, ("sensor.room",), ())
+    measurement.estimator.reading = 20.0
+    measurement.lead_learner = LeadLearner()  # start uncalibrated, independent of fixture setup
+
+    forced_stage = {"value": "off"}
+    monkeypatch.setattr(type(measurement), "stage", property(lambda self: forced_stage["value"]))
+
+    for stage, seconds in segments:
+        forced_stage["value"] = stage
+        remaining = seconds
+        while remaining > 0:
+            step = min(60.0, remaining)
+            measurement._track_stage(step)
+            measurement._maybe_learn_lead_coarse()
+            remaining -= step
+
+    assert measurement.lead_learner.learned["low"][1] > 0  # some weight accumulated, from nothing
+    assert measurement.lead_learner.samples("low") >= 1
 
 
 async def test_learned_lead_stays_after_the_room_sensor_is_removed(hass, eurom, controller, freezer):
@@ -238,10 +283,10 @@ async def test_learned_lead_stays_after_the_room_sensor_is_removed(hass, eurom, 
         eurom.set_room(reading, sensor=False)
         await _advance(hass, freezer, 60)
     used = controller.measurement.lead_learned["high"]["used"]
-    assert controller.measurement.lead_learned["high"]["samples"] == 3
+    assert controller.measurement.lead_learned["high"]["samples"] == 4
     assert used != controller.values["lead_high"]
     controller = await _configure(hass, controller, [])  # sensor removed, entry reloads
-    assert controller.measurement.lead_learned["high"]["samples"] == 3
+    assert controller.measurement.lead_learned["high"]["samples"] == 4
     assert controller.measurement.estimator.lead_per_stage["high"] == used
     # Calibrated: it counts in full without the sensor, not just the 1 °C maximum.
     assert controller.measurement.lead_learned["high"]["calibrated"]
