@@ -145,6 +145,9 @@ const STYLE = `
   details.fold[open] > summary::before, details.layer[open] > summary::before { transform: rotate(90deg); }
   .fold .title { font-weight: 500; white-space: nowrap; flex: none; }
   .sumline { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; color: var(--vcc-muted); }
+  .stagedots { display: inline-flex; gap: 3px; margin: 0 8px; flex: none; }
+  .stagedots span { width: 6px; height: 6px; border-radius: 50%; background: var(--vcc-line); display: inline-block; }
+  .stagedots span.on { background: var(--vcc-room); }
   details[open] > summary .sumline.hide-open { visibility: hidden; }
   .fold > .fbody { padding: 0 14px 14px; }
   .ctl { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; margin-top: 10px; }
@@ -1285,6 +1288,13 @@ class VccPanel extends HTMLElement {
     return v === undefined ? dflt : v;
   }
 
+  // Same three-dot stage indicator as the room illustration's heater icon (_sceneSvg), so the
+  // stand is visible at a glance even on a closed fold, not just as text.
+  _stageDots(st) {
+    const n = { off: 0, low: 1, medium: 2, high: 3 }[st] ?? 0;
+    return `<span class="stagedots">${[0, 1, 2].map((i) => `<span class="${i < n ? "on" : ""}"></span>`).join("")}</span>`;
+  }
+
   // One fold per heater, on every tab: a one-line summary when closed; when open, its links,
   // the control panel, and everything this tab shows for that heater. One is open at a time.
   _heaterSum(s) {
@@ -1315,7 +1325,7 @@ class VccPanel extends HTMLElement {
       }
     }
     return `<details class="card fold heater-fold" data-heater="${esc(h.entry_id)}" ${open ? "open" : ""}>
-      <summary><span class="title">${esc(h.name || "")}</span><span class="sumline">${esc(this._heaterSum(s))}</span></summary>
+      <summary><span class="title">${esc(h.name || "")}</span>${this._stageDots(s?.actual_power)}<span class="sumline">${esc(this._heaterSum(s))}</span></summary>
       <div class="fbody">${body}</div></details>`;
   }
 
