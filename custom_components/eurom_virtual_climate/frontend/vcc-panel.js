@@ -1195,7 +1195,7 @@ class VccPanel extends HTMLElement {
       return `<div class="card leadcard">${icon(i + 1)}<h3>${stage(st)}</h3><div class="big">+${fmt(counts, 1, " °C")}</div><div class="sub">${note}</div>${capped}
         <div class="pips">${[0, 1, 2].map((j) => `<i class="${j < Math.min(3, cnt) ? "on" : ""}"></i>`).join("")}</div></div>`;
     }).join("")}</div>
-      <details class="fold"><summary>${t("Wat is een meting?")}</summary>
+      <details class="fold" data-fold="${esc(`meting|${this._entry}`)}" ${this._foldOpen(`meting|${this._entry}`) ? "open" : ""}><summary>${t("Wat is een meting?")}</summary>
       <p class="sub">${t("Als de kachel lang genoeg in dezelfde stand staat, ongeveer drie keer de naijltijd, is de meter in de Eurom op temperatuur: dan is ongeveer 95 % van het verschil bereikt. Het verschil tussen de Eurom en de kamersensor op dat moment is één meting.")}
         <b>${t("Waarom 3?")}</b> ${t("Eén meting kan toevallig mis zijn, door een open deur of zon op de sensor. Vanaf 3 metingen vertrouwt VCC het gemiddelde; elke nieuwe meting telt daarna voor een vijfde mee.")}
         ${sensor ? "" : `<b>${t("Zonder kamersensor?")}</b> ${t("Koppel tijdelijk een losse sensor (Sensoren, Kamersensoren), laat elke stand ongeveer een uur draaien en haal hem weer weg. Een gekalibreerde stand telt daarna volledig mee, niet alleen het maximum, en blijft bewaard. Beter nog is een vaste tweede sensor.")}`}</p>
@@ -2025,7 +2025,7 @@ class VccPanel extends HTMLElement {
           : `<b>${t("Er is geen kamersensor, dus VCC kan niet nameten hoeveel de Eurom te warm meet en gebruikt de ingestelde waarden. Voeg een kamersensor toe op het tabblad Sensoren voor een betrouwbare kamertemperatuur.")}</b>`}
           ${T`Naijltijd ${fmt(v.lag_minutes, 0, " min")}.`} ${t("Instellen doe je bij Instellingen, onder deze kachel.")}
           ${m.lead_reason ? T`Laatste: ${esc(LEAD_REASONS[m.lead_reason] ? t(LEAD_REASONS[m.lead_reason]) : m.lead_reason)}.` : ""}</p>
-        <details class="fold"><summary>${t("Cijfers per stand")}</summary>
+        <details class="fold" data-fold="${esc(`cijfers|${this._entry}`)}" ${this._foldOpen(`cijfers|${this._entry}`) ? "open" : ""}><summary>${t("Cijfers per stand")}</summary>
         <p class="sub">${t("Vermogen: hoe hard deze kachel stookt per stand, als deel van High. Dat leert VCC niet; je stelt het in.")}<br>
           ${t("Te warm gemeten: de meter zit in de Eurom zelf en voelt de warmte van de kachel, dus terwijl hij stookt geeft hij meer aan dan de kamer echt is. Zonder kamersensor trekt VCC dit af van de Eurom-meting om de kamer te schatten; klopt het niet, dan zit de geschatte kamer ernaast.")}</p>
         <div class="scroll"><table class="form"><tr><th>${t("Stand")}</th><th>${t("Vermogen")}</th><th>${t("Te warm gemeten, ingesteld")}</th>
