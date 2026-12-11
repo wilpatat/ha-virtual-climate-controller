@@ -26,6 +26,19 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
   sensor with its weight, and the per-heater estimate without a sensor for comparison.
 
 ### Fixed (unreleased)
+- **Short, interrupted stage runs now add up towards a calibration too**, not only a long
+  uninterrupted one. On a real installation (0.8.1b6, after the previous fix below) a heater
+  cycling low/medium on and off every 5-25 minutes against its target still calibrated nothing
+  after two days, because any drop to "off" - even a brief one - reset the steady-time counter
+  to zero, so no single run ever reached even the lowered coarse threshold (33 minutes) on its
+  own. A stage's steady time is now kept across a gap shorter than one lag time (about the same
+  order as the short "off" dips band control already makes), and only reset by a longer gap or a
+  genuine switch to a different stage - matching `tests/data/stage_cycling_short_bursts_20261211.json`,
+  a derived version of that real cycling pattern. A long, uninterrupted run now also earns more
+  than one coarse sample over time (one per 1.5 lag times), instead of just the first.
+  The displayed calibration reason also no longer gets stuck on an old disturbance ("other heat
+  source") once that has cleared and the real reason has become "stage not steady yet" - it was
+  only being refreshed once eligible, which never happened while this bug was in the way.
 - **A stage held near its target now calibrates its heater lead too.** `LeadLearner` could only
   ever learn from a *step* of the Eurom's whole-degree reading, taken once the stage had been
   steady for three lag times (~66 minutes). In normal use the room is held near its target by

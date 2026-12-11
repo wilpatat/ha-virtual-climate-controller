@@ -21,8 +21,8 @@ from homeassistant.util import dt as dt_util
 
 from .const import (CONF_OUTDOOR_SENSOR, CONF_OUTDOOR_WEATHER, CONF_ROOM_SENSORS, FLICKER_SECONDS,
                     MEASURE_INTERVAL, SENSOR_GRACE_SECONDS)
-from .core.measure import (COARSE_STEADY_LAGS, GroupSensor, HeldValue, LeadEstimator, LeadLearner, LeadSafetyNet,
-                           group_average)
+from .core.measure import (COARSE_STEADY_LAGS, LEARNED_STAGES, STAGE_GAP_LAGS, GroupSensor, HeldValue, LeadEstimator,
+                           LeadLearner, LeadSafetyNet, group_average)
 from .sensor_check import clear_issues, sensor_used_elsewhere, sync_issues
 from .timers import call_later
 
@@ -65,9 +65,8 @@ class Measurement:
         self._unavailable_for = 0.0  # how long all included room sensors had no value
         self.shared = {}  # room sensors another VCC heater uses too
         self._issues = set()
-        self._steady_stage = None
-        self._steady_seconds = 0.0  # how long the current stage has run
-        self._coarse_learned = False  # a coarse lead sample already taken this steady run
+        self._stage_progress = {}  # learned stage -> [accumulated steady seconds, seconds since last active]
+        self._coarse_sampled_at = {}  # learned stage -> accumulated seconds at its last coarse sample
         self.outdoor = HeldValue()
         self.group_result = None
         self._unsubs = []
@@ -135,29 +134,51 @@ class Measurement:
         return power if power in STAGES else "off"
 
     def _track_stage(self, seconds=0.0):
+        """Accumulate each learned stage's steady time, tolerating a brief interruption
+        (band/learned control cycling a stage on and off well under even the coarse
+        threshold) so shorter periods add up towards a sample instead of each starting
+        from zero - a longer gap, or a genuine switch away from the stage, still resets it."""
         stage = self.stage
-        if stage != self._steady_stage:
-            self._steady_stage, self._steady_seconds = stage, 0.0
-            self._coarse_learned = False
-        else:
-            self._steady_seconds += seconds
+        lag_seconds = self.estimator.lag_minutes * 60
+        for s in LEARNED_STAGES:
+            if s == stage:
+                progress = self._stage_progress.setdefault(s, [0.0, 0.0])
+                progress[0] += seconds
+                progress[1] = 0.0
+            elif s in self._stage_progress:
+                progress = self._stage_progress[s]
+                progress[1] += seconds
+                if progress[1] > STAGE_GAP_LAGS * lag_seconds:
+                    del self._stage_progress[s]
+                    self._coarse_sampled_at.pop(s, None)
+
+    def _stage_steady_seconds(self, stage):
+        return self._stage_progress.get(stage, [0.0, 0.0])[0]
 
     def _maybe_learn_lead_coarse(self):
-        """Once a stage has been steady long enough, learn one coarse sample from the
-        plain current reading - for a stage that rarely steps a whole degree at all
+        """Once a stage has accumulated enough steady time, learn one coarse sample from
+        the plain current reading - for a stage that rarely steps a whole degree at all
         (held near its target), this is the only way it ever calibrates in practice."""
-        if self._coarse_learned or self.estimator.reading is None:
+        if self.stage not in LEARNED_STAGES:
+            self.lead_learner.last_reason = "heater off"
             return
-        if self._steady_seconds < COARSE_STEADY_LAGS * self.estimator.lag_minutes * 60:
+        if self.estimator.reading is None:
+            return
+        steady_seconds = self._stage_steady_seconds(self.stage)
+        since_last_coarse = steady_seconds - self._coarse_sampled_at.get(self.stage, 0.0)
+        if since_last_coarse < COARSE_STEADY_LAGS * self.estimator.lag_minutes * 60:
+            # not yet eligible for a (further) sample: keep the displayed reason live rather
+            # than stuck on whatever it last was (e.g. a disturbance that has since cleared)
+            self.lead_learner.last_reason = "stage not steady yet"
             return
         self._refresh_group()
         room = self.group_result.value if self.group_result else None
         usable, why = self.ctrl.learning_usable
         if usable and getattr(self.ctrl.learner, "_disturbed_for", 0) > 0:
             usable, why = False, "other heat source"
-        if self.lead_learner.observe(self.stage, self.estimator.reading, room, self._steady_seconds,
+        if self.lead_learner.observe(self.stage, self.estimator.reading, room, since_last_coarse,
                                      self.estimator.lag_minutes, usable, why, exact=False):
-            self._coarse_learned = True
+            self._coarse_sampled_at[self.stage] = steady_seconds  # next sample needs fresh steady time
             used = self.group_result.used if self.group_result else []
             self.lead_learner.note(self.stage, dt_util.utcnow().isoformat(), used)
             self.ctrl.apply_tuning()
@@ -228,7 +249,7 @@ class Measurement:
         usable, why = self.ctrl.learning_usable
         if usable and getattr(self.ctrl.learner, "_disturbed_for", 0) > 0:
             usable, why = False, "other heat source"
-        if self.lead_learner.observe(self.stage, boundary, room, self._steady_seconds,
+        if self.lead_learner.observe(self.stage, boundary, room, self._stage_steady_seconds(self.stage),
                                      self.estimator.lag_minutes, usable, why):
             used = self.group_result.used if self.group_result else []
             self.lead_learner.note(self.stage, dt_util.utcnow().isoformat(), used)

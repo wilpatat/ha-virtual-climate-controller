@@ -246,6 +246,7 @@ class LeadSafetyNet:
 
 LEAD_STEADY_LAGS = 3.0     # an exact (whole-degree step) sample needs this many lag times
 COARSE_STEADY_LAGS = 1.5   # a coarse (plain reading, no step) sample needs this many
+STAGE_GAP_LAGS = 1.0       # a stage interrupted for less than this many lag times keeps its progress
 COARSE_WEIGHT = 0.3        # a coarse sample counts for less than an exact one: see below
 LEAD_MIN_SAMPLES = 3       # learned lead is used from this much weight (exact-sample units)
 LEAD_ALPHA = 0.2           # weight of a new exact sample once there are enough
@@ -277,6 +278,15 @@ class LeadLearner:
     across different runs and room/outdoor conditions average their rounding
     out, the same way `CALIBRATION_MARGIN` already treats half a degree as
     within tolerance elsewhere.
+
+    A stage's steady time is also not thrown away by a brief interruption:
+    band/learned control often cycles a stage on and off every few minutes
+    (hysteresis, a short call for heat), well under even the coarse
+    threshold, if each on-period had to reach it alone. The caller (measuring
+    layer) is expected to keep accumulating a stage's steady time across a
+    gap shorter than `STAGE_GAP_LAGS` lag times, and only reset it on a
+    longer gap or a genuine switch to a different stage - "shorter periods
+    added together", as real cycling needs.
 
     Without a room sensor nothing is learned: the room would then be the
     reading minus the lead itself.
