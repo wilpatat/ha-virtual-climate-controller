@@ -21,6 +21,8 @@ from homeassistant.util import dt as dt_util
 
 from .const import CONF_OUTDOOR_SENSOR, CONF_OUTDOOR_WEATHER, CONF_ROOM_SENSORS, DEFAULTS, DOMAIN
 from .controller import MANUAL_POWERS, public_mode
+from .core.learn import Learner
+from .core.measure import LeadLearner
 from .storage import SettingsStore
 
 BACKUP_MAJOR = 1
@@ -148,6 +150,13 @@ async def import_backup(hass, ctrl, data):
     if learned is not None:
         learn_store = ctrl._learn_store or Store(hass, 1, f"{DOMAIN}_{ctrl.entry.entry_id}_learned")
         await learn_store.async_save(dict(learned))
+        # The reload below unloads the current controller first, which saves
+        # its own (still pre-restore) in-memory learner over whatever is on
+        # disk. Update it here too, so that save writes back the restored
+        # values instead of clobbering them.
+        ctrl.learner = Learner.from_dict(learned)
+        ctrl.measurement.saved_lead = learned.get("heater_lead")
+        ctrl.measurement.lead_learner = LeadLearner.from_dict(learned.get("lead_learned"))
 
     options = data.get("options") or {}
     new_options = dict(ctrl.entry.options)
