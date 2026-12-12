@@ -51,7 +51,7 @@ def _remove_old_entities(hass, source):
 async def async_unload_entry(hass, entry):
     ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if ok:
-        hass.data[DOMAIN].pop(entry.entry_id).stop()
+        await hass.data[DOMAIN].pop(entry.entry_id).stop()
         await async_unload_heater(hass, entry.entry_id)
     return ok
 

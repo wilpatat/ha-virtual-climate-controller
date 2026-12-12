@@ -21,6 +21,15 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
   and the release workflow; code and docs that describe the physical Eurom
   heater itself (the only device this is tested against) are unchanged.
 
+### Fixed in 0.9.0b2
+- **Restoring a backup into a freshly added heater could silently lose the
+  learned data.** Restore writes the learn store, then reloads the config
+  entry; unloading the old (empty, just-added) controller as part of that
+  reload saved its own learned data in the background without waiting,
+  which could land after the restore's write and overwrite it. Unloading
+  now awaits that save instead of firing it in the background, so it
+  always finishes before the reload reads the store back.
+
 ### Changed (unreleased)
 - **A coarse lead sample now needs only one lag time steady (was 1.5), not three.** On a real
   installation (0.8.1b7, after the accumulation fix above) Low still took about five days to

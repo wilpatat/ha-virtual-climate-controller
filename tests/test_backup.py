@@ -3,6 +3,7 @@ from homeassistant.core import HomeAssistant
 
 from custom_components.virtual_climate_controller.backup import (
     BACKUP_MAJOR,
+    LEGACY_DOMAINS,
     export_backup,
     validate_backup,
 )
@@ -33,6 +34,14 @@ def test_validate_rejects_wrong_domain_and_version():
     assert validate_backup("not a dict")
     assert validate_backup({"backup_major": 99, "domain": DOMAIN})
     assert validate_backup({"backup_major": BACKUP_MAJOR, "domain": "something_else"})
+
+
+def test_validate_accepts_legacy_domain(controller):
+    """A backup exported before the domain rename still imports."""
+    backup = export_backup(controller)
+    assert LEGACY_DOMAINS, "nothing to test the legacy path against"
+    backup["domain"] = LEGACY_DOMAINS[0]
+    assert not validate_backup(backup)
 
 
 def test_validate_rejects_bad_settings(controller):
@@ -109,3 +118,38 @@ async def test_import_without_options_change_still_reloads(hass: HomeAssistant, 
 
     new_ctrl = hass.data[DOMAIN][entry_id]
     assert new_ctrl.target == 24.0
+
+
+async def test_import_restores_learned_data_across_the_reload(hass: HomeAssistant, controller, hass_ws_client):
+    """A real-world case: restoring a backup with learned data into a fresh heater.
+
+    The import writes the learn store, then reloads the entry with no options
+    change (the explicit-reload branch above). Unloading the old controller
+    used to fire-and-forget its own save_learning(), which could land after
+    the restore's write and overwrite it with the old, pre-restore (empty)
+    data before the reloaded controller read it back.
+    """
+    entry_id = controller.entry.entry_id
+    backup = export_backup(controller)
+    backup["settings"]["target"] = 24.0
+    backup["learned"] = {
+        "sums": {"0": [8.594042260097417, 24.21974234609558], "2": [20.770384551621294, 61.79079460148514]},
+        "samples": 78,
+        "since": {"0": 9511.5, "2": 91723.5},
+        "heater_lead": {"lead": -0.39, "stage": "medium", "at": "2026-12-12T10:44:05.752108+00:00"},
+        "lead_learned": {
+            "medium": [0.148, 1.8],
+            "high": [0.1, 0.3],
+            "_meta": {"medium": {"at": "2026-12-12T03:38:24.270311+00:00", "sensors": ["sensor.kamer"]}},
+        },
+    }
+
+    admin = await hass_ws_client(hass)
+    msg = await _call(admin, {"type": f"{DOMAIN}/panel/import_settings", "entry_id": entry_id, "backup": backup})
+    assert msg["success"]
+    await hass.async_block_till_done()
+
+    new_ctrl = hass.data[DOMAIN][entry_id]
+    assert new_ctrl.learner.samples == 78
+    assert new_ctrl.learner.sums["0"] == [8.594042260097417, 24.21974234609558]
+    assert new_ctrl.measurement.lead_learner.learned["medium"] == [0.148, 1.8]

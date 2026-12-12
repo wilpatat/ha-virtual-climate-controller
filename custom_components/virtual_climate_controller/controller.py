@@ -230,9 +230,13 @@ class Controller(EuromCommands, LearningControl):
     async def save(self):
         await self.store.async_save({"target": self.target, "mode": self.mode, "preset": self.preset, "fan": self.fan, "log_level": self.log_level, "power_control_enabled": self.power_control_enabled, "physical_override_enabled": self.physical_override_enabled, "fan_expires": self.fan_expires.isoformat() if self.fan_expires else None, "strategy": self.strategy, "keep_learning": self.keep_learning, **self.values})
 
-    def stop(self):
+    async def stop(self):
         self.measurement.stop()
-        self.hass.async_create_task(self.save_learning())
+        # Awaited, not fired-and-forgotten: a reload that reads the learn
+        # store right after this (e.g. restoring a backup into a freshly
+        # added heater) must not race this unload's own save and get the
+        # unload's stale, pre-restore data instead.
+        await self.save_learning()
         self.feedback.stop()
         self._cancel_fan_expiry()
         self._cancel_hold_timer()
