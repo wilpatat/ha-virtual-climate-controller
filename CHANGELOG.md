@@ -4,6 +4,19 @@ Experimental development history. No stable release has been declared. Entries d
 
 Each `## <version>` section becomes the release notes of the GitHub release `v<version>`. Home Assistant and HACS show those notes under "Read release announcement".
 
+## 0.9.2 - Documentation cleanup (unreleased)
+
+### Changed
+- **Merged `docs/IDEAS.md` into `docs/ROADMAP.md`.** The one idea in it that wasn't already
+  covered by the roadmap (several heaters sharing one room) moved into the roadmap's "Direction,
+  not yet planned" section; the rest of the roadmap already covered everything else, so the
+  separate "Ideas for later" file was removed.
+- **Added `docs/documentation/`**, a developer documentation set with an index and one page per
+  topic: architecture and the control chain, the operating modes, measuring/lead estimation,
+  learning, the sidebar panel and entities, configuration and settings, the dashboard builder,
+  export/restore, and troubleshooting for developers, with Mermaid diagrams and links to the
+  existing screenshots. Replaces the single `docs/ARCHITECTURE.md` added earlier for 0.9.2.
+
 ## 0.9.1 - Dashboard raw-editor paste fix
 
 ### Fixed

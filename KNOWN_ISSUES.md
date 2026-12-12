@@ -1,6 +1,6 @@
 # Known issues and limitations
 
-Last reviewed for v0.9.0. Which hardware tests have passed is listed in [docs/TESTING.md](docs/TESTING.md#hardware-status-for-081).
+Last reviewed for v0.9.1. Which hardware tests have passed is listed in [docs/TESTING.md](docs/TESTING.md#hardware-status-for-081).
 
 This file lists what is known to be limited or unverified **in the current version**. Fixed problems are described in the [changelog](CHANGELOG.md), not here. Open work that someone can pick up (a bug to reproduce, a hardware test to run) belongs in [GitHub issues](https://github.com/wilpatat/ha-virtual-climate-controller/issues).
 

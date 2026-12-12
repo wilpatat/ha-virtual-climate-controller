@@ -57,3 +57,15 @@ test Home Assistant instead of the old, now out-of-date ones.
   valves) in the same room: relevant once radiator valves (TRVs) are added.
 - Anticipation/pre-heating on the central-heating setpoint as its own learning model (the first
   version may also just pass the setpoint through 1:1).
+- **Future request: multi-zone central heating via OpenTherm.** See
+  [`docs/design/cv-ketelsturing-opentherm.md`](design/cv-ketelsturing-opentherm.md) for the
+  researched design: multiple central-heating zones (radiator valves) combined into one boiler
+  setpoint via an OpenTherm gateway, with the existing central-heating thermostat as physical
+  fallback. Comes after the single-thermostat setpoint phase above. This is a future request, not
+  an agreed build: hardware for it has been ordered, but implementation has not started and would
+  get its own branch when picked up.
+- **Several heaters in one room.** One target per room (the heaters in one area follow each
+  other's target); sharing a room sensor within a room (today one sensor belongs to one VCC
+  heater; sharing across different areas stays refused); learning the room's heat loss with all
+  its heaters together instead of per heater; and, with little demand, one heater heating first
+  with the others joining when it is not enough.

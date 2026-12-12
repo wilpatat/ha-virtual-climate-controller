@@ -153,16 +153,6 @@ Run the action **Virtual Climate Controller: Make dashboard** (`virtual_climate_
 
 Details, the minimum versions and what VCC checks: [docs/dashboard.md](docs/dashboard.md).
 
-## A dashboard from standard cards
-
-VCC ships no dashboard card of its own. It gives the entities, a house picture per situation and a ready dashboard made of Home Assistant's own cards, the same cards Smart Heating Control uses. Home Assistant keeps those cards working across updates.
-
-Run the action **Virtual Climate Controller: Make dashboard** (`virtual_climate_controller.generate_dashboard`) in *Developer tools → Actions*, copy the `yaml` from the response, and paste it in a new dashboard under *Edit dashboard → ⋮ → Raw configuration editor*. You get a **Huis** view with the whole house (heaters on, average and coldest room, a table of all rooms, a 24-hour chart) and a view per heater with the house picture, the thermostat, the readings and the reason in plain words. With `style: mushroom` it uses Mushroom cards instead (install Mushroom from HACS first).
-
-![Dashboard from standard cards: one room](docs/images/dashboard-ruimte.png)
-
-Details, the minimum versions and what VCC checks: [docs/dashboard.md](docs/dashboard.md).
-
 ## Using it with Smart Heating Control
 
 VCC is designed to sit behind Smart Heating Control or any other scheduler:
@@ -262,6 +252,7 @@ This is experimental software, **not a safety device**. If Home Assistant, the n
 - [CHANGELOG.md](CHANGELOG.md): what changed in each version; also shown as release notes in Home Assistant.
 - [Report a problem](https://github.com/wilpatat/ha-virtual-climate-controller/issues/new?template=bug_report.md): include the version, Operating mode, and a Regelpad export or Detail logs. Never post tokens, IP addresses, hostnames or personal identifiers.
 - [docs/TESTING.md](docs/TESTING.md): the automated tests, the hardware checklist and which hardware tests have passed.
+- [docs/documentation/](docs/documentation/README.md): developer documentation — which module does what and how the control chain, learning and the panel fit together.
 - [docs/ROADMAP.md](docs/ROADMAP.md): phases that are agreed but not started yet.
 - [docs/RELEASING.md](docs/RELEASING.md): branches, beta versions and releases.
 
