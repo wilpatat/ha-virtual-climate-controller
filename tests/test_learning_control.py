@@ -2,9 +2,9 @@
 from datetime import timedelta
 
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant_custom_component.common import async_fire_time_changed
+from pytest_homeassistant.common import async_fire_time_changed
 
-from custom_components.eurom_virtual_climate.const import DOMAIN
+from custom_components.virtual_climate_controller.const import DOMAIN
 
 from .sim.room import FRACTION, Room
 from .test_measuring import _configure
@@ -88,10 +88,16 @@ async def test_full_intervention_holds_the_room(hass, eurom, controller, freezer
 
 
 async def test_full_intervention_on_the_estimate_alone(hass, eurom, controller, freezer):
-    """Without a room sensor, on the heater-lead estimate."""
+    """Without a room sensor, on the heater-lead estimate of a calibrated heater (maximum raised)."""
     room = Room(room=16.0)
     eurom.set_room(room.reading)
     ctrl = await _setup(hass, controller, room, sensor=False)
+    await ctrl.set_value("lead_cap", 10)
+    await ctrl.set_value("lead_fade_after", 0)
+    # The fitted lead (2.3/3.5/5.9 °C), as if calibrated: the factory default is 0 since 0.8.1b4.
+    await ctrl.set_value("lead_low", 2.3)
+    await ctrl.set_value("lead_medium", 3.5)
+    await ctrl.set_value("lead_high", 5.9)
     await ctrl.set_climate_request(hvac_mode="heat", temperature=18)
     trace = []
     await _run(hass, freezer, eurom, room, 6 * 3600, trace)

@@ -1,0 +1,23 @@
+{
+  "domain": "virtual_climate_controller",
+  "name": "Virtual Climate Controller",
+  "after_dependencies": [
+    "frontend",
+    "panel_custom"
+  ],
+  "codeowners": [
+    "@wilpatat"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "climate",
+    "http",
+    "websocket_api"
+  ],
+  "documentation": "https://github.com/wilpatat/ha-virtual-climate-controller",
+  "integration_type": "device",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/wilpatat/ha-virtual-climate-controller/issues",
+  "requirements": [],
+  "version": "0.9.0"
+}

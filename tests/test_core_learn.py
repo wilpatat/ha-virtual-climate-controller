@@ -1,5 +1,5 @@
 """Learning control in the core: learner, advice, mixing, blocks."""
-from custom_components.eurom_virtual_climate.core.learn import (
+from custom_components.virtual_climate_controller.core.learn import (
     Advisor,
     Executor,
     Learner,
@@ -30,6 +30,7 @@ def test_learns_loss_factor_from_steady_periods():
 
 def test_skips_heating_by_another_source_and_unsteady_rooms():
     learner = Learner()
+    _feed(learner, 61, power=0, room=17.0, outdoor=6.0, usable=False)  # off for an hour
     _feed(learner, 60, power=0, room=17.0, outdoor=6.0, rise=1.0)  # central heating
     assert learner.samples == 0
     assert learner.skipped.get("other heat source")
@@ -39,12 +40,56 @@ def test_skips_heating_by_another_source_and_unsteady_rooms():
     assert learner.samples == 0
 
 
-def test_half_life_and_reset():
+def test_rise_in_first_hour_after_off_is_not_another_heat_source():
+    learner = Learner()
+    _feed(learner, 30, power=40, room=18.0, outdoor=6.0)
+    # Just switched off: the estimate still settles upward. Not a disturbance.
+    room = _feed(learner, 50, power=0, room=18.0, outdoor=6.0, rise=0.6)
+    assert not learner.skipped.get("other heat source")
+    # Still rising more than an hour after off: another heat source.
+    _feed(learner, 30, power=0, room=room, outdoor=6.0, rise=0.6)
+    assert learner.skipped.get("other heat source")
+    # Heating again resets the clock: the next switch-off has its own grace hour.
+    fresh = Learner()
+    _feed(fresh, 70, power=0, room=18.0, outdoor=6.0, usable=False)
+    _feed(fresh, 10, power=40, room=18.0, outdoor=6.0, usable=False)
+    _feed(fresh, 50, power=0, room=18.0, outdoor=6.0, rise=0.6, usable=False)
+    assert not fresh.skipped.get("other heat source")
+
+
+def test_a_quiet_band_does_not_fade_on_its_own():
+    """A band only decays, from its own last sample, once a new sample for it
+    arrives - time passing while other bands are learned (or nothing is
+    learned at all) does not fade a band nobody has measured again."""
     learner = Learner()
     _feed(learner, 2 * 60, power=40, room=18.0, outdoor=6.0)
     weight = learner.weight(6.0)
+    # A week with no usable sample at all for band 6: untouched, so unchanged.
     _feed(learner, 7 * 24 * 60, power=0, room=18.0, outdoor=6.0, step=600, usable=False)
-    assert abs(learner.weight(6.0) - weight / 2) < 0.05
+    assert learner.weight(6.0) == weight
+    # A week learning a *different* band: band 6 still untouched.
+    _feed(learner, 7 * 24 * 60, power=60, room=18.0, outdoor=0.0, step=600)
+    assert learner.weight(6.0) == weight
+    # Only once a new sample for band 6 itself arrives does it decay (by the
+    # time since its own last sample) and then pick back up.
+    _feed(learner, 2 * 60, power=40, room=18.0, outdoor=6.0)
+    assert weight / 2 < learner.weight(6.0) < weight * 2
+
+
+def test_half_life_decays_a_band_from_its_own_last_sample():
+    learner = Learner()
+    _feed(learner, 2 * 60, power=40, room=18.0, outdoor=6.0)
+    weight = learner.weight(6.0)
+    # A week passes with nothing learned anywhere, then one more sample at
+    # band 6: that sample's own gap (one half-life) halves what came before.
+    _feed(learner, 7 * 24 * 60, power=0, room=18.0, outdoor=6.0, step=600, usable=False)
+    _feed(learner, 30, power=40, room=18.0, outdoor=6.0, step=600)
+    assert abs(learner.weight(6.0) - (weight / 2 + 1)) < 0.1
+
+
+def test_reset_and_restore():
+    learner = Learner()
+    _feed(learner, 2 * 60, power=40, room=18.0, outdoor=6.0)
     learner.reset()
     assert learner.base_power(18.0, 6.0)[1] == "default"
     restored = Learner.from_dict({"sums": {"6": [2.0, 6.0]}, "samples": 2})
@@ -117,3 +162,15 @@ def test_forecast_moves_towards_equilibrium():
     assert all(p[1] == 18.0 for p in hold)
     assert 19.3 < heat[-1][1] < 19.6   # about 1.5 °C per hour at full power
     assert 16.9 < cool[-1][1] < 17.1   # about 1 °C per hour without heat
+
+
+def test_executor_uses_the_heaters_stage_powers():
+    from custom_components.virtual_climate_controller.core.band import stage_powers
+    powers = stage_powers(30, 50)
+    assert stage_pair(45, powers) == ("low", "medium")
+    assert stage_pair(35, powers) == ("low", "medium")
+    assert stage_pair(25, powers) == ("off", "low")
+    ex = Executor(powers=powers)
+    ex.stage(40, 0)  # halfway between Low 30 and Medium 50
+    assert (ex.plan.lower, ex.plan.upper) == ("low", "medium")
+    assert abs(ex.plan.upper_seconds - 15 * 60) < 1

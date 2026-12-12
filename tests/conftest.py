@@ -10,20 +10,14 @@ from homeassistant.components.climate import (
 from homeassistant.const import UnitOfTemperature
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
-from pytest_homeassistant_custom_component.common import (
+from pytest_homeassistant.common import (
     MockConfigEntry,
     setup_test_component_platform,
 )
 
-from custom_components.eurom_virtual_climate.const import CONF_HEATER_ENTITY, DOMAIN
+from custom_components.virtual_climate_controller.const import CONF_HEATER_ENTITY, DOMAIN
 
 PHYSICAL = "climate.eurom_heater"
-
-
-@pytest.fixture(autouse=True)
-def auto_enable_custom_integrations(enable_custom_integrations):
-    """Load custom_components/ from this repository."""
-    yield
 
 
 ROOM_SENSOR = "sensor.test_room"
@@ -82,11 +76,11 @@ class FakeEurom(ClimateEntity):
     def set_room(self, value: float, *, sensor: bool = True) -> None:
         """Set the Eurom reading; by default the test room sensor follows it,
         so tests that are not about the heater lead see reading == room."""
+        self._attr_current_temperature = value
+        self.async_write_ha_state()
         if sensor:
             self.hass.states.async_set(ROOM_SENSOR, str(value),
                                        {"device_class": "temperature", "unit_of_measurement": "°C"})
-        self._attr_current_temperature = value
-        self.async_write_ha_state()
 
     async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
         self.calls.append(("hvac_mode", str(hvac_mode)))

@@ -3,9 +3,9 @@ from unittest.mock import AsyncMock, patch
 
 from homeassistant.core import HomeAssistant
 
-from custom_components.eurom_virtual_climate import panel
-from custom_components.eurom_virtual_climate.const import DOMAIN
-from custom_components.eurom_virtual_climate.panel_data import json_safe
+from custom_components.virtual_climate_controller import panel
+from custom_components.virtual_climate_controller.const import DOMAIN
+from custom_components.virtual_climate_controller.panel_data import json_safe
 
 from .conftest import PHYSICAL, VIRTUAL
 
@@ -95,9 +95,19 @@ async def test_panel_registered_once_and_removed_with_last_heater(hass: HomeAssi
         kwargs = register.call_args.kwargs
         assert kwargs["frontend_url_path"] == "vcc"
         assert kwargs["require_admin"] is False
-        assert kwargs["module_url"].startswith("/eurom_virtual_climate_panel/vcc-panel.js?v=")
+        assert kwargs["module_url"].startswith("/virtual_climate_controller_panel/vcc-panel.js?v=")
         await hass.config_entries.async_unload(controller.entry.entry_id)
         remove.assert_called_once_with(hass, "vcc", warn_if_unknown=False)
+
+
+async def test_heaters_starting_together_register_the_panel_once(hass: HomeAssistant, controller):
+    """Two heaters set up at the same time; before 0.8.1 the second failed with "Overwriting panel vcc"."""
+    import asyncio
+    hass.data.pop(panel._PANEL_DONE, None)
+    hass.config.components.add("frontend")
+    with patch.object(panel.panel_custom, "async_register_panel", AsyncMock()) as register:
+        await asyncio.gather(panel.async_setup_panel(hass), panel.async_setup_panel(hass))
+    assert register.call_count == 1
 
 
 def test_json_safe_handles_odd_values():
@@ -108,12 +118,12 @@ def test_json_safe_handles_odd_values():
 
 
 async def test_decision_log_records_changes(hass: HomeAssistant, controller, eurom, hass_ws_client):
-    from custom_components.eurom_virtual_climate.panel_log import MAX_RECORDS
+    from custom_components.virtual_climate_controller.panel_log import MAX_RECORDS
     client = await hass_ws_client(hass)
     await client.send_json({"id": 1, "type": f"{DOMAIN}/panel/path/subscribe", "entry_id": controller.entry.entry_id})
     assert (await client.receive_json())["success"]
     eurom.set_room(20)
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     pushed = await client.receive_json()
     assert pushed["type"] == "event" and "kind" in pushed["event"] and "state" in pushed["event"]
     await client.send_json({"id": 2, "type": f"{DOMAIN}/panel/path", "entry_id": controller.entry.entry_id})
@@ -126,12 +136,12 @@ async def test_decision_log_records_changes(hass: HomeAssistant, controller, eur
     # Same state again does not add a record.
     count = len(records)
     controller.notify()
-    from custom_components.eurom_virtual_climate.panel_ws import decision_log
+    from custom_components.virtual_climate_controller.panel_ws import decision_log
     assert len(decision_log(hass, controller).records) == count
 
 
 def test_classify_kinds():
-    from custom_components.eurom_virtual_climate.panel_log import classify
+    from custom_components.virtual_climate_controller.panel_log import classify
     base = {"target": 19, "mode": "heat", "manual_power": "auto", "reason": "", "last_action": "", "decision": None}
     assert classify({**base, "target": 20}, base) == "shc"
     assert classify({**base, "reason": "Overshoot safety off"}, base) == "safety"
@@ -139,10 +149,13 @@ def test_classify_kinds():
     assert classify({**base, "status": "Hand control on the Eurom until 22:15"}, base) == "manual"
     assert classify({**base, "decision": {"applied": "learning"}}, base) == "learning"
     assert classify(base, base) == "stage"
+    # VCC's own command being confirmed is not hand control (0.8.1b2).
+    assert classify({**base, "last_action": "Physical fan confirmed: medium", "feedback": {"last_source": "controller"}}, base) == "stage"
+    assert classify({**base, "last_action": "Physical fan override adopted: high", "feedback": {"last_source": "physical_or_app"}}, base) == "manual"
 
 
 async def test_decision_log_stops_on_unload(hass: HomeAssistant, controller):
-    from custom_components.eurom_virtual_climate.panel_ws import LOGS
+    from custom_components.virtual_climate_controller.panel_ws import LOGS
     assert controller.entry.entry_id in hass.data[LOGS]
     await hass.config_entries.async_unload(controller.entry.entry_id)
     assert controller.entry.entry_id not in hass.data[LOGS]
@@ -151,15 +164,19 @@ async def test_decision_log_stops_on_unload(hass: HomeAssistant, controller):
 async def test_state_includes_measurement(hass: HomeAssistant, controller, hass_ws_client):
     client = await hass_ws_client(hass)
     await client.send_json({"id": 1, "type": f"{DOMAIN}/panel/state", "entry_id": controller.entry.entry_id})
-    m = (await client.receive_json())["result"]["measurement"]
+    result = (await client.receive_json())["result"]
+    m = result["measurement"]
     assert m["room_source"] in ("heater_reading", "heater_minus_lead", "sensor_group", "none")
     assert "room_temperature" in m
+    assert isinstance(m["warnings"], list)  # the page shows these above the room picture
+    assert isinstance(result["room_sensors"], list)
+    assert all({"entity_id", "include", "weight", "correction"} <= set(x) for x in result["room_sensors"])
 
 
 async def test_forecasts_stored_per_block(hass: HomeAssistant, controller, hass_ws_client, freezer):
     from datetime import timedelta
-    from custom_components.eurom_virtual_climate import panel_forecast
-    from custom_components.eurom_virtual_climate.panel_ws import forecast_log
+    from custom_components.virtual_climate_controller import panel_forecast
+    from custom_components.virtual_climate_controller.panel_ws import forecast_log
     log = forecast_log(hass, controller)
     assert log is not None and log.records == []
     fc = [[m, 17.0 + m / 100] for m in range(0, 65, 5)]
@@ -185,7 +202,7 @@ async def test_forecasts_stored_per_block(hass: HomeAssistant, controller, hass_
 
 async def test_forecasts_survive_reload_and_expire(hass: HomeAssistant, controller, freezer):
     from datetime import timedelta
-    from custom_components.eurom_virtual_climate.panel_ws import forecast_log
+    from custom_components.virtual_climate_controller.panel_ws import forecast_log
     controller.decision = {"forecast": [[0, 17], [60, 18]], "stage": "low"}
     controller.notify()
     entry_id = controller.entry.entry_id
@@ -201,14 +218,14 @@ async def test_forecasts_survive_reload_and_expire(hass: HomeAssistant, controll
 
 
 def test_forecast_points_are_validated():
-    from custom_components.eurom_virtual_climate.panel_forecast import _points
+    from custom_components.virtual_climate_controller.panel_forecast import _points
     assert _points([[0, "17.04"], ["x", 1], [5]]) == [[0.0, 17.04]]
     assert _points(None) is None and _points([]) is None
 
 
 async def test_shc_tab_sees_calls_changes_and_rooms(hass: HomeAssistant, controller, hass_ws_client):
     from homeassistant.config_entries import ConfigSubentryData
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from pytest_homeassistant.common import MockConfigEntry
     shc = MockConfigEntry(domain="advanced_climate", title="Huis", data={},
                           subentries_data=[ConfigSubentryData(data={"thermostats": [VIRTUAL]}, subentry_type="room",
                                                               title="Kamer 1", unique_id="room1")])
@@ -233,15 +250,15 @@ async def test_shc_tab_sees_calls_changes_and_rooms(hass: HomeAssistant, control
 
 
 async def test_shc_found_by_domain_without_mention(hass: HomeAssistant, controller):
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
-    from custom_components.eurom_virtual_climate.panel_shc import find_links
+    from pytest_homeassistant.common import MockConfigEntry
+    from custom_components.virtual_climate_controller.panel_shc import find_links
     MockConfigEntry(domain="advanced_climate", title="Huis", data={}).add_to_hass(hass)
     links = find_links(hass, VIRTUAL)
     assert len(links) == 1 and links[0]["is_shc"] and not links[0]["manages"]
 
 
 async def test_shc_history_survives_reload(hass: HomeAssistant, controller):
-    from custom_components.eurom_virtual_climate.panel_ws import WATCHES
+    from custom_components.virtual_climate_controller.panel_ws import WATCHES
     await hass.services.async_call("climate", "set_temperature", {"entity_id": VIRTUAL, "temperature": 18}, blocking=True)
     await hass.async_block_till_done()
     entry_id = controller.entry.entry_id
@@ -253,7 +270,7 @@ async def test_shc_history_survives_reload(hass: HomeAssistant, controller):
 
 
 def test_shc_warnings():
-    from custom_components.eurom_virtual_climate.panel_shc import warning_for
+    from custom_components.virtual_climate_controller.panel_shc import warning_for
     assert warning_for("set_temperature", {"temperature": 19}) is None
     assert warning_for("set_hvac_mode", {"hvac_mode": "auto"}) is None  # Auto is a mode since 0.8.0b6
     assert warning_for("set_hvac_mode", {"hvac_mode": "cool"}) == "stuurt hvac_mode cool"
@@ -263,8 +280,8 @@ def test_shc_warnings():
 
 async def test_regelpad_throttles_routine_changes_and_persists(hass: HomeAssistant, controller, freezer):
     from datetime import timedelta
-    from custom_components.eurom_virtual_climate import panel_log
-    from custom_components.eurom_virtual_climate.panel_ws import decision_log
+    from custom_components.virtual_climate_controller import panel_log
+    from custom_components.virtual_climate_controller.panel_ws import decision_log
     log = decision_log(hass, controller)
     base = dict(controller.decision or {})
     controller.decision = {**base, "stage": "low", "requested": 40.0, "room": 16.0}
@@ -286,7 +303,7 @@ async def test_regelpad_throttles_routine_changes_and_persists(hass: HomeAssista
     await hass.config_entries.async_unload(entry_id)
     await hass.async_block_till_done()
     # A fresh start (as after a restart) loads the stored records.
-    from custom_components.eurom_virtual_climate.panel_ws import RECORDS
+    from custom_components.virtual_climate_controller.panel_ws import RECORDS
     hass.data[RECORDS].pop(entry_id, None)
     await hass.config_entries.async_setup(entry_id)
     await hass.async_block_till_done()

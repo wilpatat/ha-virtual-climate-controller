@@ -1,0 +1,53 @@
+# Notes for Claude
+
+- Home Assistant integration `virtual_climate_controller` (VCC). Pull requests go to `develop`.
+- **Tests need Python ≥3.14.2** (`pytest-homeassistant`'s requirement). If the sandbox's own
+  `python3` is older, run `scripts/setup-tests.sh` once (uses `uv` to install Python 3.14 and a
+  `.venv`), then run tests with `.venv/bin/python -m pytest -q`. Don't skip this and fall back to
+  guessing at test outcomes from reading the code - it has caused real bugs to merge unnoticed.
+- **Always run the tests before pushing**, and don't merge, or ask to be merged, while CI is red.
+  A failing local run (or one you could not actually run) is not something to push past "for now."
+- **UI changes** (the VCC sidebar panel, a dashboard, Settings): try them in the local test Home
+  Assistant, not the owner's own. `scripts/local_ha/setup_local_ha.sh` (once) and
+  `scripts/local_ha/start_local_ha.sh`; see [docs/LOCAL_HA.md](docs/LOCAL_HA.md). It covers a mock
+  heater and mock sensors, an admin user and a non-admin user, but not multi-day heat-up behavior
+  (H14, H15, H29 and the like) - that still needs the owner's own exports and the hardware
+  checklist in [docs/TESTING.md](docs/TESTING.md).
+- **Sidebar panel** (`custom_components/virtual_climate_controller/frontend/vcc-panel.js`): follow [docs/dashboard-richtlijnen.md](docs/dashboard-richtlijnen.md) for every change to the panel (navigation, cards, plain-language explanation, charts, colours, wording, per-heater data, NL/EN, never removing existing features).
+- **No personal data**: screenshots, docs and demos use made-up demo data only.
+- **Never put the owner's name anywhere in git** (commits, PR titles/descriptions, code, docs,
+  test data, releases). Write "the owner" instead, and leave out a "Requested by ..." line.
+- **Real measurements as test data**: the panel's Regelpad "Exporteren" button (`vcc-panel.js`)
+  downloads `{heater, exported, state, records}` with every decision (Eurom reading, room
+  estimate, outdoor temperature, stage, forecast, lead, warnings) and a timestamp. That export is
+  normally complete enough on its own for a scenario (cold start, a setpoint jump, calibration,
+  sensor dropout, a flickering reading): ask the person for it instead of reading HA live, and
+  only read HA when something the export does not carry is genuinely needed.
+  - Before anything from it goes into the repo, strip or genericize: `heater.name`,
+    `heater.source`, `heater.source_name`, `heater.climate`, `heater.climate_name`,
+    `heater.devices`, `heater.area_id`, `heater.entry_id`, and `state.outdoor.source` (a weather
+    entity can name a real location). The numeric series (readings, room estimate, outdoor
+    temperature, stage, forecast) are not personal and stay as they are.
+  - Store a kept scenario as `tests/data/<scenario>_<date>.json`, the sanitized export itself
+    (or the relevant slice of its `records`), plus a one-line note of what it's for. Add a
+    matching `tests/data/<scenario>_<date>_commands.json` golden file only when the point is to
+    pin VCC's resulting behavior (as `tests/test_replay.py` already does for one day).
+  - Claude decides whether a given capture is worth keeping and for what - a regression-pinning
+    replay test, a core-logic edge case independent of Home Assistant, or future tuning of the
+    learning/forecast model - not every session's data is worth adding.
+  - A derived/summarized form (chosen fields, renamed, not the raw export) is fine too - mark it
+    with a `"format"` field (e.g. `"derived_samples_v1"`) so it is never mistaken for the export
+    itself.
+  - **Validate before it goes in**: scan the series for a jump or dip that heating behavior
+    (stage, target, outdoor) doesn't explain, and give each one an `anomalies` entry rather than
+    letting it pass as unremarked normal data:
+    `{"sample_index": <int or [start, end]>, "label": "<category>", "reason": "<one sentence,
+    what was seen and why that category>"}`. Reuse a label where it fits
+    (`model_artifact_lead_buildup`, `sensor_fault_flicker`, `external_disturbance_suspected` - an
+    open door/window, sun on the sensor - `unexplained` when the cause genuinely isn't clear);
+    add a new one when none fits. No unexplained jump goes in silently.
+  - A clear, already-known category (like the lead-buildup dip): label it directly, and still
+    tell the person briefly what was found. An anomaly that doesn't clearly fit an existing label,
+    or that Claude is unsure how to classify: summarize it to the person and ask their judgment
+    before it is locked in as a label/testdata - don't guess a category for something genuinely
+    ambiguous.

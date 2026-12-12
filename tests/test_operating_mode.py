@@ -4,9 +4,9 @@ from datetime import timedelta
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
+from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 
-from custom_components.eurom_virtual_climate.const import CONF_HEATER_ENTITY, DOMAIN
+from custom_components.virtual_climate_controller.const import CONF_HEATER_ENTITY, DOMAIN
 
 from .conftest import PHYSICAL, VIRTUAL
 
@@ -67,8 +67,8 @@ async def test_migrates_063_storage(hass, eurom, hass_storage):
     entry = MockConfigEntry(domain=DOMAIN, data={CONF_HEATER_ENTITY: PHYSICAL},
                             title="Virtual Eurom", entry_id="old063")
     entry.add_to_hass(hass)
-    hass_storage[f"eurom_virtual_climate_{entry.entry_id}"] = {
-        "version": 1, "key": f"eurom_virtual_climate_{entry.entry_id}",
+    hass_storage[f"virtual_climate_controller_{entry.entry_id}"] = {
+        "version": 1, "key": f"virtual_climate_controller_{entry.entry_id}",
         "data": {"target": 18, "mode": "auto", "preset": "eco", "fan": "low", "log_level": "basis",
                  "power_control_enabled": True, "physical_override_enabled": True,
                  "medium": 0.5, "high": 1.5, "hysteresis": 0.5, "delay": 10.0,
@@ -405,6 +405,55 @@ async def test_dial_on_the_eurom_is_not_fought(hass, eurom, controller, freezer)
     assert offs() == before + 1  # then VCC regulates: room at target, one Off
 
 
+async def test_migrates_old_lead_defaults_to_zero(hass, eurom, hass_storage):
+    """0.8.1b4: untouched factory lead values (2.3/3.5/5.9) are reset to 0 once."""
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_HEATER_ENTITY: PHYSICAL},
+                            title="Virtual Eurom", entry_id="oldleads")
+    entry.add_to_hass(hass)
+    hass_storage[f"virtual_climate_controller_{entry.entry_id}"] = {
+        "version": 1, "key": f"virtual_climate_controller_{entry.entry_id}",
+        "data": {"target": 18, "mode": "off", "lead_low": 2.3, "lead_medium": 3.5, "lead_high": 5.9},
+    }
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    ctrl = hass.data[DOMAIN][entry.entry_id]
+    assert ctrl.values["lead_low"] == 0.0
+    assert ctrl.values["lead_medium"] == 0.0
+    assert ctrl.values["lead_high"] == 0.0
+
+
+async def test_keeps_a_deliberately_set_lead_value(hass, eurom, hass_storage):
+    """A value someone actually set (not all three at the old factory defaults) survives migration."""
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_HEATER_ENTITY: PHYSICAL},
+                            title="Virtual Eurom", entry_id="customleads")
+    entry.add_to_hass(hass)
+    hass_storage[f"virtual_climate_controller_{entry.entry_id}"] = {
+        "version": 1, "key": f"virtual_climate_controller_{entry.entry_id}",
+        "data": {"target": 18, "mode": "off", "lead_low": 2.3, "lead_medium": 4.1, "lead_high": 5.9},
+    }
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    ctrl = hass.data[DOMAIN][entry.entry_id]
+    assert ctrl.values["lead_medium"] == 4.1  # not reset: not all three matched the old factory values
+    assert ctrl.values["lead_low"] == 2.3 and ctrl.values["lead_high"] == 5.9
+
+
+async def test_lead_migration_runs_only_once(hass, eurom, hass_storage):
+    """A user who deliberately resets Low/Medium/High back to 2.3/3.5/5.9 after the migration keeps them."""
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_HEATER_ENTITY: PHYSICAL},
+                            title="Virtual Eurom", entry_id="remigrated")
+    entry.add_to_hass(hass)
+    hass_storage[f"virtual_climate_controller_{entry.entry_id}"] = {
+        "version": 1, "key": f"virtual_climate_controller_{entry.entry_id}",
+        "data": {"target": 18, "mode": "off", "lead_low": 2.3, "lead_medium": 3.5, "lead_high": 5.9,
+                 "lead_defaults_migrated": 1.0},
+    }
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    ctrl = hass.data[DOMAIN][entry.entry_id]
+    assert ctrl.values["lead_low"] == 2.3 and ctrl.values["lead_medium"] == 3.5 and ctrl.values["lead_high"] == 5.9
+
+
 async def test_hand_control_overrides_room_overshoot(hass, eurom, controller, freezer):
     """A low target left over from a setback (e.g. night mode) must not stop
     the user from turning the Eurom on by hand: room-overshoot safety is for
@@ -439,3 +488,23 @@ async def test_heater_limit_still_applies_during_hand_control(hass, eurom, contr
     await _advance(hass, freezer, 11)
     assert len(eurom.calls) > commands
     assert eurom.hvac_mode == "off"
+
+
+async def test_shc_resending_the_same_schedule_does_not_end_hand_control(hass, eurom, controller, freezer):
+    """Live 2026-12-12 (0.9.0b2): with Smart Heating Control in Auto, a stage
+    set by hand on the Eurom never held: SHC resends its schedule (the same
+    mode and target) every so often, and VCC was ending hand control on every
+    such repeat, not only on a real change."""
+    eurom.set_room(15)
+    await controller.set_climate_request(hvac_mode="auto", temperature=17)
+    await _advance(hass, freezer, 11)
+    await _advance(hass, freezer, 60)
+    await _device(hass, eurom, freezer, fan_mode="low")
+    assert controller.hold_active and controller.fan == "low"
+    # SHC resends the identical schedule it already sent (no real change).
+    await controller.set_climate_request(hvac_mode="auto", temperature=17)
+    assert controller.hold_active
+    assert eurom.fan_mode == "low"
+    # A genuine new target from SHC still ends hand control as before.
+    await controller.set_climate_request(hvac_mode="auto", temperature=19)
+    assert not controller.hold_active

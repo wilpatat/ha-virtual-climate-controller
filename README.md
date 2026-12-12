@@ -4,7 +4,7 @@
 [![Pre-release](https://img.shields.io/github/v/release/wilpatat/ha-virtual-climate-controller?include_prereleases&label=beta)](https://github.com/wilpatat/ha-virtual-climate-controller/releases)
 [![Tests](https://github.com/wilpatat/ha-virtual-climate-controller/actions/workflows/tests.yml/badge.svg)](https://github.com/wilpatat/ha-virtual-climate-controller/actions/workflows/tests.yml)
 
-> **Still in test.** 0.8.0 is the first release in which the main functions have been tested reasonably well on real hardware; development continues and behaviour can still change. See [what has been tested](docs/TESTING.md#hardware-status-for-080).
+> **Still in test.** 0.8.0 is the first release in which the main functions have been tested reasonably well on real hardware; development continues and behaviour can still change. See [what has been tested](docs/TESTING.md#hardware-status-for-081).
 >
 > **Experimental.** Not a safety device and not meant for unattended heating. Keep the heater's own thermal protection, and test under supervision.
 
@@ -12,7 +12,7 @@ Virtual Climate Controller (VCC) puts a plain, well-behaved thermostat in front 
 
 It was built for, and has only been tested with, a **Eurom** heater in Home Assistant. That heater has no reliable setpoint control (a setpoint switches it to its own Auto mode), reports its temperature in whole degrees from a sensor in the warm air stream, and has three power stages. VCC turns that into a normal room thermostat.
 
-![The VCC sidebar page: overview of one heater](docs/images/overzicht.png)
+![The VCC sidebar page: room bar and the picture of the living room (demo data)](docs/images/panel-overzicht.png)
 
 *Screenshots in this README use demo data.*
 
@@ -25,8 +25,11 @@ It was built for, and has only been tested with, a **Eurom** heater in Home Assi
 - [Learning control](#learning-control)
 - [Room and outdoor temperature](#room-and-outdoor-temperature)
 - [The VCC sidebar page](#the-vcc-sidebar-page)
+- [A dashboard from standard cards](#a-dashboard-from-standard-cards)
 - [Using it with Smart Heating Control](#using-it-with-smart-heating-control)
 - [Settings](#settings)
+- [Export and restore settings](#export-and-restore-settings)
+- [Upgrading from `eurom_virtual_climate`](#upgrading-from-eurom_virtual_climate)
 - [Diagnostic entities](#diagnostic-entities)
 - [Device compatibility](#device-compatibility)
 - [Safety](#safety)
@@ -34,7 +37,7 @@ It was built for, and has only been tested with, a **Eurom** heater in Home Assi
 
 ## What you get
 
-Per heater, one device **Eurom Virtual Climate** with:
+Per heater, one device **Virtual Climate Controller** with:
 
 - **A virtual thermostat** (`climate`) with the controls of a normal thermostat card:
   - modes **Off** and **Auto**. *Auto* means VCC heats to the target by itself. A manual stage is a fan button, or a stage set by hand on the Eurom; choosing Auto again clears it. There is deliberately no Heat: Smart Heating Control always picks Heat when a thermostat offers it (and switches Auto back to Heat), and sends Auto only when Heat is missing. A Heat request from an automation or `turn_on` is taken as Auto. Only you or a scheduler change the mode: a fan button or hand control never does.
@@ -44,10 +47,10 @@ Per heater, one device **Eurom Virtual Climate** with:
 - **Learning control**: learns how much power your room needs and can gradually take over from simple band control.
 - **Room sensor group and outdoor temperature**: the thermostat shows the real room temperature instead of the heater's warm air reading.
 - **A sidebar page "VCC"** with an overview, the full calculation path of every decision, what was expected versus what happened, the sensors, the learning state, the settings and the link with Smart Heating Control.
-- **Diagnostic sensors** and a decision log at Basis, Detail or Debug level.
+- **A few diagnostic sensors** for dashboards and history, and a decision log at Basis, Detail or Debug level.
 - **Physical change detection**: a stage, setpoint or Off chosen on the heater itself or in its app is recognised and handled.
 
-The integration domain is `eurom_virtual_climate`. It keeps that name so existing installations keep their config entry and entity IDs.
+The integration domain is `virtual_climate_controller`. Versions before this change used `eurom_virtual_climate`; see [Upgrading from `eurom_virtual_climate`](#upgrading-from-eurom_virtual_climate) below if you still run that version.
 
 ## Installation
 
@@ -55,7 +58,7 @@ The integration domain is `eurom_virtual_climate`. It keeps that name so existin
 
 1. In Home Assistant open **HACS → ⋮ → Custom repositories**.
 2. Add `https://github.com/wilpatat/ha-virtual-climate-controller` with type **Integration**.
-3. Search for **Eurom Virtual Climate**, open it and choose **Download**.
+3. Search for **Virtual Climate Controller**, open it and choose **Download**.
 4. Restart Home Assistant.
 
 New versions then appear under **Settings → Updates**, with their release notes. If you installed by hand before, HACS takes over the existing folder; settings and entity IDs are kept.
@@ -65,14 +68,14 @@ New versions then appear under **Settings → Updates**, with their release note
 ### Manual
 
 1. Back up your configuration.
-2. Copy `custom_components/eurom_virtual_climate/` into `/config/custom_components/`.
+2. Copy `custom_components/virtual_climate_controller/` into `/config/custom_components/`.
 3. Restart Home Assistant.
 
 **Upgrading:** never delete and re-add the integration to upgrade; just install the new version and restart. Settings are migrated, and an older version can still read them if you roll back.
 
 ## First setup
 
-1. **Settings → Devices & services → Add integration → Eurom Virtual Climate**, and pick the physical `climate` entity of the heater.
+1. **Settings → Devices & services → Add integration → Virtual Climate Controller**, and pick the physical `climate` entity of the heater.
 2. Open **Configure** on the integration to add room temperature sensors and an outdoor source (optional, but needed for learning control; see [Room and outdoor temperature](#room-and-outdoor-temperature)).
 3. Point your scheduler or dashboard at the **virtual** thermostat, not at the heater.
 4. For a first test, choose Operating mode **1:1 passthrough** or **Band control**, check that the heater responds as expected, and only then use **Learning control**.
@@ -106,10 +109,11 @@ The learned values survive restarts. **Reset learned values** (button, or the Le
 
 ## Room and outdoor temperature
 
-Open **Settings → Devices & services → Eurom Virtual Climate → Configure**:
+Open **Settings → Devices & services → Virtual Climate Controller → Configure**:
 
 - **Room temperature sensors**: one or more sensors; per sensor *include*, *weight* and *correction* (°C). The room temperature is their weighted average. Sensors without a value drop out.
-- Without room sensors, VCC **estimates** the room as the heater reading minus the heater lead. The heater's sensor runs ahead of the room while it heats (about 2.3 / 3.5 / 5.9 °C on Low / Medium / High, building up over about 22 minutes).
+- Without room sensors, the heater's own reading is the truth, minus a small correction because its sensor reads too warm while it heats (*Maximum reads too warm*, default 1 °C). *Heater lead on Low/Medium/High* default to 0 °C: without a sensor or calibration VCC has no way to know whether, or how much, a given heater reads too warm, so it assumes none and trusts the reading. A safety net fades even the maximum correction out when heating keeps relying on it. A sensor that becomes unavailable or is used by another VCC heater raises a warning (Repairs and the page).
+- **Calibrate** without a permanent sensor: link a room sensor for a while and let each stage run for about an hour. From 3 samples per stage the measured *reads too warm* is that stage's calibration: it counts in full (up to the measured value plus 0.5 °C), not just the maximum, and it is kept after you remove the sensor. Without a sensor VCC never changes it; *Reset learned data* keeps it, *Reset calibration* on the page (Learning, Heater model) wipes it.
 - **Weather entity** and **Outdoor temperature sensor**: the weather entity is used first; the last good value is kept for at most 3 hours.
 
 The thermostat shows the room temperature, and band and learning control regulate on that same value. Learning control also uses the outdoor value.
@@ -134,6 +138,16 @@ At the top of every tab is a fold per heater. Closed, it is one line: room → t
 The charts have a period picker (6, 12, 24 hours, 7 days or *Eigen periode* with *Toepassen*). Drag across a chart to zoom in; a strip below then shows which part of the period you are looking at, and you can drag it. Hover or tap for the values and the decision of that moment.
 
 ![Verwacht en gedaan, zoomed in](docs/images/verwacht.png)
+
+## A dashboard from standard cards
+
+VCC ships no dashboard card of its own. It gives the entities, a house picture per situation and a ready dashboard made of Home Assistant's own cards, the same cards Smart Heating Control uses. Home Assistant keeps those cards working across updates.
+
+Run the action **Virtual Climate Controller: Make dashboard** (`virtual_climate_controller.generate_dashboard`) in *Developer tools → Actions*, copy the `yaml` from the response, and paste it in a new dashboard under *Edit dashboard → ⋮ → Raw configuration editor*. You get a **Huis** view with the whole house (heaters on, average and coldest room, a table of all rooms, a 24-hour chart) and a view per heater with the house picture, the thermostat, the readings and the reason in plain words. With `style: mushroom` it uses Mushroom cards instead (install Mushroom from HACS first).
+
+![Dashboard from standard cards: one room](docs/images/dashboard-ruimte.png)
+
+Details, the minimum versions and what VCC checks: [docs/dashboard.md](docs/dashboard.md).
 
 ## Using it with Smart Heating Control
 
@@ -168,9 +182,54 @@ All settings are entities of the device (the *Configuration* section) and are al
 | Learning response to shortfall, slow correction | 30 %/°C, 10 %/°C/h | Tuning of the learned advice (entities disabled by default) |
 | Heater lead on Low / Medium / High, lead lag | 2.3 / 3.5 / 5.9 °C, 22 min | Heater model for the room estimate (entities disabled by default) |
 
+## Export and restore settings
+
+An admin can export one heater's settings, room/outdoor sources and learned
+data as a single backup from the Instellingen tab, and restore it on the
+same or a re-added heater. Restoring validates the backup first (version,
+domain, and every value) and refuses it, unchanged, if anything fails that
+check; a valid restore reloads the heater. A backup made under the old
+`eurom_virtual_climate` domain is still accepted, which is what the domain
+rename below relies on.
+
+## Upgrading from `eurom_virtual_climate`
+
+Versions up to and including 0.8.1 used the domain `eurom_virtual_climate`.
+From this version the domain is `virtual_climate_controller`; Home Assistant
+cannot rename a config entry's domain in place, so each heater needs a fresh
+config entry, and its entity IDs change. To upgrade:
+
+1. On the old version, export every heater's settings and learned data
+   (Instellingen tab, *Export*) and save the files somewhere safe.
+2. Update the integration (HACS or manual copy) to this version and restart
+   Home Assistant.
+3. Remove each old `eurom_virtual_climate` heater under
+   **Settings → Devices & services** (the integration itself may already be
+   gone if you installed over the old folder).
+4. Add the integration again for each heater (**Settings → Devices &
+   services → Add integration → Virtual Climate Controller**) with the same
+   heater entity and sensors.
+5. On the new heater's Instellingen tab, *Restore*, upload the matching
+   export from step 1.
+
+Because each entity gets a new unique ID, Home Assistant may give it a new
+entity ID too (for example with a `_2` suffix) if the old one still exists
+when the new one is created. Check every entity ID after step 4 and update
+any automation, dashboard or script that refers to the old ones.
+
 ## Diagnostic entities
 
-The device's *Diagnostic* section shows, among others: Room temperature and its source, Heater lead, Outdoor temperature, Band advice, Learned advice, Requested power percent (with every step of the calculation as attributes), Block plan, Learning status, Control status, Last decision reason, Command feedback status, Last change source, and the linked physical climate entity.
+The VCC sidebar page shows every detail of a decision. The device keeps only a few sensors, in its *Diagnostic* section, for dashboards, history graphs and automations:
+
+| Sensor | Enabled | Notes |
+|---|---|---|
+| Room temperature | yes | Attributes: the source and, with a sensor group, which sensors were used or skipped. |
+| Outdoor temperature | yes | Attributes: the source and its age. |
+| Control status | yes | Attributes: the last decision reason, the last action, the command feedback and the last change source. |
+| Requested power percent | yes | Attributes: every step of the calculation (the forecasts are not stored in the recorder). |
+| Situation | yes | Not diagnostic. What the heater does in one word (Heating, At target, Too warm, …), with the reason in plain words in the attribute `explanation`, in your Home Assistant language. Used by the dashboard. |
+| Heater lead | yes (new installs) | How much too warm the Eurom reads ("te warm gemeten"). Shown on the dashboard; existing installs keep their setting. |
+| Band advice, Learned advice | no | Enable them under the device's entities if you want their history. |
 
 The physical thermostat is not reachable from the standard climate dialog. To open it from a dashboard, add a button:
 
@@ -183,7 +242,7 @@ tap_action:
   action: more-info
 ```
 
-The integration's icon and logo are in `custom_components/eurom_virtual_climate/brand/`; Home Assistant 2026.3 and later shows them.
+The integration's icon and logo are in `custom_components/virtual_climate_controller/brand/`; Home Assistant 2026.3 and later shows them.
 
 ## Device compatibility
 

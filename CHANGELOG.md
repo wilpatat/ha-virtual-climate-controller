@@ -4,6 +4,201 @@ Experimental development history. No stable release has been declared. Entries d
 
 Each `## <version>` section becomes the release notes of the GitHub release `v<version>`. Home Assistant and HACS show those notes under "Read release announcement".
 
+## 0.9.0 - Domain renamed, drop "eurom"
+
+### Breaking
+- **Integration domain renamed** from `eurom_virtual_climate` to
+  `virtual_climate_controller`, to match the display name "Virtual Climate
+  Controller" from 0.8.0 (the technical domain was left unchanged then).
+  Home Assistant cannot rename a config entry's domain in place, so this is
+  **not** a silent upgrade: every heater needs a new config entry, and its
+  entity IDs may change. Use *Export* on the old version before upgrading
+  and *Restore* on the new config entry to carry over settings and learned
+  data; see the README's "Upgrading from `eurom_virtual_climate`" for the
+  exact steps. `validate_backup` still accepts an export made under the old
+  domain, specifically for this move.
+- Cleaned up remaining references to the old domain name in docs, scripts
+  and the release workflow; code and docs that describe the physical Eurom
+  heater itself (the only device this is tested against) are unchanged.
+
+### Fixed in 0.9.0b3
+- **Manual power on the Eurom could be overridden within seconds with Smart Heating Control in Auto.** Two causes: the room-overshoot safety ran before the hand-control check and ahead of the physical-change grouping window, so it could answer a manual stage with Off before hand control recognised it (the same class of bug as the main-branch fix in #64, now ported to develop); and SHC's periodic repeat of its own schedule unconditionally ended hand control on every repeat, silently cancelling a just-set manual stage.
+- **The gear icon for Settings looked like a little sun**, not a gear; replaced with a filled gear icon with clear teeth.
+
+### Changed in 0.9.0b3
+- **Generated dashboard**: `generate_dashboard` now also shows band advice, learned advice and requested power as gauges (standard and Mushroom style), the same three values the panel's "control path now" chain already shows graphically. Band/learned advice are only included if their entity is enabled (otherwise the gauge would show "unavailable"). Tiles slightly more compact (more per row), matching the panel's current style; nothing removed.
+
+### Fixed in 0.9.0b2
+- **Restoring a backup into a freshly added heater could silently lose the
+  learned data.** Restore writes the learn store, then reloads the config
+  entry; unloading the old (empty, just-added) controller as part of that
+  reload saved its own learned data in the background without waiting,
+  which could land after the restore's write and overwrite it. Unloading
+  now awaits that save instead of firing it in the background, so it
+  always finishes before the reload reads the store back.
+
+### Changed
+- **A coarse lead sample now needs only one lag time steady (was 1.5), not three.** On a real
+  installation (0.8.1b7, after the accumulation fix above) Low still took about five days to
+  calibrate, because most of its real runs are 10-25 minutes and the sample itself needed 33
+  minutes steady. At one lag time (22 minutes here) the heater has already reached about 63% of
+  its steady lead, so the systematic shortfall stays small; any point below one lag time was
+  judged too large a bias to accept just for speed. Expected effect on the same real data: about
+  1.5x more coarse samples per day for a stage like this.
+
+### Added in 0.8.1b6
+- **Export and restore from the panel**: each heater's Settings tab gets a collapsed **Export**
+  section with *Export control path* (the same diagnostic export that used to sit on the Control
+  path tab, moved here so every export/restore action lives in one place, open to everyone),
+  *Download backup* (admin only, saves settings and learned data as `vcc-backup-<heater>.json`)
+  and *Restore backup* (admin only, validates the file and reloads the heater on success).
+- **Settings and Learning are more compact.** Settings: each field now shows only its label,
+  range and value; the explanation and its effect sit behind a small **(i)** button, the same
+  pattern the Control path already uses for its calculation blocks - nothing is removed, a click
+  shows it again. Learning → Heater model: the per-stage numbers table and the "what is a
+  measurement?" explanation move behind their own folds; the calibration cards (value, samples,
+  calibration date, sensor) stay visible as before.
+- **Room picture: "power drawn" instead of a misleading "loss"**, and the room shows **"room,
+  current"** once a room sensor counts towards it, not just "room, estimated". The arrows out of
+  the wall no longer carry a number; the percentage sits at the heater itself as "power drawn",
+  with a tooltip explaining it mixes heat loss and the room still warming up, not loss alone. The
+  separate sensor dots in the picture are gone; the room circle's tooltip now lists every counted
+  sensor with its weight, and the per-heater estimate without a sensor for comparison.
+
+### Fixed in 0.8.1b7
+- **Short, interrupted stage runs now add up towards a calibration too**, not only a long
+  uninterrupted one. On a real installation (0.8.1b6, after the previous fix below) a heater
+  cycling low/medium on and off every 5-25 minutes against its target still calibrated nothing
+  after two days, because any drop to "off" - even a brief one - reset the steady-time counter
+  to zero, so no single run ever reached even the lowered coarse threshold (33 minutes) on its
+  own. A stage's steady time is now kept across a gap shorter than one lag time (about the same
+  order as the short "off" dips band control already makes), and only reset by a longer gap or a
+  genuine switch to a different stage - matching `tests/data/stage_cycling_short_bursts_20261211.json`,
+  a derived version of that real cycling pattern. A long, uninterrupted run now also earns more
+  than one coarse sample over time (one per 1.5 lag times), instead of just the first.
+  The displayed calibration reason also no longer gets stuck on an old disturbance ("other heat
+  source") once that has cleared and the real reason has become "stage not steady yet" - it was
+  only being refreshed once eligible, which never happened while this bug was in the way.
+- **A stage held near its target now calibrates its heater lead too.** `LeadLearner` could only
+  ever learn from a *step* of the Eurom's whole-degree reading, taken once the stage had been
+  steady for three lag times (~66 minutes). In normal use the room is held near its target by
+  short low/medium runs, and the reading often never steps a whole degree at all - on a real
+  session (`tests/data/stable_cycling_with_external_room_sensor_20261209.json`) it stayed pinned
+  at one value for 2h45 of active cycling, so that stage would never have calibrated, however
+  long it ran. A stage now also takes one *coarse* sample per steady run directly from the plain
+  current reading, once steady for 1.5 lag times (no step needed) - up to half a degree less
+  precise than a step, so it counts for less in the running average and needs several such runs
+  to calibrate on its own, same as a few exact samples would. Short, interrupted cycling across
+  many runs and conditions now adds up to a calibration instead of never reaching one.
+
+### Fixed in 0.8.1b5
+- **Learned outdoor-temperature bands no longer fade just from calendar time.** The per-2°C-band
+  loss factor (`Learner`, used for base power) used to decay *every* band by the same 7-day
+  half-life on every tick, whether or not that band was the one being measured - a band nothing
+  was learned for in a while (say, a mild spell before a frost week) still lost ~95% of its
+  learned weight after 30 days and >99% after 60, purely because time passed elsewhere. Each band
+  now only decays - by the time since *its own* last sample - at the moment a new sample for that
+  same band actually arrives, so a frost band learned in an earlier cold spell is still there,
+  undamaged, the next time it's needed. Per-stage heater-lead calibration (`LeadLearner`) was
+  checked for the same issue and already updates only on a genuine new sample for that stage,
+  with no time-based decay at all - no change needed there.
+
+### Added in 0.8.1b5
+- **Settings and learned data export/restore**: the panel can export one heater's config entry
+  options, settings and learned data (learner and heater lead) as a single file, and import it
+  back with full validation before anything is applied (admin only). Besides a backup, this is
+  what later lets the domain-rename phase (see the roadmap) carry a heater's state across the
+  rename without reading the old domain's storage directly.
+- Room picture: the dotted connection lines (heater → room, sensor → room) are now always black
+  with a light halo, so they stay readable on the dark theme, where they used to nearly disappear.
+- Overview: a **Calibration (room sensor)** card, shown only when a room sensor is linked, shows
+  how many stages (of 3) are calibrated, which ones, and the progress of the one still being
+  measured - that status already existed on the Learning tab, but not where it's seen first.
+
+### Added in 0.8.1b4
+- **Generic naming**: the integration is shown in Home Assistant, HACS and the wizard as **Virtual Climate Controller**, not "Eurom Virtual Climate" — it is meant for more than one heater brand, with a central-heating (CV) controller planned. The technical domain (`eurom_virtual_climate`) and existing entity IDs are unchanged, so existing installations keep working without any action. The "Eurom Eco" operating mode is now labelled "Eco van de kachel" / "Heater eco" for the same reason; its stored value is unchanged.
+- **Heater lead on Low/Medium/High now default to 0 °C**, not the old fitted 2.3/3.5/5.9 °C. Those values came from one heater's history and, with the *reads too warm* maximum (0.8.1b3) already capping what they count for, they served no purpose except as a hidden risk: raising the maximum later without calibrating would have silently brought them back. Without a sensor or calibration there is no way to know whether, or how much, a given heater reads too warm, so VCC now assumes none. A migration resets an existing installation's Low/Medium/High to 0 once, only when all three still have the exact old factory values (a deliberately set value is left alone).
+- Wording: the wizard, README and KNOWN_ISSUES now say plainly that without a room sensor VCC regulates on the Eurom's own reading, and that only a room sensor or calibration can tell you whether a heater reads too warm.
+- KNOWN_ISSUES KI-19: evidence from 2026-12-08 (a reference sensor compared to the Eurom's own reading, in the room and then right next to the heater) suggests the Eurom's own sensor reads fairly accurately for where it sits, and that the rest of the room runs warmer while heating. One evening; not a hardware test.
+- docs/TESTING.md: phase F split into F1 (a second sensor) and F2 (raising the intervention factor). A second sensor is required to test and release F2, not for VCC to run.
+
+
+### Added after 0.8.1b3
+- **Calibration is kept and used**: a stage with 3 or more samples measured with a room sensor is *calibrated*. It counts with its measured *reads too warm* (up to that value plus 0.5 °C) instead of the general maximum of 1 °C, also after the sensor is removed. The safety net trusts the calibrated part and only acts beyond it.
+- **Reset learned data keeps the calibration**; a separate *Reset calibration* (page: Learning, Heater model, and websocket `panel/reset_calibration`, admins only) wipes it.
+- The page shows per stage when it was calibrated and with which sensor, and for a stage that is not calibrated what it counts for at most.
+- The warning *learned reads too warm above the maximum* is gone: a calibrated stage now counts in full.
+- **Heat loss at the room picture**: arrows through the wall (thicker for more loss) with what the room loses now, as a part of its heaters' full power, and the learned loss per °C between inside and outside; the *Outside* card says the same in words. With nothing learned yet it is the start assumption, marked with *.
+- **Room picture details**: point at, tap or focus a part of the picture for its details: a heater (reading, stage, reads too warm, its thermostat's target and control mode, status), a room sensor (value, correction, weight, whether it counts, which heater), the room (per heater what it measures and from where, the targets), outside (value, source) and the heat loss. A tap pins the details, a tap elsewhere closes them.
+- **Room sensors on the wall** of the picture, with their value: only linked sensors that count and have a value (up to 4, +N for more). A linked sensor without a value is a warning above the picture instead. The dashed lines to the room are in the text colour.
+- Panel state now includes `measurement.warnings`, `room_sensors` and `outdoor_entity` (the warnings did not reach the page before).
+- **Settings: no more duplicate list for a heater.** The per-heater step of the wizard already showed every value on one, unpaginated screen; the separate *All settings in one list* below it repeated the same fields. That list now shows only where the wizard is paginated (the shared settings, four steps): there it still gives the full picture on one screen. The per-heater wizard field now also shows the value's range, so no detail is lost.
+
+### Added in 0.8.1b3
+- **The Eurom's reading is the truth without a room sensor**: the *reads too warm* correction (heater lead) now counts for at most 1 °C (*Maximum reads too warm*, per heater, 0 to 3 °C). With the full modelled lead (3.5 / 5.9 °C) a Eurom that reads the room correctly kept heating for hours above the target; now it stops in time.
+- **Safety net**: when heating has relied on the correction for *Safety net: fade out reads too warm after* minutes (default 90; the Eurom's sensor already surely at the target, the estimate not), the correction fades out in 30 minutes and the bare reading decides. It comes back after 30 minutes off, gradually; a stage change alone does not bring it back. Three times in 24 hours raises a warning to place a second room sensor.
+- **Calmer around the whole degree**: a one-degree step of the Eurom reading that flips back within a minute is ignored by the room estimate (bigger jumps are taken at once), and the correction no longer grows while the heater cools down after switching off.
+- **Room sensor watch**: when every included room sensor has had no value for 5 minutes, or was removed, VCC warns (Repairs and the page) and regulates on the Eurom's reading; the warning clears when the sensor is back.
+- **One sensor, one room**: the measuring options refuse a room sensor that another VCC heater already uses; a sensor shared from before is reported as an error in Repairs and on the page.
+- Measurement warnings are available as `measurement.warnings` (codes `room_sensor_unavailable`, `sensor_shared`, `reads_too_warm_often`, `learned_reads_too_warm`, `safety_net_active`).
+- **Learning after switching off**: a rising room in the first hour after the heater switches off no longer counts as *another heat source*. The estimate still settles then (the Eurom's sensor cools down, the heater gives off its last heat), which paused learning for an hour after every stop.
+- **Calibrate with a temporary sensor**: what VCC learned about *reads too warm* per stage is kept when a room sensor is removed, and used without it. The page says so, and suggests a permanent second sensor as the better route.
+- Panel: warnings from the integration (room sensor unavailable or gone, a sensor shared between rooms, the Eurom often reading much too warm) show above the room picture, with a mark in the room bar, and in the heater step of Settings. *Maximum reads too warm* and the *safety net* are in that step too.
+- Panel, *Sensors*: saving a room sensor that another VCC heater already uses is refused with a clear message (one sensor, one room). The warnings *learned reads too warm above the maximum* and *safety net active* also show on the page.
+
+### Added in 0.8.1b2
+- **One view for everyone**: every tab now uses the plain style. It opens with an *In plain words* block and the main chart; the numbers and calculations sit in folded blocks below it, so nothing is lost. There is no Simple/All details switch any more.
+- **Settings as a wizard**, with *All settings in one list* folded below it: the shared settings in four steps (choosing the stage, learning, safety, your own control), each value with a line on what it does, updated while you type.
+- **Shared and per-heater settings**: Settings first shows what applies to all heaters (saving writes it to every heater, and a badge shows where heaters still differ), then per heater what belongs to that heater: power per stage, heater lead, lag and the hard limit on the Eurom reading.
+- **Keep learning** on or off, per heater, in Controls and as a switch entity. VCC learns continuously by default (newer samples count most); off freezes what was learned and keeps using it.
+- **Chart ranges** are now Last hour, 4, 6, 12 and 24 hours, plus Custom period; zoom buttons, slider, drag-to-zoom, hover and legend toggles stay.
+- **Rooms**: a bar at the top lists every Home Assistant area with a heater (average room temperature, stages, number of heaters); one click switches room and every tab shows only that room's heaters. The room of a heater is the area of its VCC device, else the Eurom's. *Controls → Room* changes it (new websocket command `panel/set_area`, admins only, noted in the log).
+- **Room picture** on the overview: a cutaway of the room with each heater, its reading and stage, how much it reads too warm, the estimated room, the target and outside, plus four cards (room, target, heaters, outside).
+- **Learning pictures**: *Heat needed per outdoor temperature* (learned points per 2 °C band, the line VCC derives, the start assumption, Low and now), *What is a quiet period?* explained, and cards per stage for how much the Eurom reads too warm with its samples (and why 3).
+- **Settings pictures**: the thresholds as a scale around the target, and the power per stage with the intervention factor as bars; both update while you type.
+- **Intervention factor per heater**: it moved from the shared settings to each heater.
+- Wording: "heater lead" is now **reads too warm** (NL *te warm gemeten*) on the page.
+- [docs/dashboard-richtlijnen.md](docs/dashboard-richtlijnen.md): rules the panel follows.
+
+![Overview with the room bar and room picture](https://raw.githubusercontent.com/wilpatat/ha-virtual-climate-controller/main/docs/images/panel-overzicht.png)
+- Leren, *Heater model*: clearer text on power versus lead, and a clear warning when there is no room sensor (then VCC cannot measure the lead and the room estimate depends on the set values).
+
+### Fixed in 0.8.1b2
+- The Regelpad filed VCC's own confirmed commands ("Physical fan confirmed") under *Hand control*. Only a manual stage, hand control and changes adopted from the Eurom or its app count as hand control now.
+
+### Changed
+- **Most diagnostic sensors are removed**: the VCC sidebar page shows the same information, and better. Removed: Temperature difference, Requested power, Physical power, Remaining delay, Last decision reason, Last control action, Control strategy, Command feedback status, Physical climate entity, Last change source, Room temperature source, Block plan and Learning status.
+- **Kept**, now in the device's *Diagnostic* section: Room temperature (now with its source and the sensors used as attributes), Outdoor temperature, Control status (with the last reason, action, feedback and change source as attributes) and Requested power percent. Heater lead, Band advice and Learned advice stay available but are disabled by default for new installations; existing ones keep their setting.
+- The forecasts in the attributes of Requested power percent are no longer stored in the recorder (the sidebar keeps its own copy for 7 days).
+
+### Added
+- **Power per stage is a setting**: *Power on Low* and *Power on Medium*, as a percent of High (default 40 and 60 %, the Alutherm 2000). Learning control, the block planner and the advice use the heater's own values. After a big change, reset the learned data: the learned loss number is in the same percent.
+- **VCC learns the heater lead per stage** when there is a room sensor: at each step of the Eurom reading, once the stage has run for three lag times, it compares the Eurom's sensor with the room. From 3 samples per stage the learned lead replaces the setting, which is now the start value. Not learned without a room sensor, under hand control or a manual stage, while off, or with another heat source. *Reset learned data* also resets these.
+- The Leren tab shows per stage the power, the lead setting, what was learned (with the number of samples) and what is used.
+
+### Added (dashboard)
+- **A dashboard from standard cards**: the action *Make dashboard* (`eurom_virtual_climate.generate_dashboard`) returns a ready dashboard in YAML with your entity ids: a *Huis* view with the whole house (heaters on, average and coldest room, a table of all rooms, 24 hours of history) and a view per heater with a house picture, the thermostat, the readings and the reason in plain words. Only Home Assistant's own cards, like Smart Heating Control; `style: mushroom` uses Mushroom cards instead. See [docs/dashboard.md](docs/dashboard.md).
+- **Situation** sensor per heater: Heating, At target, Too warm, Waiting, Manual stage, Hand control, Off, Eco, Passthrough, Starting or Heater unavailable, with the reason in plain words (Dutch or English) in the attribute `explanation`.
+- House pictures per situation, served with the sidebar page's files.
+- **Heater lead** is enabled by default for new installations; the dashboard shows it as "te warm gemeten".
+- Repair issues when Home Assistant is older than 2024.10.0 (the dashboard cards need it; `hacs.json` now asks for it too) and when the Mushroom style is made without Mushroom installed.
+- CI: a weekly run on the newest Home Assistant and a check for new Mushroom releases, each opening an issue when needed, and Dependabot for the actions and the test package.
+
+### Fixed
+- With more than one heater, Home Assistant sometimes failed to set up all but one of them at startup ("Overwriting panel vcc"): the heaters registered the sidebar page at the same time.
+
+### Changed (panel)
+- **Every tab lists the heaters**: the heater drop-down in the top bar is gone. Each tab shows every heater as a fold with a one-line summary; opening one shows everything that tab has for it, one heater at a time.
+- **Uniform sections**: every block on every tab folds to one line with a summary, like the layers of the calculation path. *Controls* is one of them, on every tab; *Calculation path now* sits under the heater on the Control path tab.
+- **Control mode explains who chooses the power**: each mode is a button with one line saying who decides the stage (VCC learning, VCC with fixed thresholds, the Eurom's own Eco, or the Eurom itself with VCC only passing on the target). The choice is made in *Controls* only; Settings no longer repeats it.
+- Settings show their explanation in Dutch on a Dutch Home Assistant.
+- **The chart always has a slider** under it: drag a handle to zoom in, drag the window to move it, or click to jump. Zoom buttons and *Custom period* with *Apply* stay.
+- **Heater status in the page's language**: texts such as *Heating requested: high* or *Waiting for …* now show in Dutch on a Dutch Home Assistant.
+
+### Upgrading
+- The removed sensors are deleted from the entity registry automatically when the integration starts; nothing to do by hand. Their old history stays in the recorder until it is purged. If a dashboard card or automation used one of them, it shows the entity as unavailable: use the VCC page, or the attributes of Control status or Room temperature instead.
+- The decision log in Home Assistant's logbook is unchanged.
+
 ## 0.8.0 - Self-learning control and sidebar panel
 
 > **Still in test.** This is the first release in which the main functions have been tested reasonably well on real hardware, but it is not finished: development continues and behaviour can still change. Use it under supervision and keep the heater's own protection. What has and has not been tested is in [docs/TESTING.md](https://github.com/wilpatat/ha-virtual-climate-controller/blob/main/docs/TESTING.md#hardware-status-for-080) and [KNOWN_ISSUES.md](https://github.com/wilpatat/ha-virtual-climate-controller/blob/main/KNOWN_ISSUES.md).

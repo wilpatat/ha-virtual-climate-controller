@@ -1,5 +1,5 @@
 {
-  "name": "Eurom Virtual Climate",
-  "homeassistant": "2024.5.0",
+  "name": "Virtual Climate Controller",
+  "homeassistant": "2024.10.0",
   "render_readme": true
 }

@@ -1,0 +1,69 @@
+// Configures Virtual Climate Controller on the local test Home Assistant:
+// adds the integration for the mock heater, and its room/outdoor sensors.
+// See docs/LOCAL_HA.md. Needs Node with Playwright's Chromium (already
+// present in Claude's cloud sessions; elsewhere: npm install playwright).
+const { chromium } = require('playwright');
+
+const BASE_URL = process.env.LOCAL_HA_URL || 'http://localhost:8123';
+const USERNAME = process.env.LOCAL_HA_USER || 'admin';
+const PASSWORD = process.env.LOCAL_HA_PASSWORD || 'localtest123';
+const HEATER_ENTITY = 'climate.mock_eurom_kachel';
+const ROOM_SENSOR = 'sensor.mock_room_sensor';
+const OUTDOOR_SENSOR = 'sensor.mock_outdoor_sensor';
+
+(async () => {
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+  await page.goto(BASE_URL, { waitUntil: 'networkidle' });
+  await page.fill('input[name=username]', USERNAME);
+  await page.fill('input[name=password]', PASSWORD);
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(2500);
+
+  const result = await page.evaluate(
+    async ({ HEATER_ENTITY, ROOM_SENSOR, OUTDOOR_SENSOR }) => {
+      const hass = document.querySelector('home-assistant').hass;
+
+      const existing = await hass.callApi('GET', 'config/config_entries/entry');
+      let entry = existing.find((e) => e.domain === 'virtual_climate_controller');
+
+      if (!entry) {
+        const flow = await hass.callApi('POST', 'config/config_entries/flow', {
+          handler: 'virtual_climate_controller',
+        });
+        const created = await hass.callApi(
+          'POST', `config/config_entries/flow/${flow.flow_id}`,
+          { heater_entity: HEATER_ENTITY },
+        );
+        if (created.type !== 'create_entry') {
+          throw new Error(`Unexpected config flow result: ${JSON.stringify(created)}`);
+        }
+        entry = created.result;
+      }
+
+      const optFlow = await hass.callApi(
+        'POST', 'config/config_entries/options/flow', { handler: entry.entry_id },
+      );
+      const step1 = await hass.callApi(
+        'POST', `config/config_entries/options/flow/${optFlow.flow_id}`,
+        { room_sensors: [ROOM_SENSOR], outdoor_sensor: OUTDOOR_SENSOR },
+      );
+      let final = step1;
+      if (step1.type !== 'create_entry') {
+        final = await hass.callApi(
+          'POST', `config/config_entries/options/flow/${step1.flow_id}`,
+          {
+            [`${ROOM_SENSOR} include`]: true,
+            [`${ROOM_SENSOR} weight`]: 1.0,
+            [`${ROOM_SENSOR} correction`]: 0.0,
+          },
+        );
+      }
+      return { entry, options_result: final };
+    },
+    { HEATER_ENTITY, ROOM_SENSOR, OUTDOOR_SENSOR },
+  );
+
+  console.log(JSON.stringify(result, null, 2));
+  await browser.close();
+})();

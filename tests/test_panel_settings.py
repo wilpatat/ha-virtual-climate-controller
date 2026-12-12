@@ -1,8 +1,8 @@
 """Panel settings: everyone reads, admins change, every change is noted."""
 from homeassistant.core import HomeAssistant
 
-from custom_components.eurom_virtual_climate.const import DOMAIN
-from custom_components.eurom_virtual_climate.panel_ws import decision_log
+from custom_components.virtual_climate_controller.const import DOMAIN
+from custom_components.virtual_climate_controller.panel_ws import decision_log
 
 
 async def _call(client, payload, msg_id=1):
@@ -81,7 +81,7 @@ async def test_set_options_survive_restart(hass: HomeAssistant, controller, hass
     from datetime import timedelta
 
     from homeassistant.util import dt as dt_util
-    from pytest_homeassistant_custom_component.common import async_fire_time_changed
+    from pytest_homeassistant.common import async_fire_time_changed
 
     hass.states.async_set("sensor.kamer", "18.4", {"unit_of_measurement": "°C"})
     entry_id = controller.entry.entry_id
@@ -132,3 +132,60 @@ async def test_reset_learning_without_learner(hass: HomeAssistant, controller, h
     admin = await hass_ws_client(hass)
     msg = await _call(admin, {"type": f"{DOMAIN}/panel/reset_learning", "entry_id": controller.entry.entry_id})
     assert msg["error"]["code"] == "not_supported"
+
+
+async def test_set_area_puts_heater_in_a_room(hass: HomeAssistant, controller, hass_ws_client):
+    from homeassistant.helpers import area_registry as ar
+
+    room = ar.async_get(hass).async_create("Woonkamer")
+    client = await hass_ws_client(hass)
+    msg = await _call(client, {"type": f"{DOMAIN}/panel/heaters"})
+    assert msg["result"]["heaters"][0]["area_id"] is None
+    assert {"area_id": room.id, "name": "Woonkamer"} in msg["result"]["areas"]
+    msg = await _call(client, {"type": f"{DOMAIN}/panel/set_area", "entry_id": controller.entry.entry_id, "area_id": room.id}, 2)
+    assert msg["success"] and msg["result"] == {"area_id": room.id}
+    msg = await _call(client, {"type": f"{DOMAIN}/panel/heaters"}, 3)
+    assert msg["result"]["heaters"][0]["area_id"] == room.id
+    assert decision_log(hass, controller).records[-1]["note"] == "Ruimte: Woonkamer"
+    msg = await _call(client, {"type": f"{DOMAIN}/panel/set_area", "entry_id": controller.entry.entry_id, "area_id": None}, 4)
+    assert msg["success"]
+    msg = await _call(client, {"type": f"{DOMAIN}/panel/heaters"}, 5)
+    assert msg["result"]["heaters"][0]["area_id"] is None
+
+
+async def test_set_area_rejects_unknown_area_and_viewers(hass: HomeAssistant, controller, hass_ws_client, hass_read_only_access_token):
+    client = await hass_ws_client(hass)
+    msg = await _call(client, {"type": f"{DOMAIN}/panel/set_area", "entry_id": controller.entry.entry_id, "area_id": "nope"})
+    assert not msg["success"] and msg["error"]["code"] == "not_found"
+    viewer = await hass_ws_client(hass, hass_read_only_access_token)
+    msg = await _call(viewer, {"type": f"{DOMAIN}/panel/set_area", "entry_id": controller.entry.entry_id, "area_id": None}, 2)
+    assert not msg["success"] and msg["error"]["code"] == "unauthorized"
+
+
+async def test_set_options_refuses_a_sensor_of_another_heater(hass: HomeAssistant, controller, hass_ws_client):
+    """One sensor belongs to one room: the page refuses a sensor another VCC heater uses."""
+    from pytest_homeassistant.common import MockConfigEntry
+
+    other = MockConfigEntry(domain=DOMAIN, title="Andere kachel", data={}, options={"room_sensors": [{"entity_id": "sensor.gedeeld"}]})
+    other.add_to_hass(hass)
+    client = await hass_ws_client(hass)
+    msg = await _call(client, {"type": f"{DOMAIN}/panel/set_options", "entry_id": controller.entry.entry_id,
+                               "room_sensors": [{"entity_id": "sensor.gedeeld"}]})
+    assert not msg["success"]
+    assert msg["error"]["code"] == "sensor_shared"
+    assert msg["error"]["message"] == "sensor.gedeeld is already used by Andere kachel"
+    assert controller.entry.options.get("room_sensors", []) == [] or all(
+        s["entity_id"] != "sensor.gedeeld" for s in controller.entry.options.get("room_sensors", []))
+
+
+async def test_reset_calibration_admin_only(hass: HomeAssistant, controller, hass_ws_client, hass_read_only_access_token):
+    controller.measurement.lead_learner.learned["high"] = [5.0, 4]
+    viewer = await hass_ws_client(hass, hass_read_only_access_token)
+    msg = await _call(viewer, {"type": f"{DOMAIN}/panel/reset_calibration", "entry_id": controller.entry.entry_id})
+    assert not msg["success"] and controller.measurement.lead_learner.calibrated("high")
+    admin = await hass_ws_client(hass)
+    msg = await _call(admin, {"type": f"{DOMAIN}/panel/reset_learning", "entry_id": controller.entry.entry_id}, 1)
+    assert msg["success"] and controller.measurement.lead_learner.calibrated("high")  # loss numbers only
+    msg = await _call(admin, {"type": f"{DOMAIN}/panel/reset_calibration", "entry_id": controller.entry.entry_id}, 2)
+    assert msg["success"] and not controller.measurement.lead_learner.calibrated("high")
+    assert decision_log(hass, controller).records[-1]["note"] == "Kalibratie te warm gemeten gewist"

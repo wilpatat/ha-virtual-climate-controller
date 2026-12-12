@@ -1,0 +1,126 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Virtual Climate Controller",
+        "description": "Kies de fysieke kachel die je wilt aansturen.",
+        "data": {
+          "heater_entity": "Fysieke kachel"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "Deze kachel is al ingesteld."
+    }
+  },
+  "entity": {
+    "select": {
+      "operating_mode": {
+        "name": "Werkwijze",
+        "state": {
+          "learning": "Lerende regeling",
+          "band": "Bandregeling",
+          "eco": "Eco van de kachel",
+          "passthrough": "1-op-1 doorgeven"
+        }
+      },
+      "manual_power": {
+        "name": "Handmatige stand",
+        "state": {
+          "auto": "Automatisch",
+          "off": "Uit",
+          "low": "Low",
+          "medium": "Medium",
+          "high": "High"
+        }
+      }
+    },
+    "button": {
+      "reset_learning": {
+        "name": "Geleerde waarden wissen"
+      }
+    },
+    "sensor": {
+      "situation": {
+        "name": "Situatie",
+        "state": {
+          "heating": "Verwarmen",
+          "at_target": "Op doel",
+          "too_warm": "Te warm",
+          "waiting": "Wachten",
+          "manual": "Handmatige stand",
+          "hand_control": "Handbediening",
+          "off": "Uit",
+          "eco": "Eco",
+          "passthrough": "1-op-1 doorgeven",
+          "starting": "Opstarten",
+          "unavailable": "Kachel onbereikbaar"
+        }
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Meten",
+        "description": "Kamersensoren geven de kamertemperatuur als gewogen gemiddelde. Een sensor hoort bij één ruimte: twee VCC-kachels kunnen hem niet allebei gebruiken. Zonder kamersensoren is de eigen meting van de kachel de waarheid, met hooguit een kleine correctie voor te warm meten. De buitentemperatuur komt eerst van de weer-entiteit, dan van de sensor; de laatste waarde blijft 3 uur geldig.",
+        "data": {
+          "room_sensors": "Kamertemperatuursensoren",
+          "outdoor_weather": "Weer (buitentemperatuur)",
+          "outdoor_sensor": "Buitentemperatuursensor"
+        }
+      },
+      "sensors": {
+        "title": "Kamersensoren",
+        "description": "Per sensor: of hij meedoet in het gemiddelde, zijn gewicht, en een correctie in °C die bij zijn waarde wordt opgeteld."
+      }
+    },
+    "error": {
+      "sensor_shared": "{sensors} is al de kamersensor van {heaters}. Een sensor hoort bij één ruimte: kies een andere sensor."
+    }
+  },
+  "issues": {
+    "room_sensor_unavailable": {
+      "title": "Kamersensor onbeschikbaar bij {name}",
+      "description": "De kamersensor {sensors} van {name} geeft al {minutes} minuten geen waarde, of is verwijderd. VCC regelt nu op de eigen meting van de kachel. Controleer de sensor (batterij, verbinding) of haal hem weg in de VCC-instellingen."
+    },
+    "sensor_shared": {
+      "title": "Kamersensor in twee ruimtes ({name})",
+      "description": "{sensors} is ook de kamersensor van {heaters}. Een sensor hoort bij één ruimte: de verwarming van de ene ruimte zou de andere uitzetten. Kies een andere sensor in de VCC-instellingen."
+    },
+    "reads_too_warm_often": {
+      "title": "De kachel meet vaak te warm ({name})",
+      "description": "Het vangnet van {name} greep {trips} keer in 24 uur in: het stoken bleef leunen op de correctie voor te warm meten. Plaats een tweede kamersensor uit de buurt van de kachel, op zithoogte, voor een betrouwbare regeling."
+    }
+  },
+  "services": {
+    "generate_dashboard": {
+      "name": "Dashboard maken",
+      "description": "Geeft een kant-en-klaar dashboard in YAML voor alle VCC-kachels, gemaakt van de eigen kaarten van Home Assistant (of Mushroom-kaarten): een overzicht van het hele huis en een view per kachel. Plak het in een nieuw dashboard via Dashboard bewerken, drie puntjes, Ruwe configuratie-editor.",
+      "fields": {
+        "style": {
+          "name": "Stijl",
+          "description": "standard: alleen kaarten die bij Home Assistant horen. mushroom: Mushroom-kaarten (installeer Mushroom eerst via HACS)."
+        }
+      }
+    }
+  },
+  "issues": {
+    "mushroom_missing": {
+      "title": "Mushroom-kaarten ontbreken",
+      "description": "Het VCC-dashboard in Mushroom-stijl heeft de Mushroom-kaarten nodig, maar in je dashboards is geen Mushroom-bron geladen. Installeer Mushroom via HACS (Frontend), of maak het dashboard in de standaardstijl, die niets extra's nodig heeft."
+    },
+    "ha_too_old": {
+      "title": "Home Assistant is te oud voor het VCC-dashboard",
+      "description": "De dashboardkaarten van VCC hebben Home Assistant {needed} of nieuwer nodig; dit is {current}. De kachels blijven werken, maar sommige kaarten van het gemaakte dashboard tonen niets. Werk Home Assistant bij."
+    }
+  },
+  "selector": {
+    "dashboard_style": {
+      "options": {
+        "standard": "Standaardkaarten van Home Assistant",
+        "mushroom": "Mushroom-kaarten"
+      }
+    }
+  }
+}

@@ -6,7 +6,7 @@ labels: bug
 assignees: ""
 ---
 
-**Integration version** (Settings → Devices & services → Eurom Virtual Climate):
+**Integration version** (Settings → Devices & services → Virtual Climate Controller):
 **Home Assistant version:**
 **Physical climate integration / device:**
 **Supported `hvac_modes`, `fan_modes`, `preset_modes` of the physical entity:**

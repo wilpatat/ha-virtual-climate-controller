@@ -2,3 +2,9 @@ __pycache__/
 *.pyc
 .venv/
 .pytest_cache/
+
+# Local test Home Assistant (scripts/local_ha)
+.local_ha/
+scripts/local_ha/pyric_stub/build/
+scripts/local_ha/pyric_stub/dist/
+scripts/local_ha/pyric_stub/*.egg-info/
