@@ -252,7 +252,7 @@ This is experimental software, **not a safety device**. If Home Assistant, the n
 - [CHANGELOG.md](CHANGELOG.md): what changed in each version; also shown as release notes in Home Assistant.
 - [Report a problem](https://github.com/wilpatat/ha-virtual-climate-controller/issues/new?template=bug_report.md): include the version, Operating mode, and a Regelpad export or Detail logs. Never post tokens, IP addresses, hostnames or personal identifiers.
 - [docs/TESTING.md](docs/TESTING.md): the automated tests, the hardware checklist and which hardware tests have passed.
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): for developers and advanced users — which module does what and how the control chain, learning and the panel fit together.
+- [docs/documentation/](docs/documentation/README.md): developer documentation — which module does what and how the control chain, learning and the panel fit together.
 - [docs/ROADMAP.md](docs/ROADMAP.md): phases that are agreed but not started yet.
 - [docs/RELEASING.md](docs/RELEASING.md): branches, beta versions and releases.
 

@@ -11,9 +11,11 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
   covered by the roadmap (several heaters sharing one room) moved into the roadmap's "Direction,
   not yet planned" section; the rest of the roadmap already covered everything else, so the
   separate "Ideas for later" file was removed.
-- **Added `docs/ARCHITECTURE.md`** for developers and advanced users: the control chain, the
-  three operating modes, `LeadEstimator`/`LeadLearner`, the `Learner`/`Advisor`/`Executor` and
-  their 30-minute blocks, the sidebar panel, the dashboard builder, and export/restore, by module.
+- **Added `docs/documentation/`**, a developer documentation set with an index and one page per
+  topic: architecture and the control chain, the operating modes, measuring/lead estimation,
+  learning, the sidebar panel and entities, configuration and settings, the dashboard builder,
+  export/restore, and troubleshooting for developers, with Mermaid diagrams and links to the
+  existing screenshots. Replaces the single `docs/ARCHITECTURE.md` added earlier for 0.9.2.
 
 ## 0.9.1 - Dashboard raw-editor paste fix
 
