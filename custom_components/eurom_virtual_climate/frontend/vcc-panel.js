@@ -19,11 +19,24 @@ const T = (strings, ...vals) => {
 const TABS = [
   { id: "overview", label: "Overzicht" },
   { id: "path", label: "Regelpad" },
-  { id: "learning", label: "Leren" },
+  { id: "learning", label: "Optimalisatie" },
   { id: "sensors", label: "Sensoren" },
   { id: "settings", label: "Instellingen" },
   { id: "shc", label: "SHC-koppeling" },
 ];
+// The main onderbalk shows these four; Instellingen zit achter het tandwiel in de kop, SHC-koppeling
+// is voor de meeste mensen bijzaak en staat (net als Sensoren) nog als tab beschikbaar, niet weggehaald.
+const BOTTOM_TABS = ["overview", "path", "learning"];
+
+// Clean stroke-based line icons for the nav (no emoji), matching docs/dashboard-richtlijnen.md's
+// request for a simple, calm look.
+const ICONS = {
+  home: `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5 12 4l8 7.5"/><path d="M6 10v9h12v-9"/></svg>`,
+  route: `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="6" r="2"/><circle cx="19" cy="18" r="2"/><path d="M5 8c0 6 14 2 14 8"/></svg>`,
+  spark: `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v6M12 15v6M3 12h6M15 12h6M6 6l3 3M15 15l3 3M18 6l-3 3M9 15l-3 3"/></svg>`,
+  more: `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/></svg>`,
+  gear: `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>`,
+};
 
 const STAGE_NAMES = { off: "Uit", low: "Low", medium: "Medium", high: "High", auto: "Automatisch", unknown: "Onbekend" };
 // The thermostat offers Off and Auto; an older Heat (or a Heat request) counts as Auto.
@@ -75,12 +88,24 @@ const STYLE = `
   header select option { color: #000; }
   .menu { background: none; border: none; color: inherit; cursor: pointer; padding: 8px; display: none; }
   :host([narrow]) .menu { display: block; }
-  nav { display: flex; gap: 4px; padding: 0 12px; overflow-x: auto; border-bottom: 1px solid var(--vcc-line);
-    background: var(--card-background-color, var(--primary-background-color)); }
-  nav button { background: none; border: none; border-bottom: 2px solid transparent; padding: 12px 10px; cursor: pointer;
-    color: var(--vcc-muted); font: inherit; white-space: nowrap; }
-  nav button[aria-selected="true"] { color: var(--primary-text-color); border-bottom-color: var(--primary-color, #03a9f4); }
-  main { padding: 16px; max-width: 1100px; margin: 0 auto; }
+  .ic { width: 20px; height: 20px; stroke: currentColor; stroke-width: 1.8; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+  .gear { background: none; border: none; color: inherit; cursor: pointer; padding: 8px; border-radius: 50%; flex: none; }
+  .gear .ic { width: 20px; height: 20px; }
+  .gear[aria-selected="true"] { background: rgba(255,255,255,0.18); }
+  main { padding: 16px 16px 84px; max-width: 1100px; margin: 0 auto; }
+  nav.bottomnav { position: sticky; bottom: 0; left: 0; right: 0; display: flex; gap: 2px; padding: 6px 8px;
+    border-top: 1px solid var(--vcc-line); background: var(--card-background-color, var(--primary-background-color)); z-index: 3; }
+  nav.bottomnav button { flex: 1; background: none; border: none; cursor: pointer; display: flex; flex-direction: column;
+    align-items: center; gap: 2px; padding: 6px 4px; border-radius: 10px; color: var(--vcc-muted); font: inherit; font-size: 11px; }
+  nav.bottomnav button .ic { width: 22px; height: 22px; }
+  nav.bottomnav button[aria-selected="true"], nav.bottomnav button[aria-expanded="true"] { color: var(--vcc-room); background: var(--vcc-low); }
+  .moremenu { position: sticky; bottom: 68px; left: 0; right: 0; z-index: 3; display: flex; flex-direction: column;
+    background: var(--card-background-color, var(--primary-background-color)); border: 1px solid var(--vcc-line); border-radius: 12px;
+    margin: 0 8px 4px; box-shadow: 0 -2px 10px rgba(0,0,0,.12); overflow: hidden; }
+  .moremenu button { background: none; border: none; text-align: left; padding: 12px 14px; cursor: pointer; font: inherit;
+    color: var(--primary-text-color); border-bottom: 1px solid var(--vcc-line); }
+  .moremenu button:last-child { border-bottom: none; }
+  .moremenu button[aria-selected="true"] { color: var(--vcc-room); font-weight: 500; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; }
   .card { background: var(--card-background-color); border-radius: 12px; padding: 14px 16px;
     border: 1px solid var(--vcc-line); }
@@ -643,19 +668,30 @@ class VccPanel extends HTMLElement {
       this._historyAt = Date.now();
       this._loadHistory();
     }
-    const tabs = TABS.map((tb) =>
-      `<button role="tab" data-tab="${tb.id}" aria-selected="${tb.id === this._tab}">${t(tb.label)}</button>`).join("");
+    const moreTabs = TABS.filter((tb) => !BOTTOM_TABS.includes(tb.id) && tb.id !== "settings");
+    const moreOpen = !!this._moreOpen;
     this.shadowRoot.innerHTML = `
       <style>${STYLE}</style>
       <header>
         <button class="menu" title="Menu" aria-label="Menu">☰</button>
         <h1>VCC</h1>
+        <button class="gear" data-tab="settings" aria-selected="${this._tab === "settings"}" title="${t("Instellingen")}" aria-label="${t("Instellingen")}">${ICONS.gear}</button>
       </header>
       ${this._roomBar()}
-      <nav role="tablist">${tabs}</nav>
-      <main>${this._body()}</main>`;
+      <main>${this._body()}</main>
+      <nav role="tablist" class="bottomnav">
+        ${BOTTOM_TABS.map((id) => {
+          const tb = TABS.find((x) => x.id === id);
+          return `<button role="tab" data-tab="${id}" aria-selected="${id === this._tab}">${ICONS[{ overview: "home", path: "route", learning: "spark" }[id]]}<span>${t(tb.label)}</span></button>`;
+        }).join("")}
+        <button class="more" data-more aria-expanded="${moreOpen}" aria-haspopup="true">${ICONS.more}<span>${t("Meer")}</span></button>
+      </nav>
+      ${moreOpen ? `<div class="moremenu">${moreTabs.map((tb) =>
+        `<button role="tab" data-tab="${tb.id}" aria-selected="${tb.id === this._tab}">${t(tb.label)}</button>`).join("")}</div>` : ""}`;
     const root = this.shadowRoot;
-    root.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => this._selectTab(b.dataset.tab)));
+    root.querySelectorAll("nav button[data-tab], .gear, .moremenu button").forEach((b) => b.addEventListener("click", () => { this._moreOpen = false; this._selectTab(b.dataset.tab); }));
+    const moreBtn = root.querySelector("[data-more]");
+    if (moreBtn) moreBtn.addEventListener("click", () => { this._moreOpen = !this._moreOpen; this._render(); });
     root.querySelectorAll(".roombar [data-room]").forEach((b) => b.addEventListener("click", () => this._setRoom(b.dataset.room)));
     root.querySelectorAll(".scenewrap").forEach((wrap) => this._wireScene(wrap));
     root.querySelectorAll(".ctl select[data-area]").forEach((sel) => sel.addEventListener("change", () => this._moveRoom(sel.value)));
@@ -2856,7 +2892,7 @@ customElements.define("vcc-panel", VccPanel);
 // English for every Dutch text on the page. Keys are the Dutch source text; {} marks a value.
 const EN = {
   // tabs, names, constant tables
-  "Overzicht": "Overview", "Regelpad": "Control path", "Leren": "Learning", "Sensoren": "Sensors", "Instellingen": "Settings",
+  "Overzicht": "Overview", "Regelpad": "Control path", "Leren": "Learning", "Optimalisatie": "Optimization", "Meer": "More", "Sensoren": "Sensors", "Instellingen": "Settings",
   "SHC-koppeling": "SHC link", "Uit": "Off", "Automatisch": "Automatic", "Onbekend": "Unknown", "uit": "off", "automatisch": "automatic",
   "Lerende regeling": "Learning control", "Bandregeling": "Band control", "Eco van de Eurom": "Eurom Eco", "1-op-1 doorgeven": "1:1 passthrough",
   "Stand": "Stage", "Veiligheid": "Safety", "SHC": "SHC", "Handbediening": "Hand control", "Kachelmodel": "Heater model", "Cijfers per stand": "Figures per stage",
