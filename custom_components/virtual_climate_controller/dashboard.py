@@ -185,10 +185,14 @@ def _slug(name: str) -> str:
 
 
 def build(heaters: list[dict], style: str, lang: str) -> dict:
+    # Only "views": pasting this into a dashboard's raw configuration editor replaces that
+    # dashboard's own config, and HA expects the YAML to start with "views:" there; a top-level
+    # "title" here would shadow the dashboard's own title and is not needed (the house view
+    # already carries its own title).
     w = WORDS.get(lang, WORDS["en"])
     views = [_house_view(heaters, style, w)]
     views += [_heater_view(h, style, w) for h in heaters]
-    return {"title": "VCC", "views": views}
+    return {"views": views}
 
 
 def _house_view(heaters, style, w):
