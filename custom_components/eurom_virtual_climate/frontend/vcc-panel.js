@@ -19,11 +19,32 @@ const T = (strings, ...vals) => {
 const TABS = [
   { id: "overview", label: "Overzicht" },
   { id: "path", label: "Regelpad" },
-  { id: "learning", label: "Leren" },
+  { id: "learning", label: "Optimalisatie" },
   { id: "sensors", label: "Sensoren" },
   { id: "settings", label: "Instellingen" },
   { id: "shc", label: "SHC-koppeling" },
 ];
+// The main onderbalk shows these four; Instellingen zit achter het tandwiel in de kop, SHC-koppeling
+// is voor de meeste mensen bijzaak en staat (net als Sensoren) nog als tab beschikbaar, niet weggehaald.
+const BOTTOM_TABS = ["overview", "path", "learning"];
+
+// Clean stroke-based line icons for the nav (no emoji), matching docs/dashboard-richtlijnen.md's
+// request for a simple, calm look.
+const ICONS = {
+  home: `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5 12 4l8 7.5"/><path d="M6 10v9h12v-9"/></svg>`,
+  route: `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="6" r="2"/><circle cx="19" cy="18" r="2"/><path d="M5 8c0 6 14 2 14 8"/></svg>`,
+  spark: `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v6M12 15v6M3 12h6M15 12h6M6 6l3 3M15 15l3 3M18 6l-3 3M9 15l-3 3"/></svg>`,
+  more: `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/></svg>`,
+  gear: `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>`,
+  chevron: `<svg class="ic chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>`,
+  flame: `<svg class="ic flamefill" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c1.2 2.6-1.6 4-1.9 6.6-.2 1.7 1 2.9 2.4 2.5 1-.3 1.4-1.3 1.1-2.3 1.7 1 2.9 3 2.9 5.2a5 5 0 0 1-10 0c0-4.8 3.6-7.3 5.5-12Z"/></svg>`,
+  shield: `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3Z"/></svg>`,
+  hand: `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 13V5a1.5 1.5 0 0 1 3 0v6M11 11V4a1.5 1.5 0 0 1 3 0v7M14 11V6a1.5 1.5 0 0 1 3 0v7M8 13l-1.5-1.5a1.5 1.5 0 0 0-2.3 1.9L7 18a6 6 0 0 0 5 3h2a6 6 0 0 0 6-6v-2"/></svg>`,
+  grad: `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9l9-4 9 4-9 4-9-4Z"/><path d="M7 11v4c0 1.5 2.5 3 5 3s5-1.5 5-3v-4"/></svg>`,
+  moon: `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5Z"/></svg>`,
+  snow: `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v20M4.5 6l15 12M19.5 6l-15 12M5 9l-3-1M5 9l1-3M19 9l3-1M19 9l-1-3M5 15l-3 1M5 15l1 3M19 15l3 1M19 15l-1 3"/></svg>`,
+};
+const KIND_ICON = { stage: "flame", safety: "shield", shc: "route", manual: "hand", learning: "grad", settings: "gear" };
 
 const STAGE_NAMES = { off: "Uit", low: "Low", medium: "Medium", high: "High", auto: "Automatisch", unknown: "Onbekend" };
 // The thermostat offers Off and Auto; an older Heat (or a Heat request) counts as Auto.
@@ -75,12 +96,25 @@ const STYLE = `
   header select option { color: #000; }
   .menu { background: none; border: none; color: inherit; cursor: pointer; padding: 8px; display: none; }
   :host([narrow]) .menu { display: block; }
-  nav { display: flex; gap: 4px; padding: 0 12px; overflow-x: auto; border-bottom: 1px solid var(--vcc-line);
-    background: var(--card-background-color, var(--primary-background-color)); }
-  nav button { background: none; border: none; border-bottom: 2px solid transparent; padding: 12px 10px; cursor: pointer;
-    color: var(--vcc-muted); font: inherit; white-space: nowrap; }
-  nav button[aria-selected="true"] { color: var(--primary-text-color); border-bottom-color: var(--primary-color, #03a9f4); }
-  main { padding: 16px; max-width: 1100px; margin: 0 auto; }
+  .ic { width: 20px; height: 20px; stroke: currentColor; stroke-width: 1.8; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+  .ic.flamefill { stroke: none; fill: currentColor; }
+  .gear { background: none; border: none; color: inherit; cursor: pointer; padding: 8px; border-radius: 50%; flex: none; }
+  .gear .ic { width: 20px; height: 20px; }
+  .gear[aria-selected="true"] { background: rgba(255,255,255,0.18); }
+  main { padding: 16px 16px 84px; max-width: 1100px; margin: 0 auto; }
+  nav.bottomnav { position: sticky; bottom: 0; left: 0; right: 0; display: flex; gap: 2px; padding: 6px 8px;
+    border-top: 1px solid var(--vcc-line); background: var(--card-background-color, var(--primary-background-color)); z-index: 3; }
+  nav.bottomnav button { flex: 1; background: none; border: none; cursor: pointer; display: flex; flex-direction: column;
+    align-items: center; gap: 2px; padding: 6px 4px; border-radius: 10px; color: var(--vcc-muted); font: inherit; font-size: 11px; }
+  nav.bottomnav button .ic { width: 22px; height: 22px; }
+  nav.bottomnav button[aria-selected="true"], nav.bottomnav button[aria-expanded="true"] { color: var(--vcc-room); background: var(--vcc-low); }
+  .moremenu { position: sticky; bottom: 68px; left: 0; right: 0; z-index: 3; display: flex; flex-direction: column;
+    background: var(--card-background-color, var(--primary-background-color)); border: 1px solid var(--vcc-line); border-radius: 12px;
+    margin: 0 8px 4px; box-shadow: 0 -2px 10px rgba(0,0,0,.12); overflow: hidden; }
+  .moremenu button { background: none; border: none; text-align: left; padding: 12px 14px; cursor: pointer; font: inherit;
+    color: var(--primary-text-color); border-bottom: 1px solid var(--vcc-line); }
+  .moremenu button:last-child { border-bottom: none; }
+  .moremenu button[aria-selected="true"] { color: var(--vcc-room); font-weight: 500; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; }
   .card { background: var(--card-background-color); border-radius: 12px; padding: 14px 16px;
     border: 1px solid var(--vcc-line); }
@@ -145,6 +179,19 @@ const STYLE = `
   details.fold[open] > summary::before, details.layer[open] > summary::before { transform: rotate(90deg); }
   .fold .title { font-weight: 500; white-space: nowrap; flex: none; }
   .sumline { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; color: var(--vcc-muted); }
+  .stagedots { display: inline-flex; gap: 3px; margin: 0 8px; flex: none; }
+  .stagedots span { width: 6px; height: 6px; border-radius: 50%; background: var(--vcc-line); display: inline-block; }
+  .stagedots span.on { background: var(--vcc-room); }
+  .chain { display: flex; align-items: flex-end; gap: 2px; margin-bottom: 12px; padding: 4px 0; }
+  .chainstep { display: flex; flex-direction: column; align-items: center; gap: 4px; flex: 1; min-width: 0; }
+  .chainbar { width: 100%; max-width: 40px; height: 44px; border-radius: 8px; background: var(--vcc-line);
+    display: flex; align-items: flex-end; justify-content: center; overflow: hidden; }
+  .chainbar span { display: block; width: 100%; background: var(--vcc-room); border-radius: 0; min-height: 3px; }
+  .chainbar.stage { align-items: center; background: none; border: 1px solid var(--vcc-line); }
+  .chainval { font-size: 13px; font-weight: 500; }
+  .chainlabel { font-size: 10px; color: var(--vcc-muted); text-align: center; line-height: 1.2; }
+  .chainarrow { flex: none; align-self: center; margin-bottom: 20px; color: var(--vcc-muted); }
+  .chainarrow .ic { width: 14px; height: 14px; }
   details[open] > summary .sumline.hide-open { visibility: hidden; }
   .fold > .fbody { padding: 0 14px 14px; }
   .ctl { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; margin-top: 10px; }
@@ -189,7 +236,8 @@ const STYLE = `
   .row > button { all: unset; display: flex; gap: 10px; padding: 8px 12px; width: calc(100% - 24px); cursor: pointer; font-size: 13px; }
   .row .when { color: var(--vcc-muted); min-width: 64px; }
   .row .what { flex: 1; }
-  .row .kind { font-size: 11px; color: var(--vcc-muted); }
+  .row .kind { font-size: 11px; color: var(--vcc-muted); display: flex; align-items: center; gap: 3px; }
+  .row .kind .ic { width: 13px; height: 13px; flex: none; }
   .row .open { padding: 0 12px 12px; }
   table.form { width: 100%; border-collapse: collapse; font-size: 14px; }
   table.form td, table.form th { padding: 8px 6px; border-bottom: 1px solid var(--vcc-line); text-align: left; vertical-align: middle; }
@@ -214,6 +262,8 @@ const STYLE = `
   .lgroup { font-size: 13px; font-weight: 500; margin: 12px 0 4px; color: var(--vcc-muted); }
   .story p { margin: 0 0 8px; font-size: 15px; line-height: 1.5; }
   .story p.more { font-size: 12px; margin: 4px 0 0; }
+  .storyline { font-size: 15px; line-height: 1.5; margin: 8px 0; }
+  .storyline button.i { margin-left: 4px; }
   .wsteps .chip { font-size: 13px; }
   .wizard .wintro { font-size: 15px; line-height: 1.5; margin: 4px 0 12px; }
   .wfields { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); margin: 12px 0; }
@@ -244,14 +294,20 @@ const STYLE = `
   :host { --vcc-wall: color-mix(in srgb, #c8b6a0 70%, var(--card-background-color, #fff));
     --vcc-inside: color-mix(in srgb, #f6eadb 55%, var(--card-background-color, #fff));
     --vcc-ground: color-mix(in srgb, #7aa364 70%, var(--card-background-color, #fff)); }
-  .roombar { position: sticky; top: 0; z-index: 3; display: flex; gap: 8px; padding: 8px 12px; overflow-x: auto;
-    background: var(--primary-background-color); border-bottom: 1px solid var(--vcc-line); scrollbar-width: thin; }
-  .roombar button { font: inherit; flex: none; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left;
-    padding: 6px 12px; border-radius: 12px; border: 1px solid var(--vcc-line); background: var(--card-background-color);
-    color: var(--primary-text-color); cursor: pointer; min-width: 120px; }
-  .roombar button b { font-weight: 500; font-size: 14px; }
-  .roombar button > span { font-size: 12px; color: var(--vcc-muted); display: flex; align-items: center; gap: 5px; white-space: nowrap; }
-  .roombar button > span i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }
+  .roombar { position: sticky; top: 0; z-index: 3; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px;
+    background: var(--primary-background-color); border-bottom: 1px solid var(--vcc-line); }
+  .roombar button { font: inherit; display: flex; align-items: center; gap: 12px; text-align: left;
+    padding: 12px 14px; border-radius: 14px; border: 1px solid var(--vcc-line); background: var(--card-background-color);
+    color: var(--primary-text-color); cursor: pointer; width: 100%; }
+  .roombar .roomicon { flex: none; width: 38px; height: 38px; border-radius: 50%; display: flex; align-items: center;
+    justify-content: center; background: var(--vcc-line); color: var(--vcc-muted); }
+  .roombar .roomicon.hot { background: var(--vcc-low); color: var(--vcc-room); }
+  .roombar .roomicon .ic { width: 20px; height: 20px; }
+  .roombar .roominfo { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .roombar .roominfo b { font-weight: 500; font-size: 14px; }
+  .roombar .roomsub { font-size: 12px; color: var(--vcc-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .roombar .roomtemp { flex: none; font-size: 16px; font-weight: 500; text-align: right; }
+  .roombar .roomtemp .roomarrow { display: block; font-size: 11px; font-weight: 400; color: var(--vcc-muted); }
   .roombar button:hover { border-color: var(--primary-color, #03a9f4); }
   .roombar button[aria-selected="true"] { border-color: var(--primary-color, #03a9f4); box-shadow: inset 0 0 0 1px var(--primary-color, #03a9f4);
     background: color-mix(in srgb, var(--primary-color, #03a9f4) 10%, var(--card-background-color, #fff)); }
@@ -278,6 +334,8 @@ const STYLE = `
   .pips { display: flex; gap: 4px; margin-top: 6px; }
   .pips i { width: 14px; height: 6px; border-radius: 3px; background: var(--vcc-line); }
   .pips i.on { background: var(--vcc-delivered); }
+  .pbar { display: inline-block; width: 70px; height: 8px; border-radius: 4px; background: var(--vcc-line); vertical-align: middle; margin-right: 6px; overflow: hidden; }
+  .pbar div { height: 100%; border-radius: 4px; background: var(--vcc-delivered); }
   .stscale { position: relative; height: 34px; margin: 26px 0 22px; border-radius: 8px; overflow: visible; }
   .stscale .z { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; justify-content: center; overflow: hidden;
     font-size: 12px; color: var(--primary-text-color); border-right: 1px solid var(--card-background-color, #fff); }
@@ -636,19 +694,30 @@ class VccPanel extends HTMLElement {
       this._historyAt = Date.now();
       this._loadHistory();
     }
-    const tabs = TABS.map((tb) =>
-      `<button role="tab" data-tab="${tb.id}" aria-selected="${tb.id === this._tab}">${t(tb.label)}</button>`).join("");
+    const moreTabs = TABS.filter((tb) => !BOTTOM_TABS.includes(tb.id) && tb.id !== "settings");
+    const moreOpen = !!this._moreOpen;
     this.shadowRoot.innerHTML = `
       <style>${STYLE}</style>
       <header>
         <button class="menu" title="Menu" aria-label="Menu">☰</button>
         <h1>VCC</h1>
+        <button class="gear" data-tab="settings" aria-selected="${this._tab === "settings"}" title="${t("Instellingen")}" aria-label="${t("Instellingen")}">${ICONS.gear}</button>
       </header>
       ${this._roomBar()}
-      <nav role="tablist">${tabs}</nav>
-      <main>${this._body()}</main>`;
+      <main>${this._body()}</main>
+      <nav role="tablist" class="bottomnav">
+        ${BOTTOM_TABS.map((id) => {
+          const tb = TABS.find((x) => x.id === id);
+          return `<button role="tab" data-tab="${id}" aria-selected="${id === this._tab}">${ICONS[{ overview: "home", path: "route", learning: "spark" }[id]]}<span>${t(tb.label)}</span></button>`;
+        }).join("")}
+        <button class="more" data-more aria-expanded="${moreOpen}" aria-haspopup="true">${ICONS.more}<span>${t("Meer")}</span></button>
+      </nav>
+      ${moreOpen ? `<div class="moremenu">${moreTabs.map((tb) =>
+        `<button role="tab" data-tab="${tb.id}" aria-selected="${tb.id === this._tab}">${t(tb.label)}</button>`).join("")}</div>` : ""}`;
     const root = this.shadowRoot;
-    root.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => this._selectTab(b.dataset.tab)));
+    root.querySelectorAll("nav button[data-tab], .gear, .moremenu button").forEach((b) => b.addEventListener("click", () => { this._moreOpen = false; this._selectTab(b.dataset.tab); }));
+    const moreBtn = root.querySelector("[data-more]");
+    if (moreBtn) moreBtn.addEventListener("click", () => { this._moreOpen = !this._moreOpen; this._render(); });
     root.querySelectorAll(".roombar [data-room]").forEach((b) => b.addEventListener("click", () => this._setRoom(b.dataset.room)));
     root.querySelectorAll(".scenewrap").forEach((wrap) => this._wireScene(wrap));
     root.querySelectorAll(".ctl select[data-area]").forEach((sel) => sel.addEventListener("change", () => this._moveRoom(sel.value)));
@@ -917,11 +986,21 @@ class VccPanel extends HTMLElement {
       const st = r.heaters.map((h) => this._hstate(h.entry_id)).filter((s) => s && !s.error);
       const temps = st.map((s) => this._roomOf(s)).filter((v) => v !== null);
       const avg = temps.length ? temps.reduce((a, b) => a + b, 0) / temps.length : null;
+      const targets = st.map((s) => num(s.target)).filter((v) => v !== null);
+      const target = targets.length ? targets.reduce((a, b) => a + b, 0) / targets.length : null;
       const on = st.map((s) => s.actual_power).filter((p) => p && p !== "off");
       const top = on.reduce((a, p) => ((STAGE_PCT[p] ?? 0) > (STAGE_PCT[a] ?? 0) ? p : a), "off");
       const warn = st.some((s) => this._warnList(s).some((w) => w.code !== "safety_net_active"));
-      return `<button role="tab" data-room="${esc(r.key)}" aria-selected="${r.key === cur?.key}"><b>${esc(r.name)}${warn ? ` <span class="wmark" title="${t("Er is een melding")}">⚠</span>` : ""}</b>
-        <span><i style="background:${top === "off" ? "var(--vcc-line)" : STAGE_FILL[top]}"></i>${avg === null ? "–" : fmt(avg, 1, "°")} · ${on.length ? on.map(stage).join(" + ") : t("uit")}${r.heaters.length > 1 ? " · " + T`${r.heaters.length} kachels` : ""}</span></button>`;
+      const heating = top !== "off";
+      const tooWarm = !heating && avg !== null && target !== null && avg > target + 0.3;
+      const icon = heating ? ICONS.flame : tooWarm ? ICONS.snow : ICONS.moon;
+      const status = heating ? T`${t("Verwarmt")}, ${stage(top)}${r.heaters.length > 1 ? " · " + T`${r.heaters.length} kachels` : ""}`
+        : tooWarm ? t("Te warm, kachel uit") : t("Op doel, kachel uit");
+      return `<button role="tab" data-room="${esc(r.key)}" aria-selected="${r.key === cur?.key}">
+        <span class="roomicon ${heating ? "hot" : ""}">${icon}</span>
+        <span class="roominfo"><b>${esc(r.name)}${warn ? ` <span class="wmark" title="${t("Er is een melding")}">⚠</span>` : ""}</b>
+          <span class="roomsub">${status}</span></span>
+        <span class="roomtemp">${avg === null ? "–" : fmt(avg, 1, "°")}<span class="roomarrow">→ ${target === null ? "–" : fmt(target, 1, "°")}</span></span></button>`;
     }).join("")}</div>`;
   }
 
@@ -1259,12 +1338,14 @@ class VccPanel extends HTMLElement {
     });
   }
 
-  // A plain-language block at the top of a tab, for people who are not technical.
+  // A plain-language line at the top of a tab, for people who are not technical: the first
+  // sentence always shows, the rest sits behind an info button instead of its own card.
   _story(lines) {
     const ps = lines.filter(Boolean);
-    return this._sec("story", t("In gewone taal"), `<div class="story">${ps.map((x) => `<p>${x}</p>`).join("")}
-      <p class="muted more">${t("De cijfers en berekeningen staan in de ingeklapte blokken hieronder.")}</p></div>`,
-      ps[0] ? ps[0].replace(/<[^>]*>/g, "") : "", true, "story");
+    if (!ps.length) return "";
+    const key = `story|${this._tab}|${this._entry}`, open = this._openInfo.has(key);
+    return `<p class="storyline">${ps[0]}${ps.length > 1 ? ` <button class="i" data-key="${esc(key)}" title="${t("Meer uitleg")}" aria-expanded="${open}">i</button>` : ""}</p>
+      ${open ? `<div class="story desc">${ps.slice(1).map((x) => `<p>${x}</p>`).join("")}</div>` : ""}`;
   }
 
   // A section of a tab: a card that folds to one line with a summary, the same on every tab.
@@ -1277,6 +1358,31 @@ class VccPanel extends HTMLElement {
   _foldOpen(key, dflt = false) {
     const v = this._folds?.[key];
     return v === undefined ? dflt : v;
+  }
+
+  // Same three-dot stage indicator as the room illustration's heater icon (_sceneSvg), so the
+  // stand is visible at a glance even on a closed fold, not just as text.
+  _stageDots(st) {
+    const n = { off: 0, low: 1, medium: 2, high: 3 }[st] ?? 0;
+    return `<span class="stagedots">${[0, 1, 2].map((i) => `<span class="${i < n ? "on" : ""}"></span>`).join("")}</span>`;
+  }
+
+  // "Aansturing nu": the same band/lerend/gevraagd/stand values as before, now drawn as a
+  // connected chain of bar-chips so the control path reads as one graphical story, not four
+  // separate stat cards. No data is removed or renamed, only the layout.
+  _controlChain(bandPct, learned, requested, standName, standPower) {
+    const bars = [
+      { cls: "layer-decide", label: t("Bandadvies"), pct: num(bandPct), val: fmt(bandPct, 0, "%") },
+      { cls: "layer-decide", label: t("Lerend advies"), pct: learned == null ? null : num(learned), val: learned == null ? "–" : fmt(learned, 0, "%") },
+      { cls: "layer-mix", label: t("Gevraagd vermogen"), pct: num(requested ?? bandPct), val: fmt(requested ?? bandPct, 0, "%") },
+    ];
+    const steps = bars.map((b) => `<div class="chainstep">
+        <div class="chainbar ${b.cls}"><span style="height:${b.pct == null ? 0 : Math.max(0, Math.min(100, b.pct))}%"></span></div>
+        <div class="chainval">${b.val}</div><div class="chainlabel">${esc(b.label)}</div></div>`).join(`<div class="chainarrow">${ICONS.chevron}</div>`);
+    const standStep = `<div class="chainstep">
+        <div class="chainbar layer-execute stage">${this._stageDots(standPower)}</div>
+        <div class="chainval">${esc(standName)}</div><div class="chainlabel">${t("Stand")}</div></div>`;
+    return `<div class="chain">${steps}<div class="chainarrow">${ICONS.chevron}</div>${standStep}</div>`;
   }
 
   // One fold per heater, on every tab: a one-line summary when closed; when open, its links,
@@ -1309,7 +1415,7 @@ class VccPanel extends HTMLElement {
       }
     }
     return `<details class="card fold heater-fold" data-heater="${esc(h.entry_id)}" ${open ? "open" : ""}>
-      <summary><span class="title">${esc(h.name || "")}</span><span class="sumline">${esc(this._heaterSum(s))}</span></summary>
+      <summary><span class="title">${esc(h.name || "")}</span>${this._stageDots(s?.actual_power)}<span class="sumline">${esc(this._heaterSum(s))}</span></summary>
       <div class="fbody">${body}</div></details>`;
   }
 
@@ -1443,8 +1549,7 @@ class VccPanel extends HTMLElement {
     const story = this._story([
       s.available === false ? `<b>${t("De kachel is nu niet bereikbaar. VCC stuurt niets tot hij terug is.")}</b>` : null,
       off ? t("De thermostaat staat uit. De kachel blijft uit tot de thermostaat weer op Automatisch gaat.")
-        : T`De kamer is <b>${fmt(roomNow, 1, " °C")}</b> en moet naar <b>${fmt(s.target, 1, " °C")}</b>.` + " "
-          + (gap !== null && gap > 0
+        : (gap !== null && gap > 0
             ? T`Het is nog ${fmt(gap, 1, " °C")} te koud, daarom staat de kachel op <b>${stage(s.actual_power)}</b>.`
             : s.actual_power === "off" ? t("Het is warm genoeg, daarom staat de kachel uit.") : T`Het doel is bereikt; de kachel draait nog op ${stage(s.actual_power)} en gaat zo terug.`),
       s.manual_power && s.manual_power !== "auto" ? T`Je hebt de stand zelf op ${stage(s.manual_power)} gezet. Na de ingestelde tijd kiest VCC weer zelf.` : null,
@@ -1454,6 +1559,7 @@ class VccPanel extends HTMLElement {
       !off && Array.isArray(fc) && fc.length > 1 ? T`Over een uur verwacht VCC ongeveer ${fmt(fc[1], 1, " °C")} in de kamer.` : null,
     ]);
     return story + this._sec("now", t("Nu"), `
+      ${off ? "" : this._controlChain(bandPct, learned, requested, stage(s.actual_power), s.actual_power)}
       <div class="grid">
         <div class="card layer-measure"><h3>${t("Kamertemperatuur")}</h3>${roomCard}</div>
         <div class="card layer-measure"><h3>${t("Doel")}</h3>
@@ -1532,7 +1638,7 @@ class VccPanel extends HTMLElement {
           ? `<b>${esc(noteText(r.note))}</b>${r.user ? ` <span class="muted">${T`door ${esc(r.user)}`}</span>` : ""}`
           : `<b>${stage(s.pending || s.commanded)}</b> · ${esc(statusText(s.status))}<br>
           <span class="muted">${esc(s.reason || s.last_action || "")}</span>`}</span>
-        <span class="kind">${esc(kind)}</span></button>
+        <span class="kind">${ICONS[KIND_ICON[r.kind]] || ""}${esc(kind)}</span></button>
       ${open ? `<div class="open">${this._calcView(s, r.time)}</div>` : ""}</div>`;
   }
 
@@ -1985,13 +2091,16 @@ class VccPanel extends HTMLElement {
     const modelRows = ["low", "medium", "high"].map((st) => {
       const x = LL[st] || {};
       const set = x.setting ?? v[`lead_${st}`];
-      return `<tr><td>${stage(st)}</td><td>${P[st] === undefined ? "–" : fmt(P[st], 0, "%")}</td><td>${fmt(set, 1, " °C")}</td>
+      const pw = P[st];
+      return `<tr><td>${stage(st)}</td>
+        <td>${pw === undefined ? "–" : `<div class="pbar"><div style="width:${Math.min(100, pw)}%"></div></div><span>${fmt(pw, 0, "%")}</span>`}</td>
+        <td>${fmt(set, 1, " °C")}</td>
         <td>${x.learned == null ? "–" : fmt(x.learned, 2, " °C")} <span class="muted">(${x.samples ?? 0}×)</span></td>
         <td><b>${fmt(num(x.maximum) !== null ? Math.min(num(x.used ?? set), num(x.maximum)) : (x.used ?? set), 1, " °C")}</b></td></tr>`;
     }).join("");
     const leadUsed = ["low", "medium", "high"].filter((st) => (m.lead_learned?.[st]?.samples ?? 0) >= 3);
     const lstory = this._story([
-      L.samples ? T`VCC heeft <b>${L.samples}</b> rustige periodes geleerd. Daaruit weet het hoeveel vermogen je kamer nodig heeft bij elke buitentemperatuur.`
+      L.samples ? t("VCC leert hoeveel vermogen je kamer nodig heeft bij elke buitentemperatuur, uit rustige periodes (zie Leerstatus hieronder voor het aantal).")
         : t("VCC heeft nog niets geleerd. Het leert van rustige perioden van een half uur, als de kamer stabiel is en er geen andere warmtebron is."),
       s.keep_learning === false ? `<b>${t("Doorleren staat uit: VCC leert niets bij en gebruikt wat het al weet. Aanzetten kan bij Bediening.")}</b>`
         : t("Doorleren staat aan: VCC leert doorlopend bij, niet eenmalig. Nieuwe metingen tellen het zwaarst; na een week telt een meting nog half."),
@@ -2012,26 +2121,29 @@ class VccPanel extends HTMLElement {
         <div class="card layer-effect"><h3>${t("Voorspelfout na een uur")}</h3><div class="big">${mae === null ? "–" : fmt(mae, 2, " °C")}</div>
           <div class="sub">${errs.length ? T`gemiddeld over ${errs.length} verwachtingen` : t("nog geen verwachtingen die een uur oud zijn")}</div></div>
       </div>`, T`${L.samples ?? 0} bruikbare periodes geleerd`)}
-      ${this._sec("lossviz", t("Warmte nodig per buitentemperatuur"), this._lossChart(s), T`${L.samples ?? 0} rustige periodes`, true, "chart")}
-      ${this._sec("quiet", t("Wat is een rustige periode?"), this._quietText(), t("een half uur waarin VCC zuiver kan meten"), false)}
+      ${this._sec("lossviz", t("Warmte nodig per buitentemperatuur"), `${this._lossChart(s)}
+        <details class="fold" data-fold="${esc(`quiet|${this._entry}`)}" ${this._foldOpen(`quiet|${this._entry}`) ? "open" : ""}><summary>${t("Wat is een rustige periode?")}</summary>
+        ${this._quietText()}</details>`, T`${L.samples ?? 0} rustige periodes`, false, "chart")}
       ${this._sec("loss", t("Basisvermogen: verliesgetal per buitentemperatuur"), `
         ${bandRows ? `<div class="scroll"><table class="form">${bandRows}</table></div>` : `<div class="muted">${t("Nog niets geleerd. VCC gebruikt het startgetal (4 %/°C, Low houdt 18 °C bij 8 °C buiten).")}</div>`}
-        <p class="sub">${t("Basisvermogen = verliesgetal × (doel − buiten). Geleerd uit rustige periodes van 30 minuten. Grenzen: 0 tot 100%.")}</p>`, "", false)}
-      ${this._sec("whatif", t("Wat lerend zou doen bij elke ingrijpfactor"), `
-        <table class="form"><tr><th>${t("Ingrijpfactor")}</th><th>${t("Gevraagd vermogen")}</th><th>${t("Ongeveer per blok van 30 min")}</th></tr>${what}</table>`, "", false)}
-      ${this._sec("model", t("Kachelmodel"), `${this._leadCards(s)}
-        <p class="sub">${m.room_source === "sensor_group"
+        <p class="sub">${t("Basisvermogen = verliesgetal × (doel − buiten). Geleerd uit rustige periodes van 30 minuten. Grenzen: 0 tot 100%.")}</p>
+        <details class="fold" data-fold="${esc(`whatif|${this._entry}`)}" ${this._foldOpen(`whatif|${this._entry}`) ? "open" : ""}><summary>${t("Wat lerend zou doen bij elke ingrijpfactor")}</summary>
+        <table class="form"><tr><th>${t("Ingrijpfactor")}</th><th>${t("Gevraagd vermogen")}</th><th>${t("Ongeveer per blok van 30 min")}</th></tr>${what}</table></details>`, "", false)}
+      ${(() => { const infoKey = `model-info|${this._entry}`, infoOpen = this._openInfo.has(infoKey); return this._sec("model", t("Kachelmodel"), `${this._leadCards(s)}
+        <p class="sub">${m.room_source === "sensor_group" ? t("Kamersensor aanwezig: VCC meet zelf na.") : `<b>${t("Geen kamersensor: VCC gebruikt de ingestelde waarden.")}</b>`}
+          <button class="i" data-key="${esc(infoKey)}" title="${t("Uitleg")}" aria-expanded="${infoOpen}">i</button></p>
+        ${infoOpen ? `<p class="desc">${m.room_source === "sensor_group"
           ? t("Je hebt een kamersensor: VCC meet zelf hoeveel de Eurom te warm meet als de kachel ruim een uur op dezelfde stand staat, en gebruikt de gemeten waarde vanaf 3 metingen.")
-          : `<b>${t("Er is geen kamersensor, dus VCC kan niet nameten hoeveel de Eurom te warm meet en gebruikt de ingestelde waarden. Voeg een kamersensor toe op het tabblad Sensoren voor een betrouwbare kamertemperatuur.")}</b>`}
+          : t("Er is geen kamersensor, dus VCC kan niet nameten hoeveel de Eurom te warm meet en gebruikt de ingestelde waarden. Voeg een kamersensor toe op het tabblad Sensoren voor een betrouwbare kamertemperatuur.")}
           ${T`Naijltijd ${fmt(v.lag_minutes, 0, " min")}.`} ${t("Instellen doe je bij Instellingen, onder deze kachel.")}
-          ${m.lead_reason ? T`Laatste: ${esc(LEAD_REASONS[m.lead_reason] ? t(LEAD_REASONS[m.lead_reason]) : m.lead_reason)}.` : ""}</p>
+          ${m.lead_reason ? T`Laatste: ${esc(LEAD_REASONS[m.lead_reason] ? t(LEAD_REASONS[m.lead_reason]) : m.lead_reason)}.` : ""}</p>` : ""}
         <details class="fold" data-fold="${esc(`cijfers|${this._entry}`)}" ${this._foldOpen(`cijfers|${this._entry}`) ? "open" : ""}><summary>${t("Cijfers per stand")}</summary>
-        <p class="sub">${t("Vermogen: hoe hard deze kachel stookt per stand, als deel van High. Dat leert VCC niet; je stelt het in.")}<br>
-          ${t("Te warm gemeten: de meter zit in de Eurom zelf en voelt de warmte van de kachel, dus terwijl hij stookt geeft hij meer aan dan de kamer echt is. Zonder kamersensor trekt VCC dit af van de Eurom-meting om de kamer te schatten; klopt het niet, dan zit de geschatte kamer ernaast.")}</p>
         <div class="scroll"><table class="form"><tr><th>${t("Stand")}</th><th>${t("Vermogen")}</th><th>${t("Te warm gemeten, ingesteld")}</th>
-          <th>${t("Te warm gemeten, nagemeten")}</th><th>${t("Gebruikt")}</th></tr>${modelRows}</table></div></details>`,
+          <th>${t("Te warm gemeten, nagemeten")}</th><th>${t("Gebruikt")}</th></tr>${modelRows}</table></div>
+        <p class="desc">${t("Vermogen: hoe hard deze kachel stookt per stand, als deel van High. Dat leert VCC niet; je stelt het in.")}
+          ${t("Te warm gemeten: de meter zit in de Eurom zelf en voelt de warmte van de kachel, dus terwijl hij stookt geeft hij meer aan dan de kamer echt is. Zonder kamersensor trekt VCC dit af van de Eurom-meting om de kamer te schatten; klopt het niet, dan zit de geschatte kamer ernaast.")}</p></details>`,
         T`te warm gemeten ${["low", "medium", "high"].map((st) => fmt(LL[st]?.used ?? v[`lead_${st}`], 1)).join(" / ")} °C`
-          + (P.low !== undefined ? " · " + T`vermogen ${fmt(P.low, 0)} / ${fmt(P.medium, 0)} / 100 %` : ""))}
+          + (P.low !== undefined ? " · " + T`vermogen ${fmt(P.low, 0)} / ${fmt(P.medium, 0)} / 100 %` : ""), false); })()}
       ${skipped ? this._sec("skipped", t("Overgeslagen periodes"), `<table class="form">${skipped}</table>`, "", false) : ""}
       ${admin ? `<button class="btn ${this._confirmWipe ? "primary" : ""} reset-learning">${this._confirmWipe ? t("Zeker weten? Klik nogmaals om te wissen") : t("Geleerde waarden wissen")}</button>` : ""}`;
   }
@@ -2835,10 +2947,12 @@ customElements.define("vcc-panel", VccPanel);
 // English for every Dutch text on the page. Keys are the Dutch source text; {} marks a value.
 const EN = {
   // tabs, names, constant tables
-  "Overzicht": "Overview", "Regelpad": "Control path", "Leren": "Learning", "Sensoren": "Sensors", "Instellingen": "Settings",
+  "Overzicht": "Overview", "Regelpad": "Control path", "Leren": "Learning", "Optimalisatie": "Optimization", "Meer": "More", "Sensoren": "Sensors", "Instellingen": "Settings",
   "SHC-koppeling": "SHC link", "Uit": "Off", "Automatisch": "Automatic", "Onbekend": "Unknown", "uit": "off", "automatisch": "automatic",
   "Lerende regeling": "Learning control", "Bandregeling": "Band control", "Eco van de Eurom": "Eurom Eco", "1-op-1 doorgeven": "1:1 passthrough",
   "Stand": "Stage", "Veiligheid": "Safety", "SHC": "SHC", "Handbediening": "Hand control", "Kachelmodel": "Heater model", "Cijfers per stand": "Figures per stage",
+  "Kamersensor aanwezig: VCC meet zelf na.": "Room sensor present: VCC measures this itself.",
+  "Geen kamersensor: VCC gebruikt de ingestelde waarden.": "No room sensor: VCC uses the configured values.",
   "Bediening en terugmelding": "Operation and feedback", "Overig": "Other",
   "Meten": "Measure", "Beslissen": "Decide", "Mengen": "Mix", "Uitvoeren": "Execute", "Effect": "Effect",
   "Temperatuur": "Temperature", "Kamer": "Room", "Doel": "Target", "Kamer en verwachting": "Room and forecast",
