@@ -59,7 +59,7 @@ cp "$SCRIPT_DIR"/config_template/*.yaml "$CONFIG_DIR/"
 # report the integration as "not found").
 rm -rf "$CONFIG_DIR/custom_components"
 mkdir -p "$CONFIG_DIR/custom_components"
-ln -s "$REPO_ROOT/custom_components/eurom_virtual_climate" "$CONFIG_DIR/custom_components/eurom_virtual_climate"
+ln -s "$REPO_ROOT/custom_components/virtual_climate_controller" "$CONFIG_DIR/custom_components/virtual_climate_controller"
 ln -s "$SCRIPT_DIR/custom_components/mock_eurom" "$CONFIG_DIR/custom_components/mock_eurom"
 
 if [ ! -f "$CONFIG_DIR/.storage/auth" ]; then

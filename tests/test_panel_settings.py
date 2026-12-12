@@ -1,8 +1,8 @@
 """Panel settings: everyone reads, admins change, every change is noted."""
 from homeassistant.core import HomeAssistant
 
-from custom_components.eurom_virtual_climate.const import DOMAIN
-from custom_components.eurom_virtual_climate.panel_ws import decision_log
+from custom_components.virtual_climate_controller.const import DOMAIN
+from custom_components.virtual_climate_controller.panel_ws import decision_log
 
 
 async def _call(client, payload, msg_id=1):

@@ -1,4 +1,4 @@
-DOMAIN = "eurom_virtual_climate"
+DOMAIN = "virtual_climate_controller"
 CONF_HEATER_ENTITY = "heater_entity"
 DEFAULTS = {"medium": 2.0, "high": 3.0, "hysteresis": 0.5, "delay": 60.0, "max_overshoot": 1.0, "feedback_delay": 2.0, "manual_expiry": 120.0, "intervention": 0.0, "heater_limit": 30.0,
             "kp": 30.0, "ki": 10.0, "lead_low": 0.0, "lead_medium": 0.0, "lead_high": 0.0, "lag_minutes": 22.0,

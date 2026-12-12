@@ -1,7 +1,7 @@
 // VCC sidebar panel. Plain web component, no build step.
 // Every user can look; changing settings is for admins (later tabs).
 
-const DOMAIN = "eurom_virtual_climate";
+const DOMAIN = "virtual_climate_controller";
 
 // Language: the page follows the Home Assistant user language. Dutch is the
 // source text; EN (at the end of this file) holds the English for every text.

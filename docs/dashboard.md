@@ -3,8 +3,8 @@
 VCC does not ship a dashboard card of its own. A custom card is JavaScript that has to keep up with every Home Assistant frontend release; standard cards are kept working by Home Assistant itself, and Smart Heating Control uses them too. VCC provides:
 
 - the **Situation** sensor per heater: a fixed key as its state (`heating`, `at_target`, `too_warm`, `waiting`, `manual`, `hand_control`, `off`, `eco`, `passthrough`, `starting`, `unavailable`, shown translated) and the attributes `explanation` (the reason in plain words, Dutch or English after your Home Assistant language), `stage`, `too_cold` and `image`;
-- a **house picture** per situation, served at `/eurom_virtual_climate_panel/huis/<name>.svg` (`heating`, `at_target`, `cooling`, `off`, `unavailable`);
-- the action **`eurom_virtual_climate.generate_dashboard`**, which returns a complete dashboard in YAML with your own entity ids filled in.
+- a **house picture** per situation, served at `/virtual_climate_controller_panel/huis/<name>.svg` (`heating`, `at_target`, `cooling`, `off`, `unavailable`);
+- the action **`virtual_climate_controller.generate_dashboard`**, which returns a complete dashboard in YAML with your own entity ids filled in.
 
 ## Making the dashboard
 
@@ -34,7 +34,7 @@ Run it again after adding a heater or moving one to another area: the views foll
 | Home Assistant | 2024.10.0 or newer (heading card, tile `state_content`, card features) | `hacs.json` (HACS refuses older), and a repair issue *Home Assistant is too old for the VCC dashboard* at startup for manual installs |
 | Mushroom (only for `style: mushroom`) | 5.0.0 or newer, written against 5.4.0 | The action looks for a Mushroom dashboard resource; when it is missing it warns in the response and raises the repair issue *Mushroom cards are missing*, which clears itself the next time Mushroom is found |
 
-The versions live in `custom_components/eurom_virtual_climate/dashboard_dependencies.json`; a test keeps the Home Assistant version equal to `hacs.json`.
+The versions live in `custom_components/virtual_climate_controller/dashboard_dependencies.json`; a test keeps the Home Assistant version equal to `hacs.json`.
 
 In CI:
 

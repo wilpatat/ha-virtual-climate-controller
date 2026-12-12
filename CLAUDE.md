@@ -1,6 +1,6 @@
 # Notes for Claude
 
-- Home Assistant integration `eurom_virtual_climate` (VCC). Pull requests go to `develop`.
+- Home Assistant integration `virtual_climate_controller` (VCC). Pull requests go to `develop`.
 - **Tests need Python ≥3.14.2** (`pytest-homeassistant`'s requirement). If the sandbox's own
   `python3` is older, run `scripts/setup-tests.sh` once (uses `uv` to install Python 3.14 and a
   `.venv`), then run tests with `.venv/bin/python -m pytest -q`. Don't skip this and fall back to
@@ -13,7 +13,7 @@
   heater and mock sensors, an admin user and a non-admin user, but not multi-day heat-up behavior
   (H14, H15, H29 and the like) - that still needs the owner's own exports and the hardware
   checklist in [docs/TESTING.md](docs/TESTING.md).
-- **Sidebar panel** (`custom_components/eurom_virtual_climate/frontend/vcc-panel.js`): follow [docs/dashboard-richtlijnen.md](docs/dashboard-richtlijnen.md) for every change to the panel (navigation, cards, plain-language explanation, charts, colours, wording, per-heater data, NL/EN, never removing existing features).
+- **Sidebar panel** (`custom_components/virtual_climate_controller/frontend/vcc-panel.js`): follow [docs/dashboard-richtlijnen.md](docs/dashboard-richtlijnen.md) for every change to the panel (navigation, cards, plain-language explanation, charts, colours, wording, per-heater data, NL/EN, never removing existing features).
 - **No personal data**: screenshots, docs and demos use made-up demo data only.
 - **Never put the owner's name anywhere in git** (commits, PR titles/descriptions, code, docs,
   test data, releases). Write "the owner" instead, and leave out a "Requested by ..." line.

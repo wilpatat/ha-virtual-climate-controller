@@ -6,7 +6,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import async_fire_time_changed
 
-from custom_components.eurom_virtual_climate.const import DOMAIN
+from custom_components.virtual_climate_controller.const import DOMAIN
 
 from .conftest import PHYSICAL, VIRTUAL
 
@@ -239,7 +239,7 @@ async def test_short_cycling_runs_still_add_up_to_a_calibration(hass, eurom, con
     import json
     from pathlib import Path
 
-    from custom_components.eurom_virtual_climate.core.measure import COARSE_STEADY_LAGS, LeadLearner
+    from custom_components.virtual_climate_controller.core.measure import COARSE_STEADY_LAGS, LeadLearner
 
     capture = json.loads((Path(__file__).parent / "data" / "stage_cycling_short_bursts_20261211.json").read_text())
     segments = [(s["stage"], s["seconds"]) for s in capture["segments"]]
@@ -251,7 +251,7 @@ async def test_short_cycling_runs_still_add_up_to_a_calibration(hass, eurom, con
     await controller.set_climate_request(hvac_mode="heat", temperature=25)
     measurement = controller.measurement
     monkeypatch.setattr(measurement, "_refresh_group", lambda: None)
-    from custom_components.eurom_virtual_climate.core.measure import GroupResult
+    from custom_components.virtual_climate_controller.core.measure import GroupResult
     measurement.group_result = GroupResult(15.0, ("sensor.room",), ())
     measurement.estimator.reading = 20.0
     measurement.lead_learner = LeadLearner()  # start uncalibrated, independent of fixture setup
@@ -283,7 +283,7 @@ async def test_a_stage_that_never_runs_stays_at_zero_not_broken(hass, eurom, con
     import json
     from pathlib import Path
 
-    from custom_components.eurom_virtual_climate.core.measure import GroupResult, LeadLearner
+    from custom_components.virtual_climate_controller.core.measure import GroupResult, LeadLearner
 
     capture = json.loads(
         (Path(__file__).parent / "data" / "stage_cycling_after_b7_update_20261212.json").read_text())
@@ -375,7 +375,7 @@ async def test_keep_learning_off_freezes_what_was_learned(hass, eurom, controlle
 from homeassistant.helpers import issue_registry as ir  # noqa: E402
 from pytest_homeassistant.common import MockConfigEntry  # noqa: E402
 
-from custom_components.eurom_virtual_climate.const import CONF_HEATER_ENTITY  # noqa: E402
+from custom_components.virtual_climate_controller.const import CONF_HEATER_ENTITY  # noqa: E402
 
 
 def _issue(hass, code, ctrl):

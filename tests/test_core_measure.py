@@ -1,5 +1,5 @@
 """Measuring in the core: heater lead, sensor group, held outdoor value."""
-from custom_components.eurom_virtual_climate.core.measure import (
+from custom_components.virtual_climate_controller.core.measure import (
     GroupSensor,
     HeldValue,
     LeadEstimator,
@@ -75,7 +75,7 @@ def test_held_value_expires_after_three_hours():
 def test_restored_lead_after_restart():
     """Live 2026-12-07: a restart one minute after Low started assumed the full
     Low lead (2.3 °C) and showed the room at 13.7 °C. The saved lead is used now."""
-    from custom_components.eurom_virtual_climate.core.measure import LeadEstimator
+    from custom_components.virtual_climate_controller.core.measure import LeadEstimator
     est = LeadEstimator(lead_per_stage={"off": 0.0, "low": 2.3, "medium": 3.5, "high": 5.9})
     lead = est.restored_lead({"lead": 0.1, "stage": "low"}, 60)
     assert 0.1 < lead < 0.3
@@ -86,7 +86,7 @@ def test_restored_lead_after_restart():
 
 
 def test_lead_learner_learns_per_stage_only_when_steady():
-    from custom_components.eurom_virtual_climate.core.measure import LeadLearner
+    from custom_components.virtual_climate_controller.core.measure import LeadLearner
     lead = LeadLearner()
     assert not lead.observe("high", 20.5, 15.5, 10 * 60, 22)  # stage not settled
     assert lead.last_reason == "stage not steady yet"
@@ -108,7 +108,7 @@ def test_lead_learner_learns_per_stage_only_when_steady():
 
 
 def test_lead_learner_needs_three_samples():
-    from custom_components.eurom_virtual_climate.core.measure import LeadLearner
+    from custom_components.virtual_climate_controller.core.measure import LeadLearner
     lead = LeadLearner()
     lead.observe("low", 18.5, 16.0, 3 * 3600, 22)
     lead.observe("low", 18.5, 16.0, 3 * 3600, 22)
@@ -123,7 +123,7 @@ def test_coarse_sample_needs_less_steady_time_but_counts_for_less():
     coarse sample (the plain current reading, no step) is the only way it
     calibrates in practice. It needs only one lag time, not 3, but counts
     for less (COARSE_WEIGHT) than an exact one."""
-    from custom_components.eurom_virtual_climate.core.measure import LeadLearner
+    from custom_components.virtual_climate_controller.core.measure import LeadLearner
     lead = LeadLearner()
     # Too short even for a coarse sample (1 lag of 22 min).
     assert not lead.observe("low", 20, 16.0, 15 * 60, 22, exact=False)
@@ -139,7 +139,7 @@ def test_coarse_samples_accumulate_towards_calibrated():
     """Ten short, never-settled-enough-for-an-exact-sample runs (0.3 weight
     each = 3.0) calibrate a stage that a run of exact samples never would,
     because it never steps a whole degree at all."""
-    from custom_components.eurom_virtual_climate.core.measure import LeadLearner
+    from custom_components.virtual_climate_controller.core.measure import LeadLearner
     lead = LeadLearner()
     for _ in range(10):
         lead.observe("low", 20, 16.0, 35 * 60, 22, exact=False)
@@ -153,7 +153,7 @@ def test_coarse_samples_accumulate_towards_calibrated():
 
 # --- 0.8.1: the reading is the truth, the lead a small correction ---------
 
-from custom_components.eurom_virtual_climate.core.measure import LeadSafetyNet  # noqa: E402
+from custom_components.virtual_climate_controller.core.measure import LeadSafetyNet  # noqa: E402
 
 
 def test_lead_counts_for_at_most_the_maximum():
@@ -251,7 +251,7 @@ def test_safety_net_off_and_trips_age_out():
 
 
 def test_calibrated_stage_counts_above_the_maximum():
-    from custom_components.eurom_virtual_climate.core.measure import CALIBRATION_MARGIN, LeadEstimator
+    from custom_components.virtual_climate_controller.core.measure import CALIBRATION_MARGIN, LeadEstimator
     est = LeadEstimator(lead_per_stage={"off": 0.0, "low": 2.3, "medium": 3.5, "high": 5.9}, max_lead=1.0)
     est.stage_max = {"medium": 3.5 + CALIBRATION_MARGIN}  # medium calibrated at 3.5 °C
     assert est._target("medium") == 3.5
@@ -263,7 +263,7 @@ def test_calibrated_stage_counts_above_the_maximum():
 
 
 def test_safety_net_trusts_a_calibrated_lead():
-    from custom_components.eurom_virtual_climate.core.measure import LeadSafetyNet
+    from custom_components.virtual_climate_controller.core.measure import LeadSafetyNet
     net = LeadSafetyNet(fade_after=60)
     # Reading 20, target 18, estimate 16.5: with 3.5 °C calibrated the room is really below target.
     for _ in range(10):
@@ -276,7 +276,7 @@ def test_safety_net_trusts_a_calibrated_lead():
 
 
 def test_lead_learner_keeps_when_and_with_which_sensor():
-    from custom_components.eurom_virtual_climate.core.measure import LeadLearner
+    from custom_components.virtual_climate_controller.core.measure import LeadLearner
     learner = LeadLearner(learned={"high": [5.2, 4]})
     learner.note("high", "2026-12-01T10:00:00+00:00", ["sensor.demo"])
     back = LeadLearner.from_dict(learner.to_dict())

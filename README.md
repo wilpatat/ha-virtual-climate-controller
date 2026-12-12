@@ -29,6 +29,7 @@ It was built for, and has only been tested with, a **Eurom** heater in Home Assi
 - [Using it with Smart Heating Control](#using-it-with-smart-heating-control)
 - [Settings](#settings)
 - [Export and restore settings](#export-and-restore-settings)
+- [Upgrading from `eurom_virtual_climate`](#upgrading-from-eurom_virtual_climate)
 - [Diagnostic entities](#diagnostic-entities)
 - [Device compatibility](#device-compatibility)
 - [Safety](#safety)
@@ -49,7 +50,7 @@ Per heater, one device **Virtual Climate Controller** with:
 - **A few diagnostic sensors** for dashboards and history, and a decision log at Basis, Detail or Debug level.
 - **Physical change detection**: a stage, setpoint or Off chosen on the heater itself or in its app is recognised and handled.
 
-The integration domain is `eurom_virtual_climate`. It keeps that name so existing installations keep their config entry and entity IDs.
+The integration domain is `virtual_climate_controller`. Versions before this change used `eurom_virtual_climate`; see [Upgrading from `eurom_virtual_climate`](#upgrading-from-eurom_virtual_climate) below if you still run that version.
 
 ## Installation
 
@@ -67,7 +68,7 @@ New versions then appear under **Settings → Updates**, with their release note
 ### Manual
 
 1. Back up your configuration.
-2. Copy `custom_components/eurom_virtual_climate/` into `/config/custom_components/`.
+2. Copy `custom_components/virtual_climate_controller/` into `/config/custom_components/`.
 3. Restart Home Assistant.
 
 **Upgrading:** never delete and re-add the integration to upgrade; just install the new version and restart. Settings are migrated, and an older version can still read them if you roll back.
@@ -142,7 +143,7 @@ The charts have a period picker (6, 12, 24 hours, 7 days or *Eigen periode* with
 
 VCC ships no dashboard card of its own. It gives the entities, a house picture per situation and a ready dashboard made of Home Assistant's own cards, the same cards Smart Heating Control uses. Home Assistant keeps those cards working across updates.
 
-Run the action **Virtual Climate Controller: Make dashboard** (`eurom_virtual_climate.generate_dashboard`) in *Developer tools → Actions*, copy the `yaml` from the response, and paste it in a new dashboard under *Edit dashboard → ⋮ → Raw configuration editor*. You get a **Huis** view with the whole house (heaters on, average and coldest room, a table of all rooms, a 24-hour chart) and a view per heater with the house picture, the thermostat, the readings and the reason in plain words. With `style: mushroom` it uses Mushroom cards instead (install Mushroom from HACS first).
+Run the action **Virtual Climate Controller: Make dashboard** (`virtual_climate_controller.generate_dashboard`) in *Developer tools → Actions*, copy the `yaml` from the response, and paste it in a new dashboard under *Edit dashboard → ⋮ → Raw configuration editor*. You get a **Huis** view with the whole house (heaters on, average and coldest room, a table of all rooms, a 24-hour chart) and a view per heater with the house picture, the thermostat, the readings and the reason in plain words. With `style: mushroom` it uses Mushroom cards instead (install Mushroom from HACS first).
 
 ![Dashboard from standard cards: one room](docs/images/dashboard-ruimte.png)
 
@@ -187,8 +188,34 @@ An admin can export one heater's settings, room/outdoor sources and learned
 data as a single backup from the Instellingen tab, and restore it on the
 same or a re-added heater. Restoring validates the backup first (version,
 domain, and every value) and refuses it, unchanged, if anything fails that
-check; a valid restore reloads the heater. See [docs/ROADMAP.md](docs/ROADMAP.md)
-for why this exists ahead of the planned domain rename.
+check; a valid restore reloads the heater. A backup made under the old
+`eurom_virtual_climate` domain is still accepted, which is what the domain
+rename below relies on.
+
+## Upgrading from `eurom_virtual_climate`
+
+Versions up to and including 0.8.1 used the domain `eurom_virtual_climate`.
+From this version the domain is `virtual_climate_controller`; Home Assistant
+cannot rename a config entry's domain in place, so each heater needs a fresh
+config entry, and its entity IDs change. To upgrade:
+
+1. On the old version, export every heater's settings and learned data
+   (Instellingen tab, *Export*) and save the files somewhere safe.
+2. Update the integration (HACS or manual copy) to this version and restart
+   Home Assistant.
+3. Remove each old `eurom_virtual_climate` heater under
+   **Settings → Devices & services** (the integration itself may already be
+   gone if you installed over the old folder).
+4. Add the integration again for each heater (**Settings → Devices &
+   services → Add integration → Virtual Climate Controller**) with the same
+   heater entity and sensors.
+5. On the new heater's Instellingen tab, *Restore*, upload the matching
+   export from step 1.
+
+Because each entity gets a new unique ID, Home Assistant may give it a new
+entity ID too (for example with a `_2` suffix) if the old one still exists
+when the new one is created. Check every entity ID after step 4 and update
+any automation, dashboard or script that refers to the old ones.
 
 ## Diagnostic entities
 
@@ -215,7 +242,7 @@ tap_action:
   action: more-info
 ```
 
-The integration's icon and logo are in `custom_components/eurom_virtual_climate/brand/`; Home Assistant 2026.3 and later shows them.
+The integration's icon and logo are in `custom_components/virtual_climate_controller/brand/`; Home Assistant 2026.3 and later shows them.
 
 ## Device compatibility
 
