@@ -7,7 +7,7 @@ Regels voor elke wijziging aan het zijpaneel (`frontend/vcc-panel.js`). Zo blijf
 ## 1. Navigatie
 - **Ruimtebalk bovenaan.** Elke Home Assistant-ruimte met een kachel is een knop met naam, gemiddelde kamertemperatuur, standen en het aantal kachels. Eén klik wisselt van ruimte; de keuze wordt onthouden.
 - De ruimte van een kachel is de ruimte van het VCC-apparaat, anders die van de Eurom. Wijzigen kan in *Bediening → Ruimte* (zet de ruimte van het VCC-apparaat, net als *Apparaten* in HA). Kachels zonder ruimte staan onder *Zonder ruimte*, achteraan.
-- **Tabbladen onder de balk** blijven: Overzicht, Regelpad, Leren, Sensoren, Instellingen, SHC-koppeling. Elk tabblad toont alleen de kachels van de gekozen ruimte, elk als inklapbaar blok.
+- **Tabbladen onder de balk** blijven: Overzicht, Regelpad, Optimalisatie, Sensoren, Instellingen, SHC-koppeling. Elk tabblad toont alleen de kachels van de gekozen ruimte, elk als inklapbaar blok.
 - Geen terugknop nodig: de balk is altijd zichtbaar (sticky).
 
 ## 2. Kaarten en blokken
