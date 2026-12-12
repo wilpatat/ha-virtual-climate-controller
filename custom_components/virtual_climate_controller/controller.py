@@ -307,9 +307,13 @@ class Controller(EuromCommands, LearningControl):
             self.hass.async_create_task(self.save())
         self.notify()
         if available and self.power_control_enabled and self._startup_ready and not self._reconciling:
-            # Defer correction while classifying possible physical changes.
-            safety_needed = (self.delta is not None and
-                             self.delta <= -self.values["max_overshoot"])
+            # Defer correction while classifying possible physical changes, so a
+            # manual switch-on gets its grouping window before room-overshoot
+            # safety can react to it. The heater's own overheat limit is a
+            # device-protection safety, not a room one, so it still bypasses
+            # the wait: self.current is the Eurom's own reading.
+            safety_needed = (self.current is not None and
+                             float(self.current) >= self.values["heater_limit"])
             if not self.feedback.pending or safety_needed or self.mode == "off":
                 self.hass.async_create_task(self.evaluate())
             else:
@@ -418,21 +422,28 @@ class Controller(EuromCommands, LearningControl):
                     else:
                         self.status = "1:1 passthrough"
                     return
-                # Control works on the room as the thermostat shows it; the Eurom
-                # reading runs ahead of the room while heating, so a hard limit
-                # on that reading guards the heater itself. Both come before any
-                # mode, preset or fan command.
-                if d <= -self.values["max_overshoot"]:
-                    await self._apply_off(f"Overshoot safety: room {self.target - d:.1f} >= {self.target} + {self.values['max_overshoot']} C")
-                    return
+                # The Eurom reading runs ahead of the room while heating, so a
+                # hard limit on that reading guards the heater itself. This
+                # comes before everything else, including hand control: it
+                # protects the device, not the room, and does not depend on
+                # who is asking for power.
                 if float(self.current) >= self.values["heater_limit"]:
                     await self._apply_off(f"Heater reading {self.current} at the limit {self.values['heater_limit']} C")
                     return
                 if self.hold_active:
                     # Someone operates the Eurom by hand: follow it, do not fight it.
+                    # The room-overshoot safety below is for VCC's own automatic
+                    # control; in hand control the person regulates the room
+                    # themselves, so it is skipped here.
                     self._cancel()
                     self.status = f"Hand control on the Eurom until {dt_util.as_local(self.hold_until):%H:%M}"
                     self.notify()
+                    return
+                # Room-overshoot safety: only relevant while the Eurom is
+                # actually asking for power (fan stage not off). An idle
+                # heater that is merely "on" cannot overshoot the room.
+                if d <= -self.values["max_overshoot"] and self.actual_power not in ("off", "unknown"):
+                    await self._apply_off(f"Overshoot safety: room {self.target - d:.1f} >= {self.target} + {self.values['max_overshoot']} C")
                     return
                 if self.learning_active:
                     await self._run_learning()
@@ -560,9 +571,10 @@ class Controller(EuromCommands, LearningControl):
             return
         if hvac_mode is not None:
             hvac_mode = public_mode(hvac_mode)
+        switched = hvac_mode is not None and hvac_mode != self.mode
+        retargeted = temperature is not None and abs(float(temperature) - self.target) >= 0.05
         if hvac_mode is not None:
             self.feedback.cancel_external()
-            switched = hvac_mode != self.mode
             self.mode = hvac_mode
             self._external_off_latched = False
             self._resync = True
@@ -572,7 +584,12 @@ class Controller(EuromCommands, LearningControl):
                 self._mode_requested(hvac_mode)
         if temperature is not None:
             self.target = float(temperature)
-        self.end_hold("thermostat request")
+        if switched or retargeted:
+            # Smart Heating Control resends its schedule periodically even
+            # when nothing changed; an identical repeat must not end hand
+            # control every time, or manual power on the Eurom can never
+            # hold while SHC is in Auto.
+            self.end_hold("thermostat request")
         self._cancel()
         await self.save()
         self.log(f"Virtual climate request: HVAC={self.mode}, target={self.target}")
