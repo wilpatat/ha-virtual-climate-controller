@@ -37,10 +37,12 @@ const ICONS = {
   more: `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/></svg>`,
   gear: `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>`,
   chevron: `<svg class="ic chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>`,
-  flame: `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c2 3-2 4-2 7a2 2 0 1 0 4 0c2 1 3 3 3 5a5 5 0 0 1-10 0c0-4 3-6 5-12Z"/></svg>`,
+  flame: `<svg class="ic flamefill" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c1.2 2.6-1.6 4-1.9 6.6-.2 1.7 1 2.9 2.4 2.5 1-.3 1.4-1.3 1.1-2.3 1.7 1 2.9 3 2.9 5.2a5 5 0 0 1-10 0c0-4.8 3.6-7.3 5.5-12Z"/></svg>`,
   shield: `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3Z"/></svg>`,
   hand: `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 13V5a1.5 1.5 0 0 1 3 0v6M11 11V4a1.5 1.5 0 0 1 3 0v7M14 11V6a1.5 1.5 0 0 1 3 0v7M8 13l-1.5-1.5a1.5 1.5 0 0 0-2.3 1.9L7 18a6 6 0 0 0 5 3h2a6 6 0 0 0 6-6v-2"/></svg>`,
   grad: `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9l9-4 9 4-9 4-9-4Z"/><path d="M7 11v4c0 1.5 2.5 3 5 3s5-1.5 5-3v-4"/></svg>`,
+  moon: `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5Z"/></svg>`,
+  snow: `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v20M4.5 6l15 12M19.5 6l-15 12M5 9l-3-1M5 9l1-3M19 9l3-1M19 9l-1-3M5 15l-3 1M5 15l1 3M19 15l3 1M19 15l-1 3"/></svg>`,
 };
 const KIND_ICON = { stage: "flame", safety: "shield", shc: "route", manual: "hand", learning: "grad", settings: "gear" };
 
@@ -95,6 +97,7 @@ const STYLE = `
   .menu { background: none; border: none; color: inherit; cursor: pointer; padding: 8px; display: none; }
   :host([narrow]) .menu { display: block; }
   .ic { width: 20px; height: 20px; stroke: currentColor; stroke-width: 1.8; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+  .ic.flamefill { stroke: none; fill: currentColor; }
   .gear { background: none; border: none; color: inherit; cursor: pointer; padding: 8px; border-radius: 50%; flex: none; }
   .gear .ic { width: 20px; height: 20px; }
   .gear[aria-selected="true"] { background: rgba(255,255,255,0.18); }
@@ -291,14 +294,20 @@ const STYLE = `
   :host { --vcc-wall: color-mix(in srgb, #c8b6a0 70%, var(--card-background-color, #fff));
     --vcc-inside: color-mix(in srgb, #f6eadb 55%, var(--card-background-color, #fff));
     --vcc-ground: color-mix(in srgb, #7aa364 70%, var(--card-background-color, #fff)); }
-  .roombar { position: sticky; top: 0; z-index: 3; display: flex; gap: 8px; padding: 8px 12px; overflow-x: auto;
-    background: var(--primary-background-color); border-bottom: 1px solid var(--vcc-line); scrollbar-width: thin; }
-  .roombar button { font: inherit; flex: none; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left;
-    padding: 6px 12px; border-radius: 12px; border: 1px solid var(--vcc-line); background: var(--card-background-color);
-    color: var(--primary-text-color); cursor: pointer; min-width: 120px; }
-  .roombar button b { font-weight: 500; font-size: 14px; }
-  .roombar button > span { font-size: 12px; color: var(--vcc-muted); display: flex; align-items: center; gap: 5px; white-space: nowrap; }
-  .roombar button > span i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }
+  .roombar { position: sticky; top: 0; z-index: 3; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px;
+    background: var(--primary-background-color); border-bottom: 1px solid var(--vcc-line); }
+  .roombar button { font: inherit; display: flex; align-items: center; gap: 12px; text-align: left;
+    padding: 12px 14px; border-radius: 14px; border: 1px solid var(--vcc-line); background: var(--card-background-color);
+    color: var(--primary-text-color); cursor: pointer; width: 100%; }
+  .roombar .roomicon { flex: none; width: 38px; height: 38px; border-radius: 50%; display: flex; align-items: center;
+    justify-content: center; background: var(--vcc-line); color: var(--vcc-muted); }
+  .roombar .roomicon.hot { background: var(--vcc-low); color: var(--vcc-room); }
+  .roombar .roomicon .ic { width: 20px; height: 20px; }
+  .roombar .roominfo { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .roombar .roominfo b { font-weight: 500; font-size: 14px; }
+  .roombar .roomsub { font-size: 12px; color: var(--vcc-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .roombar .roomtemp { flex: none; font-size: 16px; font-weight: 500; text-align: right; }
+  .roombar .roomtemp .roomarrow { display: block; font-size: 11px; font-weight: 400; color: var(--vcc-muted); }
   .roombar button:hover { border-color: var(--primary-color, #03a9f4); }
   .roombar button[aria-selected="true"] { border-color: var(--primary-color, #03a9f4); box-shadow: inset 0 0 0 1px var(--primary-color, #03a9f4);
     background: color-mix(in srgb, var(--primary-color, #03a9f4) 10%, var(--card-background-color, #fff)); }
@@ -977,11 +986,21 @@ class VccPanel extends HTMLElement {
       const st = r.heaters.map((h) => this._hstate(h.entry_id)).filter((s) => s && !s.error);
       const temps = st.map((s) => this._roomOf(s)).filter((v) => v !== null);
       const avg = temps.length ? temps.reduce((a, b) => a + b, 0) / temps.length : null;
+      const targets = st.map((s) => num(s.target)).filter((v) => v !== null);
+      const target = targets.length ? targets.reduce((a, b) => a + b, 0) / targets.length : null;
       const on = st.map((s) => s.actual_power).filter((p) => p && p !== "off");
       const top = on.reduce((a, p) => ((STAGE_PCT[p] ?? 0) > (STAGE_PCT[a] ?? 0) ? p : a), "off");
       const warn = st.some((s) => this._warnList(s).some((w) => w.code !== "safety_net_active"));
-      return `<button role="tab" data-room="${esc(r.key)}" aria-selected="${r.key === cur?.key}"><b>${esc(r.name)}${warn ? ` <span class="wmark" title="${t("Er is een melding")}">⚠</span>` : ""}</b>
-        <span><i style="background:${top === "off" ? "var(--vcc-line)" : STAGE_FILL[top]}"></i>${avg === null ? "–" : fmt(avg, 1, "°")} · ${on.length ? on.map(stage).join(" + ") : t("uit")}${r.heaters.length > 1 ? " · " + T`${r.heaters.length} kachels` : ""}</span></button>`;
+      const heating = top !== "off";
+      const tooWarm = !heating && avg !== null && target !== null && avg > target + 0.3;
+      const icon = heating ? ICONS.flame : tooWarm ? ICONS.snow : ICONS.moon;
+      const status = heating ? T`${t("Verwarmt")}, ${stage(top)}${r.heaters.length > 1 ? " · " + T`${r.heaters.length} kachels` : ""}`
+        : tooWarm ? t("Te warm, kachel uit") : t("Op doel, kachel uit");
+      return `<button role="tab" data-room="${esc(r.key)}" aria-selected="${r.key === cur?.key}">
+        <span class="roomicon ${heating ? "hot" : ""}">${icon}</span>
+        <span class="roominfo"><b>${esc(r.name)}${warn ? ` <span class="wmark" title="${t("Er is een melding")}">⚠</span>` : ""}</b>
+          <span class="roomsub">${status}</span></span>
+        <span class="roomtemp">${avg === null ? "–" : fmt(avg, 1, "°")}<span class="roomarrow">→ ${target === null ? "–" : fmt(target, 1, "°")}</span></span></button>`;
     }).join("")}</div>`;
   }
 
