@@ -21,6 +21,13 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
   and the release workflow; code and docs that describe the physical Eurom
   heater itself (the only device this is tested against) are unchanged.
 
+### Fixed in 0.9.0b3
+- **Manual power on the Eurom could be overridden within seconds with Smart Heating Control in Auto.** Two causes: the room-overshoot safety ran before the hand-control check and ahead of the physical-change grouping window, so it could answer a manual stage with Off before hand control recognised it (the same class of bug as the main-branch fix in #64, now ported to develop); and SHC's periodic repeat of its own schedule unconditionally ended hand control on every repeat, silently cancelling a just-set manual stage.
+- **The gear icon for Settings looked like a little sun**, not a gear; replaced with a filled gear icon with clear teeth.
+
+### Changed in 0.9.0b3
+- **Generated dashboard**: `generate_dashboard` now also shows band advice, learned advice and requested power as gauges (standard and Mushroom style), the same three values the panel's "control path now" chain already shows graphically. Band/learned advice are only included if their entity is enabled (otherwise the gauge would show "unavailable"). Tiles slightly more compact (more per row), matching the panel's current style; nothing removed.
+
 ### Fixed in 0.9.0b2
 - **Restoring a backup into a freshly added heater could silently lose the
   learned data.** Restore writes the learn store, then reloads the config
