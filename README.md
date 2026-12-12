@@ -153,6 +153,16 @@ Run the action **Virtual Climate Controller: Make dashboard** (`virtual_climate_
 
 Details, the minimum versions and what VCC checks: [docs/dashboard.md](docs/dashboard.md).
 
+## A dashboard from standard cards
+
+VCC ships no dashboard card of its own. It gives the entities, a house picture per situation and a ready dashboard made of Home Assistant's own cards, the same cards Smart Heating Control uses. Home Assistant keeps those cards working across updates.
+
+Run the action **Virtual Climate Controller: Make dashboard** (`virtual_climate_controller.generate_dashboard`) in *Developer tools → Actions*, copy the `yaml` from the response, and paste it in a new dashboard under *Edit dashboard → ⋮ → Raw configuration editor*. You get a **Huis** view with the whole house (heaters on, average and coldest room, a table of all rooms, a 24-hour chart) and a view per heater with the house picture, the thermostat, the readings and the reason in plain words. With `style: mushroom` it uses Mushroom cards instead (install Mushroom from HACS first).
+
+![Dashboard from standard cards: one room](docs/images/dashboard-ruimte.png)
+
+Details, the minimum versions and what VCC checks: [docs/dashboard.md](docs/dashboard.md).
+
 ## Using it with Smart Heating Control
 
 VCC is designed to sit behind Smart Heating Control or any other scheduler:
