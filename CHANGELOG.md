@@ -4,9 +4,9 @@ Experimental development history. No stable release has been declared. Entries d
 
 Each `## <version>` section becomes the release notes of the GitHub release `v<version>`. Home Assistant and HACS show those notes under "Read release announcement".
 
-## 0.9.0 - Domain renamed, drop "eurom" (unreleased)
+## 0.9.0 - Domain renamed, drop "eurom"
 
-### Breaking (unreleased)
+### Breaking
 - **Integration domain renamed** from `eurom_virtual_climate` to
   `virtual_climate_controller`, to match the display name "Virtual Climate
   Controller" from 0.8.0 (the technical domain was left unchanged then).
@@ -37,7 +37,7 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
   now awaits that save instead of firing it in the background, so it
   always finishes before the reload reads the store back.
 
-### Changed (unreleased)
+### Changed
 - **A coarse lead sample now needs only one lag time steady (was 1.5), not three.** On a real
   installation (0.8.1b7, after the accumulation fix above) Low still took about five days to
   calibrate, because most of its real runs are 10-25 minutes and the sample itself needed 33
