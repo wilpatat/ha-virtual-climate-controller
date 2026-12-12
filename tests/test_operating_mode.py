@@ -452,3 +452,59 @@ async def test_lead_migration_runs_only_once(hass, eurom, hass_storage):
     await hass.async_block_till_done()
     ctrl = hass.data[DOMAIN][entry.entry_id]
     assert ctrl.values["lead_low"] == 2.3 and ctrl.values["lead_medium"] == 3.5 and ctrl.values["lead_high"] == 5.9
+
+
+async def test_hand_control_overrides_room_overshoot(hass, eurom, controller, freezer):
+    """A low target left over from a setback (e.g. night mode) must not stop
+    the user from turning the Eurom on by hand: room-overshoot safety is for
+    VCC's own automatic control, not for someone operating the device
+    themselves. The heater's own overheat limit (heater_limit) still applies;
+    see test_heater_limit_still_applies_during_hand_control."""
+    eurom.set_room(15)
+    await controller.set_climate_request(hvac_mode="auto", temperature=10)
+    await _advance(hass, freezer, 11)
+    await _advance(hass, freezer, 60)
+    assert eurom.hvac_mode == "off"  # room already well above the low target
+    await _device(hass, eurom, freezer, hvac_mode="heat", fan_mode="low")
+    assert controller.hold_active
+    assert eurom.hvac_mode == "heat" and eurom.fan_mode == "low"
+    # VCC must not immediately answer the manual on with an Off.
+    await _advance(hass, freezer, 5)
+    assert controller.hold_active
+    assert eurom.hvac_mode == "heat" and eurom.fan_mode == "low"
+
+
+async def test_heater_limit_still_applies_during_hand_control(hass, eurom, controller, freezer):
+    """The device's own overheat limit protects the heater itself and must
+    keep working even while the user operates the Eurom by hand."""
+    eurom.set_room(15)
+    await controller.set_climate_request(hvac_mode="heat", temperature=17)
+    await _advance(hass, freezer, 11)
+    await _advance(hass, freezer, 60)
+    await _device(hass, eurom, freezer, fan_mode="low")
+    assert controller.hold_active and controller.fan == "low"
+    commands = len(eurom.calls)
+    eurom.set_room(31, sensor=False)  # the heater's own reading, not the room
+    await _advance(hass, freezer, 11)
+    assert len(eurom.calls) > commands
+    assert eurom.hvac_mode == "off"
+
+
+async def test_shc_resending_the_same_schedule_does_not_end_hand_control(hass, eurom, controller, freezer):
+    """Live 2026-12-12 (0.9.0b2): with Smart Heating Control in Auto, a stage
+    set by hand on the Eurom never held: SHC resends its schedule (the same
+    mode and target) every so often, and VCC was ending hand control on every
+    such repeat, not only on a real change."""
+    eurom.set_room(15)
+    await controller.set_climate_request(hvac_mode="auto", temperature=17)
+    await _advance(hass, freezer, 11)
+    await _advance(hass, freezer, 60)
+    await _device(hass, eurom, freezer, fan_mode="low")
+    assert controller.hold_active and controller.fan == "low"
+    # SHC resends the identical schedule it already sent (no real change).
+    await controller.set_climate_request(hvac_mode="auto", temperature=17)
+    assert controller.hold_active
+    assert eurom.fan_mode == "low"
+    # A genuine new target from SHC still ends hand control as before.
+    await controller.set_climate_request(hvac_mode="auto", temperature=19)
+    assert not controller.hold_active
