@@ -36,6 +36,7 @@ const ICONS = {
   spark: `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v6M12 15v6M3 12h6M15 12h6M6 6l3 3M15 15l3 3M18 6l-3 3M9 15l-3 3"/></svg>`,
   more: `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/></svg>`,
   gear: `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>`,
+  chevron: `<svg class="ic chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>`,
 };
 
 const STAGE_NAMES = { off: "Uit", low: "Low", medium: "Medium", high: "High", auto: "Automatisch", unknown: "Onbekend" };
@@ -173,6 +174,16 @@ const STYLE = `
   .stagedots { display: inline-flex; gap: 3px; margin: 0 8px; flex: none; }
   .stagedots span { width: 6px; height: 6px; border-radius: 50%; background: var(--vcc-line); display: inline-block; }
   .stagedots span.on { background: var(--vcc-room); }
+  .chain { display: flex; align-items: flex-end; gap: 2px; margin-bottom: 12px; padding: 4px 0; }
+  .chainstep { display: flex; flex-direction: column; align-items: center; gap: 4px; flex: 1; min-width: 0; }
+  .chainbar { width: 100%; max-width: 40px; height: 44px; border-radius: 8px; background: var(--vcc-line);
+    display: flex; align-items: flex-end; justify-content: center; overflow: hidden; }
+  .chainbar span { display: block; width: 100%; background: var(--vcc-room); border-radius: 0; min-height: 3px; }
+  .chainbar.stage { align-items: center; background: none; border: 1px solid var(--vcc-line); }
+  .chainval { font-size: 13px; font-weight: 500; }
+  .chainlabel { font-size: 10px; color: var(--vcc-muted); text-align: center; line-height: 1.2; }
+  .chainarrow { flex: none; align-self: center; margin-bottom: 20px; color: var(--vcc-muted); }
+  .chainarrow .ic { width: 14px; height: 14px; }
   details[open] > summary .sumline.hide-open { visibility: hidden; }
   .fold > .fbody { padding: 0 14px 14px; }
   .ctl { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; margin-top: 10px; }
@@ -1331,6 +1342,24 @@ class VccPanel extends HTMLElement {
     return `<span class="stagedots">${[0, 1, 2].map((i) => `<span class="${i < n ? "on" : ""}"></span>`).join("")}</span>`;
   }
 
+  // "Aansturing nu": the same band/lerend/gevraagd/stand values as before, now drawn as a
+  // connected chain of bar-chips so the control path reads as one graphical story, not four
+  // separate stat cards. No data is removed or renamed, only the layout.
+  _controlChain(bandPct, learned, requested, standName, standPower) {
+    const bars = [
+      { cls: "layer-decide", label: t("Bandadvies"), pct: num(bandPct), val: fmt(bandPct, 0, "%") },
+      { cls: "layer-decide", label: t("Lerend advies"), pct: learned == null ? null : num(learned), val: learned == null ? "–" : fmt(learned, 0, "%") },
+      { cls: "layer-mix", label: t("Gevraagd vermogen"), pct: num(requested ?? bandPct), val: fmt(requested ?? bandPct, 0, "%") },
+    ];
+    const steps = bars.map((b) => `<div class="chainstep">
+        <div class="chainbar ${b.cls}"><span style="height:${b.pct == null ? 0 : Math.max(0, Math.min(100, b.pct))}%"></span></div>
+        <div class="chainval">${b.val}</div><div class="chainlabel">${esc(b.label)}</div></div>`).join(`<div class="chainarrow">${ICONS.chevron}</div>`);
+    const standStep = `<div class="chainstep">
+        <div class="chainbar layer-execute stage">${this._stageDots(standPower)}</div>
+        <div class="chainval">${esc(standName)}</div><div class="chainlabel">${t("Stand")}</div></div>`;
+    return `<div class="chain">${steps}<div class="chainarrow">${ICONS.chevron}</div>${standStep}</div>`;
+  }
+
   // One fold per heater, on every tab: a one-line summary when closed; when open, its links,
   // the control panel, and everything this tab shows for that heater. One is open at a time.
   _heaterSum(s) {
@@ -1505,6 +1534,7 @@ class VccPanel extends HTMLElement {
       !off && Array.isArray(fc) && fc.length > 1 ? T`Over een uur verwacht VCC ongeveer ${fmt(fc[1], 1, " °C")} in de kamer.` : null,
     ]);
     return story + this._sec("now", t("Nu"), `
+      ${off ? "" : this._controlChain(bandPct, learned, requested, stage(s.actual_power), s.actual_power)}
       <div class="grid">
         <div class="card layer-measure"><h3>${t("Kamertemperatuur")}</h3>${roomCard}</div>
         <div class="card layer-measure"><h3>${t("Doel")}</h3>
