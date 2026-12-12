@@ -98,6 +98,16 @@ async def test_generate_standard_dashboard(hass: HomeAssistant, controller):
     assert VIRTUAL in totals["content"] and SITUATION in totals["content"]
 
 
+async def test_requested_power_gauge_in_standard_dashboard(hass: HomeAssistant, controller):
+    result = await dashboard.async_generate(hass, "standard")
+    config = yaml.safe_load(result["yaml"])
+    room = config["views"][1]
+    gauges = [c for s in room["sections"] for c in s["cards"] if c["type"] == "gauge"]
+    # requested_percent is enabled by default; band_advice and learned_advice are not, so
+    # on a fresh install only one gauge is generated, not three broken ones.
+    assert [g["entity"] for g in gauges] == ["sensor.virtual_eurom_requested_power_percent"]
+
+
 async def test_house_totals_template_renders(hass: HomeAssistant, controller):
     from homeassistant.helpers.template import Template
 

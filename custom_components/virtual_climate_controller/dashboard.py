@@ -33,11 +33,13 @@ WORDS = {
     "nl": {"house": "Huis", "whole": "Hele huis", "now": "Nu", "room": "Kamer (geschat)", "eurom": "Eurom meet",
            "lead": "Te warm gemeten", "outdoor": "Buiten", "why": "Waarom", "history": "Laatste 6 uur",
            "day": "Laatste 24 uur", "on": "kachels aan", "avg": "Gemiddeld binnen", "cold": "Koudste ruimte",
-           "col": "| Ruimte | Kamer | Doel | Situatie |", "open": "Open VCC", "rooms": "Ruimtes"},
+           "col": "| Ruimte | Kamer | Doel | Situatie |", "open": "Open VCC", "rooms": "Ruimtes",
+           "band": "Bandadvies", "learned": "Lerend advies", "requested": "Gevraagd vermogen"},
     "en": {"house": "House", "whole": "Whole house", "now": "Now", "room": "Room (estimated)", "eurom": "Eurom reads",
            "lead": "Reads too warm", "outdoor": "Outside", "why": "Why", "history": "Last 6 hours",
            "day": "Last 24 hours", "on": "heaters on", "avg": "Average inside", "cold": "Coldest room",
-           "col": "| Room | Room temp | Target | Situation |", "open": "Open VCC", "rooms": "Rooms"},
+           "col": "| Room | Room temp | Target | Situation |", "open": "Open VCC", "rooms": "Rooms",
+           "band": "Band advice", "learned": "Learned advice", "requested": "Requested power"},
 }
 
 
@@ -144,6 +146,16 @@ def heater_entities(hass: HomeAssistant) -> list[dict]:
         def entity(domain, suffix=""):
             return ents.async_get_entity_id(domain, DOMAIN, base + suffix)
 
+        def enabled_entity(domain, suffix=""):
+            # band_advice and learned_advice are disabled by default (see sensor.py); only put
+            # them in the generated dashboard once the person has actually enabled them, or the
+            # gauge just shows "unavailable".
+            entity_id = entity(domain, suffix)
+            if entity_id is None:
+                return None
+            reg_entry = ents.async_get(entity_id)
+            return entity_id if reg_entry and reg_entry.disabled_by is None else None
+
         climate = entity("climate")
         if climate is None:
             continue
@@ -161,6 +173,9 @@ def heater_entities(hass: HomeAssistant) -> list[dict]:
             "room": entity("sensor", "_diag_room"),
             "outdoor": entity("sensor", "_diag_outdoor"),
             "lead": entity("sensor", "_diag_lead"),
+            "requested": entity("sensor", "_diag_requested_percent"),
+            "band": enabled_entity("sensor", "_diag_band_advice"),
+            "learned": enabled_entity("sensor", "_diag_learned_advice"),
         })
     return sorted(found, key=lambda h: h["name"].lower())
 
@@ -219,7 +234,7 @@ def _house_view(heaters, style, w):
             rooms.append({"type": "tile", "entity": h["climate"], "name": h["name"],
                           "state_content": "current_temperature",
                           "tap_action": {"action": "navigate", "navigation_path": _slug(h["name"])},
-                          "features": [{"type": "target-temperature"}]})
+                          "features": [{"type": "target-temperature"}], "grid_options": {"columns": 6}})
     graph = [{"type": "heading", "heading": w["day"]},
              {"type": "history-graph", "hours_to_show": 24,
               "entities": [{"entity": h["room"] or h["climate"], "name": h["name"]} for h in heaters]}]
@@ -264,10 +279,16 @@ def _heater_view(h, style, w):
              (h["physical"], w["eurom"], {"state_content": "current_temperature", "icon": "mdi:radiator"}),
              (h["lead"], w["lead"], {"icon": "mdi:thermometer-chevron-up"}),
              (h["outdoor"], w["outdoor"], {"icon": "mdi:weather-partly-cloudy"})]
+    # The same chain the panel shows graphically ("Aansturing nu"): band advice, learned advice,
+    # requested power. As gauges so it reads at a glance, not as three more lines of text.
+    gauges = [(h["band"], w["band"], "mdi:signal"), (h["learned"], w["learned"], "mdi:school"),
+              (h["requested"], w["requested"], "mdi:radiator")]
     right = [{"type": "heading", "heading": w["now"]}]
     if style == "mushroom":
         chips = [{"type": "entity", "entity": e, "content_info": "state", "name": n}
                  for e, n, extra in tiles if e and not extra]
+        chips += [{"type": "entity", "entity": e, "content_info": "state", "name": n, "icon": icon}
+                  for e, n, icon in gauges if e]
         chips.append({"type": "action", "icon": "mdi:open-in-new",
                       "tap_action": {"action": "navigate", "navigation_path": "/vcc"}})
         right.append({"type": "custom:mushroom-chips-card", "chips": chips})
@@ -282,7 +303,11 @@ def _heater_view(h, style, w):
         for entity_id, name, extra in tiles:
             if entity_id:
                 right.append({"type": "tile", "entity": entity_id, "name": name,
-                              "grid_options": {"columns": 6}, **extra})
+                              "grid_options": {"columns": 4}, **extra})
+        for entity_id, name, icon in gauges:
+            if entity_id:
+                right.append({"type": "gauge", "entity": entity_id, "name": name, "icon": icon,
+                              "min": 0, "max": 100, "needle": True, "grid_options": {"columns": 4}})
         if why:
             right.append({"type": "markdown", "title": w["why"], "content": why})
     right += [{"type": "history-graph", "title": w["history"], "hours_to_show": 6,
