@@ -30,10 +30,12 @@ Tests (pytest, hassfest, HACS validation) run on every pull request and on every
 ## Final release
 
 1. On `develop`, set `version` to the final number (`0.8.0`) and remove `(unreleased)` from the changelog title.
-2. Open a pull request from `develop` to `main` and merge it with a merge commit (not squash), so `main` and `develop` keep the same history.
+2. Open a pull request from `develop` to `main` and merge it with a merge commit (not squash, and not a hand-recreated commit with `main` as its only parent). A squashed or recreated commit breaks the shared history between `main` and `develop`: the next release then hits spurious conflicts everywhere, and any fix that only exists on `main` (e.g. from a hotfix) can silently diverge from `develop` instead of being carried forward. If GitHub's merge button only offers "Squash and merge" or "Rebase and merge" for this PR, merge it from the command line instead (`git merge --no-ff`) so the merge commit has both `main` and `develop` as parents.
 3. The Release workflow creates `v0.8.0` as the latest release. Home Assistant and HACS show it with its release notes.
 
 The workflow only releases final versions from `main` and beta versions (`a`, `b` or `rc` suffix) from `develop`; anything else is skipped with a note in the workflow log.
+
+If `main` and `develop` have already diverged (a release merge used `git log --graph` shows `main`'s release commit with only one parent), resolve any logic conflicts by keeping `develop`'s version, since `develop` is always the newer, more complete code — then merge normally to restore shared history.
 
 ## Hotfix
 
