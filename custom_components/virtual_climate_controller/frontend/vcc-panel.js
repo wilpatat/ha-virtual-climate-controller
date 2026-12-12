@@ -35,7 +35,7 @@ const ICONS = {
   route: `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="6" r="2"/><circle cx="19" cy="18" r="2"/><path d="M5 8c0 6 14 2 14 8"/></svg>`,
   spark: `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v6M12 15v6M3 12h6M15 12h6M6 6l3 3M15 15l3 3M18 6l-3 3M9 15l-3 3"/></svg>`,
   more: `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/></svg>`,
-  gear: `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>`,
+  gear: `<svg class="ic flamefill" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.3 2.3h5.4l.6 2.6a7.8 7.8 0 0 1 1.9 1.1l2.6-.8 2.7 4.6-2 1.8a7.8 7.8 0 0 1 0 2.2l2 1.8-2.7 4.6-2.6-.8a7.8 7.8 0 0 1-1.9 1.1l-.6 2.6H9.3l-.6-2.6a7.8 7.8 0 0 1-1.9-1.1l-2.6.8-2.7-4.6 2-1.8a7.8 7.8 0 0 1 0-2.2l-2-1.8 2.7-4.6 2.6.8a7.8 7.8 0 0 1 1.9-1.1Z M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z" fill-rule="evenodd"/></svg>`,
   chevron: `<svg class="ic chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>`,
   flame: `<svg class="ic flamefill" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c1.2 2.6-1.6 4-1.9 6.6-.2 1.7 1 2.9 2.4 2.5 1-.3 1.4-1.3 1.1-2.3 1.7 1 2.9 3 2.9 5.2a5 5 0 0 1-10 0c0-4.8 3.6-7.3 5.5-12Z"/></svg>`,
   shield: `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3Z"/></svg>`,
