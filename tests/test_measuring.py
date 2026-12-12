@@ -272,6 +272,47 @@ async def test_short_cycling_runs_still_add_up_to_a_calibration(hass, eurom, con
     assert measurement.lead_learner.samples("low") >= 1
 
 
+async def test_a_stage_that_never_runs_stays_at_zero_not_broken(hass, eurom, controller, freezer, monkeypatch):
+    """Real installation data (a Regelpad export, 2026-12-12), from the point the heater had
+    updated to the accumulation fix: Medium and High both cycled extensively and both picked
+    up real coarse samples in production, confirming the fix works there. Low did not run at
+    all in this window. This replays the same sequence and checks Medium calibrates (long
+    real runs easily clear the threshold) while Low, having had no run, stays at exactly zero
+    - the same zero as a broken calibration, but for an entirely different, unremarkable
+    reason: nothing to learn from yet, not a bug."""
+    import json
+    from pathlib import Path
+
+    from custom_components.eurom_virtual_climate.core.measure import GroupResult, LeadLearner
+
+    capture = json.loads(
+        (Path(__file__).parent / "data" / "stage_cycling_after_b7_update_20261212.json").read_text())
+    segments = [(s["stage"], s["seconds"]) for s in capture["segments"]]
+
+    eurom.set_room(15)
+    await controller.set_climate_request(hvac_mode="heat", temperature=25)
+    measurement = controller.measurement
+    monkeypatch.setattr(measurement, "_refresh_group", lambda: None)
+    measurement.group_result = GroupResult(15.0, ("sensor.room",), ())
+    measurement.estimator.reading = 20.0
+    measurement.lead_learner = LeadLearner()
+
+    forced_stage = {"value": "off"}
+    monkeypatch.setattr(type(measurement), "stage", property(lambda self: forced_stage["value"]))
+
+    for stage, seconds in segments:
+        forced_stage["value"] = stage
+        remaining = seconds
+        while remaining > 0:
+            step = min(60.0, remaining)
+            measurement._track_stage(step)
+            measurement._maybe_learn_lead_coarse()
+            remaining -= step
+
+    assert measurement.lead_learner.value("medium") is not None  # calibrated: long real runs add up
+    assert "low" not in measurement.lead_learner.learned  # no run at all: zero, not broken
+
+
 async def test_learned_lead_stays_after_the_room_sensor_is_removed(hass, eurom, controller, freezer):
     """Calibration: link a room sensor for a while, then remove it. What VCC
     learned about the lead per stage is kept and used without the sensor."""

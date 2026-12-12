@@ -1,0 +1,43 @@
+{
+  "format": "derived_samples_v1",
+  "note": "Stage/duration segments derived from a real Regelpad export (2026-12-12), from the point the installation had updated to 0.8.1b7 onward. Confirms the accumulation fix (#59) working in production: Medium and High both ran extensively in this window and both picked up real coarse samples (Medium: 2 samples/weight 0.6 by export time; High: 1 sample/weight 0.3, taken minutes before the export). Low got no run at all in this window, which is why it still shows zero - not a regression, simply no opportunity yet since the update.",
+  "lag_minutes": 22.0,
+  "segments": [
+    {"stage": "high", "seconds": 1140},
+    {"stage": "medium", "seconds": 690},
+    {"stage": "high", "seconds": 480},
+    {"stage": "medium", "seconds": 48},
+    {"stage": "low", "seconds": 1122},
+    {"stage": "medium", "seconds": 1800},
+    {"stage": "high", "seconds": 450},
+    {"stage": "medium", "seconds": 3150},
+    {"stage": "high", "seconds": 450},
+    {"stage": "medium", "seconds": 1350},
+    {"stage": "high", "seconds": 450},
+    {"stage": "medium", "seconds": 3150},
+    {"stage": "high", "seconds": 810},
+    {"stage": "medium", "seconds": 990},
+    {"stage": "high", "seconds": 720},
+    {"stage": "medium", "seconds": 192},
+    {"stage": "medium", "seconds": 1818},
+    {"stage": "high", "seconds": 870},
+    {"stage": "medium", "seconds": 300},
+    {"stage": "medium", "seconds": 1804},
+    {"stage": "high", "seconds": 587},
+    {"stage": "medium", "seconds": 597},
+    {"stage": "medium", "seconds": 3559},
+    {"stage": "low", "seconds": 360},
+    {"stage": "medium", "seconds": 717},
+    {"stage": "medium", "seconds": 1690},
+    {"stage": "high", "seconds": 1692},
+    {"stage": "medium", "seconds": 103},
+    {"stage": "high", "seconds": 960},
+    {"stage": "medium", "seconds": 840},
+    {"stage": "high", "seconds": 390},
+    {"stage": "medium", "seconds": 396}
+  ],
+  "anomalies": [
+    {"sample_index": [0, 31], "label": "unexplained",
+     "reason": "A roughly 4.5-hour gap with the heater off entirely (04:07 to 08:55) sits in the middle of this window, between two otherwise continuously cycling stretches - plausibly the room simply held its target through outdoor warming, not checked against the outdoor series here."}
+  ]
+}
