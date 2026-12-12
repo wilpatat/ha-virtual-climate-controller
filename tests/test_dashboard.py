@@ -82,7 +82,13 @@ async def test_generate_standard_dashboard(hass: HomeAssistant, controller):
     assert result["heaters"] == 1 and result["warnings"] == []
     text = result["yaml"]
     assert text.startswith("# VCC dashboard, style standard")
+    # Pasting this into a dashboard's raw configuration editor replaces its whole config, which
+    # Home Assistant only accepts starting with "views:" (besides comment lines); a leading
+    # "title: VCC" line used to sit between the header comment and "views:" and got rejected.
+    first_code_line = next(line for line in text.splitlines() if not line.startswith("#") and line.strip())
+    assert first_code_line == "views:"
     config = yaml.safe_load(text)
+    assert "title" not in config
     house, room = config["views"]
     assert house["path"] == "huis"
     cards = [c for s in room["sections"] for c in s["cards"]]

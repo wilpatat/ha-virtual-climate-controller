@@ -21,6 +21,33 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
   and the release workflow; code and docs that describe the physical Eurom
   heater itself (the only device this is tested against) are unchanged.
 
+### Changed in 0.9.0b3
+- **Sidebar panel: compact navigation, graphical control chain.** A bottom navigation bar
+  (Overview/Control path/Optimization + a "More" overflow for Sensors and SHC link) replaces the
+  top tab row, and Settings moves behind a gear icon in the header - nothing removed, every
+  existing tab still works, just reached differently. Overview gets a graphical "control now"
+  chain (band advice → learned advice → requested power → stage) instead of only numbers, the
+  decision log shows a small icon per decision type, and the room bar (once there is more than
+  one room) is now a card list with a flame/snowflake/moon status icon per room instead of a
+  plain text strip.
+- **The Settings gear icon looked like a sun or a lamp at small size** (thin rays around a
+  circle); replaced with an actual filled cog shape.
+
+### Added in 0.9.0b3
+- **Generated dashboards (`generate_dashboard`) show band advice, learned advice and requested
+  power as gauges**, the same three values the panel now shows as its graphical control chain.
+  Band advice and learned advice are disabled-by-default sensors (see 0.8.1's "Fixed" entry
+  above - most people don't need them in a dashboard); the gauge for each only appears once the
+  corresponding sensor has actually been enabled, so a fresh install never shows a broken,
+  "unavailable" gauge. Tiles are also laid out a bit more compactly, in line with the panel.
+
+### Fixed in 0.9.0b3
+- **A generated dashboard could not be pasted into a dashboard's raw configuration editor.**
+  `generate_dashboard` added a top-level `title: VCC` key before `views:`; Home Assistant's raw
+  editor replaces a dashboard's whole configuration and expects it to start with `views:` (after
+  any comment lines), so it refused the pasted YAML. The dashboard's own title was not needed
+  there anyway (the first view already carries its own title), so it is simply dropped.
+
 ### Fixed in 0.9.0b2
 - **Restoring a backup into a freshly added heater could silently lose the
   learned data.** Restore writes the learn store, then reloads the config
