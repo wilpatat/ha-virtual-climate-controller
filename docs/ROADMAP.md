@@ -46,16 +46,10 @@ Tracked separately; see the project thread for the current state of each.
 
 ## README overhaul
 
-Requested for the 0.8.1b5 release, not done as part of it: the README (installation,
-first setup, operating modes, learning control, settings, diagnostics, device
-compatibility, safety) has grown section by section across many releases and is due a
-substantial rewrite - not just new bullets, but a pass over structure, wording and
-screenshots so it reads as one coherent document for a new user, not a changelog of
-features bolted on over time. Where a chart or picture would help explain what VCC
-does (learning, the room picture, forecast), use real captured data from
-`tests/data/` - with names and IDs already stripped - instead of a generic demo, so
-screenshots show real behaviour. Deliberately not rushed into this release; a
-dedicated pass follows.
+Done for 0.9.0: the README was restructured (what it is, HACS install, first setup,
+day-to-day use, the sidebar panel, learning control, the dashboard, upgrading from
+`eurom_virtual_climate`, troubleshooting) with screenshots captured from the local
+test Home Assistant instead of the old, now out-of-date ones.
 
 ## Direction, not yet planned
 

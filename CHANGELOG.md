@@ -4,9 +4,18 @@ Experimental development history. No stable release has been declared. Entries d
 
 Each `## <version>` section becomes the release notes of the GitHub release `v<version>`. Home Assistant and HACS show those notes under "Read release announcement".
 
-## 0.9.0 - Domain renamed, drop "eurom"
+## 0.9.1 - Dashboard raw-editor paste fix
 
-### Breaking
+### Fixed
+- **A generated dashboard could not be pasted into a dashboard's raw configuration editor.**
+  `generate_dashboard` added a top-level `title: VCC` key before `views:`; Home Assistant's raw
+  editor replaces a dashboard's whole configuration and expects it to start with `views:` (after
+  any comment lines), so it refused the pasted YAML. The dashboard's own title was not needed
+  there anyway (the first view already carries its own title), so it is simply dropped.
+
+## 0.9.0 - Domain renamed, drop "eurom" (unreleased)
+
+### Breaking (unreleased)
 - **Integration domain renamed** from `eurom_virtual_climate` to
   `virtual_climate_controller`, to match the display name "Virtual Climate
   Controller" from 0.8.0 (the technical domain was left unchanged then).
@@ -37,7 +46,7 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
   now awaits that save instead of firing it in the background, so it
   always finishes before the reload reads the store back.
 
-### Changed
+### Changed (unreleased)
 - **A coarse lead sample now needs only one lag time steady (was 1.5), not three.** On a real
   installation (0.8.1b7, after the accumulation fix above) Low still took about five days to
   calibrate, because most of its real runs are 10-25 minutes and the sample itself needed 33
