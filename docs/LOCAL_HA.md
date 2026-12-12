@@ -14,7 +14,7 @@ exports and hardware checklist in [TESTING.md](TESTING.md).
 
 - Home Assistant core 2024.12.5 (Python 3.12), in its own venv — no
   Home Assistant OS, no Docker.
-- Virtual Climate Controller (`custom_components/eurom_virtual_climate`,
+- Virtual Climate Controller (`custom_components/virtual_climate_controller`,
   symlinked from this checkout, so an edit is picked up on the next restart).
 - A mock Eurom heater (`scripts/local_ha/custom_components/mock_eurom`):
   the same fan-mode and HVAC-mode behavior as the real device, as described
@@ -53,7 +53,7 @@ scripts/local_ha/start_local_ha.sh   # every time; Ctrl-C to stop
 
 Then open `http://localhost:8123` and log in as `admin` / `localtest123`.
 Both integrations are symlinked into the config directory, so an edit to
-`custom_components/eurom_virtual_climate` is picked up on the next restart
+`custom_components/virtual_climate_controller` is picked up on the next restart
 without rerunning setup.
 
 The mock heater and sensors are on the Overview dashboard from the start.

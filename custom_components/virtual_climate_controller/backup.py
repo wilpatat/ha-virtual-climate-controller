@@ -74,7 +74,7 @@ def validate_backup(data):
     if major != BACKUP_MAJOR:
         errors.append(f"Onbekende backupversie {major!r}, verwacht {BACKUP_MAJOR}")
         return errors  # the rest of the shape cannot be trusted either
-    if data.get("domain") != DOMAIN:
+    if data.get("domain") not in (DOMAIN, *LEGACY_DOMAINS):
         errors.append(f"Backup is van integratie {data.get('domain')!r}, niet {DOMAIN!r}")
 
     options = data.get("options")

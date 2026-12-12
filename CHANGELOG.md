@@ -4,7 +4,22 @@ Experimental development history. No stable release has been declared. Entries d
 
 Each `## <version>` section becomes the release notes of the GitHub release `v<version>`. Home Assistant and HACS show those notes under "Read release announcement".
 
-## 0.8.1 - Fewer diagnostic entities (unreleased)
+## 0.9.0 - Domain renamed, drop "eurom" (unreleased)
+
+### Breaking (unreleased)
+- **Integration domain renamed** from `eurom_virtual_climate` to
+  `virtual_climate_controller`, to match the display name "Virtual Climate
+  Controller" from 0.8.0 (the technical domain was left unchanged then).
+  Home Assistant cannot rename a config entry's domain in place, so this is
+  **not** a silent upgrade: every heater needs a new config entry, and its
+  entity IDs may change. Use *Export* on the old version before upgrading
+  and *Restore* on the new config entry to carry over settings and learned
+  data; see the README's "Upgrading from `eurom_virtual_climate`" for the
+  exact steps. `validate_backup` still accepts an export made under the old
+  domain, specifically for this move.
+- Cleaned up remaining references to the old domain name in docs, scripts
+  and the release workflow; code and docs that describe the physical Eurom
+  heater itself (the only device this is tested against) are unchanged.
 
 ### Changed (unreleased)
 - **A coarse lead sample now needs only one lag time steady (was 1.5), not three.** On a real

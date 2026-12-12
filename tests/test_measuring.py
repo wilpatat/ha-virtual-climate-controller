@@ -283,7 +283,7 @@ async def test_a_stage_that_never_runs_stays_at_zero_not_broken(hass, eurom, con
     import json
     from pathlib import Path
 
-    from custom_components.eurom_virtual_climate.core.measure import GroupResult, LeadLearner
+    from custom_components.virtual_climate_controller.core.measure import GroupResult, LeadLearner
 
     capture = json.loads(
         (Path(__file__).parent / "data" / "stage_cycling_after_b7_update_20261212.json").read_text())

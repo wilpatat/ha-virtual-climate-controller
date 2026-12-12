@@ -7,7 +7,7 @@ work on them begins. Finished releases are in [`CHANGELOG.md`](../CHANGELOG.md).
 
 Design agreed, not started: see [`docs/design/setpoint-thermostats.md`](design/setpoint-thermostats.md)
 for how a setpoint-only thermostat (Heat/Off plus a target, no stages; the first case is a Tado
-thermostat via Matter) joins fan-mode heaters under VCC. Starts **after** the domain rename below.
+thermostat via Matter) joins fan-mode heaters under VCC. The domain rename below is done, so this can start.
 
 ## Generic fan-mode control
 
@@ -17,30 +17,14 @@ same ratio (0/40/60/100 %). See the same design document as the setpoint phase a
 
 ## Rename the integration domain (drop "eurom")
 
-The integration's domain is `eurom_virtual_climate`. The name predates
-support for other brands and no longer fits where VCC is heading. Renaming
-it is a **separate phase**, not part of the settings export/import work
-below, and has not started.
-
-Renaming only the `custom_components/eurom_virtual_climate` folder is **not
-enough**: Home Assistant keys a config entry, and every one of VCC's
-storage files (settings, learned data, decision log, forecasts, SHC watch),
-by the domain string. A folder rename alone leaves the old config entry and
-storage behind under the old domain and starts the new folder with nothing
-configured — effectively a fresh install that has lost its settings and
-learned data.
-
-The migration needs to, for each existing config entry:
-1. Create a new config entry under the new domain with the same data/options.
-2. Carry over the settings and learned data (now possible without new code,
-   by piping an [export](#settings-and-learned-data-export-restore) of the
-   old entry into an import on the new one).
-3. Remove the old config entry and its storage files, and the entity
-   registry entries under the old domain (so existing automations and
-   dashboards need their entity IDs updated — this is a breaking change for
-   users, to be called out clearly in the release notes).
-
-Until this phase starts, the domain stays `eurom_virtual_climate`.
+Done. The domain is now `virtual_climate_controller` (was
+`eurom_virtual_climate`). Home Assistant cannot rename a config entry's
+domain in place, so this is not a silent upgrade: each heater needs a new
+config entry, carried over with the existing
+[export/restore](#settings-and-learned-data-export-restore) feature, and
+its entity IDs may change. See the README's "Upgrading from
+`eurom_virtual_climate`" section for the steps, and the changelog for this
+release for the breaking-change notice.
 
 ## Settings and learned data export/restore
 
