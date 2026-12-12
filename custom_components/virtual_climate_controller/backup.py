@@ -1,16 +1,18 @@
 """Export and restore of one heater's settings and learned data.
 
 The export is a plain JSON-able dict, not a HA Store: it is meant to leave
-the integration (download, re-import after a reinstall, or later a move to
-a new domain name). Only the major version gates compatibility; an unknown
-field is ignored on import, the same policy as storage.py's Store migration.
+the integration (download, re-import after a reinstall, or a move to a new
+domain name). Only the major version gates compatibility; an unknown field
+is ignored on import, the same policy as storage.py's Store migration.
 
-This also fixes the data a future "rename the domain" migration would need:
-renaming custom_components/eurom_virtual_climate alone drops the config
-entry and every Store file, because both are keyed by the domain string.
-That migration is a later phase; exporting config+settings+learned data now
-means it can be done by import into a freshly created entry under the new
-domain, without waiting for storage code that reads the old domain's files.
+This is also the migration path for the domain rename from
+`eurom_virtual_climate` to `virtual_climate_controller`: renaming the
+integration's folder alone drops the config entry and every Store file,
+because both are keyed by the domain string. There is no in-place config
+entry migration across domains, so a heater is exported under the old
+domain, the old config entry removed, a new one created under the new
+domain, and the export imported into it. LEGACY_DOMAINS lets
+validate_backup accept such an old export.
 """
 from __future__ import annotations
 
@@ -22,6 +24,7 @@ from .controller import MANUAL_POWERS, public_mode
 from .storage import SettingsStore
 
 BACKUP_MAJOR = 1
+LEGACY_DOMAINS = ("eurom_virtual_climate",)
 
 PRESETS = ("comfort", "eco")
 STRATEGIES = ("learning", "band")

@@ -13,7 +13,7 @@ on:
   push:
     branches: [main, develop]
     paths:
-      - custom_components/eurom_virtual_climate/manifest.json
+      - custom_components/virtual_climate_controller/manifest.json
       - CHANGELOG.md
   workflow_dispatch:
 
@@ -28,7 +28,7 @@ jobs:
       - name: Read version
         id: version
         run: |
-          version=$(python3 -c "import json; print(json.load(open('custom_components/eurom_virtual_climate/manifest.json'))['version'])")
+          version=$(python3 -c "import json; print(json.load(open('custom_components/virtual_climate_controller/manifest.json'))['version'])")
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Create release if missing
         env:

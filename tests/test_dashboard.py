@@ -9,8 +9,8 @@ import yaml
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import issue_registry as ir
 
-from custom_components.eurom_virtual_climate import dashboard, explain
-from custom_components.eurom_virtual_climate.const import DOMAIN
+from custom_components.virtual_climate_controller import dashboard, explain
+from custom_components.virtual_climate_controller.const import DOMAIN
 
 from .conftest import PHYSICAL, VIRTUAL
 

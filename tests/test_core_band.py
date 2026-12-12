@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from custom_components.eurom_virtual_climate.core.band import (
+from custom_components.virtual_climate_controller.core.band import (
     BandSettings,
     band_advice,
     band_stage,
@@ -12,7 +12,7 @@ from custom_components.eurom_virtual_climate.core.band import (
 )
 
 LIVE = BandSettings(medium=0.5, high=1.5, hysteresis=0.5)  # live values 2026-12-07
-CORE = Path(__file__).parent.parent / "custom_components" / "eurom_virtual_climate" / "core"
+CORE = Path(__file__).parent.parent / "custom_components" / "virtual_climate_controller" / "core"
 
 
 def test_core_has_no_home_assistant_imports():
@@ -60,7 +60,7 @@ def test_percent_and_explanation():
 
 
 def test_stage_powers_can_be_set_per_heater():
-    from custom_components.eurom_virtual_climate.core.band import stage_powers
+    from custom_components.virtual_climate_controller.core.band import stage_powers
     powers = stage_powers(30, 55)
     assert [stage_percent(s, powers) for s in ("off", "low", "medium", "high", "unknown")] == [0, 30, 55, 100, 0]
     assert band_advice(1.0, "off", "auto", LIVE, powers).percent in (30, 55, 100)

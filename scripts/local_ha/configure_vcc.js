@@ -25,11 +25,11 @@ const OUTDOOR_SENSOR = 'sensor.mock_outdoor_sensor';
       const hass = document.querySelector('home-assistant').hass;
 
       const existing = await hass.callApi('GET', 'config/config_entries/entry');
-      let entry = existing.find((e) => e.domain === 'eurom_virtual_climate');
+      let entry = existing.find((e) => e.domain === 'virtual_climate_controller');
 
       if (!entry) {
         const flow = await hass.callApi('POST', 'config/config_entries/flow', {
-          handler: 'eurom_virtual_climate',
+          handler: 'virtual_climate_controller',
         });
         const created = await hass.callApi(
           'POST', `config/config_entries/flow/${flow.flow_id}`,

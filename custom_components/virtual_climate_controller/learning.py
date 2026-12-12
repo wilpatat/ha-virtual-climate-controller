@@ -54,7 +54,7 @@ class LearningControl:
             self.executor = Executor(powers=self.powers)
 
     async def load_learning(self):
-        self._learn_store = Store(self.hass, 1, f"eurom_virtual_climate_{self.entry.entry_id}_learned")
+        self._learn_store = Store(self.hass, 1, f"virtual_climate_controller_{self.entry.entry_id}_learned")
         try:
             data = await self._learn_store.async_load()
             self.learner = Learner.from_dict(data)

@@ -1,5 +1,5 @@
 """Learning control in the core: learner, advice, mixing, blocks."""
-from custom_components.eurom_virtual_climate.core.learn import (
+from custom_components.virtual_climate_controller.core.learn import (
     Advisor,
     Executor,
     Learner,
@@ -165,7 +165,7 @@ def test_forecast_moves_towards_equilibrium():
 
 
 def test_executor_uses_the_heaters_stage_powers():
-    from custom_components.eurom_virtual_climate.core.band import stage_powers
+    from custom_components.virtual_climate_controller.core.band import stage_powers
     powers = stage_powers(30, 50)
     assert stage_pair(45, powers) == ("low", "medium")
     assert stage_pair(35, powers) == ("low", "medium")

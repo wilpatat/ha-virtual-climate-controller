@@ -370,7 +370,7 @@ class Controller(EuromCommands, LearningControl):
         else:
             _LOGGER.info("%s: %s", self.name, message)
         self.last_action = message
-        self.hass.bus.async_fire("eurom_virtual_climate_action", {"name": self.name, "source_entity_id": self.source, "message": message, "level": "error" if error else level})
+        self.hass.bus.async_fire("virtual_climate_controller_action", {"name": self.name, "source_entity_id": self.source, "message": message, "level": "error" if error else level})
         if self.hass.services.has_service("logbook", "log"):
             self.hass.async_create_task(self.hass.services.async_call("logbook", "log", {"name": self.name, "message": message}, blocking=False))
         self.notify()

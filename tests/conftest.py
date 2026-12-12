@@ -15,7 +15,7 @@ from pytest_homeassistant.common import (
     setup_test_component_platform,
 )
 
-from custom_components.eurom_virtual_climate.const import CONF_HEATER_ENTITY, DOMAIN
+from custom_components.virtual_climate_controller.const import CONF_HEATER_ENTITY, DOMAIN
 
 PHYSICAL = "climate.eurom_heater"
 

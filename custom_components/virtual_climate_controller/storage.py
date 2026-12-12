@@ -11,7 +11,7 @@ MINOR = 2
 
 class SettingsStore(Store):
     def __init__(self, hass, entry_id):
-        super().__init__(hass, MAJOR, f"eurom_virtual_climate_{entry_id}", minor_version=MINOR)
+        super().__init__(hass, MAJOR, f"virtual_climate_controller_{entry_id}", minor_version=MINOR)
 
     async def _async_migrate_func(self, old_major_version, old_minor_version, old_data):
         data = dict(old_data)

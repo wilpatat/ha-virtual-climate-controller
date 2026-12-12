@@ -1,7 +1,7 @@
 """A ready dashboard for all VCC heaters, built from standard (or Mushroom) cards.
 
 VCC ships no dashboard card of its own: it provides the entities and the house
-pictures, and the action ``eurom_virtual_climate.generate_dashboard`` returns a
+pictures, and the action ``virtual_climate_controller.generate_dashboard`` returns a
 dashboard in YAML with the real entity ids filled in. The user pastes it in a new
 dashboard. Home Assistant (and Mushroom) keep the cards working across updates.
 """

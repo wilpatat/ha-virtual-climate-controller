@@ -42,12 +42,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          checked=$(jq -r .mushroom_checked custom_components/eurom_virtual_climate/dashboard_dependencies.json)
+          checked=$(jq -r .mushroom_checked custom_components/virtual_climate_controller/dashboard_dependencies.json)
           latest=$(gh api repos/piitaya/lovelace-mushroom/releases/latest --jq .tag_name | sed 's/^v//')
           echo "Checked with Mushroom $checked, newest is $latest"
           if [ "$checked" != "$latest" ]; then
             title="Check the VCC dashboard with Mushroom $latest"
             if ! gh issue list --state open --search "$title in:title" --json number --jq '.[0].number' | grep -q .; then
-              gh issue create --title "$title" --body "Mushroom $latest is out; the Mushroom style of the VCC dashboard was checked with $checked. Generate the dashboard with style mushroom on a test install, check the cards, then set mushroom_checked in custom_components/eurom_virtual_climate/dashboard_dependencies.json. Release notes: https://github.com/piitaya/lovelace-mushroom/releases/tag/v$latest"
+              gh issue create --title "$title" --body "Mushroom $latest is out; the Mushroom style of the VCC dashboard was checked with $checked. Generate the dashboard with style mushroom on a test install, check the cards, then set mushroom_checked in custom_components/virtual_climate_controller/dashboard_dependencies.json. Release notes: https://github.com/piitaya/lovelace-mushroom/releases/tag/v$latest"
             fi
           fi

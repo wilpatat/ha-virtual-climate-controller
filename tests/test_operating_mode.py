@@ -6,7 +6,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 
-from custom_components.eurom_virtual_climate.const import CONF_HEATER_ENTITY, DOMAIN
+from custom_components.virtual_climate_controller.const import CONF_HEATER_ENTITY, DOMAIN
 
 from .conftest import PHYSICAL, VIRTUAL
 
@@ -67,8 +67,8 @@ async def test_migrates_063_storage(hass, eurom, hass_storage):
     entry = MockConfigEntry(domain=DOMAIN, data={CONF_HEATER_ENTITY: PHYSICAL},
                             title="Virtual Eurom", entry_id="old063")
     entry.add_to_hass(hass)
-    hass_storage[f"eurom_virtual_climate_{entry.entry_id}"] = {
-        "version": 1, "key": f"eurom_virtual_climate_{entry.entry_id}",
+    hass_storage[f"virtual_climate_controller_{entry.entry_id}"] = {
+        "version": 1, "key": f"virtual_climate_controller_{entry.entry_id}",
         "data": {"target": 18, "mode": "auto", "preset": "eco", "fan": "low", "log_level": "basis",
                  "power_control_enabled": True, "physical_override_enabled": True,
                  "medium": 0.5, "high": 1.5, "hysteresis": 0.5, "delay": 10.0,
@@ -410,8 +410,8 @@ async def test_migrates_old_lead_defaults_to_zero(hass, eurom, hass_storage):
     entry = MockConfigEntry(domain=DOMAIN, data={CONF_HEATER_ENTITY: PHYSICAL},
                             title="Virtual Eurom", entry_id="oldleads")
     entry.add_to_hass(hass)
-    hass_storage[f"eurom_virtual_climate_{entry.entry_id}"] = {
-        "version": 1, "key": f"eurom_virtual_climate_{entry.entry_id}",
+    hass_storage[f"virtual_climate_controller_{entry.entry_id}"] = {
+        "version": 1, "key": f"virtual_climate_controller_{entry.entry_id}",
         "data": {"target": 18, "mode": "off", "lead_low": 2.3, "lead_medium": 3.5, "lead_high": 5.9},
     }
     assert await hass.config_entries.async_setup(entry.entry_id)
@@ -427,8 +427,8 @@ async def test_keeps_a_deliberately_set_lead_value(hass, eurom, hass_storage):
     entry = MockConfigEntry(domain=DOMAIN, data={CONF_HEATER_ENTITY: PHYSICAL},
                             title="Virtual Eurom", entry_id="customleads")
     entry.add_to_hass(hass)
-    hass_storage[f"eurom_virtual_climate_{entry.entry_id}"] = {
-        "version": 1, "key": f"eurom_virtual_climate_{entry.entry_id}",
+    hass_storage[f"virtual_climate_controller_{entry.entry_id}"] = {
+        "version": 1, "key": f"virtual_climate_controller_{entry.entry_id}",
         "data": {"target": 18, "mode": "off", "lead_low": 2.3, "lead_medium": 4.1, "lead_high": 5.9},
     }
     assert await hass.config_entries.async_setup(entry.entry_id)
@@ -443,8 +443,8 @@ async def test_lead_migration_runs_only_once(hass, eurom, hass_storage):
     entry = MockConfigEntry(domain=DOMAIN, data={CONF_HEATER_ENTITY: PHYSICAL},
                             title="Virtual Eurom", entry_id="remigrated")
     entry.add_to_hass(hass)
-    hass_storage[f"eurom_virtual_climate_{entry.entry_id}"] = {
-        "version": 1, "key": f"eurom_virtual_climate_{entry.entry_id}",
+    hass_storage[f"virtual_climate_controller_{entry.entry_id}"] = {
+        "version": 1, "key": f"virtual_climate_controller_{entry.entry_id}",
         "data": {"target": 18, "mode": "off", "lead_low": 2.3, "lead_medium": 3.5, "lead_high": 5.9,
                  "lead_defaults_migrated": 1.0},
     }
