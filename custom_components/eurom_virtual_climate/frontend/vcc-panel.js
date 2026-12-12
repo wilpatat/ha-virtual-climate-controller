@@ -37,7 +37,12 @@ const ICONS = {
   more: `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/></svg>`,
   gear: `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>`,
   chevron: `<svg class="ic chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>`,
+  flame: `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c2 3-2 4-2 7a2 2 0 1 0 4 0c2 1 3 3 3 5a5 5 0 0 1-10 0c0-4 3-6 5-12Z"/></svg>`,
+  shield: `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3Z"/></svg>`,
+  hand: `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 13V5a1.5 1.5 0 0 1 3 0v6M11 11V4a1.5 1.5 0 0 1 3 0v7M14 11V6a1.5 1.5 0 0 1 3 0v7M8 13l-1.5-1.5a1.5 1.5 0 0 0-2.3 1.9L7 18a6 6 0 0 0 5 3h2a6 6 0 0 0 6-6v-2"/></svg>`,
+  grad: `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9l9-4 9 4-9 4-9-4Z"/><path d="M7 11v4c0 1.5 2.5 3 5 3s5-1.5 5-3v-4"/></svg>`,
 };
+const KIND_ICON = { stage: "flame", safety: "shield", shc: "route", manual: "hand", learning: "grad", settings: "gear" };
 
 const STAGE_NAMES = { off: "Uit", low: "Low", medium: "Medium", high: "High", auto: "Automatisch", unknown: "Onbekend" };
 // The thermostat offers Off and Auto; an older Heat (or a Heat request) counts as Auto.
@@ -228,7 +233,8 @@ const STYLE = `
   .row > button { all: unset; display: flex; gap: 10px; padding: 8px 12px; width: calc(100% - 24px); cursor: pointer; font-size: 13px; }
   .row .when { color: var(--vcc-muted); min-width: 64px; }
   .row .what { flex: 1; }
-  .row .kind { font-size: 11px; color: var(--vcc-muted); }
+  .row .kind { font-size: 11px; color: var(--vcc-muted); display: flex; align-items: center; gap: 3px; }
+  .row .kind .ic { width: 13px; height: 13px; flex: none; }
   .row .open { padding: 0 12px 12px; }
   table.form { width: 100%; border-collapse: collapse; font-size: 14px; }
   table.form td, table.form th { padding: 8px 6px; border-bottom: 1px solid var(--vcc-line); text-align: left; vertical-align: middle; }
@@ -1613,7 +1619,7 @@ class VccPanel extends HTMLElement {
           ? `<b>${esc(noteText(r.note))}</b>${r.user ? ` <span class="muted">${T`door ${esc(r.user)}`}</span>` : ""}`
           : `<b>${stage(s.pending || s.commanded)}</b> · ${esc(statusText(s.status))}<br>
           <span class="muted">${esc(s.reason || s.last_action || "")}</span>`}</span>
-        <span class="kind">${esc(kind)}</span></button>
+        <span class="kind">${ICONS[KIND_ICON[r.kind]] || ""}${esc(kind)}</span></button>
       ${open ? `<div class="open">${this._calcView(s, r.time)}</div>` : ""}</div>`;
   }
 
