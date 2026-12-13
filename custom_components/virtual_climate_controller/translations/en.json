@@ -14,6 +14,13 @@
         "data": {
           "heater_entity": "Physical device"
         }
+      },
+      "zone": {
+        "title": "Virtual Climate Controller",
+        "description": "Choose every radiator valve in this room. Each one gets the same target.",
+        "data": {
+          "zone_entities": "Valves in this zone"
+        }
       }
     },
     "abort": {
@@ -24,7 +31,8 @@
     "backend_type": {
       "options": {
         "stage": "Fan-mode stages (e.g. a Eurom heater)",
-        "setpoint": "Setpoint (e.g. a central-heating thermostat)"
+        "setpoint": "Setpoint (e.g. a central-heating thermostat)",
+        "cv_zone": "CV zone (one or more radiator valves in a room)"
       }
     }
   },

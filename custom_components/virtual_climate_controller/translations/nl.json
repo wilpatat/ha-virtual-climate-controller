@@ -14,6 +14,13 @@
         "data": {
           "heater_entity": "Fysiek apparaat"
         }
+      },
+      "zone": {
+        "title": "Virtual Climate Controller",
+        "description": "Kies alle radiatorkranen in deze ruimte. Elke kraan krijgt hetzelfde doel.",
+        "data": {
+          "zone_entities": "Kranen in deze zone"
+        }
       }
     },
     "abort": {
@@ -24,7 +31,8 @@
     "backend_type": {
       "options": {
         "stage": "Fan-mode stages (bv. een Eurom-kachel)",
-        "setpoint": "Setpoint (bv. een CV-thermostaat)"
+        "setpoint": "Setpoint (bv. een CV-thermostaat)",
+        "cv_zone": "CV-zone (één of meer radiatorkranen in een ruimte)"
       }
     }
   },
