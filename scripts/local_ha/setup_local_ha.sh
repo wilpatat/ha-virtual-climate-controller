@@ -61,6 +61,7 @@ rm -rf "$CONFIG_DIR/custom_components"
 mkdir -p "$CONFIG_DIR/custom_components"
 ln -s "$REPO_ROOT/custom_components/virtual_climate_controller" "$CONFIG_DIR/custom_components/virtual_climate_controller"
 ln -s "$SCRIPT_DIR/custom_components/mock_eurom" "$CONFIG_DIR/custom_components/mock_eurom"
+ln -s "$SCRIPT_DIR/custom_components/mock_setpoint_thermostat" "$CONFIG_DIR/custom_components/mock_setpoint_thermostat"
 
 if [ ! -f "$CONFIG_DIR/.storage/auth" ]; then
   echo "==> Creating the admin and viewer users"
