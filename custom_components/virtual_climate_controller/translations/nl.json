@@ -3,14 +3,29 @@
     "step": {
       "user": {
         "title": "Virtual Climate Controller",
-        "description": "Kies de fysieke kachel die je wilt aansturen.",
+        "description": "Kies hoe het fysieke apparaat wordt aangestuurd.",
         "data": {
-          "heater_entity": "Fysieke kachel"
+          "backend_type": "Aansturingstype"
+        }
+      },
+      "heater": {
+        "title": "Virtual Climate Controller",
+        "description": "Kies het fysieke apparaat dat je wilt aansturen.",
+        "data": {
+          "heater_entity": "Fysiek apparaat"
         }
       }
     },
     "abort": {
       "already_configured": "Deze kachel is al ingesteld."
+    }
+  },
+  "selector": {
+    "backend_type": {
+      "options": {
+        "stage": "Fan-mode stages (bv. een Eurom-kachel)",
+        "setpoint": "Setpoint (bv. een CV-thermostaat)"
+      }
     }
   },
   "entity": {
