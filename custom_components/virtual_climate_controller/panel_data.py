@@ -108,6 +108,13 @@ def heater_list(hass):
     return sorted(out, key=lambda h: str(h["name"]).lower())
 
 
+def _heating_on(ctrl):
+    """Heat/Off for a setpoint or cv_zone backend's room picture (no fan stage)."""
+    if getattr(ctrl, "backend_kind", "stage") == "stage" or not ctrl.available:
+        return None
+    return ctrl.physical.state == "heat"
+
+
 def panel_state(hass, ctrl):
     """Everything the Overzicht tab needs for one heater."""
     advice = getattr(ctrl, "advice", None)
@@ -122,6 +129,12 @@ def panel_state(hass, ctrl):
         "source": ctrl.source,
         "climate": virtual_entity_id(hass, ctrl),
         "available": bool(ctrl.available),
+        # Which picture the room scene draws for this heater: a fan-mode
+        # Eurom tower, a wall thermostat (setpoint) or one or more radiator
+        # valves (cv_zone). See docs/dashboard-richtlijnen.md §5.
+        "backend_kind": getattr(ctrl, "backend_kind", "stage"),
+        "zone_count": len(ctrl.zone_entities) if getattr(ctrl, "zone_entities", None) else 1,
+        "heating_on": _heating_on(ctrl),
         "mode": ctrl.mode,
         "operating_mode": ctrl.operating_mode,
         "manual_power": ctrl.fan,
