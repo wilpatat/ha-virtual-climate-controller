@@ -131,7 +131,6 @@ class FakeSetpointThermostat(ClimateEntity):
     just the two fields a setpoint backend drives.
     """
 
-    _attr_name = "cv_thermostaat"
     _attr_should_poll = False
     _attr_hvac_modes = [HVACMode.HEAT, HVACMode.OFF]
     _attr_target_temperature_step = 0.5
@@ -140,7 +139,8 @@ class FakeSetpointThermostat(ClimateEntity):
     _attr_temperature_unit = UnitOfTemperature.CELSIUS
     _attr_supported_features = ClimateEntityFeature.TARGET_TEMPERATURE
 
-    def __init__(self) -> None:
+    def __init__(self, name: str = "cv_thermostaat") -> None:
+        self._attr_name = name
         self._attr_hvac_mode = HVACMode.OFF
         self._attr_current_temperature = 18
         self._attr_target_temperature = 18
@@ -165,6 +165,20 @@ async def setpoint_thermostat(hass: HomeAssistant) -> FakeSetpointThermostat:
     await hass.async_block_till_done()
     assert hass.states.get(SETPOINT_PHYSICAL) is not None
     return entity
+
+
+CV_ZONE_PHYSICALS = ["climate.cv_kraan_1", "climate.cv_kraan_2"]
+
+
+@pytest.fixture
+async def cv_zone_valves(hass: HomeAssistant) -> list[FakeSetpointThermostat]:
+    entities = [FakeSetpointThermostat(name="cv_kraan_1"), FakeSetpointThermostat(name="cv_kraan_2")]
+    setup_test_component_platform(hass, "climate", entities)
+    assert await async_setup_component(hass, "climate", {"climate": {"platform": "test"}})
+    await hass.async_block_till_done()
+    for source in CV_ZONE_PHYSICALS:
+        assert hass.states.get(source) is not None
+    return entities
 
 
 @pytest.fixture
