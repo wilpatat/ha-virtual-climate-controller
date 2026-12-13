@@ -10,7 +10,7 @@ from .const import CONF_HEATER_ENTITY, DEFAULTS, OLD_LEAD_DEFAULTS, TUNING
 from .core.band import BandSettings, band_advice
 from .measuring import Measurement
 from .feedback import FeedbackMonitor, PENDING_GRACE_SECONDS
-from .eurom import EuromCommands
+from .eurom import StageBackend
 from .learning import LearningControl
 from .storage import SettingsStore
 from .timers import call_later as async_call_later
@@ -42,7 +42,7 @@ def device_mode(value):
     """1:1 passthrough lets the Eurom heat to its own setpoint."""
     return "heat" if value == "auto" else value
 
-class Controller(EuromCommands, LearningControl):
+class Controller(StageBackend, LearningControl):
     def __init__(self, hass, entry):
         self.hass, self.entry = hass, entry
         self.source = entry.data[CONF_HEATER_ENTITY]

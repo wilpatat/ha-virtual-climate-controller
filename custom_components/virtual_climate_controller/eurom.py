@@ -1,8 +1,12 @@
-"""Eurom adapter: the only code that sends commands to the physical heater.
+"""Eurom stage backend: the only code that sends commands to the physical heater.
 
 It sends HVAC off, a fan stage or the Eco preset, never a setpoint (a setpoint
 moves the Eurom to firmware Auto). Each command is registered with the
 feedback monitor first, so its echo and side effects are not seen as manual.
+
+Implements the `ActuatorBackend` contract (see backend.py) for a fan-mode,
+stage-based device; mixed into `Controller` exactly as it always was under
+its previous name `EuromCommands`.
 """
 from datetime import timedelta
 
@@ -11,7 +15,7 @@ from homeassistant.util import dt as dt_util
 from .timers import call_later as async_call_later
 
 
-class EuromCommands:
+class StageBackend:
     """Mixin for the controller; uses its state (source, values, status, feedback)."""
 
     async def _service(self, service, **kwargs):
