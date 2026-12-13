@@ -121,6 +121,52 @@ async def eurom(hass: HomeAssistant) -> FakeEurom:
     return entity
 
 
+SETPOINT_PHYSICAL = "climate.cv_thermostaat"
+
+
+class FakeSetpointThermostat(ClimateEntity):
+    """A plain Heat/Off + setpoint climate device (e.g. a CV thermostat).
+
+    Unlike FakeEurom, no fan modes, no presets, no firmware side effects:
+    just the two fields a setpoint backend drives.
+    """
+
+    _attr_name = "cv_thermostaat"
+    _attr_should_poll = False
+    _attr_hvac_modes = [HVACMode.HEAT, HVACMode.OFF]
+    _attr_target_temperature_step = 0.5
+    _attr_min_temp = 5
+    _attr_max_temp = 30
+    _attr_temperature_unit = UnitOfTemperature.CELSIUS
+    _attr_supported_features = ClimateEntityFeature.TARGET_TEMPERATURE
+
+    def __init__(self) -> None:
+        self._attr_hvac_mode = HVACMode.OFF
+        self._attr_current_temperature = 18
+        self._attr_target_temperature = 18
+        self.calls: list[tuple[str, object]] = []
+
+    async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
+        self.calls.append(("hvac_mode", str(hvac_mode)))
+        self._attr_hvac_mode = hvac_mode
+        self.async_write_ha_state()
+
+    async def async_set_temperature(self, **kwargs) -> None:
+        self.calls.append(("temperature", kwargs.get("temperature")))
+        self._attr_target_temperature = kwargs["temperature"]
+        self.async_write_ha_state()
+
+
+@pytest.fixture
+async def setpoint_thermostat(hass: HomeAssistant) -> FakeSetpointThermostat:
+    entity = FakeSetpointThermostat()
+    setup_test_component_platform(hass, "climate", [entity])
+    assert await async_setup_component(hass, "climate", {"climate": {"platform": "test"}})
+    await hass.async_block_till_done()
+    assert hass.states.get(SETPOINT_PHYSICAL) is not None
+    return entity
+
+
 @pytest.fixture
 async def controller(hass: HomeAssistant, eurom: FakeEurom):
     hass.states.async_set(ROOM_SENSOR, str(eurom.current_temperature),
