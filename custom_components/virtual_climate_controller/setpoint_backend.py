@@ -1,0 +1,169 @@
+"""Setpoint backend: Heat/Off plus a target temperature, 1:1 passthrough.
+
+First implementation of a non-stage `ActuatorBackend` (see backend.py), for a
+climate device that accepts a temperature setpoint directly (a central-
+heating thermostat or radiator valve) instead of fan-mode stages. v1 passes
+the virtual target through unchanged: no anticipation or learning, per
+docs/design/setpoint-thermostats.md and docs/design/cv-ketelsturing-opentherm.md.
+
+Deliberately does not reuse feedback.py's `FeedbackMonitor`: that class is
+tightly coupled to the Eurom's fan/preset-specific side effects (switch-on
+detection, Eco preset side effects, fan-mode echoes) via the wider
+`Controller` state it was written against. Teaching it a second, very
+different device shape would risk the existing, working Eurom path for no
+benefit yet (there is still only one real caller). `SetpointBackend` keeps
+its own minimal command lifecycle instead, scoped to exactly the two fields
+a setpoint device has: `hvac_mode` and `temperature`.
+"""
+from dataclasses import dataclass
+import logging
+
+from homeassistant.util import dt as dt_util
+
+from .timers import call_later as async_call_later
+
+_LOGGER = logging.getLogger(__name__)
+VERIFY_SECONDS = 10
+
+
+@dataclass
+class _PendingCommand:
+    expected: object
+    started: object
+
+
+class SetpointBackend:
+    """Drives one Heat/Off + setpoint climate entity (e.g. a CV thermostat).
+
+    Standalone, not a `Controller` mixin: a config entry using this backend
+    owns one instance, calling `apply()` whenever the virtual desired state
+    changes and `on_physical_change()` from a state-changed listener.
+    """
+
+    def __init__(self, hass, source, log=None):
+        self.hass = hass
+        self.source = source
+        self._log = log or (lambda msg, level="basis", error=False: None)
+        self.commands: dict[str, _PendingCommand] = {}
+        self._verify_timers: dict[str, object] = {}
+        self.status = "Idle"
+        # Set by on_physical_change when HA reports a field VCC did not just
+        # request itself; the caller decides what "manual override" means.
+        self.manual_override = None
+
+    @property
+    def physical(self):
+        return self.hass.states.get(self.source)
+
+    @property
+    def available(self):
+        physical = self.physical
+        return physical is not None and physical.state not in ("unavailable", "unknown")
+
+    def physical_value(self, field):
+        physical = self.physical
+        if not physical:
+            return None
+        if field == "hvac_mode":
+            return physical.state
+        return physical.attributes.get(field)
+
+    def stop(self):
+        for cancel in self._verify_timers.values():
+            cancel()
+        self._verify_timers.clear()
+        self.commands.clear()
+        self.manual_override = None
+        self.status = "Idle"
+
+    async def _call(self, service, field, value, **kwargs):
+        self.commands[field] = _PendingCommand(value, dt_util.utcnow())
+        self.status = f"Pending {field}={value}"
+        self._log(f"Command sent {field}={value}")
+        try:
+            await self.hass.services.async_call(
+                "climate", service, {"entity_id": self.source, **kwargs}, blocking=True
+            )
+        except Exception:
+            self.commands.pop(field, None)
+            raise
+        if self.physical_value(field) == value:
+            # Some integrations publish the state during the blocking call.
+            self.commands.pop(field, None)
+            self.status = f"Confirmed {field}={value}"
+            return
+        self._schedule_verify(field, value)
+
+    def _schedule_verify(self, field, value):
+        if field in self._verify_timers:
+            self._verify_timers.pop(field)()
+
+        def due(_):
+            self._verify_timers.pop(field, None)
+            self.hass.async_create_task(self._verify(field, value))
+
+        self._verify_timers[field] = async_call_later(self.hass, VERIFY_SECONDS, due)
+
+    async def _verify(self, field, value):
+        cmd = self.commands.get(field)
+        if not cmd or cmd.expected != value or not self.available:
+            return
+        if self.physical_value(field) == value:
+            self.commands.pop(field, None)
+            self.status = f"Confirmed {field}={value}"
+            return
+        self.status = f"Not confirmed {field}: requested {value}, HA reports {self.physical_value(field)}"
+        self._log(self.status, error=True)
+        # Bounded retry: re-send once more, then verify again. The command
+        # stays authoritative until applied() moves on to a different value.
+        try:
+            if field == "hvac_mode":
+                await self.hass.services.async_call(
+                    "climate", "set_hvac_mode", {"entity_id": self.source, "hvac_mode": value}, blocking=True
+                )
+            elif field == "temperature":
+                await self.hass.services.async_call(
+                    "climate", "set_temperature", {"entity_id": self.source, "temperature": value}, blocking=True
+                )
+        except Exception as exc:
+            self._log(f"Retry of {field}={value} failed: {exc}", error=True)
+        self._schedule_verify(field, value)
+
+    async def apply(self, heating_enabled, target):
+        """1:1: Heat/Off plus the virtual target, exactly as requested."""
+        if not self.available:
+            self.status = "Waiting for physical thermostat"
+            return
+        desired_mode = "heat" if heating_enabled else "off"
+        pending_mode = self.commands.get("hvac_mode")
+        if self.physical_value("hvac_mode") != desired_mode and (
+            not pending_mode or pending_mode.expected != desired_mode
+        ):
+            await self._call("set_hvac_mode", "hvac_mode", desired_mode, hvac_mode=desired_mode)
+        if heating_enabled and target is not None:
+            pending_temp = self.commands.get("temperature")
+            if self.physical_value("temperature") != target and (
+                not pending_temp or pending_temp.expected != target
+            ):
+                await self._call("set_temperature", "temperature", target, temperature=target)
+
+    def on_physical_change(self, old, new):
+        """Record a field HA reports that this backend did not just request.
+
+        `old`/`new` are the pre/post state's relevant attributes (as from a
+        `state_changed` event). Confirms a matching pending command instead
+        of flagging it; the caller (the owning config entry) decides what to
+        do with `manual_override`, e.g. pausing control until it is handled.
+        """
+        for field in ("hvac_mode", "temperature"):
+            value = new.get(field)
+            if value is None or old.get(field) == value:
+                continue
+            cmd = self.commands.get(field)
+            if cmd and cmd.expected == value:
+                self.commands.pop(field, None)
+                self.status = f"Confirmed {field}={value}"
+                continue
+            self.manual_override = (field, value)
+            self.status = f"Physical change: {field}={value}"
+            self._log(f"Physical change detected: {field}={value} (not a pending command)")
