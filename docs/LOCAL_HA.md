@@ -1,9 +1,11 @@
 # Local test Home Assistant
 
 A disposable Home Assistant, running on this machine, with Virtual Climate
-Controller, a mock Eurom heater and mock sensors. Use it to click through the
-VCC sidebar page, build a dashboard, and check a UI change actually works,
-without touching the maintainer's own Home Assistant.
+Controller, a mock Eurom heater, a mock CV thermostat (setpoint backend, see
+[docs/design/cv-ketelsturing-opentherm.md](design/cv-ketelsturing-opentherm.md))
+and mock sensors. Use it to click through the VCC sidebar page, build a
+dashboard, and check a UI change actually works, without touching the
+maintainer's own Home Assistant.
 
 It cannot replace multi-day hardware tests (H14, H15, H29 and the like): the
 mock heater only reacts to commands the way the real Eurom does, it does not
@@ -21,6 +23,11 @@ exports and hardware checklist in [TESTING.md](TESTING.md).
   in `tests/conftest.py`'s `FakeEurom` (no `hvac_action`, fan modes
   off/low/medium/high, Medium/High switch the heater on from Off, HVAC off
   also reports fan_mode off).
+- A mock CV thermostat (`scripts/local_ha/custom_components/mock_setpoint_thermostat`):
+  a plain Heat/Off + setpoint device, no fan modes, matching
+  `tests/conftest.py`'s `FakeSetpointThermostat` — to try VCC's setpoint
+  backend (see [design/cv-ketelsturing-opentherm.md](design/cv-ketelsturing-opentherm.md))
+  without real OpenTherm hardware.
 - A mock room sensor and outdoor sensor, each backed by a slider
   (`input_number.mock_room_temp`, `input_number.mock_outdoor_temp`) so a
   value can be changed from the dashboard while clicking around.
@@ -56,13 +63,15 @@ Both integrations are symlinked into the config directory, so an edit to
 `custom_components/virtual_climate_controller` is picked up on the next restart
 without rerunning setup.
 
-The mock heater and sensors are on the Overview dashboard from the start.
-Add Virtual Climate Controller itself once, the same way a user would:
-**Settings → Devices & services → Add integration → Eurom Virtual
-Climate**, pick `Mock Eurom kachel` as the heater, then open its
-**Configure** to add `Mock kamersensor` as a room sensor and `Mock
-buitensensor` as the outdoor sensor. The VCC sidebar page appears once it
-is configured.
+The mock heater, mock CV thermostat and sensors are on the Overview
+dashboard from the start. Add Virtual Climate Controller itself once, the
+same way a user would: **Settings → Devices & services → Add integration →
+Eurom Virtual Climate**. The flow first asks the control type — pick
+"Fan-mode stages" and `Mock Eurom kachel` for the stage backend, or run the
+flow again and pick "Setpoint" and `Mock CV thermostaat` to try the setpoint
+backend instead. Open the stage entry's **Configure** to add `Mock
+kamersensor` as a room sensor and `Mock buitensensor` as the outdoor
+sensor. The VCC sidebar page appears once an entry is configured.
 
 To skip that clicking (for example from an automated check), run the same
 steps through Home Assistant's own config-entry API:

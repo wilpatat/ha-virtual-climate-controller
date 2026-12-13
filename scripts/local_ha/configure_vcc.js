@@ -1,13 +1,16 @@
 // Configures Virtual Climate Controller on the local test Home Assistant:
-// adds the integration for the mock heater, and its room/outdoor sensors.
-// See docs/LOCAL_HA.md. Needs Node with Playwright's Chromium (already
-// present in Claude's cloud sessions; elsewhere: npm install playwright).
+// adds the integration for the mock heater (stage backend) and the mock CV
+// thermostat (setpoint backend, see docs/design/cv-ketelsturing-opentherm.md),
+// plus the stage entry's room/outdoor sensors. See docs/LOCAL_HA.md. Needs
+// Node with Playwright's Chromium (already present in Claude's cloud
+// sessions; elsewhere: npm install playwright).
 const { chromium } = require('playwright');
 
 const BASE_URL = process.env.LOCAL_HA_URL || 'http://localhost:8123';
 const USERNAME = process.env.LOCAL_HA_USER || 'admin';
 const PASSWORD = process.env.LOCAL_HA_PASSWORD || 'localtest123';
 const HEATER_ENTITY = 'climate.mock_eurom_kachel';
+const SETPOINT_ENTITY = 'climate.mock_cv_thermostaat';
 const ROOM_SENSOR = 'sensor.mock_room_sensor';
 const OUTDOOR_SENSOR = 'sensor.mock_outdoor_sensor';
 
@@ -21,28 +24,42 @@ const OUTDOOR_SENSOR = 'sensor.mock_outdoor_sensor';
   await page.waitForTimeout(2500);
 
   const result = await page.evaluate(
-    async ({ HEATER_ENTITY, ROOM_SENSOR, OUTDOOR_SENSOR }) => {
+    async ({ HEATER_ENTITY, SETPOINT_ENTITY, ROOM_SENSOR, OUTDOOR_SENSOR }) => {
       const hass = document.querySelector('home-assistant').hass;
-
       const existing = await hass.callApi('GET', 'config/config_entries/entry');
-      let entry = existing.find((e) => e.domain === 'virtual_climate_controller');
+      const vccEntries = existing.filter((e) => e.domain === 'virtual_climate_controller');
 
-      if (!entry) {
+      // The config flow now has two steps (0.10.0+): backend_type, then
+      // heater_entity. See docs/design/cv-ketelsturing-opentherm.md, PR3.
+      async function createEntry(backendType, heaterEntity) {
         const flow = await hass.callApi('POST', 'config/config_entries/flow', {
           handler: 'virtual_climate_controller',
         });
-        const created = await hass.callApi(
+        const afterBackend = await hass.callApi(
           'POST', `config/config_entries/flow/${flow.flow_id}`,
-          { heater_entity: HEATER_ENTITY },
+          { backend_type: backendType },
+        );
+        const created = await hass.callApi(
+          'POST', `config/config_entries/flow/${afterBackend.flow_id}`,
+          { heater_entity: heaterEntity },
         );
         if (created.type !== 'create_entry') {
           throw new Error(`Unexpected config flow result: ${JSON.stringify(created)}`);
         }
-        entry = created.result;
+        return created.result;
+      }
+
+      let stageEntry = vccEntries.find((e) => e.title.includes('Eurom'));
+      if (!stageEntry) {
+        stageEntry = await createEntry('stage', HEATER_ENTITY);
+      }
+      let setpointEntry = vccEntries.find((e) => e.title.includes('Cv'));
+      if (!setpointEntry) {
+        setpointEntry = await createEntry('setpoint', SETPOINT_ENTITY);
       }
 
       const optFlow = await hass.callApi(
-        'POST', 'config/config_entries/options/flow', { handler: entry.entry_id },
+        'POST', 'config/config_entries/options/flow', { handler: stageEntry.entry_id },
       );
       const step1 = await hass.callApi(
         'POST', `config/config_entries/options/flow/${optFlow.flow_id}`,
@@ -59,9 +76,9 @@ const OUTDOOR_SENSOR = 'sensor.mock_outdoor_sensor';
           },
         );
       }
-      return { entry, options_result: final };
+      return { stageEntry, setpointEntry, options_result: final };
     },
-    { HEATER_ENTITY, ROOM_SENSOR, OUTDOOR_SENSOR },
+    { HEATER_ENTITY, SETPOINT_ENTITY, ROOM_SENSOR, OUTDOOR_SENSOR },
   );
 
   console.log(JSON.stringify(result, null, 2));
