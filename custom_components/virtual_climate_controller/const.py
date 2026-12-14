@@ -8,8 +8,9 @@ CONF_ZONE_ENTITIES = "zone_entities"  # every valve entity in a CV zone (CONF_HE
 DEFAULTS = {"medium": 2.0, "high": 3.0, "hysteresis": 0.5, "delay": 60.0, "max_overshoot": 1.0, "feedback_delay": 2.0, "manual_expiry": 120.0, "intervention": 0.0, "heater_limit": 30.0,
             "kp": 30.0, "ki": 10.0, "lead_low": 0.0, "lead_medium": 0.0, "lead_high": 0.0, "lag_minutes": 22.0,
             "power_low": 40.0, "power_medium": 60.0,
-            "lead_cap": 1.0, "lead_fade_after": 90.0}
-TUNING = ("kp", "ki", "lead_low", "lead_medium", "lead_high", "lag_minutes", "power_low", "power_medium", "lead_cap", "lead_fade_after")
+            "lead_cap": 1.0, "lead_fade_after": 90.0,
+            "anticipation_max": 2.0}  # setpoint/cv_zone only: safety ceiling on the setpoint boost, see controller.py's _anticipation_boost
+TUNING = ("kp", "ki", "lead_low", "lead_medium", "lead_high", "lag_minutes", "power_low", "power_medium", "lead_cap", "lead_fade_after", "anticipation_max")
 CONF_ROOM_SENSORS = "room_sensors"
 CONF_OUTDOOR_WEATHER = "outdoor_weather"
 CONF_OUTDOOR_SENSOR = "outdoor_sensor"

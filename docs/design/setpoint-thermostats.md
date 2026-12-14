@@ -153,10 +153,88 @@ waarschijnlijk kachel én CV in hetzelfde dashboard. Een apart thread voor de
 uitwerking/bouw (zodra akkoord) is wel zinvol om dit ontwerp-thread overzichtelijk
 te houden.
 
-## Beantwoorde vragen (akkoord, 2026-12-09)
+## Bijgesteld 2026-12-14: continue 0–100 %-vraag per ruimte, niet vaste standen
 
-1. **Generieke fan-mode-aanname**: akkoord, voor nu vaste aanname off/low/medium/high
-   op 0/40/60/100 %, niet per apparaat instelbaar.
+Punt 1 hieronder (akkoord 2026-12-09, vaste standen, niet instelbaar) is **vervangen**
+door een besluit met een bredere reden dan alleen "instelbaar maken": de ruimte
+(zie [room.py](../../custom_components/virtual_climate_controller/room.py) en
+fase 2 van het ontwikkelplan) moet straks een "gezamenlijke vraag" kunnen
+berekenen over apparaten van verschillende types heen (een Eurom-kachel, een
+radiatorkraan, een CV-thermostaat). Vaste Eurom-standen (0/40/60/100 %) zijn
+geen eenheid die een kraan of een CV betekenisvol kan uitdrukken: "high" betekent
+niets voor een apparaat dat geen standen kent.
+
+**Nieuw besluit:** de generieke eenheid tussen apparaat-types is een continue
+**vraag van 0–100 %** (hoeveel van "vol verwarmen" dit apparaat nu zou moeten
+leveren om de ruimte op doel te krijgen) — niet een van vier vaste standnamen.
+Band-regeling en het leermodel (`core/learn.py`) berekenen dit getal al
+precies zo; wat verandert is dat élke backend, niet alleen "stage", dit getal
+als zijn eigen vraagsignaal krijgt en zelf vertaalt naar zijn eigen aansturing:
+
+- **Stage** (Eurom e.d.): vertaalt de vraag zelf naar zijn eigen standen via
+  de bestaande Executor-blokkenplanning (20 min High/10 min Low enz.) —
+  ongewijzigd gedrag, alleen het getal dat erin gaat heet nu "vraag", niet
+  "band- of leer-percentage van déze kachel specifiek".
+- **cv_zone** (radiatorkraan): krijgt dezelfde 0–100 %-vraag, maar vertaalt
+  die naar een continu setpoint in plaats van blokken van standen — dit is
+  nieuw (vandaag nog 1:1 doorgifte, zie "Setpoint-aansturing" hieronder).
+- **Setpoint** (CV-thermostaat): hetzelfde, continu setpoint i.p.v. standen.
+
+Dit maakt óók gezamenlijk leren per ruimte (fase 4b van het ontwikkelplan)
+eenvoudiger: een gedeelde Learner kan voortaan één 0–100 %-vraag per ruimte
+leren combineren, in plaats van optelsommen van onvergelijkbare
+apparaat-specifieke percentages.
+
+## Bijgesteld 2026-12-14 (vervolg): de ruimte leert, het apparaat vertaalt
+
+Verder aangescherpt, direct naar het einddoel gebouwd (niet via een veilige
+tussenstap met een vaste marge, op nadrukkelijk verzoek: "soms kan je te
+veilig doen maar moeten we 6 keer verbouwen?"):
+
+- **De ruimte leert** hoeveel warmte ze nodig heeft: warmteverlies per
+  buitenband. Dit is nu letterlijk één gedeelde `Learner`
+  (`core/learn.py`) per `Room` ([room.py](../../custom_components/virtual_climate_controller/room.py)),
+  in plaats van elk apparaat zijn eigen Learner. Veilig om te delen zonder
+  nieuwe wiskunde: de bestaande storingsdetectie ("een ander apparaat in de
+  ruimte is aan het verwarmen") zorgt er al voor dat de gedeelde Learner
+  alleen waarnemingen binnenkrijgt van het ene apparaat dat op dat moment
+  echt verwarmt — nooit een optelsom van twee apparaten tegelijk, dus geen
+  nieuw "combineer meerdere apparaten" vraagstuk.
+- **Het apparaat kent zijn eigen gedrag**: een eigen `Advisor` (kp/ki, zijn
+  eigen trage correctie) blijft per apparaat, omdat verschillende apparaten
+  redelijkerwijs verschillend snel mogen reageren. Stage (Eurom) vertaalt de
+  gedeelde vraag naar zijn eigen standen via de bestaande Executor,
+  ongewijzigd. Setpoint/cv_zone vertalen de vraag voortaan naar een continu
+  setpoint boven de virtuele target (`Controller._anticipation_boost`):
+  `vraag % × anticipation_max` — een vaste, ingestelde veiligheidsgrens
+  (standaard 2 °C) die nooit overschreden wordt, ook niet door een extreme
+  of vroege schatting. Dit is de enige vaste grootheid in het hele model;
+  alles ervoor (de vraag zelf) is geleerd.
+- **De ruimte verdeelt nog niet slim**: elk apparaat in de ruimte krijgt
+  vandaag dezelfde 0–100 %-vraag en vertaalt die zelf. Een apparaat met
+  weinig vermogen compenseert dan vanzelf weinig. Echt verdelen naar
+  capaciteit ("de kraan dekt het al, dus de Eurom blijft uit") is een
+  bewuste volgende stap bovenop dit fundament, geen verbouwing ervan.
+- **Toekomstige huislaag**: boven de ruimte komt ooit een huislaag die
+  gedeelde bronnen (bijvoorbeeld de ketel) over meerdere ruimtes verdeelt.
+  De ruimtelaag hierboven is er bewust zo op ingericht dat die huislaag er
+  later bovenop kan: elke ruimte heeft al een eigen, in zichzelf consistente
+  0–100 %-vraag te geven aan zo'n hogere laag, zonder dat de ruimtelaag zelf
+  hoeft te veranderen. Zie het ontwikkelplan voor deze fase.
+
+Migratie: het bestaande, per-apparaat geleerde bestand blijft ongewijzigd op
+schijf staan (back-up/herstel als het apparaat ooit de ruimte verlaat); de
+ruimte start met een eigen, lege geleerde-waarden-opslag
+(`virtual_climate_controller_room_<area_id>_learned`) in plaats van die van
+het eerste apparaat over te nemen — eenvoudiger en veiliger dan combineren,
+op de koop toe genomen dat een net gegroepeerde ruimte opnieuw moet inleren.
+
+## Beantwoorde vragen (akkoord, 2026-12-09, zie bijstelling hierboven voor punt 1)
+
+1. ~~**Generieke fan-mode-aanname**: akkoord, voor nu vaste aanname off/low/medium/high
+   op 0/40/60/100 %, niet per apparaat instelbaar.~~ Vervangen op 2026-12-14: zie
+   "Bijgesteld" hierboven — continue 0–100 %-vraag per ruimte, elk apparaat
+   vertaalt die zelf naar zijn eigen aansturing.
 2. **CV-setpoint**: vooruitsturen mag. De kaart toont de virtuele target; VCC
    mag op de achtergrond een ander setpoint naar de CV sturen.
 3. **Kachel + CV samen in één ruimte**: nu niet van toepassing (geen

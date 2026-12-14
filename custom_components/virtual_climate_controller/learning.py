@@ -18,7 +18,12 @@ SAVE_EVERY = 600  # seconds
 class LearningControl:
     def init_learning(self):
         self.strategy = "learning"
-        self.learner = Learner()
+        # The room this device may belong to shares one Learner across its
+        # members (see room.py); _own_learner is this device's private
+        # fallback, used standalone and restored if it ever leaves its room.
+        # self.learner is always the active one - shared or private.
+        self._own_learner = Learner()
+        self.learner = self._own_learner
         self.advisor = Advisor()
         self.executor = Executor(powers=stage_powers(self.values["power_low"], self.values["power_medium"]))
         self.decision = {}
@@ -54,23 +59,34 @@ class LearningControl:
             self.executor = Executor(powers=self.powers)
 
     async def load_learning(self):
+        """Loads this device's own, private learner (its backup/restore copy and
+        its standalone fallback), regardless of room membership. __init__.py's
+        room-sync, which runs after this, points self.learner at the room's
+        shared learner instead when this device is grouped."""
         self._learn_store = Store(self.hass, 1, f"virtual_climate_controller_{self.entry.entry_id}_learned")
         try:
             data = await self._learn_store.async_load()
-            self.learner = Learner.from_dict(data)
+            self._own_learner = Learner.from_dict(data)
+            self.learner = self._own_learner
             self.measurement.saved_lead = (data or {}).get("heater_lead")
             self.measurement.lead_learner = LeadLearner.from_dict((data or {}).get("lead_learned"))
             self.apply_tuning()
         except Exception as exc:  # broken learned data never breaks control
             self.log(f"Learned values unreadable, starting fresh: {exc}", error=True)
-            self.learner = Learner()
+            self._own_learner = Learner()
+            self.learner = self._own_learner
             self.measurement.lead_learner = LeadLearner()
 
     async def save_learning(self):
+        """Always backs up this device's own learner (so it has something to
+        restore if it ever leaves its room); additionally saves the room's
+        shared learner when this device belongs to one (see room.py)."""
         if self._learn_store:
-            await self._learn_store.async_save({**self.learner.to_dict(),
+            await self._learn_store.async_save({**self._own_learner.to_dict(),
                                                 "heater_lead": self.measurement.lead_snapshot(),
                                                 "lead_learned": self.measurement.lead_learner.to_dict()})
+        if self.room is not None:
+            await self.room.save_learner(self.hass)
 
     async def reset_learning(self):
         """Wipe the learned loss numbers. The calibration of reads too warm stays:
