@@ -312,6 +312,32 @@ class Controller(StageBackend, LearningControl):
         """
         return self.decision.get("expected_demand")
 
+    @property
+    def output_percent(self):
+        """How much of this device's own full output it is delivering right
+        now (0-100), the same generic unit as demand_percent but measured
+        instead of requested - what a sibling's allocate() (room.py, fase
+        4c) subtracts from what it still asks for. Stage: its own commanded
+        percent. Setpoint/cv_zone: how much of its allowed anticipation
+        margin it is currently using.
+        """
+        if self.backend_kind == BACKEND_STAGE:
+            return self.powers.get(self.actual_power, 0)
+        if self.backend_kind in (BACKEND_SETPOINT, BACKEND_CV_ZONE):
+            cap = self.values.get("anticipation_max") or 0
+            return round(self._anticipation_boost / cap * 100, 1) if cap else 0.0
+        return None
+
+    @property
+    def allocated_demand_percent(self):
+        """demand_percent, reduced by what a higher-priority sibling in the
+        same room is already delivering (fase 4c, see room.py's allocate()).
+        Standalone, or without a priority set on any sibling, this is just
+        demand_percent unchanged.
+        """
+        demand = self.demand_percent
+        return self.room.allocate(self, demand) if self.room is not None else demand
+
     @callback
     def _changed(self, event):
         self.measurement.heater_reading(self.current)
@@ -433,16 +459,17 @@ class Controller(StageBackend, LearningControl):
         right now (setpoint/cv_zone backends only), so the device starts
         catching up before the room actually falls behind.
 
-        Uses the same demand_percent every backend_kind already computes
-        (see demand_percent, docs/design/setpoint-thermostats.md "Bijgesteld
-        2026-12-14"): a stage backend turns it into a stage via the Executor,
-        this turns it linearly into a setpoint boost. demand_percent already
-        comes from the room's shared, learned loss model when this device
-        belongs to a room (see room.py); anticipation_max is the one fixed
-        safety ceiling, never learned, so a bad or very early estimate can
-        never push the setpoint further than the installer allowed.
+        Uses allocated_demand_percent, not the raw demand_percent: a
+        higher-priority sibling already covering the room reduces this (fase
+        4c, room.py). Without a priority set, the two are identical. A stage
+        backend turns its own allocated share into a stage via the Executor
+        the same way; demand_percent itself already comes from the room's
+        shared, learned loss model when this device belongs to a room (see
+        room.py); anticipation_max is the one fixed safety ceiling, never
+        learned, so a bad or very early estimate can never push the setpoint
+        further than the installer allowed.
         """
-        demand = self.demand_percent
+        demand = self.allocated_demand_percent
         if demand is None:
             return 0.0
         return max(0.0, min(1.0, demand / 100.0)) * self.values["anticipation_max"]

@@ -107,6 +107,29 @@ class Room:
                 return True
         return False
 
+    def allocate(self, controller, demand):
+        """Fase 4c: let a higher-priority sibling's own output reduce what
+        this member is asked to add, instead of every member reacting to
+        the same full room demand independently (fase 4's current, simpler
+        behaviour). A sibling's `room_priority` (lower goes first) decides
+        the order; `output_percent` is the same generic 0-100 unit as
+        demand_percent, but measured (what a device is actually delivering)
+        instead of requested, so this works across backend_kind - a stage
+        already at High "covers" a valve's demand the same way a valve
+        already pushing its full anticipation margin covers a stage's.
+
+        Equal priority (the default, 0 for every device) covers nobody, so
+        this is a no-op unless a priority is deliberately set - the fase 4d
+        house layer is meant to apply the same idea one level up, across
+        rooms sharing one resource, without this layer needing to change.
+        """
+        if demand is None:
+            return demand
+        own_priority = controller.values.get("room_priority", 0)
+        higher = [m for m in self.members if m is not controller and m.values.get("room_priority", 0) < own_priority]
+        covered = sum((m.output_percent or 0) for m in higher)
+        return max(0.0, demand - covered)
+
     async def broadcast_target(self, origin, value):
         """A member's target changed: apply the same value to every sibling.
 
