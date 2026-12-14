@@ -125,6 +125,8 @@ class LearningControl:
             return False, "manual stage"
         if not self.available:
             return False, "heater unavailable"
+        if self.room is not None and self.room.any_other_heating(self):
+            return False, "other device in room heating"
         return True, None
 
     def learn_tick(self, seconds):

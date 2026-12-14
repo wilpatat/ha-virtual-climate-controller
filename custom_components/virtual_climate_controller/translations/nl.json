@@ -12,14 +12,16 @@
         "title": "Virtual Climate Controller",
         "description": "Kies het fysieke apparaat dat je wilt aansturen.",
         "data": {
-          "heater_entity": "Fysiek apparaat"
+          "heater_entity": "Fysiek apparaat",
+          "room": "Ruimte (optioneel, koppelt apparaten die hetzelfde doel delen)"
         }
       },
       "zone": {
         "title": "Virtual Climate Controller",
         "description": "Kies alle radiatorkranen in deze ruimte. Elke kraan krijgt hetzelfde doel.",
         "data": {
-          "zone_entities": "Kranen in deze zone"
+          "zone_entities": "Kranen in deze zone",
+          "room": "Ruimte (optioneel, koppelt apparaten die hetzelfde doel delen)"
         }
       }
     },
