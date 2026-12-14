@@ -19,7 +19,7 @@ from homeassistant.core import callback
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import dt as dt_util
 
-from .const import (CONF_OUTDOOR_SENSOR, CONF_OUTDOOR_WEATHER, CONF_ROOM_SENSORS, FLICKER_SECONDS,
+from .const import (CONF_OUTDOOR_SENSOR, CONF_OUTDOOR_WEATHER, CONF_ROOM_SENSORS, DOMAIN, FLICKER_SECONDS,
                     MEASURE_INTERVAL, SENSOR_GRACE_SECONDS)
 from .core.measure import (COARSE_STEADY_LAGS, LEARNED_STAGES, STAGE_GAP_LAGS, GroupSensor, HeldValue, LeadEstimator,
                            LeadLearner, LeadSafetyNet, group_average)
@@ -56,8 +56,8 @@ class Measurement:
     def __init__(self, ctrl, options):
         self.ctrl, self.hass = ctrl, ctrl.hass
         self.group = parse_group(options)
-        self.weather = options.get(CONF_OUTDOOR_WEATHER) or None
-        self.outdoor_sensor = options.get(CONF_OUTDOOR_SENSOR) or None
+        self._own_weather = options.get(CONF_OUTDOOR_WEATHER) or None
+        self._own_outdoor_sensor = options.get(CONF_OUTDOOR_SENSOR) or None
         self.estimator = LeadEstimator(flicker_seconds=FLICKER_SECONDS)
         self.safety = LeadSafetyNet()
         self.lead_learner = LeadLearner()
@@ -75,6 +75,32 @@ class Measurement:
         self.saved_lead = None
         self._last_room = None  # {"lead", "stage", "at"} from before a restart
         self._last_tick = None
+
+    @property
+    def _house(self):
+        return self.hass.data.get(f"{DOMAIN}_house")
+
+    @property
+    def _uses_own_outdoor(self):
+        """Any outdoor source of its own (weather or sensor) is a deliberate
+        deviation: use only its own sources then, never mixed with the
+        house's (fase 4d) - otherwise the house's weather could silently
+        override a device that only meant to set its own sensor."""
+        return bool(self._own_weather or self._own_outdoor_sensor)
+
+    @property
+    def weather(self):
+        if self._uses_own_outdoor:
+            return self._own_weather
+        house = self._house
+        return house.outdoor_weather if house else None
+
+    @property
+    def outdoor_sensor(self):
+        if self._uses_own_outdoor:
+            return self._own_outdoor_sensor
+        house = self._house
+        return house.outdoor_sensor if house else None
 
     # --- lifecycle -------------------------------------------------------
     def start(self):
