@@ -15,8 +15,10 @@ exports and hardware checklist in [TESTING.md](TESTING.md).
 
 ## What it sets up
 
-- Home Assistant core 2024.12.5 (Python 3.12), in its own venv — no
-  Home Assistant OS, no Docker.
+- Home Assistant core 2026.12.1 (Python 3.14), in its own venv — no
+  Home Assistant OS, no Docker. Kept in step with `requirements_test.txt`'s
+  `pytest-homeassistant` pin, so the local test HA and the automated test
+  suite run the same Home Assistant version.
 - Virtual Climate Controller (`custom_components/virtual_climate_controller`,
   symlinked from this checkout, so an edit is picked up on the next restart).
 - A mock Eurom heater (`scripts/local_ha/custom_components/mock_eurom`):
@@ -47,7 +49,7 @@ Home Assistant.
 ## Requirements
 
 - [`uv`](https://docs.astral.sh/uv/).
-- A Python 3.12 build uv can use (uv downloads one automatically if needed).
+- A Python 3.14 build uv can use (uv downloads one automatically if needed).
 - Network access to PyPI, once, to install Home Assistant.
 
 Home Assistant's own dependencies pull in `PyRIC`, a Bluetooth package whose
