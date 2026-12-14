@@ -294,8 +294,21 @@ const STYLE = `
   :host { --vcc-wall: color-mix(in srgb, #c8b6a0 70%, var(--card-background-color, #fff));
     --vcc-inside: color-mix(in srgb, #f6eadb 55%, var(--card-background-color, #fff));
     --vcc-ground: color-mix(in srgb, #7aa364 70%, var(--card-background-color, #fff)); }
+  .housebar { display: flex; gap: 10px; padding: 10px 12px; background: var(--primary-background-color);
+    border-bottom: 1px solid var(--vcc-line); }
+  .housebar .item { flex: 1; text-align: center; min-width: 0; }
+  .housebar .item .v { font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .housebar .item .v.hot { color: var(--vcc-room); }
+  .housebar .item .l { font-size: 11px; color: var(--vcc-muted); margin-top: 1px; }
+  .housebar .sep { width: 1px; background: var(--vcc-line); }
+  .shell { display: block; }
   .roombar { position: sticky; top: 0; z-index: 3; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px;
     background: var(--primary-background-color); border-bottom: 1px solid var(--vcc-line); }
+  @media (min-width: 860px) {
+    .shell { display: flex; align-items: flex-start; gap: 16px; max-width: 1200px; margin: 0 auto; padding: 0 16px; }
+    .shell .roombar { flex: 0 0 300px; position: sticky; top: 66px; border-bottom: none; border-radius: 14px; padding: 10px; }
+    .shell main { flex: 1; min-width: 0; margin: 0; padding: 16px 0 84px; }
+  }
   .roombar button { font: inherit; display: flex; align-items: center; gap: 12px; text-align: left;
     padding: 12px 14px; border-radius: 14px; border: 1px solid var(--vcc-line); background: var(--card-background-color);
     color: var(--primary-text-color); cursor: pointer; width: 100%; }
@@ -703,8 +716,8 @@ class VccPanel extends HTMLElement {
         <h1>VCC</h1>
         <button class="gear" data-tab="settings" aria-selected="${this._tab === "settings"}" title="${t("Instellingen")}" aria-label="${t("Instellingen")}">${ICONS.gear}</button>
       </header>
-      ${this._roomBar()}
-      <main>${this._body()}</main>
+      ${this._houseBar()}
+      <div class="shell">${this._roomBar()}<main>${this._body()}</main></div>
       <nav role="tablist" class="bottomnav">
         ${BOTTOM_TABS.map((id) => {
           const tb = TABS.find((x) => x.id === id);
@@ -977,6 +990,30 @@ class VccPanel extends HTMLElement {
     return `<div class="warnbox" role="status">${items.map(({ name, x }) => `<p>${name ? `<b>${esc(name)}:</b> ` : ""}${esc(this._warnText(x))}</p>`).join("")}</div>`;
   }
 
+  // One line of house-wide info: how many rooms are on target, which room is heating now.
+  _houseBar() {
+    const rooms = this._rooms();
+    if (rooms.length < 2) return "";
+    const info = rooms.map((r) => {
+      const st = r.heaters.map((h) => this._hstate(h.entry_id)).filter((s) => s && !s.error);
+      const temps = st.map((s) => this._roomOf(s)).filter((v) => v !== null);
+      const avg = temps.length ? temps.reduce((a, b) => a + b, 0) / temps.length : null;
+      const targets = st.map((s) => num(s.target)).filter((v) => v !== null);
+      const target = targets.length ? targets.reduce((a, b) => a + b, 0) / targets.length : null;
+      const heating = st.some((s) => s.actual_power && s.actual_power !== "off");
+      const onTarget = avg !== null && target !== null && Math.abs(avg - target) <= 0.3;
+      return { name: r.name, heating, onTarget };
+    });
+    const onTargetCount = info.filter((r) => r.onTarget).length;
+    const heatingNow = info.filter((r) => r.heating);
+    return `<div class="housebar">
+      <div class="item"><div class="v">${onTargetCount} / ${info.length}</div><div class="l">${t("kamers op doel")}</div></div>
+      <div class="sep"></div>
+      <div class="item"><div class="v${heatingNow.length ? " hot" : ""}">${heatingNow.length ? esc(heatingNow.map((r) => r.name).join(", ")) : t("Geen")}</div>
+        <div class="l">${t("verwarmt nu")}</div></div>
+    </div>`;
+  }
+
   // The bar with every room: always visible, one click to switch.
   _roomBar() {
     const rooms = this._rooms();
@@ -1060,13 +1097,12 @@ class VccPanel extends HTMLElement {
     return { waves: w, body, cy: ky + 22 };
   }
 
-  // A round wall thermostat (CV-thermostaat / setpoint backend): mounted on a plate
-  // high on the wall, like a real one, with a mounting rail running down to the floor
-  // so it reads as attached to the wall instead of floating loose above the other
-  // devices. The target temperature sits in the dial; a flame shows when it's calling
-  // for heat.
+  // A round wall thermostat (CV-thermostaat / setpoint backend): mounted flush on the
+  // wall behind the devices, like a real one — no floor stand, no pole, since a wall
+  // thermostat doesn't stand on anything. The target temperature sits in the dial; a
+  // flame shows when it's calling for heat.
   _thermostatIcon(kx, ky, hhW, hh, s, i) {
-    const r = Math.min(hhW, hh * 0.3) / 2, cx = kx + hhW / 2, cyC = ky + r + 4;
+    const r = Math.min(hhW, hh) * 0.3, cx = kx + hhW / 2, cyC = ky + hh * 0.3;
     const on = !!s.heating_on;
     let w = "";
     if (on) {
@@ -1074,42 +1110,44 @@ class VccPanel extends HTMLElement {
         w += `<path class="wave" pointer-events="none" style="animation-delay:${((j + i) * 0.37).toFixed(2)}s" d="M${cx - r * 0.5 + j * r * 0.5} ${cyC - r - 6} q 5 -7 0 -14 q -5 -7 0 -14" fill="none" stroke="#e8722c" stroke-width="2.2" stroke-linecap="round"/>`;
       }
     }
-    // A plate behind the dial, and a rail from the plate down to the floor so the
-    // whole thing reads as one wall-mounted fixture rather than a loose circle.
-    const body = `<rect x="${cx - 3}" y="${cyC + r - 2}" width="6" height="${ky + hh - (cyC + r - 2)}" fill="#8a8378"/>
-        <rect x="${cx - r - 7}" y="${cyC - r - 7}" width="${2 * r + 14}" height="${2 * r + 14}" rx="6" fill="#d8d4c8"/>
+    // A small square plate behind the dial, flush against the wall.
+    const body = `<rect x="${cx - r - 5}" y="${cyC - r - 5}" width="${2 * r + 10}" height="${2 * r + 10}" rx="5" fill="#d8d4c8"/>
         <circle cx="${cx}" cy="${cyC}" r="${r}" fill="#f4f0e8" stroke="#8a8378" stroke-width="2"/>
-        <circle cx="${cx}" cy="${cyC}" r="${r - 6}" fill="${on ? "#fde3cf" : "#ece7dc"}"/>
-        <text x="${cx}" y="${cyC + 4}" text-anchor="middle" font-size="${Math.max(10, r * 0.6)}" font-weight="600" fill="${on ? "#c0552a" : "#55504a"}">${s.target == null ? "–" : Math.round(s.target)}°</text>`;
+        <circle cx="${cx}" cy="${cyC}" r="${r - 5}" fill="${on ? "#fde3cf" : "#ece7dc"}"/>
+        <text x="${cx}" y="${cyC + r * 0.3}" text-anchor="middle" font-size="${Math.max(10, r * 0.55)}" font-weight="600" fill="${on ? "#c0552a" : "#55504a"}">${s.target == null ? "–" : Math.round(s.target)}°</text>`;
     return { waves: w, body, cy: cyC };
   }
 
-  // One or more radiator valves (cv_zone backend): a radiator with a valve
-  // knob, a ×N badge when the zone has more than one valve, and a fill level
-  // plus percentage for how hard it's heating right now (the same learned/band
-  // power share the Eurom tower shows as Low/Medium/High dots, but a zone has
-  // no fan stages of its own, so it is shown as a percentage instead).
+  // A radiator valve (cv_zone backend): a radiator with a valve knob above it (target
+  // inside the knob, like the wall thermostat, so nothing crowds the fins), and a fill
+  // level plus percentage for how hard it's heating right now (the same learned/band
+  // power share the Eurom tower shows as Low/Medium/High dots, but a zone has no fan
+  // stages of its own, so it is shown as a percentage instead). A zone of several
+  // valves draws one of these per valve, side by side (see _sceneSvg's `slots`).
   _valveIcon(kx, ky, hhW, hh, s, i) {
-    const on = !!s.heating_on, n = Math.max(1, s.zone_count || 1);
+    const on = !!s.heating_on;
     const pct = num(s.band?.percent);
-    const rx = kx + 4, ry = ky + hh * 0.28, rw = hhW - 8, rh = hh * 0.6, top = ry - 6, fullH = rh + 12;
+    const kr = Math.min(16, hhW * 0.28);
+    const kcy = ky + kr + 2, top = kcy + kr + 8;
+    const rx = kx + 4, rw = hhW - 8, fullH = ky + hh - 14 - top;
+    const kcx = rx + rw / 2;
     let w = "";
     if (on) {
       for (let j = 0; j < 3; j++) {
         const cx = rx + rw * (0.2 + j * 0.3);
-        w += `<path class="wave" pointer-events="none" style="animation-delay:${((j + i) * 0.37).toFixed(2)}s" d="M${cx} ${ry - 6} q 5 -7 0 -14 q -5 -7 0 -14" fill="none" stroke="#e8722c" stroke-width="2" stroke-linecap="round"/>`;
+        w += `<path class="wave" pointer-events="none" style="animation-delay:${((j + i) * 0.37).toFixed(2)}s" d="M${cx} ${kcy - kr - 6} q 5 -7 0 -14 q -5 -7 0 -14" fill="none" stroke="#e8722c" stroke-width="2" stroke-linecap="round"/>`;
       }
     }
-    const fins = [0, 1, 2, 3, 4].map((j) => `<rect x="${rx + 4 + j * (rw - 8) / 5}" y="${ry}" width="${(rw - 8) / 5 - 3}" height="${rh}" rx="2" fill="${on ? "#d8754a" : "#8d9096"}"/>`).join("");
+    const fins = [0, 1, 2, 3, 4].map((j) => `<rect x="${rx + 4 + j * (rw - 8) / 5}" y="${top}" width="${(rw - 8) / 5 - 3}" height="${fullH}" rx="2" fill="${on ? "#d8754a" : "#8d9096"}"/>`).join("");
     const frac = pct === null ? 0 : Math.max(0, Math.min(100, pct)) / 100;
     const fillH = fullH * frac;
     const fill = frac <= 0 ? "" : `<rect x="${rx}" y="${top + fullH - fillH}" width="${rw}" height="${fillH}" rx="4" fill="#e8722c" fill-opacity=".45"/>`;
     const body = `<rect x="${rx}" y="${top}" width="${rw}" height="${fullH}" rx="4" fill="${on ? "#c45a30" : "#6b6e73"}"/>${fins}${fill}
-        <circle cx="${rx + rw / 2}" cy="${ry - 12}" r="7" fill="#d8d4c8" stroke="#8a8378" stroke-width="1.5"/>
-        <text x="${kx + hhW / 2}" y="${ky + 14}" text-anchor="middle" font-size="13" font-weight="600" fill="${on ? "#c0552a" : "#55504a"}">${s.target == null ? "–" : Math.round(s.target)}°</text>
-        ${pct === null ? "" : `<text x="${kx + hhW / 2}" y="${ky + hh + 2}" text-anchor="middle" font-size="10" font-weight="600" fill="var(--secondary-text-color)">${fmt(pct, 0, "%")}</text>`}
-        ${n > 1 ? `<text x="${rx + rw - 3}" y="${top + fullH * 0.55}" text-anchor="end" font-size="11" font-weight="600" fill="#fff">×${n}</text>` : ""}`;
-    return { waves: w, body, cy: ry - 12 };
+        <circle cx="${kcx}" cy="${kcy}" r="${kr}" fill="#f4f0e8" stroke="#8a8378" stroke-width="2"/>
+        <circle cx="${kcx}" cy="${kcy}" r="${kr - 4}" fill="${on ? "#fde3cf" : "#ece7dc"}"/>
+        <text x="${kcx}" y="${kcy + kr * 0.35}" text-anchor="middle" font-size="${Math.min(11, kr * 0.75)}" font-weight="600" fill="${on ? "#c0552a" : "#55504a"}">${s.target == null ? "–" : Math.round(s.target)}°</text>
+        ${pct === null ? "" : `<text x="${kx + hhW / 2}" y="${ky + hh - 2}" text-anchor="middle" font-size="10" font-weight="600" fill="var(--secondary-text-color)">${fmt(pct, 0, "%")}</text>`}`;
+    return { waves: w, body, cy: kcy };
   }
 
   _sceneSvg(hs, room, target, out) {
@@ -1120,7 +1158,18 @@ class VccPanel extends HTMLElement {
     const top = H * 0.3, ridge = H * 0.05, wt = 12;
     const ix = hx + wt, iw = hw - 2 * wt, iy = top + wt, ih = gy - iy;
     const ox = hx + hw + (W - hx - hw) / 2;
-    const n = hs.length, hhH = Math.min(ih * 0.72, 150), hhW = Math.max(30, Math.min(56, iw * 0.09));
+    // A cv_zone entry with several valves draws one radiator per valve, side by side,
+    // instead of one radiator with a "×N" badge: the house has width to spare, and a
+    // badge reads less clearly than just showing the valves that are actually there.
+    const slots = [];
+    hs.forEach((x, hIdx) => {
+      const zc = x.s.backend_kind === "cv_zone" ? Math.max(1, x.s.zone_count || 1) : 1;
+      for (let j = 0; j < zc; j++) slots.push({ x, hIdx });
+    });
+    // Icon size comes from the distinct heaters, not the expanded slot count: adding a
+    // second or third valve to a zone fits more icons in by spacing them closer, not by
+    // shrinking them.
+    const n = slots.length, hhH = Math.min(ih * 0.72, 150), hhW = Math.max(30, Math.min(56, iw * 0.09 * Math.max(1, n / Math.max(1, hs.length))));
     const sx = ix + iw * (narrow ? 0.82 : 0.74), sy = iy + ih * 0.36, sr = narrow ? 22 : 28;
     const waveN = { off: 0, low: 1, medium: 2, high: 3 };
     // Slot each heater gets for its own name label, so neighbouring names don't run into
@@ -1139,31 +1188,29 @@ class VccPanel extends HTMLElement {
       const max = Math.max(1, Math.floor(px / (size * 0.56)));
       return name.length > max ? `${name.slice(0, Math.max(1, max - 1))}…` : name;
     };
-    // All heater lines gather into one shared trunk just before the room circle, instead
-    // of each drawing its own curve across the picture and crossing the others.
-    const trunkX = sx - sr - 16;
-    let heaters = "", drops = "", ys = [];
+    // Every heater line is its own smooth curve, as before, but they all end at exactly
+    // the same point beside the room circle, so they still converge into one visible
+    // stroke there, like a river delta, rather than meeting at hard right angles.
+    const endX = sx - sr - 5, endY = sy;
+    let heaters = "", drops = "";
     const halo = (d) => `<path pointer-events="none" d="${d}" fill="none" stroke="var(--card-background-color, #fff)" stroke-opacity=".8" stroke-width="3.4"/>`;
-    const wire = (d) => `<path pointer-events="none" class="link" d="${d}" fill="none" stroke-width="1.4" stroke-dasharray="4 4"/>`;
-    hs.forEach((x, i) => {
+    const wire = (d) => `<path pointer-events="none" class="link" d="${d}" fill="none" stroke-width="1.4"/>`;
+    slots.forEach(({ x, hIdx }, i) => {
       const s = x.s, st = s.actual_power || "off", lead = num(s.measurement?.lead ?? s.decision?.lead);
-      const kx = ix + iw * (narrow ? 0.04 + i * (0.6 / Math.max(1, n)) : 0.06 + i * (0.5 / Math.max(1, n))), ky = gy - hhH * (1 - (i % 2) * 0.06);
+      // The staggered-height offset alternates by heater, not by slot: two valves of
+      // the same zone are the same physical device and must stay the same height.
+      const kx = ix + iw * (narrow ? 0.04 + i * (0.6 / Math.max(1, n)) : 0.06 + i * (0.5 / Math.max(1, n))), ky = gy - hhH * (1 - (hIdx % 2) * 0.06);
       const hh = gy - ky;
       const { waves: w, body, cy: ly } = this._heaterIcon(s.backend_kind || "stage", kx, ky, hhW, hh, s, i, waveN, st);
       if (room !== null) {
-        ys.push(ly);
-        const d = `M${kx + hhW + 5} ${ly} H${trunkX}`;
+        const startX = kx + hhW + 5, midX = (startX + endX) / 2;
+        const d = `M${startX} ${ly} C ${midX} ${ly}, ${midX} ${endY}, ${endX} ${endY}`;
         drops += halo(d) + wire(d);
       }
-      heaters += `<g class="hit" data-tip="h${i}" tabindex="0">${w}${body}
+      heaters += `<g class="hit" data-tip="h${hIdx}" tabindex="0">${w}${body}
         ${lead === null || Math.abs(lead) < 0.05 ? "" : `<text class="lab" x="${kx + hhW + 6}" y="${ly - 8}" font-size="${narrow ? 11 : 13}">− ${fmt(lead, 1, narrow ? "°" : " °C")}</text>`}
         ${narrow ? "" : `<text class="lab" x="${kx + hhW / 2}" y="${gy + 18}" text-anchor="middle" font-size="12">${esc(fitName(shortName(x.h.name), slot, 12))}</text>`}</g>`;
     });
-    if (room !== null && ys.length) {
-      const minY = Math.min(...ys, sy), maxY = Math.max(...ys, sy);
-      const trunk = `M${trunkX} ${minY} V${maxY}`, out2room = `M${trunkX} ${sy} H${sx - sr - 5}`;
-      drops = halo(trunk) + halo(out2room) + drops + wire(trunk) + wire(out2room);
-    }
     heaters = drops + heaters;
     // Room sensors are no longer drawn as separate bubbles: the room circle below shows
     // the weighted result, and the hover on it lists every sensor with its weight.
