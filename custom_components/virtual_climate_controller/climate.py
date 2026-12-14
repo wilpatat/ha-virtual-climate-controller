@@ -4,6 +4,13 @@ Off, Heat and Auto, a target temperature, the current temperature and an honest
 hvac_action, like any heating thermostat. The fan mode is Manual power
 (auto lets VCC choose the stage); Smart Heating Control does not use fan modes.
 Operating mode (learning, band, Eco, passthrough) stays a separate setting.
+
+The fan-mode/Auto shape above is specific to the **stage** backend (a
+fan-mode heater such as a Eurom). A **setpoint** or **cv_zone** backend (a
+CV thermostat or one or more radiator valves) has no fan stages at all, so
+it is presented the way such a device actually looks in Home Assistant:
+just Off/Heat and a target temperature, no fan-mode selector and no
+stage-specific attributes. See docs/design/cv-ketelsturing-opentherm.md.
 """
 from homeassistant.components.climate import (
     ClimateEntity,
@@ -14,7 +21,7 @@ from homeassistant.components.climate import (
 from homeassistant.const import PRECISION_TENTHS, UnitOfTemperature
 from homeassistant.core import callback
 
-from .const import DOMAIN
+from .const import BACKEND_STAGE, DOMAIN
 from .controller import MANUAL_POWERS
 
 HEATING_STAGES = ("low", "medium", "high")
@@ -26,14 +33,6 @@ async def async_setup_entry(hass, entry, async_add_entities):
 
 class VirtualClimate(ClimateEntity):
     _attr_should_poll = False
-    _attr_supported_features = (
-        ClimateEntityFeature.TARGET_TEMPERATURE
-        | ClimateEntityFeature.TURN_ON
-        | ClimateEntityFeature.TURN_OFF
-        | ClimateEntityFeature.FAN_MODE
-    )
-    _attr_hvac_modes = [HVACMode.OFF, HVACMode.AUTO]
-    _attr_fan_modes = list(MANUAL_POWERS)
     _attr_temperature_unit = UnitOfTemperature.CELSIUS
 
     def __init__(self, ctrl):
@@ -60,8 +59,29 @@ class VirtualClimate(ClimateEntity):
         return True
 
     @property
+    def _is_stage(self):
+        return self.ctrl.backend_kind == BACKEND_STAGE
+
+    @property
+    def supported_features(self):
+        features = (
+            ClimateEntityFeature.TARGET_TEMPERATURE
+            | ClimateEntityFeature.TURN_ON
+            | ClimateEntityFeature.TURN_OFF
+        )
+        if self._is_stage:
+            features |= ClimateEntityFeature.FAN_MODE
+        return features
+
+    @property
+    def hvac_modes(self):
+        return [HVACMode.OFF, HVACMode.AUTO] if self._is_stage else [HVACMode.OFF, HVACMode.HEAT]
+
+    @property
     def hvac_mode(self):
-        return HVACMode.OFF if self.ctrl.mode == "off" else HVACMode.AUTO
+        if self.ctrl.mode == "off":
+            return HVACMode.OFF
+        return HVACMode.AUTO if self._is_stage else HVACMode.HEAT
 
     @property
     def hvac_action(self):
@@ -79,27 +99,38 @@ class VirtualClimate(ClimateEntity):
     @property
     def extra_state_attributes(self):
         physical = self.ctrl.physical
-        reported = physical.attributes.get("hvac_action") if physical else None
-        return {
+        attrs = {
             "operating_mode": self.ctrl.operating_mode,
-            "manual_power": self.ctrl.fan,
             "hand_control_until": self.ctrl.hold_until.isoformat() if self.ctrl.hold_until else None,
             "room_temperature_source": self.ctrl.measurement.room_source,
             "heater_reading": self.ctrl.current,
             "physical_hvac_mode": physical.state if physical else None,
-            "heating_feedback_source": (
+        }
+        if self._is_stage:
+            reported = physical.attributes.get("hvac_action") if physical else None
+            attrs["manual_power"] = self.ctrl.fan
+            attrs["heating_feedback_source"] = (
                 "physical_hvac_action"
                 if reported in ("heating", "idle", "off")
                 else "physical_fan_stage"
-            ),
-        }
+            )
+        if self.ctrl.zone_entities is not None:
+            attrs["zone_entities"] = list(self.ctrl.zone_entities)
+            overrides = self.ctrl.cv_zone_backend.manual_overrides if self.ctrl.cv_zone_backend else {}
+            attrs["manual_overrides"] = {source: list(value) for source, value in overrides.items()}
+        return attrs
+
+    @property
+    def fan_modes(self):
+        return list(MANUAL_POWERS) if self._is_stage else None
 
     @property
     def fan_mode(self):
-        return self.ctrl.fan
+        return self.ctrl.fan if self._is_stage else None
 
     async def async_set_fan_mode(self, fan_mode):
-        await self.ctrl.set_fan(fan_mode)
+        if self._is_stage:
+            await self.ctrl.set_fan(fan_mode)
 
     @property
     def current_temperature(self):
