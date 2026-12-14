@@ -30,12 +30,12 @@ DEPENDENCIES = Path(__file__).parent / "dashboard_dependencies.json"
 DOCS = "https://github.com/wilpatat/ha-virtual-climate-controller/blob/main/docs/dashboard.md"
 
 WORDS = {
-    "nl": {"house": "Huis", "whole": "Hele huis", "now": "Nu", "room": "Kamer (geschat)", "eurom": "Eurom meet",
+    "nl": {"house": "Huis", "whole": "Hele huis", "now": "Nu", "room": "Kamer (geschat)", "eurom": "Kachel meet",
            "lead": "Te warm gemeten", "outdoor": "Buiten", "why": "Waarom", "history": "Laatste 6 uur",
            "day": "Laatste 24 uur", "on": "kachels aan", "avg": "Gemiddeld binnen", "cold": "Koudste ruimte",
            "col": "| Ruimte | Kamer | Doel | Situatie |", "open": "Open VCC", "rooms": "Ruimtes",
            "band": "Bandadvies", "learned": "Lerend advies", "requested": "Gevraagd vermogen"},
-    "en": {"house": "House", "whole": "Whole house", "now": "Now", "room": "Room (estimated)", "eurom": "Eurom reads",
+    "en": {"house": "House", "whole": "Whole house", "now": "Now", "room": "Room (estimated)", "eurom": "Heater reads",
            "lead": "Reads too warm", "outdoor": "Outside", "why": "Why", "history": "Last 6 hours",
            "day": "Last 24 hours", "on": "heaters on", "avg": "Average inside", "cold": "Coldest room",
            "col": "| Room | Room temp | Target | Situation |", "open": "Open VCC", "rooms": "Rooms",

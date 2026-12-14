@@ -16,15 +16,29 @@ from homeassistant.components.climate import (
     HVACMode,
 )
 from homeassistant.const import CONF_NAME, UnitOfTemperature
+from homeassistant.helpers import entity_platform
 import homeassistant.helpers.config_validation as cv
 
 PLATFORM_SCHEMA = CLIMATE_PLATFORM_SCHEMA.extend(
     {vol.Optional(CONF_NAME, default="Mock CV thermostaat"): cv.string}
 )
 
+SERVICE_SET_CURRENT_TEMPERATURE = "set_current_temperature"
+
 
 async def async_setup_platform(hass, config, async_add_entities, discovery_info=None):
     async_add_entities([MockSetpointThermostat(config[CONF_NAME])])
+
+    # So a per-room mock slider (see docs/LOCAL_HA.md) can drive this valve's
+    # own reading, the same way input_number.mock_room_temp already drives
+    # the Eurom's room sensor: without this there is no entity-independent
+    # way to change current_temperature from the dashboard or an automation.
+    platform = entity_platform.async_get_current_platform()
+    platform.async_register_entity_service(
+        SERVICE_SET_CURRENT_TEMPERATURE,
+        {vol.Required("value"): vol.Coerce(float)},
+        "set_current_temperature",
+    )
 
 
 class MockSetpointThermostat(ClimateEntity):
@@ -52,7 +66,12 @@ class MockSetpointThermostat(ClimateEntity):
             self._attr_target_temperature = temperature
             self.async_write_ha_state()
 
-    def set_current_temperature(self, value: float) -> None:
-        """Used by the mock room sensor to move the thermostat's own reading too."""
+    async def set_current_temperature(self, value: float) -> None:
+        """Used by the mock room sensor to move the thermostat's own reading too.
+
+        Async (not a plain method): entity_platform runs a sync entity-service
+        method in an executor thread, and async_write_ha_state() must run on
+        the event loop (HA raises RuntimeError otherwise).
+        """
         self._attr_current_temperature = round(value, 1)
         self.async_write_ha_state()

@@ -91,6 +91,15 @@ class VirtualClimate(ClimateEntity):
         physical = self.ctrl.physical
         if not self.ctrl.available or physical is None or physical.state == "off":
             return HVACAction.IDLE
+        if not self._is_stage:
+            # Setpoint/cv_zone devices (a plain CV thermostat or a radiator
+            # valve) don't report their own hvac_action or fan stage, so
+            # there is no physical feedback to read here: derive it directly
+            # from what _evaluate_setpoint/_evaluate_cv_zone just decided
+            # (see controller.py), not from the stage-only fallback below.
+            d = self.ctrl.delta
+            heating = self.ctrl.heating_permitted and d is not None and d > 0
+            return HVACAction.HEATING if heating else HVACAction.IDLE
         reported = physical.attributes.get("hvac_action")
         if reported in ("heating", "idle", "off"):
             return HVACAction.HEATING if reported == "heating" else HVACAction.IDLE

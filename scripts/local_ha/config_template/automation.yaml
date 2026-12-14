@@ -1,0 +1,90 @@
+# Moves each room's valve reading to match its own mock slider
+# (input_number.yaml), using mock_setpoint_thermostat's set_current_temperature
+# service.
+- alias: "Mock kamertemperatuur Woonkamer kraan 1 -> kraan"
+  trigger:
+    - platform: state
+      entity_id: input_number.mock_room_temp_woonkamer_1
+  action:
+    - service: mock_setpoint_thermostat.set_current_temperature
+      target:
+        entity_id: climate.mock_kraan_woonkamer_1
+      data:
+        value: "{{ trigger.to_state.state }}"
+
+- alias: "Mock kamertemperatuur Woonkamer kraan 2 -> kraan"
+  trigger:
+    - platform: state
+      entity_id: input_number.mock_room_temp_woonkamer_2
+  action:
+    - service: mock_setpoint_thermostat.set_current_temperature
+      target:
+        entity_id: climate.mock_kraan_woonkamer_2
+      data:
+        value: "{{ trigger.to_state.state }}"
+
+- alias: "Mock kamertemperatuur Keuken -> kraan"
+  trigger:
+    - platform: state
+      entity_id: input_number.mock_room_temp_keuken
+  action:
+    - service: mock_setpoint_thermostat.set_current_temperature
+      target:
+        entity_id: climate.mock_kraan_keuken
+      data:
+        value: "{{ trigger.to_state.state }}"
+
+- alias: "Mock kamertemperatuur Bijkeuken -> kraan"
+  trigger:
+    - platform: state
+      entity_id: input_number.mock_room_temp_bijkeuken
+  action:
+    - service: mock_setpoint_thermostat.set_current_temperature
+      target:
+        entity_id: climate.mock_kraan_bijkeuken
+      data:
+        value: "{{ trigger.to_state.state }}"
+
+- alias: "Mock kamertemperatuur Hal -> kraan"
+  trigger:
+    - platform: state
+      entity_id: input_number.mock_room_temp_hal
+  action:
+    - service: mock_setpoint_thermostat.set_current_temperature
+      target:
+        entity_id: climate.mock_kraan_hal
+      data:
+        value: "{{ trigger.to_state.state }}"
+
+- alias: "Mock kamertemperatuur Logeerkamer -> kraan"
+  trigger:
+    - platform: state
+      entity_id: input_number.mock_room_temp_logeerkamer
+  action:
+    - service: mock_setpoint_thermostat.set_current_temperature
+      target:
+        entity_id: climate.mock_kraan_logeerkamer
+      data:
+        value: "{{ trigger.to_state.state }}"
+
+- alias: "Mock kamertemperatuur Douche -> kraan"
+  trigger:
+    - platform: state
+      entity_id: input_number.mock_room_temp_douche
+  action:
+    - service: mock_setpoint_thermostat.set_current_temperature
+      target:
+        entity_id: climate.mock_kraan_douche
+      data:
+        value: "{{ trigger.to_state.state }}"
+
+- alias: "Mock kamertemperatuur Slaapkamer -> kraan"
+  trigger:
+    - platform: state
+      entity_id: input_number.mock_room_temp_slaapkamer
+  action:
+    - service: mock_setpoint_thermostat.set_current_temperature
+      target:
+        entity_id: climate.mock_kraan_slaapkamer
+      data:
+        value: "{{ trigger.to_state.state }}"

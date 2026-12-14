@@ -57,8 +57,8 @@ class OperatingMode(_ControllerSelect):
     _attr_extra_state_attributes = {
         "description": "learning: band control plus the learned advice, mixed by the intervention factor (0 % = band control only). "
         "band: VCC chooses Low, Medium or High from the temperature difference. "
-        "eco: the Eurom's own Eco preset controls power. "
-        "passthrough: the virtual thermostat is forwarded 1:1 to the Eurom.",
+        "eco: the heater's own Eco preset controls power. "
+        "passthrough: the virtual thermostat is forwarded 1:1 to the heater.",
     }
     _key = "operating_mode"
 

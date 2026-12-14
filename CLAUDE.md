@@ -13,6 +13,30 @@
   heater and mock sensors, an admin user and a non-admin user, but not multi-day heat-up behavior
   (H14, H15, H29 and the like) - that still needs the owner's own exports and the hardware
   checklist in [docs/TESTING.md](docs/TESTING.md).
+- **Local test Home Assistant** (`scripts/local_ha/`, config template + mocks; the owner runs the actual
+  instance in WSL at `~/ha-virtual-climate-controller`, admin/localtest123, port 8123):
+  - Start/stop: `scripts/local_ha/start_local_ha.sh` (foreground; keep it alive across tool calls with
+    `run_in_background: true`, not shell backgrounding tricks - those die when the wrapping call returns).
+    Setup once with `scripts/local_ha/setup_local_ha.sh`. See [docs/LOCAL_HA.md](docs/LOCAL_HA.md).
+  - Backup/restore: `.local_ha/backups/` (gitignored) holds `.storage` tarballs and
+    `restore_ha_storage.sh`. Back up before a change that could disturb the owner's own SHC/SAT/VCC
+    setup in there; it's the only copy of that local config.
+  - Mocks and rooms: 7 rooms (Woonkamer, Keuken, Bijkeuken, Hal, Logeerkamer, Douche, Slaapkamer), a mock
+    Eurom, a mock CV-thermostaat, and one mock radiator valve per room (two in Woonkamer). Each valve's
+    own reading is adjustable via `input_number.mock_room_temp_<room>` (and `_woonkamer_1`/`_2`), wired by
+    `automation.yaml` through `mock_setpoint_thermostat.set_current_temperature` - that service method
+    must stay `async def` (HA raises a thread-safety error otherwise). `scripts/local_ha/run_scenarios.py`
+    drives the standard scenarios (cold house, one cold room, frost, near target) and reports a table.
+  - SAT (Alexwijn/SAT, HACS) is installed for the room→boiler chain: VCC's cv_zone entities are SAT's
+    rooms, `climate.mock_cv_thermostaat` is the design's fallback thermostat (not actively driven by
+    VCC/SAT - see `docs/design/cv-ketelsturing-opentherm.md`), so it staying `off` while SAT heats is
+    expected, not a bug.
+  - Known pitfalls: SAT's own control loop settles over tens of seconds, so a scenario snapshot taken
+    right after changing inputs can still show the previous state. Forcing a valve's reading with a big
+    jump gets dampened by VCC's lead-corrected estimate (`heater_minus_lead`) - expected noise rejection,
+    not a bug.
+  - Workflow: build and test everything here first; push only after the owner says so. Release policy:
+    `develop` → beta pre-releases → a release tag, never a direct push to `main`.
 - **Sidebar panel** (`custom_components/virtual_climate_controller/frontend/vcc-panel.js`): follow [docs/dashboard-richtlijnen.md](docs/dashboard-richtlijnen.md) for every change to the panel (navigation, cards, plain-language explanation, charts, colours, wording, per-heater data, NL/EN, never removing existing features).
 - **No personal data**: screenshots, docs and demos use made-up demo data only.
 - **Never put the owner's name anywhere in git** (commits, PR titles/descriptions, code, docs,

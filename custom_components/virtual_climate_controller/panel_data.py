@@ -134,6 +134,10 @@ def panel_state(hass, ctrl):
         # valves (cv_zone). See docs/dashboard-richtlijnen.md §5.
         "backend_kind": getattr(ctrl, "backend_kind", "stage"),
         "zone_count": len(ctrl.zone_entities) if getattr(ctrl, "zone_entities", None) else 1,
+        # So the room scene can label each valve with its own name instead of
+        # the shared zone name (see vcc-panel.js's _sceneSvg: without this,
+        # every valve in a cv_zone looked identical in the house picture).
+        "zone_entities": list(ctrl.zone_entities) if getattr(ctrl, "zone_entities", None) else None,
         "heating_on": _heating_on(ctrl),
         "mode": ctrl.mode,
         "operating_mode": ctrl.operating_mode,

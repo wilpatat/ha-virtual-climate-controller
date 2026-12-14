@@ -12,14 +12,14 @@ VCC does not ship a dashboard card of its own. A custom card is JavaScript that 
 2. Copy the text under `yaml:` from the response.
 3. *Settings → Dashboards → Add dashboard → New dashboard from scratch*, open it, *Edit dashboard → ⋮ → Raw configuration editor*, paste and save.
 
-Run it again after adding a heater or moving one to another area: the views follow the areas of the VCC devices (or of the Eurom when the VCC device has none).
+Run it again after adding a heater or moving one to another area: the views follow the areas of the VCC devices (or of the heater when the VCC device has none).
 
 ![Huis view](images/dashboard-huis.png)
 
 | View | Cards |
 |---|---|
 | **Huis** | Markdown with heaters on, the average and the coldest room and a table of all rooms with their situation; the outdoor temperature; a tile per room with the target (tap to open the room); a 24-hour history of all rooms. |
-| **Per room** | The house picture (picture elements card) with the room temperature, the situation and outside; the thermostat with Off/Auto and the manual stage; tiles for the room, what the Eurom reads, how much too warm it reads and outside; the reason; a 6-hour history. |
+| **Per room** | The house picture (picture elements card) with the room temperature, the situation and outside; the thermostat with Off/Auto and the manual stage; tiles for the room, what the heater reads, how much too warm it reads and outside; the reason; a 6-hour history. |
 
 ![One room, dark theme](images/dashboard-donker.png)
 
