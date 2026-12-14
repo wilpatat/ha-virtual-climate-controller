@@ -89,6 +89,42 @@ def area_list(hass):
     return sorted(areas, key=lambda a: str(a["name"]).lower())
 
 
+def rooms_overview(hass):
+    """Phase 5's CV-overzicht: per room, how much it is asking for right now,
+    expected over the coming hour, and its share of the current total
+    demand across every room - a read-only summary, no new control decisions.
+
+    "Room" here is every Area with a VCC device (same grouping as room.py),
+    plus every device without an Area as its own, standalone room, so no
+    heater is silently left out of the overview. A room with several
+    devices reports whichever member has a demand right now: per fase 4
+    they already get the same 0-100 % room demand, so any one of them
+    speaks for the room (see Controller.demand_percent, room.py).
+    """
+    grouped, standalone = {}, []
+    for ctrl in hass.data.get(DOMAIN, {}).values():
+        if not hasattr(ctrl, "source"):
+            continue
+        area_id = room_area(hass, ctrl)
+        if area_id:
+            grouped.setdefault(area_id, []).append(ctrl)
+        else:
+            standalone.append(ctrl)
+    area_names = {a.id: a.name for a in ar.async_get(hass).async_list_areas()}
+    rows = [_room_row(area_id, area_names.get(area_id, area_id), ctrls) for area_id, ctrls in grouped.items()]
+    rows += [_room_row(ctrl.entry.entry_id, ctrl.name, [ctrl]) for ctrl in standalone]
+    total = sum(r["demand_percent"] or 0 for r in rows)
+    for r in rows:
+        r["share_percent"] = round((r["demand_percent"] or 0) / total * 100, 1) if total else 0.0
+    return sorted(rows, key=lambda r: str(r["name"]).lower())
+
+
+def _room_row(key, name, ctrls):
+    demand = next((c.demand_percent for c in ctrls if c.demand_percent is not None), None)
+    expected = next((c.expected_demand_percent for c in ctrls if c.expected_demand_percent is not None), None)
+    return {"key": key, "name": name, "demand_percent": demand, "expected_demand_percent": expected}
+
+
 def friendly_name(hass, entity_id):
     state = hass.states.get(entity_id) if entity_id else None
     return state.attributes.get("friendly_name") if state else None

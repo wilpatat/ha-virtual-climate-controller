@@ -301,6 +301,17 @@ class Controller(StageBackend, LearningControl):
         """
         return self.decision.get("requested")
 
+    @property
+    def expected_demand_percent(self):
+        """demand_percent's own best guess of itself an hour from now (0-100),
+        from the same forecast the Overzicht tab's chart already draws
+        (learning.py's _forecasts). None without an outdoor reading or room
+        estimate, same as the chart. Used by the CV-overzicht (fase 5): a
+        room asking 0 % right now but already building up a demand shows
+        that here, instead of reading as "nothing going on".
+        """
+        return self.decision.get("expected_demand")
+
     @callback
     def _changed(self, event):
         self.measurement.heater_reading(self.current)
