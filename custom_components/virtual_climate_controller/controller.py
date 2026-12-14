@@ -403,6 +403,11 @@ class Controller(StageBackend, LearningControl):
         the virtual target through unchanged; hand-control/hold and
         anticipation are later work, tracked there.
         """
+        # Informational only: this backend passes the target through 1:1 and never
+        # acts on a fan stage, but the room picture still shows how hard it's
+        # calling for heat right now, from the same band thresholds the stage
+        # backend uses to pick Low/Medium/High.
+        self._desired(d)
         if not self.heating_permitted or d <= 0:
             await self.setpoint_backend.apply(False, self.target)
             self.status = "Virtual HVAC off" if not self.heating_permitted else "Setpoint reached"
@@ -432,6 +437,9 @@ class Controller(StageBackend, LearningControl):
         own opening from the setpoint it is given. See
         docs/design/cv-ketelsturing-opentherm.md.
         """
+        # Informational only, see _evaluate_setpoint above: the valves get the
+        # target 1:1, this just feeds the room picture's heating percentage.
+        self._desired(d)
         if not self.heating_permitted or d <= 0:
             await self.cv_zone_backend.apply(False, self.target)
             self.status = "Virtual HVAC off" if not self.heating_permitted else "Setpoint reached"
