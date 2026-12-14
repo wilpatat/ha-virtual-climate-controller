@@ -6,7 +6,7 @@ Regels voor elke wijziging aan het zijpaneel (`frontend/vcc-panel.js`). Zo blijf
 
 ## 1. Navigatie
 - **Ruimtebalk bovenaan.** Elke Home Assistant-ruimte met een kachel is een knop met naam, gemiddelde kamertemperatuur, standen en het aantal kachels. Eén klik wisselt van ruimte; de keuze wordt onthouden.
-- De ruimte van een kachel is de ruimte van het VCC-apparaat, anders die van de Eurom. Wijzigen kan in *Bediening → Ruimte* (zet de ruimte van het VCC-apparaat, net als *Apparaten* in HA). Kachels zonder ruimte staan onder *Zonder ruimte*, achteraan.
+- De ruimte van een kachel is de ruimte van het VCC-apparaat, anders die van de kachel. Wijzigen kan in *Bediening → Ruimte* (zet de ruimte van het VCC-apparaat, net als *Apparaten* in HA). Kachels zonder ruimte staan onder *Zonder ruimte*, achteraan.
 - **Tabbladen onder de balk** blijven: Overzicht, Regelpad, Optimalisatie, Sensoren, Instellingen, SHC-koppeling. Elk tabblad toont alleen de kachels van de gekozen ruimte, elk als inklapbaar blok.
 - Geen terugknop nodig: de balk is altijd zichtbaar (sticky).
 
@@ -29,7 +29,7 @@ Regels voor elke wijziging aan het zijpaneel (`frontend/vcc-panel.js`). Zo blijf
 ![Warmte nodig per buitentemperatuur](images/panel-leren-warmte.png)
 
 ## 5. Plaatjes
-- Het **ruimteplaatje** is een doorsnede van één ruimte: kachels met hun meting en stand (golfjes: 1 Low, 2 Medium, 3 High), hoeveel elke Eurom te warm meet, de geschatte kamer, het doel, buiten en het warmteverlies (pijlen door de muur, dikker bij meer verlies, met het geleerde verlies). Geen heel huis.
+- Het **ruimteplaatje** is een doorsnede van één ruimte: kachels met hun meting en stand (golfjes: 1 Low, 2 Medium, 3 High), hoeveel elke kachel te warm meet, de geschatte kamer, het doel, buiten en het warmteverlies (pijlen door de muur, dikker bij meer verlies, met het geleerde verlies). Geen heel huis.
 - Elk onderdeel van een plaatje toont details bij aanwijzen, tikken of focus (toetsenbord). Tikken zet ze vast, tikken ernaast sluit. De details blijven open als de pagina ververst.
 - Bewegingen stoppen bij `prefers-reduced-motion`. Elk plaatje heeft een `aria-label`.
 - Instellingen krijgen een plaatje als dat de keuze duidelijker maakt: de **schaal** voor de drempels en de **vermogensbalken** per stand. Ze werken bij tijdens het typen.
@@ -41,8 +41,8 @@ Regels voor elke wijziging aan het zijpaneel (`frontend/vcc-panel.js`). Zo blijf
 - Altijd ook leesbaar in het donkere thema: kleur via HA-variabelen of `color-mix` met `--card-background-color`, geen vaste witte vlakken.
 
 ## 7. Woorden
-- **Te warm gemeten** (EN *reads too warm*): hoeveel de meter in de Eurom hoger aangeeft dan de kamer omdat hij de kachel voelt. Niet "voorsprong".
-- **Kamer, geschat**: Eurom-meting min te warm gemeten, of de kamersensor(groep).
+- **Te warm gemeten** (EN *reads too warm*): hoeveel de meter in de kachel hoger aangeeft dan de kamer omdat hij de kachel voelt. Niet "voorsprong".
+- **Kamer, geschat**: kachelmeting min te warm gemeten, of de kamersensor(groep).
 - **Rustige periode**: een half uur waarin VCC zuiver kan meten. **Ingrijpfactor**: hoeveel het geleerde meebeslist.
 - Standen heten Uit, Low, Medium, High, Automatisch. Een nieuw begrip krijgt de eerste keer een korte uitleg.
 

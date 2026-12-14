@@ -15,3 +15,80 @@ mock_outdoor_temp:
   unit_of_measurement: "°C"
   initial: 8.0
   icon: mdi:thermometer
+
+# One slider per valve/room, so each room's own cv_zone reading (which the
+# valve's own current_temperature drives, not sensor.mock_room_sensor above
+# - that one only feeds SHC's schedule) can be moved independently for
+# scenario testing. Wired to the matching valve by automation.yaml, via
+# mock_setpoint_thermostat.set_current_temperature.
+mock_room_temp_woonkamer_1:
+  name: Mock kamertemperatuur Woonkamer kraan 1
+  min: 5
+  max: 35
+  step: 0.1
+  unit_of_measurement: "°C"
+  initial: 18.0
+  icon: mdi:home-thermometer
+
+mock_room_temp_woonkamer_2:
+  name: Mock kamertemperatuur Woonkamer kraan 2
+  min: 5
+  max: 35
+  step: 0.1
+  unit_of_measurement: "°C"
+  initial: 18.0
+  icon: mdi:home-thermometer
+
+mock_room_temp_keuken:
+  name: Mock kamertemperatuur Keuken
+  min: 5
+  max: 35
+  step: 0.1
+  unit_of_measurement: "°C"
+  initial: 18.0
+  icon: mdi:home-thermometer
+
+mock_room_temp_bijkeuken:
+  name: Mock kamertemperatuur Bijkeuken
+  min: 5
+  max: 35
+  step: 0.1
+  unit_of_measurement: "°C"
+  initial: 18.0
+  icon: mdi:home-thermometer
+
+mock_room_temp_hal:
+  name: Mock kamertemperatuur Hal
+  min: 5
+  max: 35
+  step: 0.1
+  unit_of_measurement: "°C"
+  initial: 18.0
+  icon: mdi:home-thermometer
+
+mock_room_temp_logeerkamer:
+  name: Mock kamertemperatuur Logeerkamer
+  min: 5
+  max: 35
+  step: 0.1
+  unit_of_measurement: "°C"
+  initial: 18.0
+  icon: mdi:home-thermometer
+
+mock_room_temp_douche:
+  name: Mock kamertemperatuur Douche
+  min: 5
+  max: 35
+  step: 0.1
+  unit_of_measurement: "°C"
+  initial: 18.0
+  icon: mdi:home-thermometer
+
+mock_room_temp_slaapkamer:
+  name: Mock kamertemperatuur Slaapkamer
+  min: 5
+  max: 35
+  step: 0.1
+  unit_of_measurement: "°C"
+  initial: 18.0
+  icon: mdi:home-thermometer
