@@ -238,6 +238,7 @@ const STYLE = `
   .row .what { flex: 1; }
   .row .kind { font-size: 11px; color: var(--vcc-muted); display: flex; align-items: center; gap: 3px; }
   .row .kind .ic { width: 13px; height: 13px; flex: none; }
+  .row.plain { display: flex; gap: 10px; padding: 8px 12px; font-size: 13px; margin-bottom: 4px; }
   .row .open { padding: 0 12px 12px; }
   table.form { width: 100%; border-collapse: collapse; font-size: 14px; }
   table.form td, table.form th { padding: 8px 6px; border-bottom: 1px solid var(--vcc-line); text-align: left; vertical-align: middle; }
@@ -454,6 +455,7 @@ class VccPanel extends HTMLElement {
     this._settings = null;
     this._shc = null;
     if (this._tab === "shc") this._loadShc();
+    if (this._tab === "path") this._loadRoomPath();
     this._loadSettings();
     this._startPath();
     this._startForecasts();
@@ -699,7 +701,45 @@ class VccPanel extends HTMLElement {
     this._notice = null;
     this._tab = id;
     history.replaceState(null, "", `#${id}`);
+    if (id === "path") this._loadRoomPath();
     this._render();
+  }
+
+  // The Regelpad tab's own timeline is per heater, by design (each has its own
+  // calculation to drill into). For a room with more than one device, this
+  // adds a short read-only rollup above it - which devices did what, and
+  // when - so a room's control path doesn't look like "pick one device and
+  // guess the rest". Loaded on the side; it never touches this._records, the
+  // per-device fold/subscribe state that the rest of the path tab relies on.
+  async _loadRoomPath() {
+    const r = this._curRoom();
+    const key = r?.key || "";
+    if (!r || r.heaters.length < 2) { this._roomPathKey = ""; this._roomPath = null; return; }
+    if (this._roomPathKey === key) return;
+    this._roomPathKey = key;
+    this._roomPath = null;
+    try {
+      const lists = await Promise.all(r.heaters.map((h) =>
+        this._hass.callWS({ type: `${DOMAIN}/panel/path`, entry_id: h.entry_id, limit: 20 })
+          .then((res) => (res.records || []).map((rec) => ({ ...rec, _heater: h.name })))
+          .catch(() => [])));
+      if (this._roomPathKey !== key) return; // the room changed while this was loading
+      this._roomPath = lists.flat().sort((a, b) => new Date(b.time) - new Date(a.time)).slice(0, 20);
+    } catch {
+      this._roomPath = [];
+    }
+    this._render();
+  }
+
+  // One line of the room rollup: time, which device, and its note or status -
+  // no expand-to-calculation (that stays in the device's own Regelpad below).
+  _roomPathRow(r) {
+    const s = r.state || {};
+    const when = new Date(r.time).toLocaleTimeString(LOC, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    const what = r.note
+      ? `<b>${esc(noteText(r.note))}</b>${r.user ? ` <span class="muted">${T`door ${esc(r.user)}`}</span>` : ""}`
+      : `<b>${stage(s.pending || s.commanded)}</b> · ${esc(statusText(s.status))}`;
+    return `<div class="row plain"><span class="when">${when}</span><span class="what">${esc(r._heater)}: ${what}</span></div>`;
   }
 
   _render() {
@@ -1776,7 +1816,15 @@ class VccPanel extends HTMLElement {
       d.requested != null ? T`Nu vraagt VCC ${fmt(d.requested, 0, "%")} van het vermogen, dat wordt stand <b>${stage(d.stage ?? this._state.commanded)}</b>.` : null,
       t("In de grafiek is Kamer (echt) wat er gebeurde, Verwachting nu wat VCC voor het komende uur verwacht, en zijn de grijze stippellijnen eerdere verwachtingen."),
     ]);
-    return story + this._sec("calc", t("Rekenpad nu"), this._calcView(this._state, "live"), calcSum, false)
+    const room = this._curRoom();
+    const roomSec = room && room.heaters.length > 1
+      ? this._sec("roompath", T`Regelpad van ${esc(room.name)}`,
+          this._roomPath === null ? `<div class="muted">${t("Laden…")}</div>`
+            : this._roomPath.length ? this._roomPath.map((r) => this._roomPathRow(r)).join("")
+            : `<div class="muted">${t("Nog geen beslissingen van de apparaten in deze ruimte.")}</div>`,
+          t("Laatste keuzes van alle apparaten in deze ruimte, nieuwste eerst"), true, "roompathsec")
+      : "";
+    return story + roomSec + this._sec("calc", t("Rekenpad nu"), this._calcView(this._state, "live"), calcSum, false)
       + this._sec("expected", t("Verwacht en gedaan"), this._rangeBar() + this._expectedChart(), this._rangeLabel(), true, "chart")
       + this._sec("log", t("Beslissingen"), `
       <div class="toolbar"><span class="spacer"></span>${chips}</div>
@@ -3161,6 +3209,8 @@ const EN = {
   // control path tab
   "Regelpad niet beschikbaar: {}": "Control path not available: {}", "Meer tonen ({} oudere)": "Show more ({} older)",
   "Geen beslissingen met dit filter in deze periode.": "No decisions with this filter in this period.", "Rekenpad nu": "Calculation path now",
+  "Regelpad van {}": "Control path of {}", "Nog geen beslissingen van de apparaten in deze ruimte.": "No decisions yet from the devices in this room.",
+  "Laatste keuzes van alle apparaten in deze ruimte, nieuwste eerst": "Latest choices of every device in this room, newest first",
   "Verwacht en gedaan": "Expected and done", "Beslissingen": "Decisions", "Download als JSON voor diagnose": "Download as JSON for diagnosis",
   "Exporteren": "Export", "door {}": "by {}", "overgeslagen": "skipped", "Uitleg": "Explanation", "Berekening": "Calculation",
   // settings
