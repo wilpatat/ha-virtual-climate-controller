@@ -8,8 +8,8 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 STATE_DIR="$REPO_ROOT/.local_ha"
 VENV_DIR="$STATE_DIR/venv"
 CONFIG_DIR="$STATE_DIR/config"
-HA_VERSION="2024.12.5"
-PYTHON_VERSION="3.12"
+HA_VERSION="2026.12.1"  # kept in step with requirements_test.txt's pytest-homeassistant pin
+PYTHON_VERSION="3.14"
 
 if ! command -v uv >/dev/null 2>&1; then
   echo "uv is required (https://docs.astral.sh/uv/). Install it first." >&2

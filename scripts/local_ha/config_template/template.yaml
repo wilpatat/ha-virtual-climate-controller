@@ -1,0 +1,15 @@
+# Legacy "platform: template" under sensor: was removed; this is the current
+# template integration syntax (HA 2026.12.1). Names are chosen so the slug
+# matches the old entity_ids (mock_room_sensor / mock_outdoor_sensor), which
+# scripts/local_ha/configure_vcc.js and the docs still reference.
+- sensor:
+    - name: "Mock room sensor"
+      unique_id: mock_room_sensor
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state: "{{ states('input_number.mock_room_temp') }}"
+    - name: "Mock outdoor sensor"
+      unique_id: mock_outdoor_sensor
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state: "{{ states('input_number.mock_outdoor_temp') }}"
