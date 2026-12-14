@@ -215,6 +215,7 @@ class LearningControl:
     def _forecasts(self, room, outdoor, base):
         """Expected room for the next hour with the current intervention and band-only."""
         if outdoor is None or room is None:
+            self.decision["expected_demand"] = None
             return None, None
         settings = BandSettings.from_values(self.values)
         powers = self.powers
@@ -233,8 +234,14 @@ class LearningControl:
                 return percent
             return power
 
-        return (forecast_room(room, outdoor, target, base, controller(factor)),
-                forecast_room(room, outdoor, target, base, controller(0.0)))
+        with_learning = controller(factor)
+        forecast = forecast_room(room, outdoor, target, base, with_learning)
+        # Same generic 0-100 % demand as demand_percent (see controller.py),
+        # just evaluated one more time at the forecast's own last room
+        # estimate, for the CV-overzicht's "expected over the coming hour"
+        # (docs/design/setpoint-thermostats.md, fase 5 in the development plan).
+        self.decision["expected_demand"] = round(with_learning(forecast[-1][1]), 1) if forecast else None
+        return forecast, forecast_room(room, outdoor, target, base, controller(0.0))
 
     async def _run_learning(self):
         """One learning-control step; the caller holds the lock and did the safety checks."""

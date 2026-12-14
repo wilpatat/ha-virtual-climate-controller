@@ -1,0 +1,72 @@
+"""Phase 5's CV-overzicht: per-room current/expected demand and share of the
+total, over the panel/rooms websocket command. See panel_data.rooms_overview.
+"""
+from homeassistant.core import HomeAssistant
+
+from custom_components.virtual_climate_controller.const import DOMAIN
+from custom_components.virtual_climate_controller.panel_data import rooms_overview
+
+from .conftest import PHYSICAL
+
+
+async def test_rooms_overview_lists_a_standalone_heater(hass: HomeAssistant, controller, hass_ws_client):
+    """No Area configured: the heater is its own, standalone room (fase 5
+    includes every heater, not only ones grouped by Area)."""
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": f"{DOMAIN}/panel/rooms"})
+    msg = await client.receive_json()
+    assert msg["success"]
+    rooms = msg["result"]["rooms"]
+    assert len(rooms) == 1
+    assert rooms[0]["name"] == "Virtual Eurom"
+    assert rooms[0]["demand_percent"] is None  # no decision yet, see test_panel.py
+    assert rooms[0]["share_percent"] == 0.0
+
+
+async def test_rooms_overview_shares_add_up(hass: HomeAssistant, controller, hass_ws_client):
+    controller.decision = {"requested": 25}
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": f"{DOMAIN}/panel/rooms"})
+    msg = await client.receive_json()
+    room = msg["result"]["rooms"][0]
+    assert room["demand_percent"] == 25
+    assert room["share_percent"] == 100.0  # the only room asking for anything
+
+
+async def test_rooms_overview_expected_demand_from_the_forecast(hass: HomeAssistant, controller, hass_ws_client):
+    """A room at 0 % now but with a forecast building up shows that too,
+    instead of reading as "nothing going on" (the plan's explicit requirement)."""
+    controller.decision = {"requested": 0, "expected_demand": 42}
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": f"{DOMAIN}/panel/rooms"})
+    msg = await client.receive_json()
+    room = msg["result"]["rooms"][0]
+    assert room["demand_percent"] == 0
+    assert room["expected_demand_percent"] == 42
+
+
+class _FakeEntry:
+    def __init__(self, entry_id):
+        self.entry_id = entry_id
+
+
+class _FakeController:
+    """Just enough for rooms_overview: no registered entity, so room_area(hass, ...)
+    finds none and this controller counts as its own, standalone room."""
+
+    def __init__(self, entry_id, name, demand_percent, source="climate.does_not_exist"):
+        self.source = source
+        self.entry = _FakeEntry(entry_id)
+        self.name = name
+        self.demand_percent = demand_percent
+        self.expected_demand_percent = None
+
+
+async def test_rooms_overview_splits_share_across_rooms(hass: HomeAssistant):
+    hass.data[DOMAIN] = {
+        "a": _FakeController("a", "Woonkamer", 30),
+        "b": _FakeController("b", "Bijkeuken", 10),
+    }
+    rooms = {r["name"]: r for r in rooms_overview(hass)}
+    assert rooms["Woonkamer"]["share_percent"] == 75.0
+    assert rooms["Bijkeuken"]["share_percent"] == 25.0

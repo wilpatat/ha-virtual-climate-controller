@@ -10,7 +10,7 @@ from homeassistant.components import websocket_api
 from homeassistant.core import callback
 
 from .const import DOMAIN
-from .panel_data import area_list, heater_list, panel_state
+from .panel_data import area_list, heater_list, panel_state, rooms_overview
 from .panel_log import DecisionLog
 
 LOGS = f"{DOMAIN}_panel_logs"
@@ -26,6 +26,7 @@ WS_PATH_SUBSCRIBE = f"{DOMAIN}/panel/path/subscribe"
 WS_SHC = f"{DOMAIN}/panel/shc"
 WS_FORECASTS = f"{DOMAIN}/panel/forecasts"
 WS_FORECASTS_SUBSCRIBE = f"{DOMAIN}/panel/forecasts/subscribe"
+WS_ROOMS = f"{DOMAIN}/panel/rooms"
 
 
 @callback
@@ -38,6 +39,7 @@ def async_register(hass):
     websocket_api.async_register_command(hass, ws_forecasts)
     websocket_api.async_register_command(hass, ws_shc)
     websocket_api.async_register_command(hass, ws_forecasts_subscribe)
+    websocket_api.async_register_command(hass, ws_rooms)
 
 
 def _controller(hass, connection, msg):
@@ -53,6 +55,12 @@ def _controller(hass, connection, msg):
 def ws_heaters(hass, connection, msg):
     connection.send_result(msg["id"], {"heaters": heater_list(hass), "areas": area_list(hass),
                                        "is_admin": bool(connection.user and connection.user.is_admin)})
+
+
+@websocket_api.websocket_command({vol.Required("type"): WS_ROOMS})
+@callback
+def ws_rooms(hass, connection, msg):
+    connection.send_result(msg["id"], {"rooms": rooms_overview(hass)})
 
 
 @websocket_api.websocket_command({vol.Required("type"): WS_STATE, vol.Required("entry_id"): str})

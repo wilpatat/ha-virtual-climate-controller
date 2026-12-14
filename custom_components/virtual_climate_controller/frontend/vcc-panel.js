@@ -394,6 +394,7 @@ class VccPanel extends HTMLElement {
     this._rowLimit = 200;
     this._all = {};
     this._areas = [];
+    this._cvRooms = null;
     try { this._room = localStorage.getItem("vcc-panel-room"); } catch (e) { this._room = null; }
   }
 
@@ -469,16 +470,25 @@ class VccPanel extends HTMLElement {
   _pollAll() {
     const load = async () => {
       const others = this._heaters.filter((h) => h.entry_id !== this._entry);
-      if (!others.length) return;
-      await Promise.all(others.map(async (h) => {
-        try { this._all[h.entry_id] = await this._hass.callWS({ type: `${DOMAIN}/panel/state`, entry_id: h.entry_id }); }
-        catch (err) { this._all[h.entry_id] = { error: err.message || String(err) }; }
-      }));
+      if (others.length) {
+        await Promise.all(others.map(async (h) => {
+          try { this._all[h.entry_id] = await this._hass.callWS({ type: `${DOMAIN}/panel/state`, entry_id: h.entry_id }); }
+          catch (err) { this._all[h.entry_id] = { error: err.message || String(err) }; }
+        }));
+      }
+      await this._loadCvOverview();
       if (!this._editing()) this._render();
     };
     clearInterval(this._allTimer);
     this._allTimer = setInterval(load, 30000);
     load();
+  }
+
+  // Phase 5's CV-overzicht: per-room demand now, expected over the coming
+  // hour, and share of the house's current total (panel_data.rooms_overview).
+  async _loadCvOverview() {
+    try { this._cvRooms = (await this._hass.callWS({ type: `${DOMAIN}/panel/rooms` })).rooms; }
+    catch (err) { this._cvRooms = { error: err.message || String(err) }; }
   }
 
   _openHeater(entryId) {
@@ -757,6 +767,7 @@ class VccPanel extends HTMLElement {
         <button class="gear" data-tab="settings" aria-selected="${this._tab === "settings"}" title="${t("Instellingen")}" aria-label="${t("Instellingen")}">${ICONS.gear}</button>
       </header>
       ${this._houseBar()}
+      ${this._tab === "overview" ? this._cvOverviewSection() : ""}
       <div class="shell">${this._roomBar()}<main>${this._body()}</main></div>
       <nav role="tablist" class="bottomnav">
         ${BOTTOM_TABS.map((id) => {
@@ -1052,6 +1063,26 @@ class VccPanel extends HTMLElement {
       <div class="item"><div class="v${heatingNow.length ? " hot" : ""}">${heatingNow.length ? esc(heatingNow.map((r) => r.name).join(", ")) : t("Geen")}</div>
         <div class="l">${t("verwarmt nu")}</div></div>
     </div>`;
+  }
+
+  // Phase 5's CV-overzicht: warmtevraag en aandeel per ruimte, geen regeling
+  // - alleen de huidige en de over een uur verwachte vraag (panel/rooms).
+  _cvOverviewSection() {
+    const rooms = this._cvRooms;
+    if (!Array.isArray(rooms) || rooms.length < 2) return "";
+    const rows = rooms.map((r) => {
+      const demand = r.demand_percent;
+      const expected = r.expected_demand_percent;
+      return `<div class="row plain">
+        <span class="what"><b>${esc(r.name)}</b></span>
+        <span class="roomtemp">${demand == null ? "–" : fmt(demand, 0, "%")}
+          ${expected != null ? `<span class="roomarrow">${T`→ ${fmt(expected, 0, "%")} over 1 uur`}</span>` : ""}
+        </span>
+        <span class="sub">${T`${fmt(r.share_percent, 0, "%")} van de totale vraag nu`}</span>
+      </div>`;
+    }).join("");
+    return this._sec("cvoverview", t("CV-overzicht"), rows,
+      t("Warmtevraag en aandeel per ruimte, nu en over een uur"), true, "cvoverview");
   }
 
   // The bar with every room: always visible, one click to switch.
@@ -3154,6 +3185,10 @@ customElements.define("vcc-panel", VccPanel);
 // English for every Dutch text on the page. Keys are the Dutch source text; {} marks a value.
 const EN = {
   // tabs, names, constant tables
+  "CV-overzicht": "Heating overview",
+  "Warmtevraag en aandeel per ruimte, nu en over een uur": "Heat demand and share per room, now and in an hour",
+  "→ {} over 1 uur": "→ {} in 1 hour",
+  "{} van de totale vraag nu": "{} of the current total demand",
   "Overzicht": "Overview", "Regelpad": "Control path", "Leren": "Learning", "Optimalisatie": "Optimization", "Meer": "More", "Sensoren": "Sensors", "Instellingen": "Settings",
   "SHC-koppeling": "SHC link", "Uit": "Off", "Automatisch": "Automatic", "Onbekend": "Unknown", "uit": "off", "automatisch": "automatic",
   "Lerende regeling": "Learning control", "Bandregeling": "Band control", "Eco van de kachel": "Heater eco", "1-op-1 doorgeven": "1:1 passthrough",
