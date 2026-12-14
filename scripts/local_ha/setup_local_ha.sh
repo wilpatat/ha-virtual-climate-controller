@@ -35,6 +35,22 @@ if ! "$PY" -c "import pyric" >/dev/null 2>&1; then
   uv pip install --python "$PY" "$SCRIPT_DIR"/pyric_stub/dist/*.whl
 fi
 
+if ! "$PY" -c "import pymicro_vad" >/dev/null 2>&1; then
+  echo "==> Building the pymicro-vad stub (the real one needs a C toolchain and does not build on current Python; assist_pipeline's voice VAD is never used here)"
+  uv pip install --python "$PY" build >/dev/null
+  rm -rf "$SCRIPT_DIR/pymicro_vad_stub/dist"
+  (cd "$SCRIPT_DIR/pymicro_vad_stub" && "$PY" -m build --wheel --outdir dist >/dev/null)
+  uv pip install --python "$PY" "$SCRIPT_DIR"/pymicro_vad_stub/dist/*.whl
+fi
+
+if ! "$PY" -c "import pyspeex_noise" >/dev/null 2>&1; then
+  echo "==> Building the pyspeex-noise stub (the real one needs a C toolchain and does not build on current Python; assist_pipeline's noise suppression is never used here)"
+  uv pip install --python "$PY" build >/dev/null
+  rm -rf "$SCRIPT_DIR/pyspeex_noise_stub/dist"
+  (cd "$SCRIPT_DIR/pyspeex_noise_stub" && "$PY" -m build --wheel --outdir dist >/dev/null)
+  uv pip install --python "$PY" "$SCRIPT_DIR"/pyspeex_noise_stub/dist/*.whl
+fi
+
 if ! "$PY" -c "import homeassistant; assert homeassistant.const.__version__ == '$HA_VERSION'" >/dev/null 2>&1; then
   echo "==> Installing homeassistant==$HA_VERSION (this takes a few minutes)"
   uv pip install --python "$PY" "homeassistant==$HA_VERSION"
