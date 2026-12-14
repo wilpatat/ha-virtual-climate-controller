@@ -57,6 +57,12 @@ Home Assistant's own dependencies pull in `PyRIC`, a Bluetooth package whose
 builds a tiny empty stub package instead (`scripts/local_ha/pyric_stub`) and
 installs that; VCC's test setup has no Bluetooth hardware and never uses it.
 
+The same goes for `pymicro-vad` and `pyspeex-noise`, which Assist's voice
+pipeline needs and which also don't build on current Python (they need a C
+toolchain). The setup script installs stubs for those too
+(`scripts/local_ha/pymicro_vad_stub`, `scripts/local_ha/pyspeex_noise_stub`);
+VCC's test setup has no Assist voice pipeline configured and never uses them.
+
 ## Use
 
 ```bash
@@ -90,6 +96,24 @@ node scripts/local_ha/configure_vcc.js
 
 This needs Node with Playwright's Chromium, already present in Claude's
 cloud sessions; elsewhere, `npm install playwright` first.
+
+## On Windows, via WSL
+
+If this checkout and the local test HA run inside WSL, double-click, from
+Windows Explorer, one of the `.bat` files in `scripts/local_ha/windows/`:
+
+- `vcc-update.bat` — pulls the latest `develop` branch and reruns setup.
+- `vcc-setup.bat` — runs setup only (first time, or after deleting `.local_ha/`).
+- `vcc-start.bat` — starts the test HA in that window; Ctrl-C or closing the
+  window stops it again.
+- `vcc-stop.bat` — stops a test HA that was started some other way (for
+  example in the background).
+- `vcc-restart.bat` — stops whatever is running, then starts it again in
+  that window.
+
+Each one assumes the checkout is at `~/ha-virtual-climate-controller` inside
+WSL's default distro; edit the `cd` line in the `.bat` file if yours lives
+elsewhere.
 
 ## Resetting
 
