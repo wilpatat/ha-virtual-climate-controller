@@ -395,6 +395,8 @@ class VccPanel extends HTMLElement {
     this._all = {};
     this._areas = [];
     this._cvRooms = null;
+    this._house = null;
+    this._houseDraft = null;
     try { this._room = localStorage.getItem("vcc-panel-room"); } catch (e) { this._room = null; }
   }
 
@@ -653,6 +655,40 @@ class VccPanel extends HTMLElement {
       this._sensorDraft = null;
     } catch (err) {
       this._settings = { error: err.message || String(err) };
+    }
+    this._loadHouse();
+  }
+
+  async _loadHouse() {
+    try {
+      this._house = await this._hass.callWS({ type: `${DOMAIN}/panel/house` });
+      this._houseDraft = null;
+    } catch (err) {
+      this._house = { error: err.message || String(err) };
+    }
+    this._render();
+  }
+
+  _houseDraftGet() {
+    if (!this._houseDraft) {
+      const h = this._house || {};
+      this._houseDraft = { outdoor_weather: h.outdoor_weather || "", outdoor_sensor: h.outdoor_sensor || "", saving: false };
+    }
+    return this._houseDraft;
+  }
+
+  async _saveHouse(what) {
+    const d = this._houseDraftGet();
+    d.saving = true;
+    this._render();
+    this._notice = null;
+    try {
+      this._house = await this._hass.callWS({ type: `${DOMAIN}/panel/set_house`,
+        outdoor_weather: d.outdoor_weather || null, outdoor_sensor: d.outdoor_sensor || null });
+      this._houseDraft = null;
+      this._notice = { text: T`${what}. Elk apparaat zonder eigen buitentemperatuur herlaadt met deze waarde.` };
+    } catch (err) {
+      this._notice = { text: T`Niet opgeslagen: ${err.message || String(err)}`, error: true };
     }
     this._render();
   }
@@ -916,6 +952,10 @@ class VccPanel extends HTMLElement {
     root.querySelectorAll("[data-outdoor]").forEach((el) => el.addEventListener("change", () => {
       const d = this._sensorDraftGet(); d[el.dataset.outdoor] = el.value.trim();
       this._saveSensors(el.dataset.outdoor === "outdoor_weather" ? t("Weerbron opgeslagen") : t("Buitensensor opgeslagen"));
+    }));
+    root.querySelectorAll("[data-house]").forEach((el) => el.addEventListener("change", () => {
+      const d = this._houseDraftGet(); d[el.dataset.house] = el.value.trim();
+      this._saveHouse(el.dataset.house === "outdoor_weather" ? t("Huis-weerbron opgeslagen") : t("Huis-buitensensor opgeslagen"));
     }));
     const integ = root.querySelector("button.open-integration");
     if (integ) integ.addEventListener("click", () => {
@@ -2183,6 +2223,22 @@ class VccPanel extends HTMLElement {
 
   _entityName(id) { return this._hass.states?.[id]?.attributes?.friendly_name || id; }
 
+  _houseOutdoorBlock(admin, states, weathers, temps) {
+    const h = this._house;
+    if (!h) return "";
+    if (h.error) return `<p class="sub error">${T`Huisinstelling niet geladen: ${esc(h.error)}`}</p>`;
+    const d = this._houseDraftGet();
+    return `<div class="card section muted" style="margin-top:10px">
+      <p class="sub">${t("Huisinstelling: gebruikt door elk apparaat hierboven dat zelf geen weerbron of buitensensor instelt (één buitentemperatuur voor het hele huis).")}</p>
+      <table class="form">
+        <tr><td>${t("Weerbron")}</td><td>${admin ? `<select class="in" data-house="outdoor_weather"><option value="">${t("Geen")}</option>
+          ${pickList(weathers, states, d.outdoor_weather)}</select>` : this._link(d.outdoor_weather || null)}</td></tr>
+        <tr><td>${t("Buitensensor")}</td><td>${admin ? `<select class="in" data-house="outdoor_sensor"><option value="">${t("Geen")}</option>
+          ${pickList(temps, states, d.outdoor_sensor)}</select>` : this._link(d.outdoor_sensor || null)}</td></tr>
+      </table>
+    </div>`;
+  }
+
   _saveSensors(what) {
     const d = this._sensorDraftGet();
     d.saving = true;
@@ -2265,14 +2321,15 @@ class VccPanel extends HTMLElement {
         T`${fmt(room, 2, " °C")} uit ${d.room_sensors.filter((x) => x.include).length} van ${d.room_sensors.length} sensoren`)}
       ${this._sec("outdoor", t("Buitentemperatuur"), `
         <table class="form">
-          <tr><td>${t("Weerbron (eerst)")}<div class="desc">${t("Een weerdienst, bijvoorbeeld Buienradar")}</div></td>
-            <td>${admin ? `<select class="in" data-outdoor="outdoor_weather"><option value="">${t("Geen")}</option>
+          <tr><td>${t("Weerbron (eerst)")}<div class="desc">${t("Een weerdienst, bijvoorbeeld Buienradar. Leeg = gebruikt de huisinstelling hieronder.")}</div></td>
+            <td>${admin ? `<select class="in" data-outdoor="outdoor_weather"><option value="">${t("Geen, gebruik de huisinstelling")}</option>
               ${pickList(weathers, states, d.outdoor_weather)}</select>` : this._link(d.outdoor_weather || null)}</td></tr>
           <tr><td>${t("Buitensensor (daarna)")}<div class="desc">${t("Gebruikt als de weerbron geen waarde heeft")}</div></td>
             <td>${admin ? `<select class="in" data-outdoor="outdoor_sensor"><option value="">${t("Geen")}</option>
               ${pickList(temps, states, d.outdoor_sensor)}</select>` : this._link(d.outdoor_sensor || null)}</td></tr>
         </table>
-        <p class="sub">${T`Nu: ${fmt(m.outdoor_temperature, 1, " °C")}`}${this._state?.outdoor?.source ? " " + T`uit ${esc(this._state.outdoor.source)}` : ""}.</p>`,
+        <p class="sub">${T`Nu: ${fmt(m.outdoor_temperature, 1, " °C")}`}${this._state?.outdoor?.source ? " " + T`uit ${esc(this._state.outdoor.source)}` : ""}.</p>
+        ${this._houseOutdoorBlock(admin, states, weathers, temps)}`,
         T`Nu: ${fmt(m.outdoor_temperature, 1, " °C")}`)}
       ${admin ? `<div class="card section"><div class="muted" style="font-size:13px">${t("Elke wijziging hier wordt meteen opgeslagen in de integratie-instellingen (dezelfde als via Configureren) en blijft bewaard na een herstart. De kachel herlaadt kort.")}</div>
         <button class="btn open-integration" style="margin-top:8px">${t("Integratie-instellingen openen")}</button></div>` : ""}`;
@@ -3260,7 +3317,13 @@ const EN = {
   "Kamertemperatuur nu: <b>{}</b> ({}).": "Room temperature now: <b>{}</b> ({}).",
   "Een sensor zonder waarde valt weg en de andere gewichten schalen mee.": "A sensor without a value drops out and the other weights scale along.",
   "Kies een temperatuursensor…": "Choose a temperature sensor…", "Toevoegen": "Add", "Buitentemperatuur": "Outdoor temperature",
-  "Weerbron (eerst)": "Weather source (first)", "Een weerdienst, bijvoorbeeld Buienradar": "A weather service", "Geen": "None",
+  "Weerbron (eerst)": "Weather source (first)",
+  "Een weerdienst, bijvoorbeeld Buienradar. Leeg = gebruikt de huisinstelling hieronder.": "A weather service. Empty = uses the house setting below.",
+  "Geen, gebruik de huisinstelling": "None, use the house setting",
+  "Huisinstelling: gebruikt door elk apparaat hierboven dat zelf geen weerbron of buitensensor instelt (één buitentemperatuur voor het hele huis).":
+    "House setting: used by any device above that sets no weather source or outdoor sensor of its own (one outdoor temperature for the whole house).",
+  "Huis-weerbron opgeslagen": "House weather source saved", "Huis-buitensensor opgeslagen": "House outdoor sensor saved",
+  "Geen": "None",
   "Buitensensor (daarna)": "Outdoor sensor (then)", "Gebruikt als de weerbron geen waarde heeft": "Used when the weather source has no value",
   "Nu: {}": "Now: {}", "uit {}": "from {}",
   "Elke wijziging hier wordt meteen opgeslagen in de integratie-instellingen (dezelfde als via Configureren) en blijft bewaard na een herstart. De kachel herlaadt kort.": "Every change here is saved at once in the integration settings (the same as Configure) and is kept after a restart. The heater reloads briefly.",

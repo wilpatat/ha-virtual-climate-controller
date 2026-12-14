@@ -1,0 +1,45 @@
+"""Fase 4d (first piece): one shared outdoor temperature for the house,
+used by any device that sets none of its own (measuring.py's Measurement).
+"""
+from custom_components.virtual_climate_controller.const import DOMAIN
+from custom_components.virtual_climate_controller.house import async_get_house
+
+from .test_measuring import _configure, _diag
+
+
+async def test_a_device_with_no_outdoor_source_uses_the_house(hass, eurom, controller):
+    house = await async_get_house(hass)
+    house.outdoor_weather = "weather.buienradar"
+    hass.states.async_set("weather.buienradar", "cloudy", {"temperature": 7.5})
+    await _configure(hass, controller, [])  # no outdoor set on the device itself
+    assert float(_diag(hass, "outdoor").state) == 7.5
+    assert _diag(hass, "outdoor").attributes["source"] == "weather.buienradar"
+
+
+async def test_a_devices_own_outdoor_source_wins_over_the_house(hass, eurom, controller):
+    house = await async_get_house(hass)
+    house.outdoor_weather = "weather.buienradar"
+    hass.states.async_set("weather.buienradar", "cloudy", {"temperature": 7.5})
+    hass.states.async_set("sensor.eigen_buiten", "3.0", {"device_class": "temperature", "unit_of_measurement": "°C"})
+    await _configure(hass, controller, [], outdoor_sensor="sensor.eigen_buiten")
+    assert float(_diag(hass, "outdoor").state) == 3.0
+    assert _diag(hass, "outdoor").attributes["source"] == "sensor.eigen_buiten"
+
+
+async def test_without_a_house_outdoor_source_nothing_changes(hass, eurom, controller):
+    """No House set up yet, or set to nothing: the device simply has no
+    outdoor reading, same as before fase 4d."""
+    await _configure(hass, controller, [])
+    assert _diag(hass, "outdoor").state == "unknown"
+
+
+async def test_set_house_websocket_persists_and_reloads(hass, eurom, controller, hass_ws_client):
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": f"{DOMAIN}/panel/set_house", "outdoor_weather": "weather.knmi"})
+    msg = await client.receive_json()
+    assert msg["success"]
+    assert msg["result"]["outdoor_weather"] == "weather.knmi"
+
+    await client.send_json({"id": 2, "type": f"{DOMAIN}/panel/house"})
+    msg = await client.receive_json()
+    assert msg["result"]["outdoor_weather"] == "weather.knmi"
