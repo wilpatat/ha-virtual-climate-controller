@@ -1,10 +1,12 @@
 // Configures Virtual Climate Controller on the local test Home Assistant:
 // adds the integration for the mock heater (stage backend), the mock CV
-// thermostat (setpoint backend) and a CV zone of two mock valves (cv_zone
-// backend, see docs/design/cv-ketelsturing-opentherm.md), plus the stage
-// entry's room/outdoor sensors. See docs/LOCAL_HA.md. Needs Node with
-// Playwright's Chromium (already present in Claude's cloud sessions;
-// elsewhere: npm install playwright).
+// thermostat (setpoint backend) and one cv_zone entry per room (cv_zone
+// backend, see docs/design/cv-ketelsturing-opentherm.md), and hooks up the
+// mock outdoor sensor to every entry (plus the living room's mock room
+// sensor to the Eurom's stage entry). Also lays out the mock house into
+// areas (one per room) and assigns every mock entity to its room. See
+// docs/LOCAL_HA.md. Needs Node with Playwright's Chromium (already present
+// in Claude's cloud sessions; elsewhere: npm install playwright).
 const { chromium } = require('playwright');
 
 const BASE_URL = process.env.LOCAL_HA_URL || 'http://localhost:8123';
@@ -12,9 +14,23 @@ const USERNAME = process.env.LOCAL_HA_USER || 'admin';
 const PASSWORD = process.env.LOCAL_HA_PASSWORD || 'localtest123';
 const HEATER_ENTITY = 'climate.mock_eurom_kachel';
 const SETPOINT_ENTITY = 'climate.mock_cv_thermostaat';
-const ZONE_ENTITIES = ['climate.mock_kraan_woonkamer_1', 'climate.mock_kraan_woonkamer_2'];
 const ROOM_SENSOR = 'sensor.mock_room_sensor';
 const OUTDOOR_SENSOR = 'sensor.mock_outdoor_sensor';
+
+// One cv_zone entry per room with a radiator valve (IKEA-TRV mock profile),
+// plus the room's dedicated sensors, if any (only the living room has a
+// real room sensor, a mock Tado-style sensor; every other valve reports its
+// own temperature, like a real TRV). The utility room also has the Eurom
+// (its own stage entry, not a zone) alongside its valve.
+const ROOMS = {
+  Woonkamer: { valves: ['climate.mock_kraan_woonkamer_1', 'climate.mock_kraan_woonkamer_2'] },
+  Keuken: { valves: ['climate.mock_kraan_keuken'] },
+  Bijkeuken: { valves: ['climate.mock_kraan_bijkeuken'], heater: HEATER_ENTITY },
+  Hal: { valves: ['climate.mock_kraan_hal'] },
+  Logeerkamer: { valves: ['climate.mock_kraan_logeerkamer'] },
+  Douche: { valves: ['climate.mock_kraan_douche'] },
+  Slaapkamer: { valves: ['climate.mock_kraan_slaapkamer'] },
+};
 
 (async () => {
   const browser = await chromium.launch({ headless: true });
@@ -26,7 +42,7 @@ const OUTDOOR_SENSOR = 'sensor.mock_outdoor_sensor';
   await page.waitForTimeout(2500);
 
   const result = await page.evaluate(
-    async ({ HEATER_ENTITY, SETPOINT_ENTITY, ZONE_ENTITIES, ROOM_SENSOR, OUTDOOR_SENSOR }) => {
+    async ({ HEATER_ENTITY, SETPOINT_ENTITY, ROOM_SENSOR, OUTDOOR_SENSOR, ROOMS }) => {
       const hass = document.querySelector('home-assistant').hass;
       const existing = await hass.callApi('GET', 'config/config_entries/entry');
       const vccEntries = existing.filter((e) => e.domain === 'virtual_climate_controller');
@@ -78,21 +94,44 @@ const OUTDOOR_SENSOR = 'sensor.mock_outdoor_sensor';
       if (!setpointEntry) {
         setpointEntry = await createEntry('setpoint', SETPOINT_ENTITY);
       }
-      let zoneEntry = vccEntries.find((e) => e.title.includes('zone'));
-      if (!zoneEntry) {
-        zoneEntry = await createZoneEntry(ZONE_ENTITIES);
+
+      const zoneEntries = {};
+      for (const [room, { valves }] of Object.entries(ROOMS)) {
+        const uniqueId = valves.slice().sort().join('+');
+        let zoneEntry = vccEntries.find((e) => e.unique_id === uniqueId);
+        if (!zoneEntry) {
+          // unique_id isn't in the config_entries/entry listing; match by the
+          // first valve's entry title instead, so a rerun doesn't duplicate it.
+          const firstValveSlug = valves[0].split('.', 2)[1];
+          zoneEntry = vccEntries.find(
+            (e) => e.title.toLowerCase().includes(firstValveSlug.replace(/_/g, ' ')) && e.title.includes('zone'),
+          );
+        }
+        if (!zoneEntry) {
+          zoneEntry = await createZoneEntry(valves);
+        }
+        zoneEntries[room] = zoneEntry;
       }
 
-      const optFlow = await hass.callApi(
-        'POST', 'config/config_entries/options/flow', { handler: stageEntry.entry_id },
-      );
-      const step1 = await hass.callApi(
-        'POST', `config/config_entries/options/flow/${optFlow.flow_id}`,
-        { room_sensors: [ROOM_SENSOR], outdoor_sensor: OUTDOOR_SENSOR },
-      );
-      let final = step1;
-      if (step1.type !== 'create_entry') {
-        final = await hass.callApi(
+      // Every VCC entry gets the mock outdoor sensor, so the forecast/lead
+      // model has outdoor context everywhere, not just on the Eurom. Only
+      // the Eurom's stage entry also gets the living room's Tado-style room
+      // sensor, which feeds the whole-house room estimate; every zone's own
+      // valve(s) already report their own temperature, like a real TRV.
+      async function setOutdoorSensor(entry, { withRoomSensor } = {}) {
+        const optFlow = await hass.callApi(
+          'POST', 'config/config_entries/options/flow', { handler: entry.entry_id },
+        );
+        const payload = withRoomSensor
+          ? { room_sensors: [ROOM_SENSOR], outdoor_sensor: OUTDOOR_SENSOR }
+          : { outdoor_sensor: OUTDOOR_SENSOR };
+        const step1 = await hass.callApi(
+          'POST', `config/config_entries/options/flow/${optFlow.flow_id}`, payload,
+        );
+        if (step1.type === 'create_entry') {
+          return step1;
+        }
+        return await hass.callApi(
           'POST', `config/config_entries/options/flow/${step1.flow_id}`,
           {
             [`${ROOM_SENSOR} include`]: true,
@@ -101,9 +140,45 @@ const OUTDOOR_SENSOR = 'sensor.mock_outdoor_sensor';
           },
         );
       }
-      return { stageEntry, setpointEntry, zoneEntry, options_result: final };
+
+      const stageOptions = await setOutdoorSensor(stageEntry, { withRoomSensor: true });
+      const setpointOptions = await setOutdoorSensor(setpointEntry);
+      const zoneOptions = {};
+      for (const [room, entry] of Object.entries(zoneEntries)) {
+        zoneOptions[room] = await setOutdoorSensor(entry);
+      }
+
+      // Lay out the mock house: one area per room, with every valve (and the
+      // Eurom, for the utility room) assigned to its own room.
+      const existingAreas = await hass.connection.sendMessagePromise({ type: 'config/area_registry/list' });
+      const areaIdByName = {};
+      for (const area of existingAreas) {
+        areaIdByName[area.name] = area.area_id;
+      }
+      for (const room of Object.keys(ROOMS)) {
+        if (!areaIdByName[room]) {
+          const created = await hass.connection.sendMessagePromise({
+            type: 'config/area_registry/create', name: room,
+          });
+          areaIdByName[room] = created.area_id;
+        }
+      }
+
+      for (const [room, { valves, heater }] of Object.entries(ROOMS)) {
+        const entities = heater ? [...valves, heater] : valves;
+        for (const entityId of entities) {
+          await hass.connection.sendMessagePromise({
+            type: 'config/entity_registry/update', entity_id: entityId, area_id: areaIdByName[room],
+          });
+        }
+      }
+
+      return {
+        stageEntry, setpointEntry, zoneEntries, areas: areaIdByName,
+        options_result: { stage: stageOptions, setpoint: setpointOptions, zones: zoneOptions },
+      };
     },
-    { HEATER_ENTITY, SETPOINT_ENTITY, ZONE_ENTITIES, ROOM_SENSOR, OUTDOOR_SENSOR },
+    { HEATER_ENTITY, SETPOINT_ENTITY, ROOM_SENSOR, OUTDOOR_SENSOR, ROOMS },
   );
 
   console.log(JSON.stringify(result, null, 2));

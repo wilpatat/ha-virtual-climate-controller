@@ -6,3 +6,15 @@
   name: Mock kraan woonkamer 1
 - platform: mock_setpoint_thermostat
   name: Mock kraan woonkamer 2
+- platform: mock_setpoint_thermostat
+  name: Mock kraan keuken
+- platform: mock_setpoint_thermostat
+  name: Mock kraan bijkeuken
+- platform: mock_setpoint_thermostat
+  name: Mock kraan hal
+- platform: mock_setpoint_thermostat
+  name: Mock kraan logeerkamer
+- platform: mock_setpoint_thermostat
+  name: Mock kraan douche
+- platform: mock_setpoint_thermostat
+  name: Mock kraan slaapkamer
