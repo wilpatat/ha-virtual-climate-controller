@@ -14,6 +14,12 @@ frontend:
 config:
 lovelace:
 
+# Without these, dashboard history graphs ("Last 24 hours") show "History
+# integration disabled" — keep them on so charts work while clicking around.
+recorder:
+history:
+logbook:
+
 climate: !include climate.yaml
 template: !include template.yaml
 input_number: !include input_number.yaml

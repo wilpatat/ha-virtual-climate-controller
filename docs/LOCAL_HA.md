@@ -31,12 +31,26 @@ exports and hardware checklist in [TESTING.md](TESTING.md).
   `tests/conftest.py`'s `FakeSetpointThermostat` — to try VCC's setpoint
   backend (see [design/cv-ketelsturing-opentherm.md](design/cv-ketelsturing-opentherm.md))
   without real OpenTherm hardware.
-- Two more of that same mock device (`Mock kraan woonkamer 1`/`2`), to try
-  the cv_zone backend: one VCC entry driving both with the same target,
-  independently, no master/slave.
+- More of that same mock device, one radiator valve (IKEA-TRV mock profile)
+  per room: `Mock kraan woonkamer 1`/`2` (the living room has two, on one
+  cv_zone entry driving both with the same target, independently, no
+  master/slave), plus one each for the kitchen, utility room, hall, guest
+  room, shower room and bedroom.
+- A mock house layout: one area per room (Woonkamer, Keuken, Bijkeuken, Hal,
+  Logeerkamer, Douche, Slaapkamer), with every valve assigned to its room,
+  the Eurom assigned to the utility room alongside its valve, and a VCC
+  cv_zone entry per room's valve(s). `scripts/local_ha/configure_vcc.js`
+  creates the areas and entries; rerunning it is safe.
 - A mock room sensor and outdoor sensor, each backed by a slider
   (`input_number.mock_room_temp`, `input_number.mock_outdoor_temp`) so a
-  value can be changed from the dashboard while clicking around.
+  value can be changed from the dashboard while clicking around. The room
+  sensor stands in for a Tado-style room thermostat in the living room; it
+  feeds the Eurom stage entry's room estimate, same as the maintainer's own
+  setup. The outdoor sensor is hooked up to every VCC entry (the Eurom, the
+  CV thermostat and every room's cv_zone), not just the Eurom.
+- `recorder`, `history` and `logbook` enabled, so the sidebar panel's charts
+  and the dashboard's "Last 24 hours" graphs have data instead of showing
+  "History integration disabled".
 - Two users: `admin` / `localtest123` (administrator) and `viewer` /
   `localtest123` (no admin rights — for the H17-style "sidebar as a
   non-admin" check).
@@ -81,9 +95,10 @@ once, the same way a user would: **Settings → Devices & services → Add
 integration → Eurom Virtual Climate**. The flow first asks the control
 type — pick "Fan-mode stages" and `Mock Eurom kachel` for the stage
 backend, run the flow again and pick "Setpoint" and `Mock CV thermostaat`
-to try the setpoint backend, or run it a third time and pick "CV zone" and
-both `Mock kraan woonkamer 1` and `Mock kraan woonkamer 2` to try the
-cv_zone backend. Open the stage entry's **Configure** to add `Mock
+to try the setpoint backend, or run it again and pick "CV zone" and one or
+more of the room valves (both `Mock kraan woonkamer 1` and `Mock kraan
+woonkamer 2` for the living room's zone, one valve for every other room) to
+try the cv_zone backend. Open the stage entry's **Configure** to add `Mock
 kamersensor` as a room sensor and `Mock buitensensor` as the outdoor
 sensor. The VCC sidebar page appears once an entry is configured.
 
