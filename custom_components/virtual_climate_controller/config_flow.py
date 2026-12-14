@@ -47,7 +47,9 @@ class EuromVirtualClimateConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             self._abort_if_unique_id_configured()
             data = {CONF_HEATER_ENTITY: source, CONF_BACKEND_TYPE: self._backend_type}
             return self.async_create_entry(title=f"Virtual {source.split('.', 1)[1].replace('_', ' ').title()}", data=data)
-        return self.async_show_form(step_id="heater", data_schema=vol.Schema({vol.Required(CONF_HEATER_ENTITY): selector.EntitySelector(selector.EntitySelectorConfig(domain="climate"))}))
+        return self.async_show_form(step_id="heater", data_schema=vol.Schema({
+            vol.Required(CONF_HEATER_ENTITY): selector.EntitySelector(selector.EntitySelectorConfig(domain="climate")),
+        }))
 
     async def async_step_zone(self, user_input=None):
         """A CV zone: one or more valves, each driven with the same target."""
@@ -61,7 +63,7 @@ class EuromVirtualClimateConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             return self.async_create_entry(title=title, data=data)
         return self.async_show_form(step_id="zone", data_schema=vol.Schema({
             vol.Required(CONF_ZONE_ENTITIES): selector.EntitySelector(
-                selector.EntitySelectorConfig(domain="climate", multiple=True))
+                selector.EntitySelectorConfig(domain="climate", multiple=True)),
         }))
 
     @staticmethod

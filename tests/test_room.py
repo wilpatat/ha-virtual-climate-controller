@@ -1,0 +1,137 @@
+"""VCC-room (light route, see room.py): devices in the same Home Assistant
+Area share a target and a room reading, and don't mistake a sibling's heat
+for a disturbance. Each device's own Controller/Learner is otherwise
+untouched. A room is the Area of the VCC device - the same one the panel's
+room picker sets (panel_settings.ws_set_area) - not a separate field.
+"""
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import area_registry as ar
+from homeassistant.setup import async_setup_component
+from pytest_homeassistant.common import MockConfigEntry, setup_test_component_platform
+
+from custom_components.virtual_climate_controller.const import (
+    BACKEND_SETPOINT,
+    CONF_BACKEND_TYPE,
+    CONF_HEATER_ENTITY,
+    DOMAIN,
+)
+
+from .conftest import PHYSICAL, ROOM_SENSOR, SETPOINT_PHYSICAL, FakeEurom, FakeSetpointThermostat
+
+
+async def _call(client, payload, msg_id=1):
+    await client.send_json({"id": msg_id, **payload})
+    msg = await client.receive_json()
+    while msg.get("id") != msg_id:
+        msg = await client.receive_json()
+    return msg
+
+
+async def _setup(hass: HomeAssistant, *, data, options=None, title):
+    entry = MockConfigEntry(domain=DOMAIN, data=data, options=options or {}, title=title)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    return entry, hass.data[DOMAIN][entry.entry_id]
+
+
+async def _set_area(hass: HomeAssistant, client, entry, name, msg_id):
+    """Put the entry's VCC device in a Home Assistant Area, through the same
+    websocket command the panel's room picker uses (panel_settings.ws_set_area)."""
+    area = ar.async_get(hass).async_get_or_create(name)
+    msg = await _call(client, {"type": f"{DOMAIN}/panel/set_area", "entry_id": entry.entry_id, "area_id": area.id}, msg_id)
+    assert msg["success"]
+    await hass.async_block_till_done()
+    return area
+
+
+async def _setup_room(hass: HomeAssistant, hass_ws_client, *, area_names=("Bijkeuken", "Bijkeuken")):
+    """Bijkeuken: a stage heater (Eurom) and a setpoint valve, same Area.
+
+    Both fake climate entities are registered on the "test" platform in one
+    call: the platform only sets up once per test, so adding them through
+    two separate fixtures (each expecting its own setup) would silently
+    drop the second entity.
+    """
+    eurom_entity, setpoint_entity = FakeEurom(), FakeSetpointThermostat()
+    setup_test_component_platform(hass, "climate", [eurom_entity, setpoint_entity])
+    assert await async_setup_component(hass, "climate", {"climate": {"platform": "test"}})
+    await hass.async_block_till_done()
+    assert hass.states.get(PHYSICAL) is not None
+    assert hass.states.get(SETPOINT_PHYSICAL) is not None
+
+    hass.states.async_set(ROOM_SENSOR, "17", {"device_class": "temperature", "unit_of_measurement": "°C"})
+    entry1, stage = await _setup(
+        hass, data={CONF_HEATER_ENTITY: PHYSICAL},
+        options={"room_sensors": [{"entity_id": ROOM_SENSOR}]}, title="Virtual Eurom",
+    )
+    entry2, setpoint = await _setup(
+        hass, data={CONF_HEATER_ENTITY: SETPOINT_PHYSICAL, CONF_BACKEND_TYPE: BACKEND_SETPOINT},
+        title="Virtual CV thermostaat",
+    )
+    client = await hass_ws_client(hass)
+    await _set_area(hass, client, entry1, area_names[0], 1)
+    await _set_area(hass, client, entry2, area_names[1], 2)
+    return eurom_entity, stage, setpoint
+
+
+async def test_same_area_case_and_whitespace_insensitive_grouping(hass: HomeAssistant, hass_ws_client):
+    _eurom, stage, setpoint = await _setup_room(hass, hass_ws_client, area_names=("Bijkeuken", "bijkeuken "))
+    assert stage.room is setpoint.room
+    assert set(stage.room.members) == {stage, setpoint}
+
+
+async def test_target_change_broadcasts_to_room(hass: HomeAssistant, hass_ws_client):
+    _eurom, stage, setpoint = await _setup_room(hass, hass_ws_client)
+
+    await stage.set_target(21)
+    await hass.async_block_till_done()
+
+    assert setpoint.target == 21
+
+
+async def test_room_member_without_sensors_uses_siblings_reading(hass: HomeAssistant, hass_ws_client):
+    _eurom, stage, setpoint = await _setup_room(hass, hass_ws_client)
+
+    assert not setpoint.measurement.group  # no room_sensors configured on this entry
+    assert setpoint.room_temperature == stage.room_temperature == 17
+
+
+async def test_sibling_heating_is_not_a_learning_disturbance(hass: HomeAssistant, hass_ws_client):
+    eurom, stage, setpoint = await _setup_room(hass, hass_ws_client)
+    setpoint.mode, setpoint.power_control_enabled, setpoint.preset, setpoint.fan = "auto", True, "comfort", "auto"
+    # Otherwise the stage Controller (mode "off" by default) fights the
+    # manual write below back off before the assertion below runs.
+    stage.mode = "auto"
+
+    usable, why = setpoint.learning_usable  # Eurom still off: no disturbance yet
+    assert (usable, why) != (False, "other device in room heating")
+
+    eurom._attr_hvac_mode, eurom._attr_fan_mode = "heat", "high"
+    eurom.async_write_ha_state()
+    await hass.async_block_till_done()
+
+    usable, why = setpoint.learning_usable
+    assert (usable, why) == (False, "other device in room heating")
+
+
+async def test_no_area_configured_is_unaffected(hass: HomeAssistant, eurom: FakeEurom):
+    """A plain standalone entry (no Area) must behave exactly as before."""
+    entry, ctrl = await _setup(hass, data={CONF_HEATER_ENTITY: PHYSICAL}, title="Virtual Eurom")
+    assert ctrl.room is None
+    assert ctrl.room_temperature == ctrl.measurement.room_temperature
+
+
+async def test_leaving_the_area_leaves_the_room(hass: HomeAssistant, hass_ws_client):
+    """Moving a device's Area away in the UI (ws_set_area) ungroups it live."""
+    _eurom, stage, setpoint = await _setup_room(hass, hass_ws_client)
+    assert stage.room is setpoint.room
+
+    client = await hass_ws_client(hass)
+    msg = await _call(client, {"type": f"{DOMAIN}/panel/set_area", "entry_id": stage.entry.entry_id, "area_id": None})
+    assert msg["success"]
+    await hass.async_block_till_done()
+
+    assert stage.room is None
+    assert setpoint.room is not None
+    assert stage not in setpoint.room.members

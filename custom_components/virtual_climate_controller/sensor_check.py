@@ -9,6 +9,7 @@ there: the VCC page or the integration options fix them).
 from homeassistant.helpers import issue_registry as ir
 
 from .const import CONF_ROOM_SENSORS, DOMAIN
+from .panel_data import room_area
 
 # code -> severity of the Repairs issue
 ISSUES = {
@@ -19,11 +20,20 @@ ISSUES = {
 
 
 def sensor_used_elsewhere(hass, entry_id, entity_ids) -> dict:
-    """Which of these sensors another VCC heater already uses: {entity_id: that heater's title}."""
+    """Which of these sensors another VCC heater already uses: {entity_id: that heater's title}.
+
+    Two devices in the same Home Assistant Area are the same room, not two
+    rooms, so a sensor group they share is not a conflict (see room.py).
+    """
     wanted = set(entity_ids or [])
     found = {}
+    own_ctrl = hass.data.get(DOMAIN, {}).get(entry_id)
+    own_area = room_area(hass, own_ctrl) if own_ctrl else None
     for entry in hass.config_entries.async_entries(DOMAIN):
         if entry.entry_id == entry_id:
+            continue
+        other_ctrl = hass.data.get(DOMAIN, {}).get(entry.entry_id)
+        if own_area and other_ctrl and room_area(hass, other_ctrl) == own_area:
             continue
         for item in entry.options.get(CONF_ROOM_SENSORS, []) or []:
             entity_id = item.get("entity_id") if isinstance(item, dict) else item

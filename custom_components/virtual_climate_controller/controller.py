@@ -92,6 +92,7 @@ class Controller(StageBackend, LearningControl):
         self._mode_before_off = "auto"
         self.advice = None
         self.measurement = Measurement(self, entry.options)
+        self.room = None  # set by __init__.py when this device's entry has a CONF_ROOM; see room.py
         self.init_learning()
 
     @property
@@ -277,7 +278,14 @@ class Controller(StageBackend, LearningControl):
 
     @property
     def room_temperature(self):
-        """Room temperature as VCC uses it for display (and later for control)."""
+        """Room temperature as VCC uses it for display (and later for control).
+
+        A device in a VCC-room shares one room reading with its siblings (see
+        room.py): whichever member has a room sensor group configured speaks
+        for all of them, so the others don't need their own.
+        """
+        if self.room is not None:
+            return self.room.room_temperature
         return self.measurement.room_temperature
 
     @callback
@@ -631,7 +639,7 @@ class Controller(StageBackend, LearningControl):
         self.log(f"Physical Setpoint Override Enabled -> {enabled}")
         self.notify()
 
-    async def set_climate_request(self, *, hvac_mode=None, temperature=None):
+    async def set_climate_request(self, *, hvac_mode=None, temperature=None, _from_room=False):
         """Apply a combined standard climate request as one virtual state change.
 
         Public HVAC state is never derived from the physical Eurom. Internal
@@ -671,6 +679,8 @@ class Controller(StageBackend, LearningControl):
                 await self._forward_passthrough("set_temperature", temperature=self.target)
         else:
             await self.evaluate()
+        if temperature is not None and self.room is not None and not _from_room:
+            await self.room.broadcast_target(self, self.target)
 
     async def set_mode(self, value):
         value = public_mode(value)
@@ -840,7 +850,7 @@ class Controller(StageBackend, LearningControl):
             self.notify()
             await self.evaluate()
 
-    async def set_target(self, value):
+    async def set_target(self, value, _from_room=False):
         self.target = float(value)
         self._cancel()
         await self.save()
@@ -849,6 +859,8 @@ class Controller(StageBackend, LearningControl):
             await self._forward_passthrough("set_temperature", temperature=self.target)
         else:
             await self.evaluate()
+        if self.room is not None and not _from_room:
+            await self.room.broadcast_target(self, self.target)
 
     async def set_value(self, key, value):
         new = dict(self.values)
