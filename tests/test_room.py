@@ -9,6 +9,7 @@ from homeassistant.helpers import area_registry as ar
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry, setup_test_component_platform
 
+from custom_components.virtual_climate_controller.room import Room
 from custom_components.virtual_climate_controller.const import (
     BACKEND_SETPOINT,
     CONF_BACKEND_TYPE,
@@ -143,6 +144,57 @@ async def test_leaving_the_room_restores_the_devices_own_learner(hass: HomeAssis
     assert stage.room is None
     assert stage.learner is stage._own_learner
     assert stage.learner is own_before  # the room's observation never touched it
+
+
+async def test_allocated_demand_percent_reflects_a_siblings_priority(hass: HomeAssistant, hass_ws_client):
+    """Fase 4c: the setpoint (priority 0, tried first) is already pushing its
+    full anticipation margin, so the stage (priority 1) is asked for less."""
+    _eurom, stage, setpoint = await _setup_room(hass, hass_ws_client)
+    stage.values["room_priority"] = 1  # tried second
+    setpoint.values["room_priority"] = 0  # tried first
+    setpoint.values["anticipation_max"] = 2.0
+    stage.decision = {"requested": 60}
+    setpoint.decision = {"requested": 60}
+
+    assert setpoint.allocated_demand_percent == 60  # nobody has a lower priority than it
+    assert setpoint.output_percent == 60  # fully using its own anticipation margin
+    assert stage.allocated_demand_percent == 0  # 60 - 60, already covered by the setpoint
+
+
+class _FakeMember:
+    """Just enough for Room.allocate(): fase 4c, see room.py."""
+
+    def __init__(self, room_priority, output_percent):
+        self.values = {"room_priority": room_priority}
+        self.output_percent = output_percent
+
+
+def test_allocate_reduces_demand_by_a_higher_priority_siblings_output():
+    room = Room("x")
+    primary = _FakeMember(room_priority=0, output_percent=40)
+    secondary = _FakeMember(room_priority=1, output_percent=0)
+    room.members = [primary, secondary]
+    assert room.allocate(secondary, 60) == 20  # 60 - 40 already covered by the primary
+    assert room.allocate(primary, 60) == 60  # nobody has lower priority than the primary
+
+
+def test_allocate_never_goes_below_zero():
+    room = Room("x")
+    primary = _FakeMember(room_priority=0, output_percent=100)
+    secondary = _FakeMember(room_priority=1, output_percent=0)
+    room.members = [primary, secondary]
+    assert room.allocate(secondary, 60) == 0.0
+
+
+def test_allocate_is_a_no_op_at_equal_priority():
+    """The default (0 for every device): nothing changes unless a priority
+    is deliberately set, see room.py's allocate()."""
+    room = Room("x")
+    a = _FakeMember(room_priority=0, output_percent=100)
+    b = _FakeMember(room_priority=0, output_percent=100)
+    room.members = [a, b]
+    assert room.allocate(a, 60) == 60
+    assert room.allocate(b, 60) == 60
 
 
 async def test_no_area_configured_is_unaffected(hass: HomeAssistant, eurom: FakeEurom):
