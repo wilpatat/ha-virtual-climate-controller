@@ -4,6 +4,25 @@ Experimental development history. No stable release has been declared. Entries d
 
 Each `## <version>` section becomes the release notes of the GitHub release `v<version>`. Home Assistant and HACS show those notes under "Read release announcement".
 
+## 0.10.0 - Setpoint/CV-zone backends, per-device panel icons (unreleased)
+
+### Added
+- **New backend types**: alongside the existing fan-mode/stage backend (e.g. a Eurom heater), an
+  entry can now be a **setpoint** backend (a thermostat that takes a target temperature directly,
+  e.g. a CV thermostat) or a **CV-zone** backend (several radiator valves in one room, each getting
+  the same zone target independently, with no master/slave). See
+  `docs/design/cv-ketelsturing-opentherm.md` and `docs/design/setpoint-thermostats.md`.
+- **Sidebar panel**: each backend type now gets its own picture (Eurom-style tower, a round
+  thermostat dial, a radiator-with-valve for a zone, with a `×N` badge for multiple valves),
+  instead of every device showing the same icon.
+
+### Fixed
+- **Bumped the integration version** so the sidebar panel's JavaScript (`vcc-panel.js`) is no
+  longer served from the browser's cache after an update: Home Assistant only re-fetches it when
+  the version in its URL changes (`panel.py`'s `module_url`), and this had been left at 0.9.1 for
+  several merged changes. If you don't see new panel features after an update, a manual hard
+  refresh (Ctrl+Shift+R) clears the stale cached copy too.
+
 ## 0.9.2 - Documentation cleanup (unreleased)
 
 ### Changed
