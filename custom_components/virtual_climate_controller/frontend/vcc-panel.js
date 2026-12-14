@@ -1040,6 +1040,10 @@ class VccPanel extends HTMLElement {
   // thermostat (setpoint) or one or more radiator valves (cv_zone), so the
   // three kinds of device read apart at a glance. See
   // docs/dashboard-richtlijnen.md §5.
+  // Every icon returns { waves, body, cy }: cy is the point on the device, in scene
+  // coordinates, where the connecting line to the room circle should touch it and
+  // where its "− lead" correction label sits, so the line actually meets the icon
+  // instead of floating at a fixed height that only happens to suit the Eurom tower.
   _heaterIcon(kind, kx, ky, hhW, hh, s, i, waveN, st) {
     if (kind === "setpoint") return this._thermostatIcon(kx, ky, hhW, hh, s, i);
     if (kind === "cv_zone") return this._valveIcon(kx, ky, hhW, hh, s, i);
@@ -1053,15 +1057,16 @@ class VccPanel extends HTMLElement {
         ${[0, 1, 2, 3].map((j) => `<rect x="${kx + 6}" y="${ky + 60 + j * ((hh - 70) / 4)}" width="${hhW - 12}" height="2.5" rx="1" fill="#2a2e34"/>`).join("")}
         <rect x="${kx + 4}" y="${ky + 8}" width="${hhW - 8}" height="30" rx="3" fill="#101317"/>
         <text x="${kx + hhW / 2}" y="${ky + 29}" text-anchor="middle" font-size="16" font-weight="600" fill="#ffb07c">${s.eurom_reading == null ? "–" : Math.round(s.eurom_reading)}°</text>${dots}`;
-    return { waves: w, body };
+    return { waves: w, body, cy: ky + 22 };
   }
 
-  // A round wall thermostat (CV-thermostaat / setpoint backend): the target
-  // temperature in the dial, a flame when it is calling for heat.
+  // A round wall thermostat (CV-thermostaat / setpoint backend): mounted on a plate
+  // high on the wall, like a real one, with a mounting rail running down to the floor
+  // so it reads as attached to the wall instead of floating loose above the other
+  // devices. The target temperature sits in the dial; a flame shows when it's calling
+  // for heat.
   _thermostatIcon(kx, ky, hhW, hh, s, i) {
-    // Grounded on the same floor line as the other device bodies (ky + hh), on a short
-    // wall plate, instead of floating high in the box with only a thin stem below it.
-    const r = Math.min(hhW, hh * 0.42) / 2 - 1, cx = kx + hhW / 2, plateH = r * 2 + 10, cyC = ky + hh - plateH / 2;
+    const r = Math.min(hhW, hh * 0.3) / 2, cx = kx + hhW / 2, cyC = ky + r + 4;
     const on = !!s.heating_on;
     let w = "";
     if (on) {
@@ -1069,18 +1074,25 @@ class VccPanel extends HTMLElement {
         w += `<path class="wave" pointer-events="none" style="animation-delay:${((j + i) * 0.37).toFixed(2)}s" d="M${cx - r * 0.5 + j * r * 0.5} ${cyC - r - 6} q 5 -7 0 -14 q -5 -7 0 -14" fill="none" stroke="#e8722c" stroke-width="2.2" stroke-linecap="round"/>`;
       }
     }
-    const body = `<rect x="${kx + hhW / 2 - 3}" y="${ky + hh - plateH - 10}" width="6" height="${plateH + 10 - (plateH / 2 - r)}" fill="#8a8378"/>
+    // A plate behind the dial, and a rail from the plate down to the floor so the
+    // whole thing reads as one wall-mounted fixture rather than a loose circle.
+    const body = `<rect x="${cx - 3}" y="${cyC + r - 2}" width="6" height="${ky + hh - (cyC + r - 2)}" fill="#8a8378"/>
+        <rect x="${cx - r - 7}" y="${cyC - r - 7}" width="${2 * r + 14}" height="${2 * r + 14}" rx="6" fill="#d8d4c8"/>
         <circle cx="${cx}" cy="${cyC}" r="${r}" fill="#f4f0e8" stroke="#8a8378" stroke-width="2"/>
         <circle cx="${cx}" cy="${cyC}" r="${r - 6}" fill="${on ? "#fde3cf" : "#ece7dc"}"/>
-        <text x="${cx}" y="${cyC + 5}" text-anchor="middle" font-size="13" font-weight="600" fill="${on ? "#c0552a" : "#55504a"}">${s.target == null ? "–" : Math.round(s.target)}°</text>`;
-    return { waves: w, body };
+        <text x="${cx}" y="${cyC + 4}" text-anchor="middle" font-size="${Math.max(10, r * 0.6)}" font-weight="600" fill="${on ? "#c0552a" : "#55504a"}">${s.target == null ? "–" : Math.round(s.target)}°</text>`;
+    return { waves: w, body, cy: cyC };
   }
 
   // One or more radiator valves (cv_zone backend): a radiator with a valve
-  // knob, and a ×N badge when the zone has more than one valve.
+  // knob, a ×N badge when the zone has more than one valve, and a fill level
+  // plus percentage for how hard it's heating right now (the same learned/band
+  // power share the Eurom tower shows as Low/Medium/High dots, but a zone has
+  // no fan stages of its own, so it is shown as a percentage instead).
   _valveIcon(kx, ky, hhW, hh, s, i) {
     const on = !!s.heating_on, n = Math.max(1, s.zone_count || 1);
-    const rx = kx + 4, ry = ky + hh * 0.28, rw = hhW - 8, rh = hh * 0.6;
+    const pct = num(s.band?.percent);
+    const rx = kx + 4, ry = ky + hh * 0.28, rw = hhW - 8, rh = hh * 0.6, top = ry - 6, fullH = rh + 12;
     let w = "";
     if (on) {
       for (let j = 0; j < 3; j++) {
@@ -1089,11 +1101,15 @@ class VccPanel extends HTMLElement {
       }
     }
     const fins = [0, 1, 2, 3, 4].map((j) => `<rect x="${rx + 4 + j * (rw - 8) / 5}" y="${ry}" width="${(rw - 8) / 5 - 3}" height="${rh}" rx="2" fill="${on ? "#d8754a" : "#8d9096"}"/>`).join("");
-    const body = `<rect x="${rx}" y="${ry - 6}" width="${rw}" height="${rh + 12}" rx="4" fill="${on ? "#c45a30" : "#6b6e73"}"/>${fins}
+    const frac = pct === null ? 0 : Math.max(0, Math.min(100, pct)) / 100;
+    const fillH = fullH * frac;
+    const fill = frac <= 0 ? "" : `<rect x="${rx}" y="${top + fullH - fillH}" width="${rw}" height="${fillH}" rx="4" fill="#e8722c" fill-opacity=".45"/>`;
+    const body = `<rect x="${rx}" y="${top}" width="${rw}" height="${fullH}" rx="4" fill="${on ? "#c45a30" : "#6b6e73"}"/>${fins}${fill}
         <circle cx="${rx + rw / 2}" cy="${ry - 12}" r="7" fill="#d8d4c8" stroke="#8a8378" stroke-width="1.5"/>
         <text x="${kx + hhW / 2}" y="${ky + 14}" text-anchor="middle" font-size="13" font-weight="600" fill="${on ? "#c0552a" : "#55504a"}">${s.target == null ? "–" : Math.round(s.target)}°</text>
-        ${n > 1 ? `<text x="${kx + hhW - 4}" y="${ky + hh - 4}" text-anchor="end" font-size="11" font-weight="600" fill="var(--secondary-text-color)">×${n}</text>` : ""}`;
-    return { waves: w, body };
+        ${pct === null ? "" : `<text x="${kx + hhW / 2}" y="${ky + hh + 2}" text-anchor="middle" font-size="10" font-weight="600" fill="var(--secondary-text-color)">${fmt(pct, 0, "%")}</text>`}
+        ${n > 1 ? `<text x="${rx + rw - 3}" y="${top + fullH * 0.55}" text-anchor="end" font-size="11" font-weight="600" fill="#fff">×${n}</text>` : ""}`;
+    return { waves: w, body, cy: ry - 12 };
   }
 
   _sceneSvg(hs, room, target, out) {
@@ -1133,15 +1149,14 @@ class VccPanel extends HTMLElement {
       const s = x.s, st = s.actual_power || "off", lead = num(s.measurement?.lead ?? s.decision?.lead);
       const kx = ix + iw * (narrow ? 0.04 + i * (0.6 / Math.max(1, n)) : 0.06 + i * (0.5 / Math.max(1, n))), ky = gy - hhH * (1 - (i % 2) * 0.06);
       const hh = gy - ky;
-      const { waves: w, body } = this._heaterIcon(s.backend_kind || "stage", kx, ky, hhW, hh, s, i, waveN, st);
-      const ly = ky + 22;
+      const { waves: w, body, cy: ly } = this._heaterIcon(s.backend_kind || "stage", kx, ky, hhW, hh, s, i, waveN, st);
       if (room !== null) {
         ys.push(ly);
         const d = `M${kx + hhW + 5} ${ly} H${trunkX}`;
         drops += halo(d) + wire(d);
       }
       heaters += `<g class="hit" data-tip="h${i}" tabindex="0">${w}${body}
-        ${lead === null || Math.abs(lead) < 0.05 ? "" : `<text class="lab" x="${kx + hhW + 6}" y="${ky + 14}" font-size="${narrow ? 11 : 13}">− ${fmt(lead, 1, narrow ? "°" : " °C")}</text>`}
+        ${lead === null || Math.abs(lead) < 0.05 ? "" : `<text class="lab" x="${kx + hhW + 6}" y="${ly - 8}" font-size="${narrow ? 11 : 13}">− ${fmt(lead, 1, narrow ? "°" : " °C")}</text>`}
         ${narrow ? "" : `<text class="lab" x="${kx + hhW / 2}" y="${gy + 18}" text-anchor="middle" font-size="12">${esc(fitName(shortName(x.h.name), slot, 12))}</text>`}</g>`;
     });
     if (room !== null && ys.length) {
