@@ -1059,7 +1059,9 @@ class VccPanel extends HTMLElement {
   // A round wall thermostat (CV-thermostaat / setpoint backend): the target
   // temperature in the dial, a flame when it is calling for heat.
   _thermostatIcon(kx, ky, hhW, hh, s, i) {
-    const cx = kx + hhW / 2, cyC = ky + Math.min(hh * 0.42, hhW * 0.95), r = Math.min(hhW, hh * 0.7) / 2 - 2;
+    // Grounded on the same floor line as the other device bodies (ky + hh), on a short
+    // wall plate, instead of floating high in the box with only a thin stem below it.
+    const r = Math.min(hhW, hh * 0.42) / 2 - 1, cx = kx + hhW / 2, plateH = r * 2 + 10, cyC = ky + hh - plateH / 2;
     const on = !!s.heating_on;
     let w = "";
     if (on) {
@@ -1067,10 +1069,10 @@ class VccPanel extends HTMLElement {
         w += `<path class="wave" pointer-events="none" style="animation-delay:${((j + i) * 0.37).toFixed(2)}s" d="M${cx - r * 0.5 + j * r * 0.5} ${cyC - r - 6} q 5 -7 0 -14 q -5 -7 0 -14" fill="none" stroke="#e8722c" stroke-width="2.2" stroke-linecap="round"/>`;
       }
     }
-    const body = `<circle cx="${cx}" cy="${cyC}" r="${r}" fill="#f4f0e8" stroke="#8a8378" stroke-width="2"/>
+    const body = `<rect x="${kx + hhW / 2 - 3}" y="${ky + hh - plateH - 10}" width="6" height="${plateH + 10 - (plateH / 2 - r)}" fill="#8a8378"/>
+        <circle cx="${cx}" cy="${cyC}" r="${r}" fill="#f4f0e8" stroke="#8a8378" stroke-width="2"/>
         <circle cx="${cx}" cy="${cyC}" r="${r - 6}" fill="${on ? "#fde3cf" : "#ece7dc"}"/>
-        <text x="${cx}" y="${cyC + 6}" text-anchor="middle" font-size="15" font-weight="600" fill="${on ? "#c0552a" : "#55504a"}">${s.target == null ? "–" : Math.round(s.target)}°</text>
-        <rect x="${kx + hhW / 2 - 3}" y="${ky + hh - 16}" width="6" height="16" fill="#8a8378"/>`;
+        <text x="${cx}" y="${cyC + 5}" text-anchor="middle" font-size="13" font-weight="600" fill="${on ? "#c0552a" : "#55504a"}">${s.target == null ? "–" : Math.round(s.target)}°</text>`;
     return { waves: w, body };
   }
 
@@ -1105,19 +1107,49 @@ class VccPanel extends HTMLElement {
     const n = hs.length, hhH = Math.min(ih * 0.72, 150), hhW = Math.max(30, Math.min(56, iw * 0.09));
     const sx = ix + iw * (narrow ? 0.82 : 0.74), sy = iy + ih * 0.36, sr = narrow ? 22 : 28;
     const waveN = { off: 0, low: 1, medium: 2, high: 3 };
-    let heaters = "";
+    // Slot each heater gets for its own name label, so neighbouring names don't run into
+    // each other: truncated to fit rather than left to overlap.
+    const slot = (narrow ? 0.6 : 0.5) / Math.max(1, n) * iw;
+    // Heaters in the same room often share a name prefix ("Virtual Mock Eurom kachel",
+    // "Virtual Mock Kraan Woonkamer 1 zone", ...): drop the common words so a tight label
+    // still tells them apart, rather than truncating all of them down to the same prefix.
+    const words = hs.map((x) => x.h.name.split(" "));
+    let common = 0;
+    if (words.length > 1) {
+      while (words.every((w) => w[common] !== undefined && w[common] === words[0][common])) common++;
+    }
+    const shortName = (name) => { const w = name.split(" "); return w.length > common ? w.slice(common).join(" ") : name; };
+    const fitName = (name, px, size) => {
+      const max = Math.max(1, Math.floor(px / (size * 0.56)));
+      return name.length > max ? `${name.slice(0, Math.max(1, max - 1))}…` : name;
+    };
+    // All heater lines gather into one shared trunk just before the room circle, instead
+    // of each drawing its own curve across the picture and crossing the others.
+    const trunkX = sx - sr - 16;
+    let heaters = "", drops = "", ys = [];
+    const halo = (d) => `<path pointer-events="none" d="${d}" fill="none" stroke="var(--card-background-color, #fff)" stroke-opacity=".8" stroke-width="3.4"/>`;
+    const wire = (d) => `<path pointer-events="none" class="link" d="${d}" fill="none" stroke-width="1.4" stroke-dasharray="4 4"/>`;
     hs.forEach((x, i) => {
       const s = x.s, st = s.actual_power || "off", lead = num(s.measurement?.lead ?? s.decision?.lead);
       const kx = ix + iw * (narrow ? 0.04 + i * (0.6 / Math.max(1, n)) : 0.06 + i * (0.5 / Math.max(1, n))), ky = gy - hhH * (1 - (i % 2) * 0.06);
       const hh = gy - ky;
       const { waves: w, body } = this._heaterIcon(s.backend_kind || "stage", kx, ky, hhW, hh, s, i, waveN, st);
-      const lx = (kx + hhW + sx - sr) / 2;
+      const ly = ky + 22;
+      if (room !== null) {
+        ys.push(ly);
+        const d = `M${kx + hhW + 5} ${ly} H${trunkX}`;
+        drops += halo(d) + wire(d);
+      }
       heaters += `<g class="hit" data-tip="h${i}" tabindex="0">${w}${body}
-        ${room === null ? "" : `<path pointer-events="none" d="M${kx + hhW + 5} ${ky + 22} C ${lx} ${ky + 22}, ${lx} ${sy}, ${sx - sr - 5} ${sy}" fill="none" stroke="var(--card-background-color, #fff)" stroke-opacity=".8" stroke-width="3.4"/>
-        <path pointer-events="none" class="link" d="M${kx + hhW + 5} ${ky + 22} C ${lx} ${ky + 22}, ${lx} ${sy}, ${sx - sr - 5} ${sy}" fill="none" stroke-width="1.4" stroke-dasharray="4 4"/>`}
-        ${lead === null ? "" : `<text class="lab" x="${kx + hhW + 6}" y="${ky + 14}" font-size="${narrow ? 11 : 13}">− ${fmt(lead, 1, narrow ? "°" : " °C")}</text>`}
-        ${narrow ? "" : `<text class="lab" x="${kx}" y="${gy + 18}" font-size="12">${esc(x.h.name)}</text>`}</g>`;
+        ${lead === null || Math.abs(lead) < 0.05 ? "" : `<text class="lab" x="${kx + hhW + 6}" y="${ky + 14}" font-size="${narrow ? 11 : 13}">− ${fmt(lead, 1, narrow ? "°" : " °C")}</text>`}
+        ${narrow ? "" : `<text class="lab" x="${kx + hhW / 2}" y="${gy + 18}" text-anchor="middle" font-size="12">${esc(fitName(shortName(x.h.name), slot, 12))}</text>`}</g>`;
     });
+    if (room !== null && ys.length) {
+      const minY = Math.min(...ys, sy), maxY = Math.max(...ys, sy);
+      const trunk = `M${trunkX} ${minY} V${maxY}`, out2room = `M${trunkX} ${sy} H${sx - sr - 5}`;
+      drops = halo(trunk) + halo(out2room) + drops + wire(trunk) + wire(out2room);
+    }
+    heaters = drops + heaters;
     // Room sensors are no longer drawn as separate bubbles: the room circle below shows
     // the weighted result, and the hover on it lists every sensor with its weight.
     const live = this._roomSensors(hs).filter((x) => x.include && x.weight > 0 && x.available);
@@ -1163,6 +1195,12 @@ class VccPanel extends HTMLElement {
   _wireScene(wrap) {
     const tip = wrap.querySelector(".stip");
     let pinned = null;
+    tip.addEventListener("click", (ev) => {
+      const a = ev.target.closest("a.ent[data-entity]");
+      if (!a) return;
+      ev.preventDefault(); ev.stopPropagation();
+      this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId: a.dataset.entity } }));
+    });
     const show = (g, ev) => {
       const html = this._tips?.[g.dataset.tip];
       if (!html) return;
@@ -1226,7 +1264,8 @@ class VccPanel extends HTMLElement {
         ${row(t("Stand"), esc(stage(s.actual_power)))}
         ${row(t("Te warm gemeten nu"), lead === null ? "–" : fmt(lead, 1, " °C"))}
         ${row(t("Kamer volgens deze kachel"), fmt(this._roomOf(s), 1, " °C"))}
-        <div class="dec">${row(t("Thermostaat"), esc(x.h.climate_name || x.h.climate || "–"))}
+        <div class="dec">${row(t("Apparaat"), this._link(x.h.source, x.h.source_name))}
+        ${row(t("Thermostaat"), esc(x.h.climate_name || x.h.climate || "–"))}
         ${row(t("Doel"), s.mode === "off" ? t("uit") : fmt(s.target, 1, " °C"))}
         ${row(t("Regeling"), esc(modeName(s.operating_mode)))}</div>
         ${s.status ? `<div class="dec">${esc(s.status)}</div>` : ""}
@@ -1243,7 +1282,7 @@ class VccPanel extends HTMLElement {
       ${hasSensor ? `<div class="dec">${t("Zonder kamersensor zou dit de schatting per kachel zijn:")}${per}</div>` : ""}`;
     const src = hs.map((x) => x.s.outdoor_entity).find(Boolean);
     tips.out = `<div class="t">${t("Buiten")}: ${fmt(out, 1, " °C")}</div>
-      ${row(t("Bron"), src ? esc(this._entityName(src)) : t("niet ingesteld"))}
+      ${row(t("Bron"), src ? this._link(src) : t("niet ingesteld"))}
       ${room !== null && out !== null ? row(t("Verschil met binnen"), fmt(room - out, 1, " °C")) : ""}
       <div class="dec">${t("Hoe kouder buiten, hoe meer warmte de kamer verliest. VCC leert dat per 2 °C buitentemperatuur.")}</div>`;
     const periods = hs.reduce((a, x) => a + Object.entries(x.s.learner?.sums || {}).filter(([k]) => k !== "none").reduce((b, [, v]) => b + (v?.[0] || 0), 0), 0);
