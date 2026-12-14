@@ -1,5 +1,10 @@
 DOMAIN = "virtual_climate_controller"
 CONF_HEATER_ENTITY = "heater_entity"
+CONF_BACKEND_TYPE = "backend_type"
+BACKEND_STAGE = "stage"  # fan-mode stages (e.g. Eurom): the only backend before 0.10.0
+BACKEND_SETPOINT = "setpoint"  # Heat/Off + target temperature (e.g. a CV thermostat)
+BACKEND_CV_ZONE = "cv_zone"  # one or more radiator valves in a room, same target, no master/slave
+CONF_ZONE_ENTITIES = "zone_entities"  # every valve entity in a CV zone (CONF_HEATER_ENTITY holds the first)
 DEFAULTS = {"medium": 2.0, "high": 3.0, "hysteresis": 0.5, "delay": 60.0, "max_overshoot": 1.0, "feedback_delay": 2.0, "manual_expiry": 120.0, "intervention": 0.0, "heater_limit": 30.0,
             "kp": 30.0, "ki": 10.0, "lead_low": 0.0, "lead_medium": 0.0, "lead_high": 0.0, "lag_minutes": 22.0,
             "power_low": 40.0, "power_medium": 60.0,

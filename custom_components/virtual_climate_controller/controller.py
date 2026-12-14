@@ -6,11 +6,13 @@ from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import callback, CoreState
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import dt as dt_util
-from .const import CONF_HEATER_ENTITY, DEFAULTS, OLD_LEAD_DEFAULTS, TUNING
+from .const import BACKEND_CV_ZONE, BACKEND_SETPOINT, BACKEND_STAGE, CONF_BACKEND_TYPE, CONF_HEATER_ENTITY, CONF_ZONE_ENTITIES, DEFAULTS, OLD_LEAD_DEFAULTS, TUNING
 from .core.band import BandSettings, band_advice
 from .measuring import Measurement
 from .feedback import FeedbackMonitor, PENDING_GRACE_SECONDS
-from .eurom import EuromCommands
+from .eurom import StageBackend
+from .setpoint_backend import SetpointBackend
+from .cv_zone_backend import CvZoneBackend
 from .learning import LearningControl
 from .storage import SettingsStore
 from .timers import call_later as async_call_later
@@ -42,11 +44,15 @@ def device_mode(value):
     """1:1 passthrough lets the Eurom heat to its own setpoint."""
     return "heat" if value == "auto" else value
 
-class Controller(EuromCommands, LearningControl):
+class Controller(StageBackend, LearningControl):
     def __init__(self, hass, entry):
         self.hass, self.entry = hass, entry
         self.source = entry.data[CONF_HEATER_ENTITY]
         self.name = entry.title
+        self.backend_kind = entry.data.get(CONF_BACKEND_TYPE, BACKEND_STAGE)
+        self.setpoint_backend = SetpointBackend(hass, self.source, log=self.log) if self.backend_kind == BACKEND_SETPOINT else None
+        self.zone_entities = entry.data.get(CONF_ZONE_ENTITIES, [self.source]) if self.backend_kind == BACKEND_CV_ZONE else None
+        self.cv_zone_backend = CvZoneBackend(hass, self.zone_entities, log=self.log) if self.backend_kind == BACKEND_CV_ZONE else None
         self.values = dict(DEFAULTS)
         self.target = 20.0
         self.mode, self.preset, self.fan = "off", "comfort", "auto"
@@ -204,7 +210,8 @@ class Controller(EuromCommands, LearningControl):
             await self.save()  # keep that end time, so a restart does not push it back
         if self.log_level not in LEVELS:
             self.log_level = "basis"
-        self._unsub_source = async_track_state_change_event(self.hass, [self.source], self._changed)
+        sources = self.zone_entities if self.backend_kind == BACKEND_CV_ZONE else [self.source]
+        self._unsub_source = async_track_state_change_event(self.hass, sources, self._changed)
         self.measurement.heater_reading(self.current)
         self.measurement.start()
         self.status = "Waiting for physical heater" if not self.available else "Synchronizing"
@@ -279,7 +286,12 @@ class Controller(EuromCommands, LearningControl):
         available = self.available
         latest = self.snapshot()
         if self._last_snapshot is not None and available and self._startup_ready:
-            self.feedback.state_changed(self._last_snapshot, latest)
+            if self.backend_kind == BACKEND_SETPOINT:
+                self.setpoint_backend.on_physical_change(self._last_snapshot, latest)
+            elif self.backend_kind == BACKEND_CV_ZONE:
+                self._cv_zone_physical_change(event)
+            else:
+                self.feedback.state_changed(self._last_snapshot, latest)
         self._last_snapshot = latest
         if available and not self._last_physical_available:
             self._resync = True
@@ -383,6 +395,50 @@ class Controller(EuromCommands, LearningControl):
             self.hass.async_create_task(self.hass.services.async_call("logbook", "log", {"name": self.name, "message": message}, blocking=False))
         self.notify()
 
+    async def _evaluate_setpoint(self, d):
+        """Setpoint backend: Heat/Off + target, 1:1, no band/learning (v1).
+
+        See docs/design/setpoint-thermostats.md and
+        docs/design/cv-ketelsturing-opentherm.md: the first version passes
+        the virtual target through unchanged; hand-control/hold and
+        anticipation are later work, tracked there.
+        """
+        if not self.heating_permitted or d <= 0:
+            await self.setpoint_backend.apply(False, self.target)
+            self.status = "Virtual HVAC off" if not self.heating_permitted else "Setpoint reached"
+            return
+        await self.setpoint_backend.apply(True, self.target)
+        self.status = f"Setpoint {self.target} (1:1)"
+
+    def _cv_zone_physical_change(self, event):
+        """Attribute a state_changed event to the one valve it came from.
+
+        `self.available`/`self.snapshot()` still only reflect the first
+        valve (self.source); this only forwards manual-change detection per
+        valve, which is all CvZoneBackend needs.
+        """
+        old_state, new_state = event.data.get("old_state"), event.data.get("new_state")
+        if not old_state or not new_state:
+            return
+        entity_id = event.data["entity_id"]
+        old = {"hvac_mode": old_state.state, "temperature": old_state.attributes.get("temperature")}
+        new = {"hvac_mode": new_state.state, "temperature": new_state.attributes.get("temperature")}
+        self.cv_zone_backend.on_physical_change(entity_id, old, new)
+
+    async def _evaluate_cv_zone(self, d):
+        """CV-zone backend: same Heat/Off + target to every valve, 1:1 (v1).
+
+        No master/slave selection: each valve is assumed to determine its
+        own opening from the setpoint it is given. See
+        docs/design/cv-ketelsturing-opentherm.md.
+        """
+        if not self.heating_permitted or d <= 0:
+            await self.cv_zone_backend.apply(False, self.target)
+            self.status = "Virtual HVAC off" if not self.heating_permitted else "Setpoint reached"
+            return
+        await self.cv_zone_backend.apply(True, self.target)
+        self.status = f"Setpoint {self.target} (1:1, zone)"
+
     def _desired(self, d):
         advice = band_advice(d, self.commanded, self.fan, BandSettings.from_values(self.values), self.powers)
         self.advice = advice
@@ -413,6 +469,12 @@ class Controller(EuromCommands, LearningControl):
                 if d is None:
                     self.status = "Waiting for temperature"
                     self.notify()
+                    return
+                if self.backend_kind == BACKEND_SETPOINT:
+                    await self._evaluate_setpoint(d)
+                    return
+                if self.backend_kind == BACKEND_CV_ZONE:
+                    await self._evaluate_cv_zone(d)
                     return
                 # In passthrough: never reconcile modes/presets/fan/setpoint.
                 # Only the overshoot safety may override the physical heater.

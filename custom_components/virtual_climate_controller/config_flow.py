@@ -4,10 +4,15 @@ from homeassistant.core import callback
 from homeassistant.helpers import selector
 
 from .const import (
+    BACKEND_CV_ZONE,
+    BACKEND_SETPOINT,
+    BACKEND_STAGE,
+    CONF_BACKEND_TYPE,
     CONF_HEATER_ENTITY,
     CONF_OUTDOOR_SENSOR,
     CONF_OUTDOOR_WEATHER,
     CONF_ROOM_SENSORS,
+    CONF_ZONE_ENTITIES,
     DOMAIN,
 )
 from .sensor_check import sensor_used_elsewhere
@@ -16,13 +21,48 @@ from .sensor_check import sensor_used_elsewhere
 class EuromVirtualClimateConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     VERSION = 1
 
+    def __init__(self):
+        self._backend_type = BACKEND_STAGE
+
     async def async_step_user(self, user_input=None):
+        """Choose stage (fan-mode, e.g. Eurom), setpoint (e.g. a CV thermostat),
+        or cv_zone (one or more radiator valves in a room, same target, no
+        master/slave; see docs/design/cv-ketelsturing-opentherm.md).
+        """
+        if user_input is not None:
+            self._backend_type = user_input[CONF_BACKEND_TYPE]
+            if self._backend_type == BACKEND_CV_ZONE:
+                return await self.async_step_zone()
+            return await self.async_step_heater()
+        schema = vol.Schema({vol.Required(CONF_BACKEND_TYPE, default=BACKEND_STAGE): selector.SelectSelector(
+            selector.SelectSelectorConfig(
+                options=[BACKEND_STAGE, BACKEND_SETPOINT, BACKEND_CV_ZONE], translation_key=CONF_BACKEND_TYPE)
+        )})
+        return self.async_show_form(step_id="user", data_schema=schema)
+
+    async def async_step_heater(self, user_input=None):
         if user_input is not None:
             source = user_input[CONF_HEATER_ENTITY]
             await self.async_set_unique_id(source)
             self._abort_if_unique_id_configured()
-            return self.async_create_entry(title=f"Virtual {source.split('.', 1)[1].replace('_', ' ').title()}", data=user_input)
-        return self.async_show_form(step_id="user", data_schema=vol.Schema({vol.Required(CONF_HEATER_ENTITY): selector.EntitySelector(selector.EntitySelectorConfig(domain="climate"))}))
+            data = {CONF_HEATER_ENTITY: source, CONF_BACKEND_TYPE: self._backend_type}
+            return self.async_create_entry(title=f"Virtual {source.split('.', 1)[1].replace('_', ' ').title()}", data=data)
+        return self.async_show_form(step_id="heater", data_schema=vol.Schema({vol.Required(CONF_HEATER_ENTITY): selector.EntitySelector(selector.EntitySelectorConfig(domain="climate"))}))
+
+    async def async_step_zone(self, user_input=None):
+        """A CV zone: one or more valves, each driven with the same target."""
+        if user_input is not None:
+            sources = user_input[CONF_ZONE_ENTITIES]
+            unique_id = "+".join(sorted(sources))
+            await self.async_set_unique_id(unique_id)
+            self._abort_if_unique_id_configured()
+            data = {CONF_HEATER_ENTITY: sources[0], CONF_ZONE_ENTITIES: sources, CONF_BACKEND_TYPE: self._backend_type}
+            title = f"Virtual {sources[0].split('.', 1)[1].replace('_', ' ').title()} zone"
+            return self.async_create_entry(title=title, data=data)
+        return self.async_show_form(step_id="zone", data_schema=vol.Schema({
+            vol.Required(CONF_ZONE_ENTITIES): selector.EntitySelector(
+                selector.EntitySelectorConfig(domain="climate", multiple=True))
+        }))
 
     @staticmethod
     @callback

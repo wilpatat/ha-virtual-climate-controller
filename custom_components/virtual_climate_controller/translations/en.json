@@ -3,14 +3,37 @@
     "step": {
       "user": {
         "title": "Virtual Climate Controller",
-        "description": "Choose the physical heater to control.",
+        "description": "Choose how the physical device is controlled.",
         "data": {
-          "heater_entity": "Physical heater"
+          "backend_type": "Control type"
+        }
+      },
+      "heater": {
+        "title": "Virtual Climate Controller",
+        "description": "Choose the physical device to control.",
+        "data": {
+          "heater_entity": "Physical device"
+        }
+      },
+      "zone": {
+        "title": "Virtual Climate Controller",
+        "description": "Choose every radiator valve in this room. Each one gets the same target.",
+        "data": {
+          "zone_entities": "Valves in this zone"
         }
       }
     },
     "abort": {
       "already_configured": "This heater is already configured."
+    }
+  },
+  "selector": {
+    "backend_type": {
+      "options": {
+        "stage": "Fan-mode stages (e.g. a Eurom heater)",
+        "setpoint": "Setpoint (e.g. a central-heating thermostat)",
+        "cv_zone": "CV zone (one or more radiator valves in a room)"
+      }
     }
   },
   "entity": {

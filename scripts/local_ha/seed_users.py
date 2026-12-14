@@ -10,7 +10,9 @@ import sys
 
 from homeassistant.auth import auth_manager_from_config
 from homeassistant.auth.const import GROUP_ID_ADMIN, GROUP_ID_USER
+from homeassistant.config_entries import ConfigEntries
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er
 from homeassistant.helpers.storage import Store
 
 ADMIN_USERNAME = "admin"
@@ -33,6 +35,17 @@ async def _create_user(hass: HomeAssistant, provider, *, username, password, nam
 
 async def main(config_dir: str) -> None:
     hass = HomeAssistant(config_dir)
+    # The auth store (since HA's 2025 registry rewrite) reads the device/entity/area
+    # registries, which in turn wait on config_entries, while loading; set up that
+    # minimal slice of what a full bootstrap does before anything touches it.
+    hass.config_entries = ConfigEntries(hass, {})
+    await hass.config_entries.async_initialize()
+    # Unlike entity/area, device_registry has no @singleton async_get: it needs an
+    # explicit async_setup before it can be loaded.
+    dr.async_setup(hass)
+    await dr.async_load(hass, load_empty=True)
+    await er.async_load(hass, load_empty=True)
+    await ar.async_load(hass, load_empty=True)
     hass.auth = await auth_manager_from_config(hass, [{"type": "homeassistant"}], [])
     provider = hass.auth.auth_providers[0]
     await provider.async_initialize()

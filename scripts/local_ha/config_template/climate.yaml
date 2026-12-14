@@ -1,2 +1,8 @@
 - platform: mock_eurom
   name: Mock Eurom kachel
+- platform: mock_setpoint_thermostat
+  name: Mock CV thermostaat
+- platform: mock_setpoint_thermostat
+  name: Mock kraan woonkamer 1
+- platform: mock_setpoint_thermostat
+  name: Mock kraan woonkamer 2

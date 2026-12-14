@@ -1036,6 +1036,64 @@ class VccPanel extends HTMLElement {
       + `<p class="muted" style="font-size:12px;margin:8px 0 0">${t("Te warm gemeten: de meter zit in de Eurom zelf. Als de kachel stookt, voelt die meter de kachel en geeft hij meer aan dan de kamer echt is. VCC trekt dat eraf.")}</p>`, sum, true, "roomsec");
   }
 
+  // The room picture's icon for one heater: a fan-mode Eurom tower, a wall
+  // thermostat (setpoint) or one or more radiator valves (cv_zone), so the
+  // three kinds of device read apart at a glance. See
+  // docs/dashboard-richtlijnen.md §5.
+  _heaterIcon(kind, kx, ky, hhW, hh, s, i, waveN, st) {
+    if (kind === "setpoint") return this._thermostatIcon(kx, ky, hhW, hh, s, i);
+    if (kind === "cv_zone") return this._valveIcon(kx, ky, hhW, hh, s, i);
+    let w = "";
+    for (let j = 0; j < (waveN[st] ?? 0) * 3; j++) {
+      const cx = kx + hhW * (0.2 + (j % 3) * 0.3);
+      w += `<path class="wave" pointer-events="none" style="animation-delay:${((j + i) * 0.37).toFixed(2)}s" d="M${cx} ${ky - 8} q 5 -7 0 -14 q -5 -7 0 -14" fill="none" stroke="var(--vcc-room)" stroke-width="2.2" stroke-linecap="round"/>`;
+    }
+    const dots = ["low", "medium", "high"].map((d, k) => `<circle cx="${kx + hhW / 2 - 9 + k * 9}" cy="${ky + 48}" r="2.6" fill="${(waveN[st] ?? 0) > k ? "var(--vcc-room)" : "#5a5f66"}"/>`).join("");
+    const body = `<rect x="${kx}" y="${ky}" width="${hhW}" height="${hh}" rx="7" fill="#3b4048"/>
+        ${[0, 1, 2, 3].map((j) => `<rect x="${kx + 6}" y="${ky + 60 + j * ((hh - 70) / 4)}" width="${hhW - 12}" height="2.5" rx="1" fill="#2a2e34"/>`).join("")}
+        <rect x="${kx + 4}" y="${ky + 8}" width="${hhW - 8}" height="30" rx="3" fill="#101317"/>
+        <text x="${kx + hhW / 2}" y="${ky + 29}" text-anchor="middle" font-size="16" font-weight="600" fill="#ffb07c">${s.eurom_reading == null ? "–" : Math.round(s.eurom_reading)}°</text>${dots}`;
+    return { waves: w, body };
+  }
+
+  // A round wall thermostat (CV-thermostaat / setpoint backend): the target
+  // temperature in the dial, a flame when it is calling for heat.
+  _thermostatIcon(kx, ky, hhW, hh, s, i) {
+    const cx = kx + hhW / 2, cyC = ky + Math.min(hh * 0.42, hhW * 0.95), r = Math.min(hhW, hh * 0.7) / 2 - 2;
+    const on = !!s.heating_on;
+    let w = "";
+    if (on) {
+      for (let j = 0; j < 3; j++) {
+        w += `<path class="wave" pointer-events="none" style="animation-delay:${((j + i) * 0.37).toFixed(2)}s" d="M${cx - r * 0.5 + j * r * 0.5} ${cyC - r - 6} q 5 -7 0 -14 q -5 -7 0 -14" fill="none" stroke="#e8722c" stroke-width="2.2" stroke-linecap="round"/>`;
+      }
+    }
+    const body = `<circle cx="${cx}" cy="${cyC}" r="${r}" fill="#f4f0e8" stroke="#8a8378" stroke-width="2"/>
+        <circle cx="${cx}" cy="${cyC}" r="${r - 6}" fill="${on ? "#fde3cf" : "#ece7dc"}"/>
+        <text x="${cx}" y="${cyC + 6}" text-anchor="middle" font-size="15" font-weight="600" fill="${on ? "#c0552a" : "#55504a"}">${s.target == null ? "–" : Math.round(s.target)}°</text>
+        <rect x="${kx + hhW / 2 - 3}" y="${ky + hh - 16}" width="6" height="16" fill="#8a8378"/>`;
+    return { waves: w, body };
+  }
+
+  // One or more radiator valves (cv_zone backend): a radiator with a valve
+  // knob, and a ×N badge when the zone has more than one valve.
+  _valveIcon(kx, ky, hhW, hh, s, i) {
+    const on = !!s.heating_on, n = Math.max(1, s.zone_count || 1);
+    const rx = kx + 4, ry = ky + hh * 0.28, rw = hhW - 8, rh = hh * 0.6;
+    let w = "";
+    if (on) {
+      for (let j = 0; j < 3; j++) {
+        const cx = rx + rw * (0.2 + j * 0.3);
+        w += `<path class="wave" pointer-events="none" style="animation-delay:${((j + i) * 0.37).toFixed(2)}s" d="M${cx} ${ry - 6} q 5 -7 0 -14 q -5 -7 0 -14" fill="none" stroke="#e8722c" stroke-width="2" stroke-linecap="round"/>`;
+      }
+    }
+    const fins = [0, 1, 2, 3, 4].map((j) => `<rect x="${rx + 4 + j * (rw - 8) / 5}" y="${ry}" width="${(rw - 8) / 5 - 3}" height="${rh}" rx="2" fill="${on ? "#d8754a" : "#8d9096"}"/>`).join("");
+    const body = `<rect x="${rx}" y="${ry - 6}" width="${rw}" height="${rh + 12}" rx="4" fill="${on ? "#c45a30" : "#6b6e73"}"/>${fins}
+        <circle cx="${rx + rw / 2}" cy="${ry - 12}" r="7" fill="#d8d4c8" stroke="#8a8378" stroke-width="1.5"/>
+        <text x="${kx + hhW / 2}" y="${ky + 14}" text-anchor="middle" font-size="13" font-weight="600" fill="${on ? "#c0552a" : "#55504a"}">${s.target == null ? "–" : Math.round(s.target)}°</text>
+        ${n > 1 ? `<text x="${kx + hhW - 4}" y="${ky + hh - 4}" text-anchor="end" font-size="11" font-weight="600" fill="var(--secondary-text-color)">×${n}</text>` : ""}`;
+    return { waves: w, body };
+  }
+
   _sceneSvg(hs, room, target, out) {
     const W = this._chartWidth(), narrow = W < 600, H = narrow ? 230 : 270;
     const hour = new Date().getHours(), night = hour < 7 || hour >= 21;
@@ -1051,18 +1109,10 @@ class VccPanel extends HTMLElement {
     hs.forEach((x, i) => {
       const s = x.s, st = s.actual_power || "off", lead = num(s.measurement?.lead ?? s.decision?.lead);
       const kx = ix + iw * (narrow ? 0.04 + i * (0.6 / Math.max(1, n)) : 0.06 + i * (0.5 / Math.max(1, n))), ky = gy - hhH * (1 - (i % 2) * 0.06);
-      let w = "";
-      for (let j = 0; j < (waveN[st] ?? 0) * 3; j++) {
-        const cx = kx + hhW * (0.2 + (j % 3) * 0.3);
-        w += `<path class="wave" pointer-events="none" style="animation-delay:${((j + i) * 0.37).toFixed(2)}s" d="M${cx} ${ky - 8} q 5 -7 0 -14 q -5 -7 0 -14" fill="none" stroke="var(--vcc-room)" stroke-width="2.2" stroke-linecap="round"/>`;
-      }
       const hh = gy - ky;
-      const dots = ["low", "medium", "high"].map((d, k) => `<circle cx="${kx + hhW / 2 - 9 + k * 9}" cy="${ky + 48}" r="2.6" fill="${(waveN[st] ?? 0) > k ? "var(--vcc-room)" : "#5a5f66"}"/>`).join("");
+      const { waves: w, body } = this._heaterIcon(s.backend_kind || "stage", kx, ky, hhW, hh, s, i, waveN, st);
       const lx = (kx + hhW + sx - sr) / 2;
-      heaters += `<g class="hit" data-tip="h${i}" tabindex="0">${w}<rect x="${kx}" y="${ky}" width="${hhW}" height="${hh}" rx="7" fill="#3b4048"/>
-        ${[0, 1, 2, 3].map((j) => `<rect x="${kx + 6}" y="${ky + 60 + j * ((hh - 70) / 4)}" width="${hhW - 12}" height="2.5" rx="1" fill="#2a2e34"/>`).join("")}
-        <rect x="${kx + 4}" y="${ky + 8}" width="${hhW - 8}" height="30" rx="3" fill="#101317"/>
-        <text x="${kx + hhW / 2}" y="${ky + 29}" text-anchor="middle" font-size="16" font-weight="600" fill="#ffb07c">${s.eurom_reading == null ? "–" : Math.round(s.eurom_reading)}°</text>${dots}
+      heaters += `<g class="hit" data-tip="h${i}" tabindex="0">${w}${body}
         ${room === null ? "" : `<path pointer-events="none" d="M${kx + hhW + 5} ${ky + 22} C ${lx} ${ky + 22}, ${lx} ${sy}, ${sx - sr - 5} ${sy}" fill="none" stroke="var(--card-background-color, #fff)" stroke-opacity=".8" stroke-width="3.4"/>
         <path pointer-events="none" class="link" d="M${kx + hhW + 5} ${ky + 22} C ${lx} ${ky + 22}, ${lx} ${sy}, ${sx - sr - 5} ${sy}" fill="none" stroke-width="1.4" stroke-dasharray="4 4"/>`}
         ${lead === null ? "" : `<text class="lab" x="${kx + hhW + 6}" y="${ky + 14}" font-size="${narrow ? 11 : 13}">− ${fmt(lead, 1, narrow ? "°" : " °C")}</text>`}
