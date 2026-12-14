@@ -1,5 +1,10 @@
 """VCC-room: groups several devices (any backend_type) under one shared target.
 
+A room is the Home Assistant Area of a device's VCC entry (the same one the
+panel's room picker sets, see panel_settings.ws_set_area and
+panel_data.room_area) - not a separate field, so there is only one "room"
+concept, matching what the panel already groups heaters by.
+
 Light route (see docs/design/ for the fuller room-model plan): each device
 keeps its own, already-tested Controller and Learner untouched. A Room only
 coordinates what must be shared across devices in the same physical room:
@@ -18,8 +23,8 @@ docs/design/vcc-room-model.md.
 
 
 class Room:
-    def __init__(self, name):
-        self.name = name
+    def __init__(self, area_id):
+        self.area_id = area_id
         self.members = []
 
     def add(self, controller):

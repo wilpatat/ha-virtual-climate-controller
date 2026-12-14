@@ -11,7 +11,6 @@ from .const import (
     CONF_HEATER_ENTITY,
     CONF_OUTDOOR_SENSOR,
     CONF_OUTDOOR_WEATHER,
-    CONF_ROOM,
     CONF_ROOM_SENSORS,
     CONF_ZONE_ENTITIES,
     DOMAIN,
@@ -46,11 +45,10 @@ class EuromVirtualClimateConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             source = user_input[CONF_HEATER_ENTITY]
             await self.async_set_unique_id(source)
             self._abort_if_unique_id_configured()
-            data = {CONF_HEATER_ENTITY: source, CONF_BACKEND_TYPE: self._backend_type, CONF_ROOM: (user_input.get(CONF_ROOM) or "").strip()}
+            data = {CONF_HEATER_ENTITY: source, CONF_BACKEND_TYPE: self._backend_type}
             return self.async_create_entry(title=f"Virtual {source.split('.', 1)[1].replace('_', ' ').title()}", data=data)
         return self.async_show_form(step_id="heater", data_schema=vol.Schema({
             vol.Required(CONF_HEATER_ENTITY): selector.EntitySelector(selector.EntitySelectorConfig(domain="climate")),
-            vol.Optional(CONF_ROOM): selector.TextSelector(),
         }))
 
     async def async_step_zone(self, user_input=None):
@@ -60,13 +58,12 @@ class EuromVirtualClimateConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             unique_id = "+".join(sorted(sources))
             await self.async_set_unique_id(unique_id)
             self._abort_if_unique_id_configured()
-            data = {CONF_HEATER_ENTITY: sources[0], CONF_ZONE_ENTITIES: sources, CONF_BACKEND_TYPE: self._backend_type, CONF_ROOM: (user_input.get(CONF_ROOM) or "").strip()}
+            data = {CONF_HEATER_ENTITY: sources[0], CONF_ZONE_ENTITIES: sources, CONF_BACKEND_TYPE: self._backend_type}
             title = f"Virtual {sources[0].split('.', 1)[1].replace('_', ' ').title()} zone"
             return self.async_create_entry(title=title, data=data)
         return self.async_show_form(step_id="zone", data_schema=vol.Schema({
             vol.Required(CONF_ZONE_ENTITIES): selector.EntitySelector(
                 selector.EntitySelectorConfig(domain="climate", multiple=True)),
-            vol.Optional(CONF_ROOM): selector.TextSelector(),
         }))
 
     @staticmethod

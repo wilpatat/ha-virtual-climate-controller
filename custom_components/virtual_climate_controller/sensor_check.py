@@ -8,8 +8,8 @@ there: the VCC page or the integration options fix them).
 """
 from homeassistant.helpers import issue_registry as ir
 
-from .const import CONF_ROOM, CONF_ROOM_SENSORS, DOMAIN
-from .room import room_key
+from .const import CONF_ROOM_SENSORS, DOMAIN
+from .panel_data import room_area
 
 # code -> severity of the Repairs issue
 ISSUES = {
@@ -22,17 +22,18 @@ ISSUES = {
 def sensor_used_elsewhere(hass, entry_id, entity_ids) -> dict:
     """Which of these sensors another VCC heater already uses: {entity_id: that heater's title}.
 
-    Two devices sharing a CONF_ROOM are the same room, not two rooms, so a
-    sensor group they share is not a conflict (see room.py).
+    Two devices in the same Home Assistant Area are the same room, not two
+    rooms, so a sensor group they share is not a conflict (see room.py).
     """
     wanted = set(entity_ids or [])
     found = {}
-    own_entry = hass.config_entries.async_get_entry(entry_id)
-    own_room = room_key(own_entry.data.get(CONF_ROOM)) if own_entry else ""
+    own_ctrl = hass.data.get(DOMAIN, {}).get(entry_id)
+    own_area = room_area(hass, own_ctrl) if own_ctrl else None
     for entry in hass.config_entries.async_entries(DOMAIN):
         if entry.entry_id == entry_id:
             continue
-        if own_room and room_key(entry.data.get(CONF_ROOM)) == own_room:
+        other_ctrl = hass.data.get(DOMAIN, {}).get(entry.entry_id)
+        if own_area and other_ctrl and room_area(hass, other_ctrl) == own_area:
             continue
         for item in entry.options.get(CONF_ROOM_SENSORS, []) or []:
             entity_id = item.get("entity_id") if isinstance(item, dict) else item

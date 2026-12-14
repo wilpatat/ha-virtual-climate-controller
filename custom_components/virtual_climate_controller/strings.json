@@ -12,16 +12,14 @@
         "title": "Virtual Climate Controller",
         "description": "Choose the physical device to control.",
         "data": {
-          "heater_entity": "Physical device",
-          "room": "Room (optional, groups devices that share one target)"
+          "heater_entity": "Physical device"
         }
       },
       "zone": {
         "title": "Virtual Climate Controller",
         "description": "Choose every radiator valve in this room. Each one gets the same target.",
         "data": {
-          "zone_entities": "Valves in this zone",
-          "room": "Room (optional, groups devices that share one target)"
+          "zone_entities": "Valves in this zone"
         }
       }
     },
