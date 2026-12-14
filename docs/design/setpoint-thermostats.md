@@ -153,10 +153,44 @@ waarschijnlijk kachel én CV in hetzelfde dashboard. Een apart thread voor de
 uitwerking/bouw (zodra akkoord) is wel zinvol om dit ontwerp-thread overzichtelijk
 te houden.
 
-## Beantwoorde vragen (akkoord, 2026-12-09)
+## Bijgesteld 2026-12-14: continue 0–100 %-vraag per ruimte, niet vaste standen
 
-1. **Generieke fan-mode-aanname**: akkoord, voor nu vaste aanname off/low/medium/high
-   op 0/40/60/100 %, niet per apparaat instelbaar.
+Punt 1 hieronder (akkoord 2026-12-09, vaste standen, niet instelbaar) is **vervangen**
+door een besluit met een bredere reden dan alleen "instelbaar maken": de ruimte
+(zie [room.py](../../custom_components/virtual_climate_controller/room.py) en
+fase 2 van het ontwikkelplan) moet straks een "gezamenlijke vraag" kunnen
+berekenen over apparaten van verschillende types heen (een Eurom-kachel, een
+radiatorkraan, een CV-thermostaat). Vaste Eurom-standen (0/40/60/100 %) zijn
+geen eenheid die een kraan of een CV betekenisvol kan uitdrukken: "high" betekent
+niets voor een apparaat dat geen standen kent.
+
+**Nieuw besluit:** de generieke eenheid tussen apparaat-types is een continue
+**vraag van 0–100 %** (hoeveel van "vol verwarmen" dit apparaat nu zou moeten
+leveren om de ruimte op doel te krijgen) — niet een van vier vaste standnamen.
+Band-regeling en het leermodel (`core/learn.py`) berekenen dit getal al
+precies zo; wat verandert is dat élke backend, niet alleen "stage", dit getal
+als zijn eigen vraagsignaal krijgt en zelf vertaalt naar zijn eigen aansturing:
+
+- **Stage** (Eurom e.d.): vertaalt de vraag zelf naar zijn eigen standen via
+  de bestaande Executor-blokkenplanning (20 min High/10 min Low enz.) —
+  ongewijzigd gedrag, alleen het getal dat erin gaat heet nu "vraag", niet
+  "band- of leer-percentage van déze kachel specifiek".
+- **cv_zone** (radiatorkraan): krijgt dezelfde 0–100 %-vraag, maar vertaalt
+  die naar een continu setpoint in plaats van blokken van standen — dit is
+  nieuw (vandaag nog 1:1 doorgifte, zie "Setpoint-aansturing" hieronder).
+- **Setpoint** (CV-thermostaat): hetzelfde, continu setpoint i.p.v. standen.
+
+Dit maakt óók gezamenlijk leren per ruimte (fase 4b van het ontwikkelplan)
+eenvoudiger: een gedeelde Learner kan voortaan één 0–100 %-vraag per ruimte
+leren combineren, in plaats van optelsommen van onvergelijkbare
+apparaat-specifieke percentages.
+
+## Beantwoorde vragen (akkoord, 2026-12-09, zie bijstelling hierboven voor punt 1)
+
+1. ~~**Generieke fan-mode-aanname**: akkoord, voor nu vaste aanname off/low/medium/high
+   op 0/40/60/100 %, niet per apparaat instelbaar.~~ Vervangen op 2026-12-14: zie
+   "Bijgesteld" hierboven — continue 0–100 %-vraag per ruimte, elk apparaat
+   vertaalt die zelf naar zijn eigen aansturing.
 2. **CV-setpoint**: vooruitsturen mag. De kaart toont de virtuele target; VCC
    mag op de achtergrond een ander setpoint naar de CV sturen.
 3. **Kachel + CV samen in één ruimte**: nu niet van toepassing (geen

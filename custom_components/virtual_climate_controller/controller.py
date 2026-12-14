@@ -288,6 +288,19 @@ class Controller(StageBackend, LearningControl):
             return self.room.room_temperature
         return self.measurement.room_temperature
 
+    @property
+    def demand_percent(self):
+        """How much of "full heating" this room needs right now (0-100), the
+        same number for every backend_kind (see docs/design/setpoint-thermostats.md,
+        "Bijgesteld 2026-12-14"). The band/learn pipeline (learning.py's
+        update_decision, run for every backend_kind via learn_tick) already
+        computes this; only the stage backend acts on it today, through the
+        Executor's block planning. A setpoint or cv_zone backend can read the
+        same number to decide how hard to call for heat, without needing to
+        know what a "stage" is.
+        """
+        return self.decision.get("requested")
+
     @callback
     def _changed(self, event):
         self.measurement.heater_reading(self.current)

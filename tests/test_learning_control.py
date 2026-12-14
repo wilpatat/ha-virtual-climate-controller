@@ -151,3 +151,15 @@ async def test_decision_has_forecasts_and_tuning(hass, eurom, controller, freeze
     assert ctrl.measurement.estimator.lead_per_stage["high"] == 7.0
     assert ctrl.measurement.estimator.lag_minutes == 30
     assert ctrl.advisor.kp == 40
+
+
+async def test_demand_percent_matches_requested(hass, eurom, controller, freezer):
+    """demand_percent is the same generic 0-100 number as decision["requested"]
+    (see docs/design/setpoint-thermostats.md, "Bijgesteld 2026-12-14")."""
+    room = Room(room=16.0)
+    eurom.set_room(room.reading)
+    ctrl = await _setup(hass, controller, room, intervention=100)
+    await ctrl.set_climate_request(hvac_mode="heat", temperature=18)
+    await _run(hass, freezer, eurom, room, 600, [], "sensor.kamer")
+    assert ctrl.demand_percent == ctrl.decision["requested"]
+    assert ctrl.demand_percent is not None
