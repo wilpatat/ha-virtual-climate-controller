@@ -185,6 +185,50 @@ eenvoudiger: een gedeelde Learner kan voortaan één 0–100 %-vraag per ruimte
 leren combineren, in plaats van optelsommen van onvergelijkbare
 apparaat-specifieke percentages.
 
+## Bijgesteld 2026-12-14 (vervolg): de ruimte leert, het apparaat vertaalt
+
+Verder aangescherpt, direct naar het einddoel gebouwd (niet via een veilige
+tussenstap met een vaste marge, op nadrukkelijk verzoek: "soms kan je te
+veilig doen maar moeten we 6 keer verbouwen?"):
+
+- **De ruimte leert** hoeveel warmte ze nodig heeft: warmteverlies per
+  buitenband. Dit is nu letterlijk één gedeelde `Learner`
+  (`core/learn.py`) per `Room` ([room.py](../../custom_components/virtual_climate_controller/room.py)),
+  in plaats van elk apparaat zijn eigen Learner. Veilig om te delen zonder
+  nieuwe wiskunde: de bestaande storingsdetectie ("een ander apparaat in de
+  ruimte is aan het verwarmen") zorgt er al voor dat de gedeelde Learner
+  alleen waarnemingen binnenkrijgt van het ene apparaat dat op dat moment
+  echt verwarmt — nooit een optelsom van twee apparaten tegelijk, dus geen
+  nieuw "combineer meerdere apparaten" vraagstuk.
+- **Het apparaat kent zijn eigen gedrag**: een eigen `Advisor` (kp/ki, zijn
+  eigen trage correctie) blijft per apparaat, omdat verschillende apparaten
+  redelijkerwijs verschillend snel mogen reageren. Stage (Eurom) vertaalt de
+  gedeelde vraag naar zijn eigen standen via de bestaande Executor,
+  ongewijzigd. Setpoint/cv_zone vertalen de vraag voortaan naar een continu
+  setpoint boven de virtuele target (`Controller._anticipation_boost`):
+  `vraag % × anticipation_max` — een vaste, ingestelde veiligheidsgrens
+  (standaard 2 °C) die nooit overschreden wordt, ook niet door een extreme
+  of vroege schatting. Dit is de enige vaste grootheid in het hele model;
+  alles ervoor (de vraag zelf) is geleerd.
+- **De ruimte verdeelt nog niet slim**: elk apparaat in de ruimte krijgt
+  vandaag dezelfde 0–100 %-vraag en vertaalt die zelf. Een apparaat met
+  weinig vermogen compenseert dan vanzelf weinig. Echt verdelen naar
+  capaciteit ("de kraan dekt het al, dus de Eurom blijft uit") is een
+  bewuste volgende stap bovenop dit fundament, geen verbouwing ervan.
+- **Toekomstige huislaag**: boven de ruimte komt ooit een huislaag die
+  gedeelde bronnen (bijvoorbeeld de ketel) over meerdere ruimtes verdeelt.
+  De ruimtelaag hierboven is er bewust zo op ingericht dat die huislaag er
+  later bovenop kan: elke ruimte heeft al een eigen, in zichzelf consistente
+  0–100 %-vraag te geven aan zo'n hogere laag, zonder dat de ruimtelaag zelf
+  hoeft te veranderen. Zie het ontwikkelplan voor deze fase.
+
+Migratie: het bestaande, per-apparaat geleerde bestand blijft ongewijzigd op
+schijf staan (back-up/herstel als het apparaat ooit de ruimte verlaat); de
+ruimte start met een eigen, lege geleerde-waarden-opslag
+(`virtual_climate_controller_room_<area_id>_learned`) in plaats van die van
+het eerste apparaat over te nemen — eenvoudiger en veiliger dan combineren,
+op de koop toe genomen dat een net gegroepeerde ruimte opnieuw moet inleren.
+
 ## Beantwoorde vragen (akkoord, 2026-12-09, zie bijstelling hierboven voor punt 1)
 
 1. ~~**Generieke fan-mode-aanname**: akkoord, voor nu vaste aanname off/low/medium/high

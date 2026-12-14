@@ -22,6 +22,7 @@ SPECS = {
     "power_medium": ("Power on Medium", 10, 99, 1, "%"),
     "lead_cap": ("Maximum reads too warm", 0, 3, 0.1, "°C"),
     "lead_fade_after": ("Safety net: fade out reads too warm after", 0, 480, 15, "min"),
+    "anticipation_max": ("Maximum setpoint boost", 0, 5, 0.1, "°C"),
 }
 DESCRIPTIONS = {
     "medium": "Temperature difference at which medium heating power becomes eligible. Hysteresis and stability delay also apply.",
@@ -43,6 +44,7 @@ DESCRIPTIONS = {
     "lead_cap": "Without a room sensor the heater's own reading is the truth: the 'reads too warm' correction (the heater lead) counts for at most this much. Default 1 °C smooths the whole degrees; raise it only when a reference thermometer shows the heater reads much too warm.",
     "lead_fade_after": "Safety net: when heating has relied on the 'reads too warm' correction this long (the heater already reads the target, the estimate does not), the correction fades out in 30 minutes and the bare reading decides. It comes back after 30 minutes off. 0 switches the net off.",
     "manual_expiry": "How long a manual power stage (Low, Medium, High, Off) and hand control on the heater last before VCC regulates again (default 120 minutes, the same as Smart Heating Control's manual change). 0 keeps a manual stage until changed; hand control then lasts 120 minutes.",
+    "anticipation_max": "Setpoint and valve backends only: hard ceiling on how far above the virtual target VCC may push the physical setpoint, to anticipate the room falling behind (see controller.py's demand-based anticipation). Always capped here regardless of what is learned.",
 }
 
 async def async_setup_entry(hass, entry, async_add_entities):

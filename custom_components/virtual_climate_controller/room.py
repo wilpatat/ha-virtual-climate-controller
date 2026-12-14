@@ -1,45 +1,90 @@
-"""VCC-room: groups several devices (any backend_type) under one shared target.
+"""VCC-room: groups several devices (any backend_type) under one shared target
+and one shared, room-level understanding of how much heat the room needs.
 
 A room is the Home Assistant Area of a device's VCC entry (the same one the
 panel's room picker sets, see panel_settings.ws_set_area and
 panel_data.room_area) - not a separate field, so there is only one "room"
 concept, matching what the panel already groups heaters by.
 
-Light route (see docs/design/ for the fuller room-model plan): each device
-keeps its own, already-tested Controller and Learner untouched. A Room only
-coordinates what must be shared across devices in the same physical room:
+Architecture (see docs/design/setpoint-thermostats.md, "Bijgesteld
+2026-12-14"): the room learns how much heat it needs - one shared Learner,
+modelling heat loss per outdoor band and thermal inertia for the room as a
+whole, replacing each device's own, separate Learner. Each device still
+knows its own behaviour - its own Advisor (kp/ki, its own slow-correction:
+devices can reasonably respond at different speeds), its own band thresholds,
+and its own translation of a 0-100 % demand into its own actuation (a stage,
+a continuous setpoint, a valve position). The room does not yet distribute
+that demand by device capacity ("the valve already covers it, so the Eurom
+can stay off") - every member gets the same demand and decides for itself;
+capacity-aware distribution is a deliberate future step on top of this, not
+part of it. A future "house" layer, distributing shared resources (a boiler)
+across rooms, is intended to sit above Room the same way - see the
+development plan.
+
+A Room also coordinates what must be shared beyond the Learner:
 - one target, pushed to every member whenever any member's target changes;
 - one room temperature reading, taken from whichever member has a room
   sensor group configured (first one found), so the others don't need their
   own;
 - a way for a member to ask "is another device in this room heating right
   now", so a mix of backend types (e.g. a stage heater and a cv_zone valve)
-  does not mistake a sibling's heat for an external disturbance.
-
-A shared Learner (the room learning its total heat loss as one body, instead
-of per device) is a deliberate next step, not part of this layer: see
-docs/design/vcc-room-model.md.
+  does not mistake a sibling's heat for an external disturbance - this is
+  also what keeps the shared Learner's samples clean: it only ever observes
+  during a window where a single member is actually heating (learning_usable
+  already excludes every other window), so there is no need to combine
+  several devices' own percentages into one number.
 """
+from homeassistant.helpers.storage import Store
+
+from .core.learn import Learner
+
+STORAGE_VERSION = 1
 
 
 class Room:
     def __init__(self, area_id):
         self.area_id = area_id
         self.members = []
+        self.learner = Learner()
+        self._store = None
+        self._loaded = False
 
     def add(self, controller):
         if controller not in self.members:
             self.members.append(controller)
         controller.room = self
+        controller.learner = self.learner
 
     def remove(self, controller):
         if controller in self.members:
             self.members.remove(controller)
         controller.room = None
+        controller.learner = controller._own_learner
 
     @property
     def empty(self):
         return not self.members
+
+    async def ensure_loaded(self, hass):
+        """Load this room's shared learner from storage, once. Idempotent so
+        _sync_rooms can call it every time a room is touched."""
+        if self._loaded:
+            return
+        self._loaded = True
+        self._store = Store(hass, STORAGE_VERSION, f"virtual_climate_controller_room_{self.area_id}_learned")
+        try:
+            data = await self._store.async_load()
+            if data:
+                self.learner = Learner.from_dict(data)
+        except Exception:  # broken learned data never breaks control
+            self.learner = Learner()
+        for member in self.members:
+            member.learner = self.learner
+
+    async def save_learner(self, hass):
+        if self._store is None:
+            self._store = Store(hass, STORAGE_VERSION, f"virtual_climate_controller_room_{self.area_id}_learned")
+        await self._store.async_save(self.learner.to_dict())
 
     @property
     def room_temperature(self):
@@ -72,8 +117,3 @@ class Room:
             if member is origin:
                 continue
             await member.set_target(value, _from_room=True)
-
-
-def room_key(name) -> str:
-    """Normalize a room name for grouping (case/whitespace should not create two rooms)."""
-    return (name or "").strip().casefold()

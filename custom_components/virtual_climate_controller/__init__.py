@@ -28,8 +28,10 @@ async def async_setup(hass, config):
         # its VCC device (the same one the panel's room picker sets, see
         # panel_settings.ws_set_area), not a separate field, so this is the
         # one place a room assignment can change after setup. See room.py.
+        async def _on_device_registry_updated(event):
+            await _sync_rooms(hass)
         hass.data[f"{DOMAIN}_room_listener"] = hass.bus.async_listen(
-            dr.EVENT_DEVICE_REGISTRY_UPDATED, lambda event: _sync_rooms(hass))
+            dr.EVENT_DEVICE_REGISTRY_UPDATED, _on_device_registry_updated)
     return True
 
 
@@ -38,7 +40,7 @@ async def async_setup_entry(hass, entry):
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = controller
     _remove_old_entities(hass, controller.source)
     await controller.start()
-    _sync_rooms(hass)
+    await _sync_rooms(hass)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     await async_setup_panel(hass)
     await async_start_heater(hass, controller)
@@ -46,11 +48,15 @@ async def async_setup_entry(hass, entry):
     return True
 
 
-def _sync_rooms(hass):
-    """Rebuild every VCC-room from scratch, grouping the currently loaded
-    controllers by their Home Assistant Area (empty/no area = standalone,
-    today's behavior, unchanged). Cheap enough to rerun on every device
-    registry change: there are only ever a handful of VCC devices."""
+async def _sync_rooms(hass):
+    """Regroup the currently loaded controllers by their Home Assistant Area
+    (empty/no area = standalone, today's behavior, unchanged). Reuses the
+    existing Room for an Area that already has one, so its shared learner
+    (loaded once, see room.py) survives an unrelated device-registry change
+    or another entry's reload - only a room with no members left is dropped."""
+    existing = hass.data.get(f"{DOMAIN}_rooms", {})
+    for room in existing.values():
+        room.members = []  # recomputed below; the Room object (and its loaded learner) is kept
     rooms = {}
     for controller in hass.data.get(DOMAIN, {}).values():
         if not hasattr(controller, "source"):
@@ -58,9 +64,12 @@ def _sync_rooms(hass):
         area_id = room_area(hass, controller)
         if not area_id:
             controller.room = None
+            controller.learner = controller._own_learner
             continue
-        rooms.setdefault(area_id, Room(area_id)).add(controller)
+        rooms.setdefault(area_id, existing.get(area_id) or Room(area_id)).add(controller)
     hass.data[f"{DOMAIN}_rooms"] = rooms
+    for room in rooms.values():
+        await room.ensure_loaded(hass)
 
 
 async def _options_updated(hass, entry):
@@ -81,7 +90,7 @@ async def async_unload_entry(hass, entry):
     if ok:
         controller = hass.data[DOMAIN].pop(entry.entry_id)
         await controller.stop()
-        _sync_rooms(hass)
+        await _sync_rooms(hass)
         await async_unload_heater(hass, entry.entry_id)
     return ok
 

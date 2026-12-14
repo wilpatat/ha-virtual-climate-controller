@@ -416,16 +416,34 @@ class Controller(StageBackend, LearningControl):
             self.hass.async_create_task(self.hass.services.async_call("logbook", "log", {"name": self.name, "message": message}, blocking=False))
         self.notify()
 
+    @property
+    def _anticipation_boost(self):
+        """How far above the virtual target to push the physical setpoint
+        right now (setpoint/cv_zone backends only), so the device starts
+        catching up before the room actually falls behind.
+
+        Uses the same demand_percent every backend_kind already computes
+        (see demand_percent, docs/design/setpoint-thermostats.md "Bijgesteld
+        2026-12-14"): a stage backend turns it into a stage via the Executor,
+        this turns it linearly into a setpoint boost. demand_percent already
+        comes from the room's shared, learned loss model when this device
+        belongs to a room (see room.py); anticipation_max is the one fixed
+        safety ceiling, never learned, so a bad or very early estimate can
+        never push the setpoint further than the installer allowed.
+        """
+        demand = self.demand_percent
+        if demand is None:
+            return 0.0
+        return max(0.0, min(1.0, demand / 100.0)) * self.values["anticipation_max"]
+
     async def _evaluate_setpoint(self, d):
-        """Setpoint backend: Heat/Off + target, 1:1, no band/learning (v1).
+        """Setpoint backend: Heat/Off + target plus a learned anticipation boost.
 
         See docs/design/setpoint-thermostats.md and
-        docs/design/cv-ketelsturing-opentherm.md: the first version passes
-        the virtual target through unchanged; hand-control/hold and
-        anticipation are later work, tracked there.
+        docs/design/cv-ketelsturing-opentherm.md. Hand-control/hold is later
+        work, tracked there.
         """
-        # Informational only: this backend passes the target through 1:1 and never
-        # acts on a fan stage, but the room picture still shows how hard it's
+        # Also informational: the room picture still shows how hard it's
         # calling for heat right now, from the same band thresholds the stage
         # backend uses to pick Low/Medium/High.
         self._desired(d)
@@ -433,8 +451,9 @@ class Controller(StageBackend, LearningControl):
             await self.setpoint_backend.apply(False, self.target)
             self.status = "Virtual HVAC off" if not self.heating_permitted else "Setpoint reached"
             return
-        await self.setpoint_backend.apply(True, self.target)
-        self.status = f"Setpoint {self.target} (1:1)"
+        boost = self._anticipation_boost
+        await self.setpoint_backend.apply(True, self.target + boost)
+        self.status = f"Setpoint {self.target + boost:.1f} (target {self.target} + {boost:.1f} anticipation)" if boost else f"Setpoint {self.target} (no anticipation)"
 
     def _cv_zone_physical_change(self, event):
         """Attribute a state_changed event to the one valve it came from.
@@ -452,21 +471,21 @@ class Controller(StageBackend, LearningControl):
         self.cv_zone_backend.on_physical_change(entity_id, old, new)
 
     async def _evaluate_cv_zone(self, d):
-        """CV-zone backend: same Heat/Off + target to every valve, 1:1 (v1).
+        """CV-zone backend: same Heat/Off + target plus anticipation boost to
+        every valve (see _anticipation_boost and _evaluate_setpoint above).
 
         No master/slave selection: each valve is assumed to determine its
         own opening from the setpoint it is given. See
         docs/design/cv-ketelsturing-opentherm.md.
         """
-        # Informational only, see _evaluate_setpoint above: the valves get the
-        # target 1:1, this just feeds the room picture's heating percentage.
         self._desired(d)
         if not self.heating_permitted or d <= 0:
             await self.cv_zone_backend.apply(False, self.target)
             self.status = "Virtual HVAC off" if not self.heating_permitted else "Setpoint reached"
             return
-        await self.cv_zone_backend.apply(True, self.target)
-        self.status = f"Setpoint {self.target} (1:1, zone)"
+        boost = self._anticipation_boost
+        await self.cv_zone_backend.apply(True, self.target + boost)
+        self.status = f"Setpoint {self.target + boost:.1f} (zone, target {self.target} + {boost:.1f} anticipation)" if boost else f"Setpoint {self.target} (zone, no anticipation)"
 
     def _desired(self, d):
         advice = band_advice(d, self.commanded, self.fan, BandSettings.from_values(self.values), self.powers)

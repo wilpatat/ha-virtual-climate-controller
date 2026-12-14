@@ -115,6 +115,36 @@ async def test_sibling_heating_is_not_a_learning_disturbance(hass: HomeAssistant
     assert (usable, why) == (False, "other device in room heating")
 
 
+async def test_room_members_share_one_learner(hass: HomeAssistant, hass_ws_client):
+    """The room learns, not each device: see room.py's "Bijgesteld 2026-12-14"
+    architecture. Both members' active learner is the same object, and what
+    one observes is visible to the other right away."""
+    _eurom, stage, setpoint = await _setup_room(hass, hass_ws_client)
+    assert stage.learner is setpoint.learner
+    assert stage.room.learner is stage.learner
+
+    stage.learner.observe(seconds=600, power=60, room=18.0, outdoor=2.0, usable=True)
+    assert setpoint.learner.base_power(20.0, 2.0) is not None
+
+
+async def test_leaving_the_room_restores_the_devices_own_learner(hass: HomeAssistant, hass_ws_client):
+    """A device keeps its own learned data (see learning.py's _own_learner) and
+    gets it back, unaffected by the room's shared one, once it leaves."""
+    _eurom, stage, setpoint = await _setup_room(hass, hass_ws_client)
+    own_before = stage._own_learner
+    stage.room.learner.observe(seconds=600, power=60, room=18.0, outdoor=2.0, usable=True)
+    assert stage.learner is not own_before
+
+    client = await hass_ws_client(hass)
+    msg = await _call(client, {"type": f"{DOMAIN}/panel/set_area", "entry_id": stage.entry.entry_id, "area_id": None})
+    assert msg["success"]
+    await hass.async_block_till_done()
+
+    assert stage.room is None
+    assert stage.learner is stage._own_learner
+    assert stage.learner is own_before  # the room's observation never touched it
+
+
 async def test_no_area_configured_is_unaffected(hass: HomeAssistant, eurom: FakeEurom):
     """A plain standalone entry (no Area) must behave exactly as before."""
     entry, ctrl = await _setup(hass, data={CONF_HEATER_ENTITY: PHYSICAL}, title="Virtual Eurom")

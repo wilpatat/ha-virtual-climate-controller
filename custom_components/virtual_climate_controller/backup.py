@@ -153,8 +153,15 @@ async def import_backup(hass, ctrl, data):
         # The reload below unloads the current controller first, which saves
         # its own (still pre-restore) in-memory learner over whatever is on
         # disk. Update it here too, so that save writes back the restored
-        # values instead of clobbering them.
-        ctrl.learner = Learner.from_dict(learned)
+        # values instead of clobbering them. If this device belongs to a
+        # room, its learner is shared (see room.py): the restored values
+        # become that room's values too, not just this device's own backup.
+        ctrl._own_learner = Learner.from_dict(learned)
+        ctrl.learner = ctrl._own_learner
+        if ctrl.room is not None:
+            ctrl.room.learner = ctrl._own_learner
+            for member in ctrl.room.members:
+                member.learner = ctrl.room.learner
         ctrl.measurement.saved_lead = learned.get("heater_lead")
         ctrl.measurement.lead_learner = LeadLearner.from_dict(learned.get("lead_learned"))
 
