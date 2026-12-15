@@ -1,0 +1,121 @@
+# Pariteitsinventaris: bestaand paneel (`vcc-panel.js`) vs. dev-paneel (`vcc-panel-dev.js`)
+
+Alleen-lezen inventarisatie (2026-12-15), op verzoek: het einddoel is het oude paneel volledig
+te vervangen door het nieuwe, met alle bestaande opties erin en niets weggehaald (zie
+[dashboard-richtlijnen.md](../dashboard-richtlijnen.md) punt 10). Deze tabel zet elk onderdeel van
+het oude paneel naast de status in het dev-paneel, zodat duidelijk is wat er nog moet gebeuren
+voor de cutover. Geen persoonlijke data of namen; alles hieronder is code-structuur.
+
+## Huisbrede instellingen: waar ze nu staan
+
+Verspreid over twee plekken, geen van beide een echte "Huis"-pagina:
+
+| Instelling | Nu in oud paneel | Nu in dev-paneel |
+|---|---|---|
+| Buitentemperatuur-bron (weerstation + sensor, huisniveau) | `panel/house` / `panel/set_house`, getoond onderaan de **Sensoren**-tab van elke kachel (`_houseOutdoorBlock`), als fallback naast elke kachel zijn eigen bron | Bovenaan de **Ruimtes**-tab (`_houseOutdoorPicker`), los van een ruimte of apparaat - "vaag bovenin", geen eigen pagina |
+| `house_priority` (prioriteit tussen ruimtes voor de CV-ketel) | Per kachel instelbaar bij **Instellingen** (algemene instellingen-sectie, `g`-scope) | Per ruimte instelbaar in het basisinfo-blok (Stap F), niet in het Huis-overzicht/CV-netwerk zelf |
+| Gedeelde instellingen die voor alle kachels gelden (`_scope("g")`: o.a. harde grens, manual_expiry) | **Instellingen**-tab, sectie "Algemeen: geldt voor alle kachels" | Nog nergens in het dev-paneel |
+
+Voor een echte Huis-pagina horen minstens deze drie bij elkaar, plus het CV-netwerk-overzicht
+(al in het dev-paneel, Huis-overzicht-tab) en de ketel-kaart die daar al staat.
+
+## Legenda
+- ✅ **Volledig** - zelfde functionaliteit, met echte data.
+- 🟡 **Beperkt** - een bewust kleinere eerste versie, met akkoord (zie CLAUDE.md/commits), of een deel van het origineel.
+- ❌ **Ontbreekt** - nog nergens in het dev-paneel.
+- 🔁 **Anders opgelost** - geen gat, maar een eerder goedgekeurde andere aanpak (fase 0-4 beslissingen), niet 1-op-1 vergelijkbaar.
+
+## Navigatie en structuur
+
+| Onderdeel (oud paneel) | Status dev-paneel | Toelichting |
+|---|---|---|
+| Ruimtebalk bovenaan (`_roomBar`): naam, gem. kamertemperatuur → doel, stand-icoon (vlam/sneeuw/maan), aantal kachels, waarschuwingsmarkering, sticky | 🔁 Anders opgelost | Dev-paneel heeft een ruimtelijst in de linkerkolom (naam + per-verdieping groepering) i.p.v. een horizontale balk met temperatuur/stand/waarschuwing per ruimte-knop. Fase 1/3-beslissing, niet opnieuw ter discussie gezet deze ronde. |
+| Vaste tabbladen (Overzicht/Regelpad/Optimalisatie/Sensoren/Instellingen/SHC-koppeling) | 🔁 Anders opgelost | Dev-paneel: knoppenrij Regelpad/Optimalisatie/Sensoren/Instellingen/Grafieken per ruimte-detail (fase 3-beslissing). Geen eigen "Overzicht"-tab - de basisinfo staat altijd zichtbaar. **SHC-koppeling ontbreekt volledig** (zie onder). |
+| Huis-overzicht / CV-netwerk (ketel, hoofdleiding, per-verdieping) | ✅ Volledig (eigen toevoeging) | Bestaat niet in het oude paneel als zodanig; dev-paneel's eigen `_houseNetwork` (fase 2), met geteste leiding-logica (`vcc-pipes.js`). |
+| Ruimteplaatje (`_roomView`/`_sceneSvg`): kachels+golfjes, te warm gemeten, kamer geschat, doel, buiten, warmteverlies-pijlen | 🔁 Anders opgelost | Dev-paneel toont per apparaat een compacte vierkante kaart (fase 4) i.p.v. één doorsnede-plaatje van de ruimte met alle apparaten samen. Minder visueel, maar wel met echte data (stand, doel, levert%, prioriteit). |
+| CV-overzicht-sectie op het Overzicht-tab (`_cvOverviewSection`, vraag nu → over 1 uur, aandeel) | 🟡 Beperkt | Regelpad-blok toont "Vraag nu"/"Verwachte vraag"/"Aandeel" per ruimte (Stap B), geen "→ over 1 uur"-pijl-weergave. |
+
+## Overzicht-tab (bediening, nu/waarom, grafiek)
+
+| Onderdeel | Status | Toelichting |
+|---|---|---|
+| "In gewone taal"-verhaal (`_story`) | 🟡 Beperkt | Nu op de 5 blokken van het dev-paneel (net toegevoegd), niet met de in/uitklap-knop die het oude paneel heeft. |
+| Bedieningsblok: thermostaat uit/automatisch, regelmodus-knoppen (VCC-automatisch/Leren/Handmatig/…), handmatige-standknoppen, Doorleren-toggle | ❌ Ontbreekt | Dev-paneel heeft alleen de ruimte-brede doel-stepper (Stap A). Geen manier om de modus, een handmatige stand of Doorleren te wijzigen. |
+| Kernkaarten Nu (kamertemperatuur, doel, bandadvies, lerend advies, gevraagd vermogen + ingrijpfactor-schuif, stand, kalibratie-kaart) | 🟡 Beperkt | Regelpad/Optimalisatie-blokken tonen delen hiervan (vraag/stand/laatste keuze, leerstatus/kp/ki), maar niet de bandadvies/lerend-advies-kaarten naast elkaar, geen ingrijpfactor-schuifregelaar, geen kalibratie-voortgangskaart (x/3 standen gekalibreerd). |
+| "Waarom"-blok (status, laatste actie, terugmelding kachel) | 🟡 Beperkt | "Laatste keuze" in Regelpad-blok toont ruwe/Engelse status-/reason-tekst (gemeld als los punt bij Stap B), geen `statusText()`-vertaaltabel, geen apart "Waarom"-blok met badges. |
+| Temperatuur-en-standgrafiek met bereikknoppen/zoom/pan/legenda (`_chart`, zie richtlijn 4) | 🟡 Beperkt | Stap G: kleine statische grafiek per apparaat (laatste 24u, geen zoom/pan/bereikknoppen/legenda), met akkoord bewust zo gehouden; zelfde databron als straks de volledige versie. |
+
+## Regelpad-tab
+
+| Onderdeel | Status | Toelichting |
+|---|---|---|
+| "In gewone taal"-verhaal | 🟡 Beperkt | Toegevoegd, geen in/uitklap. |
+| Rekenpad nu (`_calcView`, expandeerbare laag-blokken meten/beslissen/mengen/uitvoeren/effect, formule-popovers) | 🟡 Beperkt | "Rekenpad nu" in Stap B is één samenvattingsregel (gevraagd%/stand), niet de laag-voor-laag uitklapbare weergave met formules. |
+| Verwacht-en-gedaan-grafiek (`_expectedChart`) | ❌ Ontbreekt | Geen equivalent. |
+| Beslissingen-tijdlijn: filters (chips per soort), "meer tonen"-paginering, per-beslissing uitklap met `_calcView`, vastzetten | ❌ Ontbreekt | Alleen "laatste keuze" als één regel, geen tijdlijn, geen filters, geen geschiedenis van eerdere beslissingen. |
+| Regelpad van de hele ruimte (`_roomPathRow`, bij >1 kachel) | ❌ Ontbreekt | - |
+| Regelpad-export (JSON-download voor diagnose) | ❌ Ontbreekt | - |
+
+## Optimalisatie-tab (Leren)
+
+| Onderdeel | Status | Toelichting |
+|---|---|---|
+| "In gewone taal"-verhaal | 🟡 Beperkt | Toegevoegd, geen in/uitklap. |
+| Leerstatus-kaarten (laatste reden, meting-naast-schatting, voorspelfout na een uur) | 🟡 Beperkt | Alleen "X bruikbare periodes geleerd · reden · stuurt mee/kijkt mee" als tekst, geen aparte kaarten, geen voorspelfout-na-een-uur. |
+| Warmte-nodig-grafiek (`_lossChart`, vaste legenda, assen) | ❌ Ontbreekt | Met akkoord bewust uitgesteld (Stap E); de verliesgetal-tabel eronder draagt dezelfde cijfers al tekstueel. |
+| Verliesgetal-tabel per buitentemperatuurband | ✅ Volledig | Geport met echte learner-data (Stap E). |
+| "Wat zou ingrijpfactor X doen"-tabel | ❌ Ontbreekt | Met akkoord bewust uitgesteld (Stap E). |
+| Kachelmodel: leadcards, cijfers-per-stand-tabel (vermogen, te warm gemeten ingesteld/nagemeten/gebruikt) | 🟡 Beperkt | Kp/ki staan er (niet in het oude paneel als zodanig - dat zijn onze eigen regelparameters, niet 1-op-1 dezelfde cijfers als "te warm gemeten per stand"); de cijfers-per-stand-tabel zelf (vermogen/lead ingesteld/nagemeten/gebruikt) ontbreekt. |
+| Overgeslagen periodes-tabel | ❌ Ontbreekt | - |
+| Geleerde waarden wissen (knop + bevestiging) | ❌ Ontbreekt | - |
+
+## Sensoren-tab
+
+| Onderdeel | Status | Toelichting |
+|---|---|---|
+| "In gewone taal"-verhaal | 🟡 Beperkt | Toegevoegd, geen in/uitklap. |
+| Kamersensoren-tabel (waarde, correctie, gecorrigeerd, telt mee, gewicht, aandeel, status) | 🟡 Beperkt | Dev-paneel toont waarde/correctie/telt mee/status (Stap C), geen gewicht-kolom, geen "aandeel"-percentage. |
+| Sensor toevoegen/verwijderen, gewicht en correctie bewerken | ❌ Ontbreekt | Stap C is bewust alleen-lezen; bewerken was al als latere stap genoemd (niet in A-G). |
+| Buitentemperatuur-bron (weerbron/buitensensor) per kachel + huisinstelling-fallback | 🟡 Beperkt | Nu op huisniveau in plaats van per kachel (Stap F) - dat is juist de gewenste richting (zie boven), maar betekent dat dit niet meer per-kachel instelbaar is zoals het oude paneel dat toestaat. |
+| Waarschuwingen (`_warnText`, 6 soorten) | 🟡 Beperkt | 4 van de 6 teksten geport (Stap C): `room_sensor_unavailable`, `sensor_shared`, `reads_too_warm_often`, `safety_net_active`. Ontbrekend: de 2 overige codes uit `warnText()`/`_warnText()` in het oude paneel (zie vcc-panel.js regel ~1064-1077, 2923-2925 - niet opnieuw opgezocht deze ronde, dit is een letterlijk punt om na te lopen). |
+| "Integratie-instellingen openen"-knop | ❌ Ontbreekt | - |
+
+## Instellingen-tab (oud: "Meer")
+
+| Onderdeel | Status | Toelichting |
+|---|---|---|
+| Algemene instellingen (gedeeld over alle kachels, `_scope("g")`) | ❌ Ontbreekt | Nergens in het dev-paneel; zie ook de huisinstellingen-tabel bovenaan. |
+| Per-kachel instellingen: volledige lijst (`SETTING_GROUPS`, gegroepeerd, met omschrijving en min/max/eenheid per veld) | 🟡 Beperkt | Dev-paneel toont alleen room_priority + het type-eigen veld (power_low/medium of anticipation_max) (Stap D), met harde min/max maar zonder omschrijvingstekst per veld en zonder de overige instellingen (harde grens, manual_expiry, enz. - zie `SETTING_GROUPS`/`SPECS` in `number.py`). |
+| Instellingen-wizard (`_wizard`, eerste-configuratiestap) | ❌ Ontbreekt | - |
+| "Verschilt per kachel"-melding bij gedeelde instellingen | ❌ Ontbreekt | - |
+| Export: Regelpad-export (JSON) | ❌ Ontbreekt | Zie ook Regelpad-tab hierboven. |
+| Export/import: instellingen-backup (`panel/export_settings`/`import_settings`) | ❌ Ontbreekt | - |
+
+## SHC-koppeling-tab
+
+| Onderdeel | Status | Toelichting |
+|---|---|---|
+| Hele tab (SHC-detectie, wie stuurt de thermostaat, entiteiten-tabel, wijzigingen-log, service-calls-log) | ❌ Ontbreekt volledig | Geen enkel onderdeel hiervan zit in het dev-paneel. Dit is de grootste nog ontbrekende tab. |
+
+## Overig (niet tab-gebonden)
+
+| Onderdeel | Status | Toelichting |
+|---|---|---|
+| Taal (NL bron, EN-vertaling via `t()`/`T()`, controlescript op ontbrekende sleutels) | ❌ Ontbreekt | Dev-paneel heeft alle tekst hardcoded in het Nederlands, geen `t()`/`T()`-systeem, dus geen Engelse versie. Dit raakt bijna elke regel tekst in het bestand - een eigen, grote stap. |
+| Kleuren via CSS-variabelen, donker thema | ✅ Volledig | Na de visuele verbeterslag (2026-12-15): dezelfde `--vcc-*`-variabelen en -waarden als het oude paneel. |
+| Toegankelijkheid: aanwijzen/tikken/focus op plaatje-onderdelen, `prefers-reduced-motion`, `aria-label` per plaatje | ❌ Ontbreekt | Geldt voor het ruimteplaatje, dat zelf al "anders opgelost" is (zie boven); de apparaatkaarten van het dev-paneel hebben geen eigen focus-detail-popover. |
+
+## Samenvatting
+
+- **Totaal geïnventariseerde items**: 40 (de aparte huisinstellingen-tabel bovenaan niet meegeteld, dat is een samenvatting, geen los pariteitsitem).
+- ✅ **Volledig**: 3 (Huis-overzicht/CV-netwerk als eigen toevoeging, de verliesgetal-tabel in Optimalisatie, kleuren/donker-thema).
+- 🟡 **Beperkt**: 15.
+- ❌ **Ontbreekt**: 19.
+- 🔁 **Anders opgelost** (geen gat, eerdere designbeslissing): 3.
+
+**Grootste ontbrekende stukken, op volgorde van omvang:**
+1. **SHC-koppeling-tab** - volledig ontbrekend, eigen tab met een eigen stuk backend-koppeling (wie stuurt de thermostaat, wijzigingen-/service-call-log). Grootste losse gat.
+2. **Taal (NL/EN)** - raakt vrijwel elke regel tekst in het bestand; geen `t()`/`T()`-systeem, dus geen Engelse gebruikers mogelijk op dit moment.
+3. **Bedieningsblok** (modusknoppen, handmatige stand, Doorleren-toggle) - zonder dit kan een gebruiker de regeling niet op handmatig/leren/automatisch zetten vanuit het dev-paneel, alleen de doeltemperatuur.
+4. **Instellingen** - de volledige instellingenlijst (harde grens, manual_expiry, enz.), de wizard, en export/import/backup ontbreken; nu is alleen een klein deel van de per-apparaat-instellingen bewerkbaar.
+5. **Volledige interactieve Regelpad-tijdlijn + Optimalisatie-grafiek/zoom-grafiek** - met akkoord al bewust uitgesteld (Stap B/E/G), dus geen nieuwe bevinding, maar wel de resterende grootste contentstappen richting volledige pariteit.
