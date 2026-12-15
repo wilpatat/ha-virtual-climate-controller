@@ -13,6 +13,7 @@ from homeassistant.core import callback
 from homeassistant.helpers import area_registry as ar, device_registry as dr
 
 from .backup import export_backup, import_backup
+from .house import async_get_house
 from .sensor_check import sensor_used_elsewhere
 from .const import CONF_OUTDOOR_SENSOR, CONF_OUTDOOR_WEATHER, CONF_ROOM_SENSORS, DOMAIN
 from .controller import OPERATING_MODES
@@ -21,6 +22,8 @@ from . import panel_ws
 from .panel_data import vcc_device
 
 WS_SETTINGS = f"{DOMAIN}/panel/settings"
+WS_HOUSE = f"{DOMAIN}/panel/house"
+WS_SET_HOUSE = f"{DOMAIN}/panel/set_house"
 WS_SET_VALUE = f"{DOMAIN}/panel/set_value"
 WS_SET_MODE = f"{DOMAIN}/panel/set_operating_mode"
 WS_SET_OPTIONS = f"{DOMAIN}/panel/set_options"
@@ -35,7 +38,7 @@ WS_IMPORT = f"{DOMAIN}/panel/import_settings"
 @callback
 def async_register(hass):
     for handler in (ws_settings, ws_set_value, ws_set_mode, ws_set_options, ws_reset_learning, ws_reset_calibration,
-                     ws_keep_learning, ws_set_area, ws_export_settings, ws_import_settings):
+                     ws_keep_learning, ws_set_area, ws_export_settings, ws_import_settings, ws_house, ws_set_house):
         websocket_api.async_register_command(hass, handler)
 
 
@@ -248,3 +251,32 @@ async def ws_import_settings(hass, connection, msg):
     ctrl = panel_ws._controller(hass, connection, msg) or ctrl
     panel_ws.decision_log(hass, ctrl).note("Instellingen en geleerde waarden herladen uit backup", _user(connection))
     connection.send_result(msg["id"], {"restored": True})
+
+
+@websocket_api.websocket_command({vol.Required("type"): WS_HOUSE})
+@websocket_api.async_response
+async def ws_house(hass, connection, msg):
+    """Fase 4d: the house's own outdoor fallback, used by any device that sets none itself."""
+    house = await async_get_house(hass)
+    connection.send_result(msg["id"], {"outdoor_weather": house.outdoor_weather, "outdoor_sensor": house.outdoor_sensor})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({
+    vol.Required("type"): WS_SET_HOUSE,
+    vol.Optional("outdoor_weather"): vol.Any(None, vol.All(str, vol.Match(r"^(weather\.[a-z0-9_]+)?$"))),
+    vol.Optional("outdoor_sensor"): vol.Any(None, vol.All(str, vol.Match(r"^(sensor\.[a-z0-9_]+)?$"))),
+})
+@websocket_api.async_response
+async def ws_set_house(hass, connection, msg):
+    house = await async_get_house(hass)
+    if "outdoor_weather" in msg:
+        house.outdoor_weather = msg["outdoor_weather"] or None
+    if "outdoor_sensor" in msg:
+        house.outdoor_sensor = msg["outdoor_sensor"] or None
+    await house.save(hass)
+    # Every device may read the house's fallback (measuring.py): reload them
+    # all, the same way a single device's own options change reloads it.
+    for entry_id in list(hass.data.get(DOMAIN, {})):
+        await hass.config_entries.async_reload(entry_id)
+    connection.send_result(msg["id"], {"outdoor_weather": house.outdoor_weather, "outdoor_sensor": house.outdoor_sensor})

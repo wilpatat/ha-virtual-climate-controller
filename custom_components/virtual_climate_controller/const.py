@@ -10,8 +10,9 @@ DEFAULTS = {"medium": 2.0, "high": 3.0, "hysteresis": 0.5, "delay": 60.0, "max_o
             "power_low": 40.0, "power_medium": 60.0,
             "lead_cap": 1.0, "lead_fade_after": 90.0,
             "anticipation_max": 2.0,  # setpoint/cv_zone only: safety ceiling on the setpoint boost, see controller.py's _anticipation_boost
-            "room_priority": 0.0}  # fase 4c: lower goes first; equal (the default, 0 for everyone) is a no-op, see room.py's allocate()
-TUNING = ("kp", "ki", "lead_low", "lead_medium", "lead_high", "lag_minutes", "power_low", "power_medium", "lead_cap", "lead_fade_after", "anticipation_max", "room_priority")
+            "room_priority": 0.0,  # fase 4c: lower goes first; equal (the default, 0 for everyone) is a no-op, see room.py's allocate()
+            "house_priority": 0.0}  # fase 4d: same idea, one level up, across rooms sharing the boiler; see house.py's allocate()
+TUNING = ("kp", "ki", "lead_low", "lead_medium", "lead_high", "lag_minutes", "power_low", "power_medium", "lead_cap", "lead_fade_after", "anticipation_max", "room_priority", "house_priority")
 CONF_ROOM_SENSORS = "room_sensors"
 CONF_OUTDOOR_WEATHER = "outdoor_weather"
 CONF_OUTDOOR_SENSOR = "outdoor_sensor"

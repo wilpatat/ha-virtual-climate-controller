@@ -94,6 +94,33 @@ class Room:
         source = with_sensors[0] if with_sensors else (self.members[0] if self.members else None)
         return source.measurement.room_temperature if source else None
 
+    @property
+    def demand_percent(self):
+        """The room's own demand (fase 5's CV-overzicht already uses this same
+        "any member speaks for the room" rule, see panel_data.rooms_overview):
+        every member already computes the same room-wide demand (fase 4), so
+        the first one with a value stands for the room."""
+        for member in self.members:
+            if member.demand_percent is not None:
+                return member.demand_percent
+        return None
+
+    @property
+    def output_percent(self):
+        """What the room is actually delivering right now (fase 4d): the
+        highest of its members' own output_percent, since any one of them
+        already heating means the house's shared resource is in use for
+        this room."""
+        values = [m.output_percent for m in self.members if m.output_percent is not None]
+        return max(values) if values else None
+
+    @property
+    def house_priority(self):
+        """The room's own priority for fase 4d's House.allocate(): the first
+        member's own house_priority setting speaks for the whole room, the
+        same "one speaks for the room" rule as demand_percent above."""
+        return self.members[0].values.get("house_priority", 0) if self.members else 0
+
     def any_other_heating(self, controller):
         """Whether a sibling device is actively calling for heat right now.
 

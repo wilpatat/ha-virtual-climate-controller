@@ -211,6 +211,7 @@ class LearningControl:
         }
         self.decision["forecast"], self.decision["forecast_without"] = self._forecasts(room, outdoor, learned.base)
         self.decision["allocated"] = self.allocated_demand_percent
+        self.decision["house_allocated"] = self.house_allocated_demand_percent
         return self.decision
 
     def _forecasts(self, room, outdoor, base):
@@ -250,10 +251,11 @@ class LearningControl:
         seconds = (now - self._last_learning_eval).total_seconds() if self._last_learning_eval else 0.0
         self._last_learning_eval = now
         decision = self.update_decision()
-        # Fase 4c: a higher-priority sibling already covering the room (see
-        # room.py's allocate()) reduces what this stage acts on. Without a
+        # Fase 4c/4d: a higher-priority sibling already covering the room
+        # (room.py) or a higher house-priority room already using the
+        # boiler (house.py) reduces what this stage acts on. Without any
         # priority set this is unchanged, decision["requested"] itself.
-        stage = self.executor.stage(decision["allocated"], seconds)
+        stage = self.executor.stage(decision["house_allocated"], seconds)
         decision = self.update_decision(stage)
         self.pending = self.deadline = None
         if stage == "off":

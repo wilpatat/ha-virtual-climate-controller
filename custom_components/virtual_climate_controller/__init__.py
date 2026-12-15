@@ -4,6 +4,7 @@ from homeassistant.helpers import entity_registry as er
 
 from .const import DOMAIN
 from .controller import Controller
+from .house import async_get_house
 from .panel_data import room_area
 from .room import Room
 from .sensor_check import clear_issues
@@ -36,6 +37,7 @@ async def async_setup(hass, config):
 
 
 async def async_setup_entry(hass, entry):
+    await async_get_house(hass)  # loaded once, before any device may need its fallback
     controller = Controller(hass, entry)
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = controller
     _remove_old_entities(hass, controller.source)
