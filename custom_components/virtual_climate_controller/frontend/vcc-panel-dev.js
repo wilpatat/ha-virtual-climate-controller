@@ -95,58 +95,96 @@ class VccPanelDev extends HTMLElement {
     return without ? [...withFloor, without] : withFloor;
   }
 
-  // Kleur per ruimte naar vraag% (0=blauwig/koud, 100=rood/warm); geen verloop over de
-  // lijnlengte nodig voor deze fase, één kleur per lijn op basis van die ruimte's vraag.
-  _demandColor(demand) {
-    const d = Math.max(0, Math.min(100, Number(demand) || 0));
-    const hue = 220 - d * 2.2; // 220 (koel blauw) -> 0 (rood)
+  // Hoe koud de aanvoer al is op een gegeven punt in de lus: fraction 0 = net de ketel uit
+  // (heetst/rood), fraction 1 = alle vraag onderweg al afgenomen (koudst/blauwig, vlak voor
+  // de retour). Puur gebaseerd op vraag%, er is geen echte aanvoer/retour-meting.
+  _flowColor(fraction) {
+    const f = Math.max(0, Math.min(1, fraction));
+    const hue = f * 220; // 0 (rood, heet) -> 220 (koel blauw)
     return `hsl(${hue}, 70%, 50%)`;
   }
 
-  // Simpele SVG van ketel -> elke ruimte. Alleen demand_percent/expected_demand_percent uit
-  // panel/rooms; er is nog geen echte ketelmeting (aanvoer/retour), dus die worden niet getoond.
+  // Een gesloten CV-lus (aanvoer + retour), met elke ruimte als aftakking -- niet een losse
+  // ster-verbinding per ruimte. De aanvoer koelt cumulatief af naar de vraag% die elke
+  // radiator onderweg al heeft afgenomen; de retour komt al afgekoeld terug (kalme vaste
+  // kleur). Alleen demand_percent/expected_demand_percent uit panel/rooms -- geen echte
+  // aanvoer/retour-temperatuur, die hardware (OpenTherm) is er nog niet (fase 6).
   _houseNetwork() {
     const rooms = this._rooms || [];
-    const rowH = 56;
-    const top = 24;
-    const width = 560;
+    const n = rooms.length || 1;
+    const width = 640;
+    const left = 150; // net rechts van de ketel
+    const right = width - 40;
+    const supplyY = 60;
+    const returnY = 190;
+    const cardH = 32;
+    const height = returnY + 50;
+    const boilerW = 100;
+    const boilerH = 60;
     const boilerX = 20;
-    const boilerW = 110;
-    const roomX = 220;
-    const roomW = width - roomX - 20;
-    const height = top * 2 + Math.max(rooms.length, 1) * rowH;
-    const boilerY = height / 2;
+    const boilerY = (supplyY + returnY) / 2;
+
+    const totalDemand = rooms.reduce((s, r) => s + (Number(r.demand_percent) || 0), 0);
+    const spacing = (right - left) / (n + 1);
+    const branchX = (i) => left + spacing * (i + 1);
+
+    // Cumulatieve fractie vóór elke ruimte (hoeveel vraag de aanvoer al gepasseerd is).
+    let cumulative = 0;
+    const fractionsBefore = rooms.map((r) => {
+      const before = totalDemand > 0 ? cumulative / totalDemand : 0;
+      cumulative += Number(r.demand_percent) || 0;
+      return before;
+    });
+    const finalFraction = totalDemand > 0 ? cumulative / totalDemand : 0;
+
+    // De aanvoerleiding als een reeks gekleurde segmenten tussen de aftakkingen: segment i
+    // loopt van ruimte i-1 (of de ketel) naar ruimte i, in de kleur van wat er al is afgenomen
+    // vóórdat die volgende ruimte aftapt.
+    const supplyPoints = [left, ...rooms.map((_, i) => branchX(i)), right];
+    const supplyFractions = [...fractionsBefore, finalFraction];
+    const supplySegments = supplyPoints.slice(0, -1).map((x0, i) => {
+      const x1 = supplyPoints[i + 1];
+      const color = this._flowColor(supplyFractions[i]);
+      return `<line x1="${x0}" y1="${supplyY}" x2="${x1}" y2="${supplyY}" stroke="${color}" stroke-width="5"/>`;
+    }).join("");
 
     const rows = rooms.map((r, i) => {
-      const y = top + i * rowH + rowH / 2;
+      const x = branchX(i);
       const demand = Number(r.demand_percent) || 0;
       const expected = Number(r.expected_demand_percent) || 0;
       const waiting = demand === 0 && expected > 0;
-      const color = waiting ? "var(--secondary-text-color)" : this._demandColor(demand);
-      const dash = waiting ? `stroke-dasharray="5 4"` : "";
-      const label = waiting
-        ? `verwacht ${fmt(expected, 0, "%")}`
-        : `${fmt(demand, 0, "%")}`;
+      const incomingColor = this._flowColor(fractionsBefore[i]);
+      const stemColor = waiting ? "var(--secondary-text-color)" : incomingColor;
+      const dash = waiting ? `stroke-dasharray="4 4"` : "";
+      const label = waiting ? `verwacht ${fmt(expected, 0, "%")}` : `${fmt(demand, 0, "%")}`;
+      const cardY = (supplyY + returnY) / 2 - cardH / 2;
       return `
-        <g>
-          <path d="M ${boilerX + boilerW} ${boilerY} C ${(boilerX + boilerW + roomX) / 2} ${boilerY}, ${(boilerX + boilerW + roomX) / 2} ${y}, ${roomX} ${y}"
-                fill="none" stroke="${color}" stroke-width="3" ${dash} opacity="${waiting ? 0.6 : 1}"/>
-          <rect x="${roomX}" y="${y - 18}" width="${roomW}" height="36" rx="8"
+        <g opacity="${waiting ? 0.65 : 1}">
+          <line x1="${x}" y1="${supplyY}" x2="${x}" y2="${cardY}" stroke="${stemColor}" stroke-width="3" ${dash}/>
+          <line x1="${x}" y1="${cardY + cardH}" x2="${x}" y2="${returnY}" stroke="var(--secondary-text-color)" stroke-width="2" opacity="0.6"/>
+          <rect x="${x - 55}" y="${cardY}" width="110" height="${cardH}" rx="7"
                 fill="var(--card-background-color, #fff)" stroke="var(--divider-color, #ccc)"/>
-          <g transform="translate(${roomX + 10},${y - 7})" stroke="var(--secondary-text-color)" stroke-width="2">
-            <line x1="0" y1="0" x2="0" y2="14"/><line x1="5" y1="0" x2="5" y2="14"/>
-            <line x1="10" y1="0" x2="10" y2="14"/><line x1="15" y1="0" x2="15" y2="14"/>
+          <g transform="translate(${x - 48},${cardY + 9})" stroke="var(--secondary-text-color)" stroke-width="1.6">
+            <line x1="0" y1="0" x2="0" y2="14"/><line x1="4" y1="0" x2="4" y2="14"/>
+            <line x1="8" y1="0" x2="8" y2="14"/><line x1="12" y1="0" x2="12" y2="14"/>
           </g>
-          <text x="${roomX + 28}" y="${y - 2}" fill="var(--primary-text-color)" font-size="13">${esc(r.name ?? r.key ?? "–")}</text>
-          <text x="${roomX + roomW - 10}" y="${y - 2}" fill="${waiting ? "var(--secondary-text-color)" : color}" font-size="12" text-anchor="end">${esc(label)}</text>
+          <text x="${x - 30}" y="${cardY + cardH / 2 + 4}" fill="var(--primary-text-color)" font-size="11">${esc(r.name ?? r.key ?? "–")}</text>
+          <text x="${x + 50}" y="${cardY + cardH / 2 + 4}" fill="${waiting ? "var(--secondary-text-color)" : incomingColor}" font-size="10" text-anchor="end">${esc(label)}</text>
         </g>`;
     }).join("");
 
     return `
       <svg viewBox="0 0 ${width} ${height}" width="100%" style="max-width:${width}px">
-        <rect x="${boilerX}" y="${boilerY - 28}" width="${boilerW}" height="56" rx="8"
+        <rect x="${boilerX}" y="${boilerY - boilerH / 2}" width="${boilerW}" height="${boilerH}" rx="8"
               fill="var(--card-background-color, #fff)" stroke="var(--primary-color, #03a9f4)" stroke-width="2"/>
-        <text x="${boilerX + boilerW / 2}" y="${boilerY + 5}" fill="var(--primary-text-color)" font-size="13" text-anchor="middle">CV-ketel</text>
+        <text x="${boilerX + boilerW / 2}" y="${boilerY + 5}" fill="var(--primary-text-color)" font-size="12" text-anchor="middle">CV-ketel</text>
+        <!-- retour: kalm, egaal, dunner -- komt al afgekoeld terug -->
+        <line x1="${left}" y1="${returnY}" x2="${right}" y2="${returnY}" stroke="var(--secondary-text-color)" stroke-width="3" opacity="0.6"/>
+        <!-- sluit de lus: linkerkant bij de ketel, rechterkant aan het eind van de aanvoer -->
+        <line x1="${boilerX + boilerW}" y1="${boilerY - 10}" x2="${left}" y2="${supplyY}" stroke="${this._flowColor(0)}" stroke-width="5"/>
+        <line x1="${left}" y1="${returnY}" x2="${boilerX + boilerW}" y2="${boilerY + 10}" stroke="var(--secondary-text-color)" stroke-width="3" opacity="0.6"/>
+        <line x1="${right}" y1="${supplyY}" x2="${right}" y2="${returnY}" stroke="${this._flowColor(finalFraction)}" stroke-width="4"/>
+        ${supplySegments}
         ${rows}
       </svg>`;
   }
@@ -208,8 +246,10 @@ class VccPanelDev extends HTMLElement {
       ${this._error
         ? `<p class="error">Ophalen is mislukt: ${esc(this._error)}</p>`
         : this._view === "house"
-          ? `<p class="network-sub">Op basis van gevraagde warmte per ruimte (0-100%) — er is nog geen echte
-               ketelmeting (aanvoer/retour volgt met een OpenTherm-koppeling, nog niet aangesloten).</p>
+          ? `<p class="network-sub">Gesloten aanvoer/retour-lus met elke ruimte als aftakking. De aanvoer
+               (bovenste lijn) koelt op basis van vraag% cumulatief af naarmate radiators onderweg warmte
+               afnemen — dit is géén echte aanvoer/retour-temperatuurmeting, die hardware (OpenTherm) is
+               er nog niet (fase 6); de kleur volgt alleen de gevraagde warmte per ruimte (0-100%).</p>
              ${this._rooms ? this._houseNetwork() : "<p class=\"sub\">Laden…</p>"}`
           : `<p class="house">Buitentemperatuur huis: <strong>${this._outdoorLine()}</strong></p>
              <div class="layout">
