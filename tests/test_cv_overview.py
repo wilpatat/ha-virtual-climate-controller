@@ -86,6 +86,7 @@ async def test_rooms_overview_includes_devices(hass: HomeAssistant, controller, 
     assert len(devices) == 1
     device = devices[0]
     assert device["name"] == controller.name
+    assert device["entry_id"] == controller.entry.entry_id
     assert device["backend_kind"] == "stage"
     assert device["actual_power"] == controller.actual_power
     assert device["room_priority"] == controller.values.get("room_priority")

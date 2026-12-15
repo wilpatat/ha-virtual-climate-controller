@@ -31,6 +31,9 @@ class VccPanelDev extends HTMLElement {
     // de pagina -- welke blokken open staan, per ruimte-detail, zelfde idee als de
     // in/uitklapbare verdiepingen hierboven. "Regelpad" staat standaard open.
     this._openBlocks = new Set(["regelpad"]);
+    // Stap C (Sensoren): panel/state per apparaat, lazy opgehaald zodra het blok opengaat
+    // -- niet vooraf voor elk apparaat in elke ruimte, dat zijn onnodige websocket-calls.
+    this._deviceStates = {};
     this.shadowRoot.addEventListener("click", (e) => {
       const tab = e.target.closest("[data-view]");
       if (tab) { this._view = tab.dataset.view; this._render(); return; }
@@ -47,6 +50,7 @@ class VccPanelDev extends HTMLElement {
         const key = blockToggle.dataset.blockToggle;
         if (this._openBlocks.has(key)) this._openBlocks.delete(key);
         else this._openBlocks.add(key);
+        if (key === "sensoren" && this._openBlocks.has(key)) this._ensureDeviceStates();
         this._render();
         return;
       }
@@ -58,6 +62,7 @@ class VccPanelDev extends HTMLElement {
       const row = e.target.closest("[data-room]");
       if (!row) return;
       this._selected = row.dataset.room;
+      if (this._openBlocks.has("sensoren")) this._ensureDeviceStates();
       this._render();
     });
   }
@@ -79,6 +84,25 @@ class VccPanelDev extends HTMLElement {
   async _refetchRooms() {
     const rooms = await this._hass.callWS({ type: `${DOMAIN}/panel/rooms` });
     this._rooms = rooms.rooms || [];
+    this._render();
+  }
+
+  // Stap C: de sensorstatus komt van panel/state (hetzelfde als vcc-panel.js's this._state),
+  // niet van panel/rooms - dat geeft alleen de samenvatting. Eén keer per apparaat per sessie
+  // ophalen (meerdere apparaatkaarten van één cv_zone-controller delen hun entry_id, dus dat
+  // haalt niet dubbel op); geen live-subscriptie hier, dat is voor de volledige Regelpad-stap.
+  async _ensureDeviceStates() {
+    const room = (this._rooms || []).find((r) => r.key === this._selected);
+    const entryIds = [...new Set((room?.devices || []).map((d) => d.entry_id).filter(Boolean))];
+    const missing = entryIds.filter((id) => !this._deviceStates[id]);
+    if (!missing.length) return;
+    await Promise.all(missing.map(async (entryId) => {
+      try {
+        this._deviceStates[entryId] = await this._hass.callWS({ type: `${DOMAIN}/panel/state`, entry_id: entryId });
+      } catch (err) {
+        this._deviceStates[entryId] = { error: err?.message || String(err) };
+      }
+    }));
     this._render();
   }
 
@@ -332,16 +356,73 @@ class VccPanelDev extends HTMLElement {
           <dt>Aandeel</dt><dd>${fmt(room.share_percent, 0, "%")}</dd>
         </dl>`;
       }
-      if (key === "sensoren") {
-        return `<dl class="block-body">
-          <dt>Huidige temperatuur</dt><dd>${room.current_temperature == null ? "–" : fmt(room.current_temperature, 1, "°")}</dd>
-          <dt>Doeltemperatuur</dt><dd>${room.target_temperature == null ? "–" : fmt(room.target_temperature, 0, "°")}</dd>
-        </dl>`;
-      }
+      if (key === "sensoren") return this._sensorsBlock(room);
       return `<p class="block-body sub">Nog niet beschikbaar in dit dev-paneel (staat wel in het bestaande paneel).</p>`;
     };
 
     return `<div class="block-buttons">${buttons}</div>${BLOCKS.map((b) => body(b.key)).join("")}`;
+  }
+
+  // Stap C: per apparaat (gegroepeerd op entry_id, zodat de twee kranen van één cv_zone
+  // samen één keer getoond worden) de sensorstatus, een eventuele kamersensor-override en
+  // bestaande warnings - van panel/state, hetzelfde dat vcc-panel.js's this._state al gebruikt
+  // (_sensorsTab daar). Alleen-lezen: bewerken van sensoren zit in Stap D (Instellingen).
+  _sensorsBlock(room) {
+    const devices = room.devices || [];
+    if (!devices.length) return `<p class="block-body sub">Geen apparaten in deze ruimte.</p>`;
+    const byEntry = new Map();
+    for (const d of devices) {
+      if (!d.entry_id) continue;
+      if (!byEntry.has(d.entry_id)) byEntry.set(d.entry_id, []);
+      byEntry.get(d.entry_id).push(d.name);
+    }
+    return `<div class="block-body sensors-block">${[...byEntry.entries()].map(([entryId, names]) =>
+      this._sensorsForDevice(entryId, names.join(", "))).join("")}</div>`;
+  }
+
+  _sensorsForDevice(entryId, heading) {
+    const state = this._deviceStates[entryId];
+    if (!state) return `<div class="sensor-device"><h5>${esc(heading)}</h5><p class="sub">Laden…</p></div>`;
+    if (state.error) return `<div class="sensor-device"><h5>${esc(heading)}</h5><p class="sub">Niet beschikbaar: ${esc(state.error)}</p></div>`;
+    const m = state.measurement || {};
+    const sensors = state.room_sensors || [];
+    const used = new Set(m.group_result?.used || []);
+    const skipped = Object.fromEntries((m.group_result?.skipped || []).map((x) => (Array.isArray(x) ? x : [x, ""])));
+    const SKIP = { "not included": "telt niet mee", "no value": "geen waarde", outlier: "wijkt af, tijdelijk uitgesloten" };
+    const rows = sensors.length ? sensors.map((s) => {
+      const name = this._hass?.states?.[s.entity_id]?.attributes?.friendly_name || s.entity_id;
+      const raw = Number(this._hass?.states?.[s.entity_id]?.state);
+      const status = used.has(s.entity_id) ? "gebruikt"
+        : skipped[s.entity_id] !== undefined ? (SKIP[skipped[s.entity_id]] || skipped[s.entity_id] || "niet gebruikt") : "–";
+      const corr = Number(s.correction) || 0;
+      return `<tr><td>${esc(name)}</td><td>${Number.isFinite(raw) ? fmt(raw, 1, "°") : "–"}</td>
+        <td>${corr ? fmt(corr, 1, "°") : "–"}</td><td>${s.include ? "ja" : "nee"}</td><td>${esc(status)}</td></tr>`;
+    }).join("") : "";
+    const warnings = (Array.isArray(m.warnings) ? m.warnings : []).map((w) => (typeof w === "string" ? { code: w } : w || {})).filter((w) => w.code);
+    return `<div class="sensor-device">
+        <h5>${esc(heading)}</h5>
+        ${sensors.length ? `<table class="sensor-table"><tr><th>Sensor</th><th>Waarde</th><th>Correctie</th><th>Telt mee</th><th>Status</th></tr>${rows}</table>`
+          : `<p class="sub">Geen kamersensoren; VCC schat de kamer uit de kachelmeting.</p>`}
+        <p class="sub">Kamertemperatuur: ${fmt(m.room_temperature, 1, "°")} · buiten: ${fmt(m.outdoor_temperature, 1, "°")}${state.outdoor_entity ? ` (${esc(this._hass?.states?.[state.outdoor_entity]?.attributes?.friendly_name || state.outdoor_entity)})` : ""}</p>
+        ${warnings.length ? `<div class="warnbox">${warnings.map((w) => `<p>⚠ ${esc(this._warnText(w))}</p>`).join("")}</div>` : ""}
+      </div>`;
+  }
+
+  // Alleen de twee gevallen die de eigenaar noemde (sensor weg/gedeeld); de overige vier
+  // codes uit vcc-panel.js's _warnText volgen in de volledige Regelpad/Instellingen-ronde.
+  _warnText(w) {
+    const ent = w.entity_id ? (this._hass?.states?.[w.entity_id]?.attributes?.friendly_name || w.entity_id) : null;
+    switch (w.code) {
+      case "room_sensor_unavailable": return ent
+        ? `De kamersensor "${ent}" is onbeschikbaar of weg. VCC rekent nu met de kachelmeting min te warm gemeten, tot de sensor terug is.`
+        : "Een kamersensor is onbeschikbaar of weg. VCC rekent nu met de kachelmeting min te warm gemeten, tot de sensor terug is.";
+      case "sensor_shared": return ent
+        ? `De kamersensor "${ent}" zit ook bij een andere kachel in een andere ruimte. Een sensor hoort bij één ruimte; haal hem bij een van beide weg.`
+        : "Een kamersensor zit ook bij een andere kachel in een andere ruimte. Een sensor hoort bij één ruimte; haal hem bij een van beide weg.";
+      case "reads_too_warm_often": return "De kachel meet vaak veel te warm: het vangnet greep in of de correctie zat aan de grens.";
+      case "safety_net_active": return "Het vangnet is nu actief: de kachelmeting zit al op het doel.";
+      default: return `Melding: ${w.code}`;
+    }
   }
 
   // Dezelfde verdieping-groepering als _grouped(), maar met de bovenste verdieping eerst
@@ -627,6 +708,11 @@ class VccPanelDev extends HTMLElement {
           background: var(--card-background-color, transparent); color: var(--secondary-text-color); cursor: pointer; }
         .block-btn.active { background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); border-color: var(--primary-color, #03a9f4); }
         .block-body { margin: 0 0 14px; }
+        .sensor-device { margin: 0 0 14px; }
+        .sensor-device h5 { margin: 0 0 6px; font-size: 0.9em; }
+        .sensor-table { border-collapse: collapse; font-size: 0.85em; margin-bottom: 6px; }
+        .sensor-table th, .sensor-table td { padding: 2px 10px 2px 0; text-align: left; }
+        .warnbox p { color: var(--error-color, #c62828); font-size: 0.85em; margin: 2px 0; }
         .block-body.sub { color: var(--secondary-text-color); font-size: 0.9em; }
         .base-info { margin: 0 0 14px; padding-bottom: 12px; border-bottom: 1px solid var(--divider-color, #ccc); }
         .tgt-stepper { display: inline-flex; align-items: center; gap: 8px; }

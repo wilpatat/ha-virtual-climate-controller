@@ -165,10 +165,12 @@ def _device_rows(hass, ctrl):
         "anticipation_max": json_safe(values.get("anticipation_max")) if backend_kind != "stage" else None,
     }
     zone_entities = list(ctrl.zone_entities) if backend_kind == "cv_zone" and getattr(ctrl, "zone_entities", None) else None
+    # So the dev UI can fetch this device's full panel/state (sensors, warnings, Regelpad)
+    # - several device rows can share one entry_id when a cv_zone has multiple valves.
     if not zone_entities:
-        return [{"key": ctrl.entry.entry_id, "name": ctrl.name, "zone_count": None, **base}]
+        return [{"key": ctrl.entry.entry_id, "entry_id": ctrl.entry.entry_id, "name": ctrl.name, "zone_count": None, **base}]
     return [
-        {"key": f"{ctrl.entry.entry_id}:{entity_id}",
+        {"key": f"{ctrl.entry.entry_id}:{entity_id}", "entry_id": ctrl.entry.entry_id,
          "name": friendly_name(hass, entity_id) or ctrl.name,
          "zone_count": len(zone_entities), **base}
         for entity_id in zone_entities
