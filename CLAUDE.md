@@ -36,10 +36,15 @@
     bovenaan elk tabblad - contentwerk per tabblad/apparaattype, nog niet gedaan. De volledige
     interactieve Regelpad-tijdlijn en Optimalisatie-grafiek/tabel staan ook nog open, met akkoord
     bewust uitgesteld (zie Stap B/E hierboven).
-  - ⬜ Fase 5 (module-opsplitsing van `vcc-panel.js` zelf, zie het ontwerpdocument's sectie
-    "Opsplitsen van vcc-panel.js") - niet gestart: dat raakt 3665 regels productiecode zonder
-    eigen rendertest, dus dit verdient een eigen, voorzichtige stap-voor-stap ronde in plaats van
-    in dezelfde adem als een UI-fase.
+  - ❌ Fase 5 (module-opsplitsing van het bestaande `vcc-panel.js`) - **losgelaten (2026-12-15,
+    expliciet herbevestigd door de eigenaar)**: dat oude productiepaneel wordt niet meer
+    opgesplitst of verder ontwikkeld, we ontwerpen een nieuw paneel volgens het eigen plan
+    (dit dev-paneel). `vcc-panel.js` blijft puur als werkende back-up staan tot de cutover,
+    zoals hierboven al stond - niet meer als een eigen vervolgfase behandelen.
+  - ✱ Volgende stap (2026-12-15, op instructie van de eigenaar): verder ontwikkelen van het
+    dev-paneel. Eerstvolgende concrete punt: richtlijn 3 "Uitleg in gewone taal" bovenaan elk
+    tabblad (zie het openstaande punt hierboven), daarna de nog uitgestelde volledige
+    interactieve Regelpad-tijdlijn en Optimalisatie-grafiek/tabel (Stap B/E, met akkoord).
   - **Werkwijze-afspraak** (herbevestigd 2026-12-15, stond eerder al in het ontwerpdocument maar
     was hier niet terug te vinden): bij elke fase een status-checklist bijhouden (zoals hierboven),
     dit bestand na elke fase bijwerken met de status en de eerstvolgende stap, en pas een PR openen
