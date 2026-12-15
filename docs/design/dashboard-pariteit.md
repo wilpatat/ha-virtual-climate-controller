@@ -68,7 +68,7 @@ punt 10.**
 |---|---|---|
 | "In gewone taal"-verhaal | 🟡 Beperkt | Toegevoegd, geen in/uitklap. |
 | Leerstatus-kaarten (laatste reden, meting-naast-schatting, voorspelfout na een uur) | 🟡 Beperkt | Alleen "X bruikbare periodes geleerd · reden · stuurt mee/kijkt mee" als tekst, geen aparte kaarten, geen voorspelfout-na-een-uur. |
-| Warmte-nodig-grafiek (`_lossChart`, vaste legenda, assen) | ❌ Ontbreekt | Met akkoord bewust uitgesteld (Stap E); de verliesgetal-tabel eronder draagt dezelfde cijfers al tekstueel. |
+| Warmte-nodig-grafiek (`_lossChart`, vaste legenda, assen) | ✅ Volledig | Toegevoegd (2026-12-15): letterlijke port, zelfde assen/stippen/"nu"-lijn, vaste breedte i.p.v. volle-tab-breedte. |
 | Verliesgetal-tabel per buitentemperatuurband | ✅ Volledig | Geport met echte learner-data (Stap E). |
 | "Wat zou ingrijpfactor X doen"-tabel | ❌ Ontbreekt | Met akkoord bewust uitgesteld (Stap E). |
 | Kachelmodel: leadcards, cijfers-per-stand-tabel (vermogen, te warm gemeten ingesteld/nagemeten/gebruikt) | 🟡 Beperkt | Kp/ki staan er (niet in het oude paneel als zodanig - dat zijn onze eigen regelparameters, niet 1-op-1 dezelfde cijfers als "te warm gemeten per stand"); de cijfers-per-stand-tabel zelf (vermogen/lead ingesteld/nagemeten/gebruikt) ontbreekt. |
@@ -117,15 +117,15 @@ dev-paneel. Zie ook [dashboard-richtlijnen.md](../dashboard-richtlijnen.md) punt
 ## Samenvatting
 
 - **Totaal geïnventariseerde items**: 40 (de aparte huisinstellingen-tabel bovenaan niet meegeteld, dat is een samenvatting, geen los pariteitsitem).
-- ✅ **Volledig**: 7 (Huis-overzicht/CV-netwerk als eigen toevoeging, de verliesgetal-tabel in Optimalisatie, kleuren/donker-thema, het Bedieningsblok, de volledige instellingenlijst, Regelpad-export en de instellingen-backup).
+- ✅ **Volledig**: 8 (Huis-overzicht/CV-netwerk als eigen toevoeging, de verliesgetal-tabel én -grafiek in Optimalisatie, kleuren/donker-thema, het Bedieningsblok, de volledige instellingenlijst, Regelpad-export en de instellingen-backup).
 - 🟡 **Beperkt**: 13.
-- ❌ **Ontbreekt**: 14.
+- ❌ **Ontbreekt**: 13.
 - 🔁 **Anders opgelost** (geen gat, eerdere designbeslissing): 3.
 - 🗑️ **Bewust vervallen** (besluit eigenaar 2026-12-15, zie [dashboard-richtlijnen.md](../dashboard-richtlijnen.md) punt 10): 3 - de hele SHC-koppeling-tab, en binnen Regelpad de uitklapbare "Rekenpad nu"-laagweergave en de Beslissingen-tijdlijn. Grafieken en geleerde data blijven uitdrukkelijk wel behouden.
 
 **Grootste nog openstaande stukken, op volgorde van omvang:**
 1. **Taal (NL/EN)** - raakt vrijwel elke regel tekst in het bestand; geen `t()`/`T()`-systeem, dus geen Engelse gebruikers mogelijk op dit moment.
-2. **Volledige Optimalisatie-grafiek + interactieve zoom-grafiek** - met akkoord al bewust uitgesteld (Stap E/G); blijven behouden (zie besluit hierboven), dus geen vervallen punt maar wel de resterende grootste contentstap richting volledige pariteit voor grafieken/geleerde data.
+2. **Interactieve zoom/pan-grafiek** (Regelpad-historie/Grafieken) - met akkoord al bewust uitgesteld (Stap G); blijft behouden (zie besluit hierboven). De verliesgetal-grafiek in Optimalisatie (_lossChart) is op 2026-12-15 wel geport en is nu Volledig.
 3. **Algemene instellingen (gedeeld over alle kachels)** - de "g"-scope uit het oude paneel ontbreekt nog, net als de bijbehorende "verschilt per kachel"-melding.
 4. **Instellingen-wizard** - lagere prioriteit, gaat over het onboarden van een nieuwe kachel.
 

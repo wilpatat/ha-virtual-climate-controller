@@ -57,19 +57,20 @@
     beslissingen-tijdlijn) en, voor beheerders, "Backup downloaden"/"Backup herstellen"
     (instellingen + geleerde waarden, via de bestaande panel/export_settings/
     panel/import_settings).
-  - ⬜ Nog open van de afgesproken volgorde: de wizard voor een eerste-keer-instellen (lagere
-    prioriteit - gaat over het onboarden van een nieuwe kachel, niet over het dagelijks
-    bijstellen dat hierboven al werkt), dan de volledige Optimalisatie-grafiek en de
-    interactieve zoom-grafiek (met behoud van geleerde data), daarna NL/EN in één doorlopende
-    pass.
+  - ✅ Optimalisatie: de verliesgetal-grafiek (`_lossChart`, 2026-12-15) - letterlijke port,
+    zelfde assen/stippen/"nu"-lijn, vaste breedte i.p.v. de volle-tab-breedte van het oude
+    paneel.
+  - ⬜ Nog open van de afgesproken volgorde: de interactieve zoom/pan-grafiek voor Regelpad-
+    historie/Grafieken (met behoud van geleerde data), de wizard voor een eerste-keer-instellen
+    (lagere prioriteit), daarna NL/EN in één doorlopende pass.
   - ❌ Fase 5 (module-opsplitsing van het bestaande `vcc-panel.js`) - **losgelaten (2026-12-15,
     expliciet herbevestigd door de eigenaar)**: dat oude productiepaneel wordt niet meer
     opgesplitst of verder ontwikkeld, we ontwerpen een nieuw paneel volgens het eigen plan
     (dit dev-paneel). `vcc-panel.js` blijft puur als werkende back-up staan tot de cutover,
     zoals hierboven al stond - niet meer als een eigen vervolgfase behandelen.
-  - ✱ Volgende stap (2026-12-15, op instructie van de eigenaar): de volledige
-    Optimalisatie-grafiek en de interactieve zoom-grafiek (met behoud van geleerde data), zie
-    de afgesproken volgorde hierboven. De wizard staat ook nog open, lagere prioriteit.
+  - ✱ Volgende stap (2026-12-15, op instructie van de eigenaar): de interactieve zoom/pan-
+    grafiek (met behoud van geleerde data), zie de afgesproken volgorde hierboven. De wizard
+    staat ook nog open, lagere prioriteit.
   - **Werkwijze-afspraak** (herbevestigd 2026-12-15, stond eerder al in het ontwerpdocument maar
     was hier niet terug te vinden): bij elke fase een status-checklist bijhouden (zoals hierboven),
     dit bestand na elke fase bijwerken met de status en de eerstvolgende stap, en pas een PR openen
