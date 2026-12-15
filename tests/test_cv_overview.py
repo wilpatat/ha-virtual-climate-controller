@@ -67,6 +67,26 @@ async def test_rooms_overview_includes_backend_kind(hass: HomeAssistant, control
     assert room["backend_kind"] == controller.backend_kind
 
 
+async def test_rooms_overview_includes_devices(hass: HomeAssistant, controller, hass_ws_client):
+    """Fase 4's per-apparaat kaart needs a devices list per room, one entry per
+    controller in that room - the single stage controller fixture reports itself
+    as a stage device with its real room_priority/power_low/power_medium."""
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": f"{DOMAIN}/panel/rooms"})
+    msg = await client.receive_json()
+    room = msg["result"]["rooms"][0]
+    devices = room["devices"]
+    assert len(devices) == 1
+    device = devices[0]
+    assert device["name"] == controller.name
+    assert device["backend_kind"] == "stage"
+    assert device["actual_power"] == controller.actual_power
+    assert device["room_priority"] == controller.values.get("room_priority")
+    assert device["power_low"] == controller.values.get("power_low")
+    assert device["power_medium"] == controller.values.get("power_medium")
+    assert device["anticipation_max"] is None  # stage backend: boost ceiling is setpoint/cv_zone-only
+
+
 class _FakeEntry:
     def __init__(self, entry_id):
         self.entry_id = entry_id
@@ -103,3 +123,16 @@ async def test_rooms_overview_temperature_missing_without_crashing(hass: HomeAss
     assert room["current_temperature"] is None
     assert room["target_temperature"] is None
     assert room["backend_kind"] is None
+
+
+async def test_rooms_overview_devices_without_crashing_on_a_minimal_controller(hass: HomeAssistant):
+    """_FakeController has no .values, .backend_kind, .output_percent or .actual_power
+    at all - the devices list must still report one entry, falling back to "stage"
+    and None fields, same defensive style as the room-level fields above."""
+    hass.data[DOMAIN] = {"a": _FakeController("a", "Woonkamer", 30)}
+    room = rooms_overview(hass)[0]
+    assert len(room["devices"]) == 1
+    device = room["devices"][0]
+    assert device["backend_kind"] == "stage"
+    assert device["output_percent"] is None
+    assert device["room_priority"] is None

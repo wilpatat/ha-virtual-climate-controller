@@ -131,7 +131,32 @@ def _room_row(key, name, ctrls):
     backend_kind = next((c.backend_kind for c in ctrls if getattr(c, "backend_kind", None) is not None), None)
     return {"key": key, "name": name, "demand_percent": demand, "expected_demand_percent": expected,
             "current_temperature": current_temperature, "target_temperature": target_temperature,
-            "backend_kind": backend_kind}
+            "backend_kind": backend_kind, "devices": [_device_row(c) for c in ctrls]}
+
+
+def _device_row(ctrl):
+    """One device within a room's panel/rooms entry, for fase 4's per-apparaat kaart
+    (dev-paneel): enough per-device fields to draw a stage or setpoint/cv_zone card
+    without the UI guessing or inventing anything not already on the Controller.
+    """
+    backend_kind = getattr(ctrl, "backend_kind", "stage")
+    values = getattr(ctrl, "values", None) or {}
+    return {
+        "key": ctrl.entry.entry_id,
+        "name": ctrl.name,
+        "backend_kind": backend_kind,
+        "output_percent": json_safe(getattr(ctrl, "output_percent", None)),
+        "room_priority": json_safe(values.get("room_priority")),
+        # Stage only (Eurom-achtig): the fan stage it is actually running, and the
+        # configured power of each stage (same numbers _powerBars draws in vcc-panel.js).
+        "actual_power": getattr(ctrl, "actual_power", None) if backend_kind == "stage" else None,
+        "power_low": json_safe(values.get("power_low")) if backend_kind == "stage" else None,
+        "power_medium": json_safe(values.get("power_medium")) if backend_kind == "stage" else None,
+        # Setpoint/cv_zone only: the boost ceiling the target may be raised by, for the
+        # boost-schaal (see Controller.output_percent and ._anticipation_boost).
+        "anticipation_max": json_safe(values.get("anticipation_max")) if backend_kind != "stage" else None,
+        "zone_count": len(ctrl.zone_entities) if backend_kind == "cv_zone" and getattr(ctrl, "zone_entities", None) else None,
+    }
 
 
 def friendly_name(hass, entity_id):
