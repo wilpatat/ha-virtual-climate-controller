@@ -183,7 +183,12 @@ class VccPanelDev extends HTMLElement {
   _chartsBlock(room) {
     const devices = room.devices || [];
     if (!devices.length) return `<p class="block-body sub">Geen apparaten in deze ruimte.</p>`;
-    return `<div class="block-body">${devices.map((d) => this._chartForDevice(d)).join("")}</div>`;
+    return `<div class="block-body">
+        <p class="sub">De grafiek toont per apparaat de kamertemperatuur, de kachelmeting en het doel van de laatste 24 uur,
+          met de stand als kleurstrip eronder. Dit is voorlopig een vaste blik op de laatste dag; een instelbare periode
+          met in- en uitzoomen is een latere, eigen stap.</p>
+        ${devices.map((d) => this._chartForDevice(d)).join("")}
+      </div>`;
   }
 
   _chartForDevice(device) {
@@ -457,7 +462,10 @@ class VccPanelDev extends HTMLElement {
     const body = (key) => {
       if (!this._openBlocks.has(key)) return "";
       if (key === "regelpad") {
-        return `<dl class="block-body">
+        return `<p class="sub">Regelpad laat per apparaat zien wat deze ruimte nu vraagt en welke keuze het apparaat daarop maakte.
+          ${room.demand_percent != null ? ` Nu vraagt deze ruimte ${fmt(room.demand_percent, 0, "%")} van het vermogen.` : ""}
+          Aandeel is het deel van de totale CV-vraag van het huis dat deze ruimte op dit moment krijgt.</p>
+        <dl class="block-body">
           <dt>Vraag nu</dt><dd>${fmt(room.demand_percent, 0, "%")}</dd>
           <dt>Verwachte vraag</dt><dd>${fmt(room.expected_demand_percent, 0, "%")}</dd>
           <dt>Aandeel</dt><dd>${fmt(room.share_percent, 0, "%")}</dd>
@@ -545,6 +553,9 @@ class VccPanelDev extends HTMLElement {
         </div>`;
     }).join("");
     return `<div class="block-body">
+        <p class="sub">Room-prioriteit geldt voor de hele ruimte: bij een tekort krijgt het apparaat met de hoogste
+          prioriteit in deze ruimte voorrang. Het type-eigen veld (vermogen per stand, of de maximale boost op het doel)
+          geldt alleen voor dat ene apparaat.</p>
         ${admin ? "" : `<p class="sub">Alleen een beheerder kan dit wijzigen.</p>`}
         ${rows}
       </div>`;
@@ -571,7 +582,12 @@ class VccPanelDev extends HTMLElement {
       "thermostat off": "thermostaat uit", "manual stage": "handmatige stand", "heater unavailable": "kachel onbereikbaar",
       "learning paused": "doorleren staat uit" };
     const rows = [...byEntry.entries()].map(([entryId, names]) => this._learningForDevice(entryId, names.join(", "), REASONS)).join("");
-    return `<div class="block-body">${rows}</div>`;
+    return `<div class="block-body">
+        <p class="sub">VCC leert per apparaat hoeveel vermogen deze ruimte nodig heeft bij elke buitentemperatuur, uit rustige
+          periodes van een half uur waarin de kamer stabiel is en er geen andere warmtebron is. Kp bepaalt hoe sterk een tekort
+          meteen bijstuurt; ki corrigeert trager na verloop van tijd.</p>
+        ${rows}
+      </div>`;
   }
 
   _learningForDevice(entryId, heading, REASONS) {
@@ -613,8 +629,11 @@ class VccPanelDev extends HTMLElement {
       if (!byEntry.has(d.entry_id)) byEntry.set(d.entry_id, []);
       byEntry.get(d.entry_id).push(d.name);
     }
-    return `<div class="block-body sensors-block">${[...byEntry.entries()].map(([entryId, names]) =>
-      this._sensorsForDevice(entryId, names.join(", "))).join("")}</div>`;
+    return `<div class="block-body sensors-block">
+        <p class="sub">Sensoren laat zien welke kamer- en buitensensor VCC nu per apparaat gebruikt, en of er een waarschuwing
+          is. Zonder kamersensor schat VCC de kamer uit de kachelmeting, min hoeveel de kachel zelf te warm meet.</p>
+        ${[...byEntry.entries()].map(([entryId, names]) => this._sensorsForDevice(entryId, names.join(", "))).join("")}
+      </div>`;
   }
 
   _sensorsForDevice(entryId, heading) {
