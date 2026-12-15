@@ -35,7 +35,7 @@ class VccPanelDev extends HTMLElement {
     // zodra een van deze blokken openstaat -- niet vooraf voor elk apparaat in elke ruimte,
     // dat zijn onnodige websocket-calls. "Regelpad" staat standaard open, zie _openBlocks.
     this._deviceStates = {};
-    this._STATE_BLOCKS = new Set(["regelpad", "sensoren"]);
+    this._STATE_BLOCKS = new Set(["regelpad", "sensoren", "optimalisatie"]);
     this.shadowRoot.addEventListener("click", (e) => {
       const tab = e.target.closest("[data-view]");
       if (tab) { this._view = tab.dataset.view; this._render(); return; }
@@ -379,6 +379,7 @@ class VccPanelDev extends HTMLElement {
           <dt>Aandeel</dt><dd>${fmt(room.share_percent, 0, "%")}</dd>
         </dl>${this._pathBlock(room)}`;
       }
+      if (key === "optimalisatie") return this._learningBlock(room);
       if (key === "sensoren") return this._sensorsBlock(room);
       if (key === "instellingen") return this._settingsBlock(room);
       return `<p class="block-body sub">Nog niet beschikbaar in dit dev-paneel (staat wel in het bestaande paneel).</p>`;
@@ -461,6 +462,56 @@ class VccPanelDev extends HTMLElement {
     return `<div class="block-body">
         ${admin ? "" : `<p class="sub">Alleen een beheerder kan dit wijzigen.</p>`}
         ${rows}
+      </div>`;
+  }
+
+  // Stap E (bewust beperkt, zelfde soort afweging als Stap B): de geleerde cijfers
+  // (warmteverlies per buitentemperatuur, kp/ki) en hun uitleg uit vcc-panel.js's
+  // _learningTab, met echte learner-data uit panel/state. De bijbehorende SVG-grafiek
+  // (_lossChart) en de "wat zou ingrijpfactor X doen"-tabel laat ik nu weg: de tabel
+  // hieronder draagt dezelfde cijfers al tekstueel, en de grafiek is een eigen,
+  // kleinere vervolgstap zodra deze indeling is goedgekeurd - net als bij Stap B meld
+  // ik deze keuze apart in plaats van hem onopgemerkt te laten.
+  _learningBlock(room) {
+    const devices = room.devices || [];
+    if (!devices.length) return `<p class="block-body sub">Geen apparaten in deze ruimte.</p>`;
+    const byEntry = new Map();
+    for (const d of devices) {
+      if (!d.entry_id) continue;
+      if (!byEntry.has(d.entry_id)) byEntry.set(d.entry_id, []);
+      byEntry.get(d.entry_id).push(d.name);
+    }
+    const REASONS = { learned: "geleerd", collecting: "verzamelt een rustige periode", starting: "start",
+      "other heat source": "andere warmtebron", "room not steady": "kamer niet stabiel", "too warm outside": "te warm buiten",
+      "thermostat off": "thermostaat uit", "manual stage": "handmatige stand", "heater unavailable": "kachel onbereikbaar",
+      "learning paused": "doorleren staat uit" };
+    const rows = [...byEntry.entries()].map(([entryId, names]) => this._learningForDevice(entryId, names.join(", "), REASONS)).join("");
+    return `<div class="block-body">${rows}</div>`;
+  }
+
+  _learningForDevice(entryId, heading, REASONS) {
+    const state = this._deviceStates[entryId];
+    if (!state) return `<div class="sensor-device"><h5>${esc(heading)}</h5><p class="sub">Laden…</p></div>`;
+    if (state.error) return `<div class="sensor-device"><h5>${esc(heading)}</h5><p class="sub">Niet beschikbaar: ${esc(state.error)}</p></div>`;
+    const L = state.learner;
+    if (!L) return `<div class="sensor-device"><h5>${esc(heading)}</h5><p class="sub">De lerende regelaar zit nog niet in deze versie.</p></div>`;
+    const v = state.values || {};
+    const sums = L.sums || {};
+    const bands = Object.keys(sums).sort((a, b) => (a === "none" ? 1 : b === "none" ? -1 : Number(a) - Number(b)));
+    const bandRows = bands.map((k) => {
+      const [w, wq] = sums[k];
+      const q = w > 0 ? wq / w : null;
+      const label = k === "none" ? "zonder buitentemperatuur" : `${k} tot ${Number(k) + 2}°C buiten`;
+      const value = k === "none" ? fmt(q, 0, "%") : `${fmt(q, 2)} %/°C`;
+      return `<tr><td>${esc(label)}</td><td>${value}</td><td>${fmt(w, 1)} periodes</td></tr>`;
+    }).join("");
+    return `<div class="sensor-device">
+        <h5>${esc(heading)}</h5>
+        <p class="sub">${L.samples ?? 0} bruikbare periodes geleerd · ${esc(REASONS[L.last_reason] ?? L.last_reason ?? "–")}
+          ${state.learning_active ? "· stuurt mee bij het kiezen van de stand" : "· kijkt nog alleen mee"}</p>
+        <p class="sub">kp (ingrijpfactor per °C tekort): ${fmt(v.kp, 1, "%/°C")} · ki (trage correctie): ${fmt(v.ki, 1, "%/°C/h")}</p>
+        ${bandRows ? `<table class="sensor-table"><tr><th>Buitentemperatuur</th><th>Verliesgetal</th><th>Periodes</th></tr>${bandRows}</table>`
+          : `<p class="sub">Nog niets geleerd; VCC gebruikt het startgetal.</p>`}
       </div>`;
   }
 
