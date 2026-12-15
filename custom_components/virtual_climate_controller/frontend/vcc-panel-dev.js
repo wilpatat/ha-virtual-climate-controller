@@ -104,31 +104,49 @@ class VccPanelDev extends HTMLElement {
     return `hsl(${hue}, 70%, 50%)`;
   }
 
+  // Hetzelfde statusicoon als de bestaande huisweergave (frontend/huis/*.svg, zie
+  // explain.py's IMAGES/IMAGE_URL), zodat het CV-netwerk niet zijn eigen icoonstijl verzint.
+  // panel/rooms kent geen kant-en-klare "situation" zoals explain.py die voor een heater
+  // kent, dus een eenvoudige, beste-gok afleiding uit demand/expected: vraag nu -> heating,
+  // niets nu maar straks verwacht -> off (nog niets aan de hand), niets nu en niets verwacht
+  // -> at_target, geen bruikbare waarde -> unavailable.
+  _roomImage(demand, expected) {
+    if (demand === null || demand === undefined || Number.isNaN(Number(demand))) return "unavailable";
+    if (demand > 0) return "heating";
+    if (expected > 0) return "off";
+    return "at_target";
+  }
+
   // Een gesloten CV-lus (aanvoer + retour), met elke ruimte als aftakking -- niet een losse
   // ster-verbinding per ruimte. De aanvoer koelt cumulatief af naar de vraag% die elke
   // radiator onderweg al heeft afgenomen; de retour komt al afgekoeld terug (kalme vaste
   // kleur). Alleen demand_percent/expected_demand_percent uit panel/rooms -- geen echte
   // aanvoer/retour-temperatuur, die hardware (OpenTherm) is er nog niet (fase 6).
+  //
+  // Leesbaarheid bij veel ruimtes: de lus slingert in meerdere rijen (boustrophedon -- rij 0
+  // van links naar rechts, rij 1 terug van rechts naar links, enzovoort) in plaats van alles
+  // in één krappe rij te persen. Elke kaart krijgt een vaste, ruime minimumbreedte.
   _houseNetwork() {
     const rooms = this._rooms || [];
     const n = rooms.length || 1;
-    const width = 640;
-    const left = 150; // net rechts van de ketel
-    const right = width - 40;
-    const supplyY = 60;
-    const returnY = 190;
-    const cardH = 32;
-    const height = returnY + 50;
-    const boilerW = 100;
-    const boilerH = 60;
-    const boilerX = 20;
-    const boilerY = (supplyY + returnY) / 2;
+    const cardW = 128;
+    const cardH = 46;
+    const colGap = 28;
+    const colWidth = cardW + colGap;
+    const maxCols = Math.min(n, 6);
+    const left = 40;
+    const right = left + maxCols * colWidth;
+    const width = right + 40;
+    const rowBlockH = 200;
+    const topMargin = 110; // ruimte voor de ketel bovenaan
+    const rowCount = Math.ceil(n / maxCols);
+    const height = topMargin + rowCount * rowBlockH + 30;
+    const boilerW = 120;
+    const boilerH = 56;
+    const boilerX = left;
+    const boilerY = 50;
 
     const totalDemand = rooms.reduce((s, r) => s + (Number(r.demand_percent) || 0), 0);
-    const spacing = (right - left) / (n + 1);
-    const branchX = (i) => left + spacing * (i + 1);
-
-    // Cumulatieve fractie vóór elke ruimte (hoeveel vraag de aanvoer al gepasseerd is).
     let cumulative = 0;
     const fractionsBefore = rooms.map((r) => {
       const before = totalDemand > 0 ? cumulative / totalDemand : 0;
@@ -137,19 +155,70 @@ class VccPanelDev extends HTMLElement {
     });
     const finalFraction = totalDemand > 0 ? cumulative / totalDemand : 0;
 
-    // De aanvoerleiding als een reeks gekleurde segmenten tussen de aftakkingen: segment i
-    // loopt van ruimte i-1 (of de ketel) naar ruimte i, in de kleur van wat er al is afgenomen
-    // vóórdat die volgende ruimte aftapt.
-    const supplyPoints = [left, ...rooms.map((_, i) => branchX(i)), right];
-    const supplyFractions = [...fractionsBefore, finalFraction];
-    const supplySegments = supplyPoints.slice(0, -1).map((x0, i) => {
-      const x1 = supplyPoints[i + 1];
-      const color = this._flowColor(supplyFractions[i]);
-      return `<line x1="${x0}" y1="${supplyY}" x2="${x1}" y2="${supplyY}" stroke="${color}" stroke-width="5"/>`;
-    }).join("");
+    const rowOf = (i) => Math.floor(i / maxCols);
+    const colOf = (i) => i % maxCols;
+    const dirOf = (row) => (row % 2 === 0 ? 1 : -1);
+    const supplyYOf = (row) => topMargin + row * rowBlockH + 40;
+    const returnYOf = (row) => topMargin + row * rowBlockH + 150;
+    const xOf = (i) => {
+      const row = rowOf(i);
+      const col = colOf(i);
+      return dirOf(row) === 1
+        ? left + col * colWidth + colWidth / 2
+        : right - col * colWidth - colWidth / 2;
+    };
+    // Waar een rij begint/eindigt (voor de verbinding naar de volgende rij of, bij de laatste
+    // rij, de bocht terug naar de retour).
+    const rowStartX = (row) => (dirOf(row) === 1 ? left : right);
+    const rowEndX = (row) => (dirOf(row) === 1 ? right : left);
 
-    const rows = rooms.map((r, i) => {
-      const x = branchX(i);
+    let svg = "";
+    // Ketel, met een korte toevoer naar het begin van rij 0.
+    svg += `<rect x="${boilerX}" y="${boilerY - boilerH / 2}" width="${boilerW}" height="${boilerH}" rx="8"
+              fill="var(--card-background-color, #fff)" stroke="var(--primary-color, #03a9f4)" stroke-width="2"/>
+            <text x="${boilerX + boilerW / 2}" y="${boilerY + 5}" fill="var(--primary-text-color)" font-size="12" text-anchor="middle">CV-ketel</text>`;
+    const row0Start = rowStartX(0);
+    svg += `<line x1="${row0Start}" y1="${boilerY}" x2="${row0Start}" y2="${supplyYOf(0)}" stroke="${this._flowColor(0)}" stroke-width="5"/>`;
+    svg += `<line x1="${row0Start}" y1="${returnYOf(0)}" x2="${row0Start}" y2="${boilerY + 14}" stroke="var(--secondary-text-color)" stroke-width="3" opacity="0.6"/>`;
+
+    // Retourleiding per rij: kalm, egaal, dunner -- komt al afgekoeld terug.
+    for (let row = 0; row < rowCount; row++) {
+      svg += `<line x1="${left}" y1="${returnYOf(row)}" x2="${right}" y2="${returnYOf(row)}"
+                stroke="var(--secondary-text-color)" stroke-width="3" opacity="0.6"/>`;
+    }
+    // Verbindingen tussen rijen (aanvoer + retour lopen door) en, aan het eind van de laatste
+    // rij, de bocht die de aanvoer bij de retour laat uitkomen (de lus sluit).
+    for (let row = 0; row < rowCount; row++) {
+      const x = rowEndX(row);
+      if (row < rowCount - 1) {
+        const nextSupplyY = supplyYOf(row + 1);
+        svg += `<line x1="${x}" y1="${supplyYOf(row)}" x2="${x}" y2="${nextSupplyY}" stroke="${this._flowColor(finalFraction)}" stroke-width="5"/>`;
+        svg += `<line x1="${x}" y1="${returnYOf(row)}" x2="${x}" y2="${returnYOf(row + 1)}" stroke="var(--secondary-text-color)" stroke-width="3" opacity="0.6"/>`;
+      } else {
+        svg += `<line x1="${x}" y1="${supplyYOf(row)}" x2="${x}" y2="${returnYOf(row)}" stroke="${this._flowColor(finalFraction)}" stroke-width="4"/>`;
+      }
+    }
+
+    // Aanvoersegmenten per rij, in de volgorde waarin de ruimtes de lus doorlopen.
+    for (let row = 0; row < rowCount; row++) {
+      const first = row * maxCols;
+      const last = Math.min(n, first + maxCols) - 1;
+      const points = [rowStartX(row), ...rooms.slice(first, last + 1).map((_, k) => xOf(first + k)), rowEndX(row)];
+      const fractions = [...fractionsBefore.slice(first, last + 1), finalFraction];
+      for (let i = 0; i < points.length - 1; i++) {
+        const color = this._flowColor(fractions[i] ?? finalFraction);
+        svg += `<line x1="${points[i]}" y1="${supplyYOf(row)}" x2="${points[i + 1]}" y2="${supplyYOf(row)}" stroke="${color}" stroke-width="5"/>`;
+      }
+    }
+
+    // Eén kaart per ruimte: naam op de eerste regel, vraag%/verwacht-label op de tweede,
+    // met het statusicoon uit de bestaande huisweergave.
+    rooms.forEach((r, i) => {
+      const row = rowOf(i);
+      const x = xOf(i);
+      const supplyY = supplyYOf(row);
+      const returnY = returnYOf(row);
+      const cardY = (supplyY + returnY) / 2 - cardH / 2;
       const demand = Number(r.demand_percent) || 0;
       const expected = Number(r.expected_demand_percent) || 0;
       const waiting = demand === 0 && expected > 0;
@@ -157,36 +226,20 @@ class VccPanelDev extends HTMLElement {
       const stemColor = waiting ? "var(--secondary-text-color)" : incomingColor;
       const dash = waiting ? `stroke-dasharray="4 4"` : "";
       const label = waiting ? `verwacht ${fmt(expected, 0, "%")}` : `${fmt(demand, 0, "%")}`;
-      const cardY = (supplyY + returnY) / 2 - cardH / 2;
-      return `
+      const image = this._roomImage(r.demand_percent, expected);
+      svg += `
         <g opacity="${waiting ? 0.65 : 1}">
           <line x1="${x}" y1="${supplyY}" x2="${x}" y2="${cardY}" stroke="${stemColor}" stroke-width="3" ${dash}/>
           <line x1="${x}" y1="${cardY + cardH}" x2="${x}" y2="${returnY}" stroke="var(--secondary-text-color)" stroke-width="2" opacity="0.6"/>
-          <rect x="${x - 55}" y="${cardY}" width="110" height="${cardH}" rx="7"
+          <rect x="${x - cardW / 2}" y="${cardY}" width="${cardW}" height="${cardH}" rx="8"
                 fill="var(--card-background-color, #fff)" stroke="var(--divider-color, #ccc)"/>
-          <g transform="translate(${x - 48},${cardY + 9})" stroke="var(--secondary-text-color)" stroke-width="1.6">
-            <line x1="0" y1="0" x2="0" y2="14"/><line x1="4" y1="0" x2="4" y2="14"/>
-            <line x1="8" y1="0" x2="8" y2="14"/><line x1="12" y1="0" x2="12" y2="14"/>
-          </g>
-          <text x="${x - 30}" y="${cardY + cardH / 2 + 4}" fill="var(--primary-text-color)" font-size="11">${esc(r.name ?? r.key ?? "–")}</text>
-          <text x="${x + 50}" y="${cardY + cardH / 2 + 4}" fill="${waiting ? "var(--secondary-text-color)" : incomingColor}" font-size="10" text-anchor="end">${esc(label)}</text>
+          <image href="/virtual_climate_controller_panel/huis/${image}.svg" x="${x - cardW / 2 + 8}" y="${cardY + 7}" width="22" height="22"/>
+          <text x="${x - cardW / 2 + 36}" y="${cardY + 18}" fill="var(--primary-text-color)" font-size="12">${esc(r.name ?? r.key ?? "–")}</text>
+          <text x="${x - cardW / 2 + 36}" y="${cardY + 35}" fill="${waiting ? "var(--secondary-text-color)" : incomingColor}" font-size="11">${esc(label)}</text>
         </g>`;
-    }).join("");
+    });
 
-    return `
-      <svg viewBox="0 0 ${width} ${height}" width="100%" style="max-width:${width}px">
-        <rect x="${boilerX}" y="${boilerY - boilerH / 2}" width="${boilerW}" height="${boilerH}" rx="8"
-              fill="var(--card-background-color, #fff)" stroke="var(--primary-color, #03a9f4)" stroke-width="2"/>
-        <text x="${boilerX + boilerW / 2}" y="${boilerY + 5}" fill="var(--primary-text-color)" font-size="12" text-anchor="middle">CV-ketel</text>
-        <!-- retour: kalm, egaal, dunner -- komt al afgekoeld terug -->
-        <line x1="${left}" y1="${returnY}" x2="${right}" y2="${returnY}" stroke="var(--secondary-text-color)" stroke-width="3" opacity="0.6"/>
-        <!-- sluit de lus: linkerkant bij de ketel, rechterkant aan het eind van de aanvoer -->
-        <line x1="${boilerX + boilerW}" y1="${boilerY - 10}" x2="${left}" y2="${supplyY}" stroke="${this._flowColor(0)}" stroke-width="5"/>
-        <line x1="${left}" y1="${returnY}" x2="${boilerX + boilerW}" y2="${boilerY + 10}" stroke="var(--secondary-text-color)" stroke-width="3" opacity="0.6"/>
-        <line x1="${right}" y1="${supplyY}" x2="${right}" y2="${returnY}" stroke="${this._flowColor(finalFraction)}" stroke-width="4"/>
-        ${supplySegments}
-        ${rows}
-      </svg>`;
+    return `<svg viewBox="0 0 ${width} ${height}" width="100%" style="max-width:${width}px">${svg}</svg>`;
   }
 
   _render() {
