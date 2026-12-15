@@ -62,6 +62,7 @@ const DESC_NL = {
 };
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const num = (v) => (v === null || v === undefined || Number.isNaN(Number(v)) ? null : Number(v));
 const fmt = (v, digits = 0, unit = "") =>
   v === null || v === undefined || Number.isNaN(Number(v)) ? "–" : `${Number(v).toLocaleString("nl", { minimumFractionDigits: digits, maximumFractionDigits: digits })}${unit}`;
 
@@ -862,7 +863,42 @@ class VccPanelDev extends HTMLElement {
         <p class="sub">kp (ingrijpfactor per °C tekort): ${fmt(v.kp, 1, "%/°C")} · ki (trage correctie): ${fmt(v.ki, 1, "%/°C/h")}</p>
         ${bandRows ? `<table class="sensor-table"><tr><th>Buitentemperatuur</th><th>Verliesgetal</th><th>Periodes</th></tr>${bandRows}</table>`
           : `<p class="sub">Nog niets geleerd; VCC gebruikt het startgetal.</p>`}
+        ${this._lossChart(state)}
       </div>`;
+  }
+
+  // De verliesgetal-grafiek: letterlijke port van vcc-panel.js's eigen _lossChart - zelfde
+  // assen, zelfde stippen-per-band, zelfde "nu"-lijn, maar met een vaste breedte in plaats van
+  // this._chartWidth() (de dev-panel-cards zijn smaller dan vcc-panel.js's volle-breedte tabs).
+  _lossChart(s) {
+    const L = s.learner || {}, sums = L.sums || {}, P = s.powers || {};
+    const target = num(s.target) ?? 19, outNow = num(s.measurement?.outdoor_temperature);
+    const bands = Object.entries(sums).filter(([k, v]) => k !== "none" && v && v[0] > 0).map(([k, [w, wq]]) => ({ b: Number(k), w, q: wq / w }));
+    const tw = bands.reduce((a, x) => a + x.w, 0), tq = bands.reduce((a, x) => a + x.w * x.q, 0);
+    const qAll = (tq + 0.5 * 4) / (tw + 0.5);
+    const W = 320, H = 220, Lm = 46, R = 10, Tm = 10, B = 40;
+    const x0 = -6, x1 = 18, x = (v) => Lm + (v - x0) / (x1 - x0) * (W - Lm - R), y = (v) => Tm + (100 - Math.max(0, Math.min(100, v))) / 100 * (H - Tm - B);
+    let g = "";
+    for (let v = 0; v <= 100; v += 25) g += `<line x1="${Lm}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--vcc-line, #444)"/><text x="${Lm - 6}" y="${y(v) + 4}" text-anchor="end" style="font-size:9px">${v}%</text>`;
+    for (let v = -6; v <= 18; v += 6) g += `<text x="${x(v)}" y="${y(0) + 14}" text-anchor="middle" style="font-size:9px">${v}°</text>`;
+    const by = H - 10;
+    let cells = "";
+    for (let b = -6; b < 18; b += 2) {
+      const n = sums[String(b)]?.[0] || 0;
+      cells += `<rect x="${x(b) + 1}" y="${by - 7}" width="${x(b + 2) - x(b) - 2}" height="12" rx="2" fill="${n > 0.05 ? `color-mix(in srgb, var(--vcc-delivered, #4caf50) ${Math.round(Math.min(100, 25 + n * 12))}%, transparent)` : "var(--vcc-line, #444)"}"/>`;
+    }
+    const need = (q, v) => q * (target - v);
+    const low = num(P.low) ?? 40;
+    const dots = bands.map((d) => `<circle cx="${x(d.b + 1)}" cy="${y(need(d.q, d.b + 1))}" r="${3 + Math.min(5, d.w)}" fill="var(--vcc-delivered, #4caf50)" fill-opacity=".85" stroke="var(--card-background-color, #1b1b1b)" stroke-width="1.5"><title>${esc(`${d.b} tot ${d.b + 2} °C buiten: ${fmt(d.q, 2)} %/°C uit ${fmt(d.w, 1)} periodes`)}</title></circle>`).join("");
+    const nowDot = outNow === null ? "" : `<line x1="${x(outNow)}" x2="${x(outNow)}" y1="${y(need(qAll, outNow))}" y2="${y(0)}" stroke="var(--vcc-room)" stroke-dasharray="3 3"/>
+      <circle cx="${x(outNow)}" cy="${y(need(qAll, outNow))}" r="5" fill="var(--vcc-room)" stroke="var(--card-background-color, #1b1b1b)" stroke-width="1.5"/>`;
+    return `<svg width="100%" viewBox="0 0 ${W} ${H}" style="max-width:${W}px;display:block" role="img" aria-label="Vermogen nodig per buitentemperatuur">${g}${cells}
+        <line x1="${Lm}" x2="${W - R}" y1="${y(low)}" y2="${y(low)}" stroke="rgba(230,160,90,.9)" stroke-dasharray="4 4"/>
+        <path d="M${x(x0)} ${y(need(4, x0))}L${x(x1)} ${y(need(4, x1))}" stroke="var(--secondary-text-color, #999)" stroke-width="1.2" stroke-dasharray="2 4"/>
+        <path d="M${x(x0)} ${y(need(qAll, x0))}L${x(x1)} ${y(need(qAll, x1))}" stroke="var(--primary-text-color, #fff)" stroke-width="1.6"/>
+        ${dots}${nowDot}</svg>
+      <p class="sub">Vermogen nodig om ${fmt(target, 1, " °C")} te houden, als deel van High, per buitentemperatuur (2 °C breed).
+        Stippellijn = startaanname, volle lijn = wat VCC eruit afleidt, gele streep = Low.</p>`;
   }
 
   // Stap C: per apparaat (gegroepeerd op entry_id, zodat de twee kranen van één cv_zone
