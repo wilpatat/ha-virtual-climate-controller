@@ -2,11 +2,18 @@
 total, over the panel/rooms websocket command. See panel_data.rooms_overview.
 """
 from homeassistant.core import HomeAssistant
+from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.virtual_climate_controller.const import DOMAIN
+from custom_components.virtual_climate_controller.const import (
+    BACKEND_CV_ZONE,
+    CONF_BACKEND_TYPE,
+    CONF_HEATER_ENTITY,
+    CONF_ZONE_ENTITIES,
+    DOMAIN,
+)
 from custom_components.virtual_climate_controller.panel_data import rooms_overview
 
-from .conftest import PHYSICAL
+from .conftest import CV_ZONE_PHYSICALS, PHYSICAL
 
 
 async def test_rooms_overview_lists_a_standalone_heater(hass: HomeAssistant, controller, hass_ws_client):
@@ -85,6 +92,36 @@ async def test_rooms_overview_includes_devices(hass: HomeAssistant, controller, 
     assert device["power_low"] == controller.values.get("power_low")
     assert device["power_medium"] == controller.values.get("power_medium")
     assert device["anticipation_max"] is None  # stage backend: boost ceiling is setpoint/cv_zone-only
+
+
+async def test_rooms_overview_cv_zone_gets_one_device_per_valve(hass: HomeAssistant, cv_zone_valves, hass_ws_client):
+    """A room with a cv_zone controller covering two physical valves (e.g. the
+    Woonkamer's two thermostat valves in one zone) must list two devices, one
+    per valve - not one combined/collapsed entry. Regression for the bug where
+    the dev UI only ever showed the zone's first valve."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={
+            CONF_HEATER_ENTITY: CV_ZONE_PHYSICALS[0],
+            CONF_ZONE_ENTITIES: CV_ZONE_PHYSICALS,
+            CONF_BACKEND_TYPE: BACKEND_CV_ZONE,
+        },
+        title="Virtual CV zone",
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": f"{DOMAIN}/panel/rooms"})
+    msg = await client.receive_json()
+    room = msg["result"]["rooms"][0]
+    devices = room["devices"]
+    assert len(devices) == 2
+    assert devices[0]["key"] != devices[1]["key"]  # each valve is its own, addressable card
+    for device in devices:
+        assert device["backend_kind"] == "cv_zone"
+        assert device["zone_count"] == 2
 
 
 class _FakeEntry:

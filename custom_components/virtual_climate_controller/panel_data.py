@@ -111,15 +111,15 @@ def rooms_overview(hass):
         else:
             standalone.append(ctrl)
     area_names = {a.id: a.name for a in ar.async_get(hass).async_list_areas()}
-    rows = [_room_row(area_id, area_names.get(area_id, area_id), ctrls) for area_id, ctrls in grouped.items()]
-    rows += [_room_row(ctrl.entry.entry_id, ctrl.name, [ctrl]) for ctrl in standalone]
+    rows = [_room_row(hass, area_id, area_names.get(area_id, area_id), ctrls) for area_id, ctrls in grouped.items()]
+    rows += [_room_row(hass, ctrl.entry.entry_id, ctrl.name, [ctrl]) for ctrl in standalone]
     total = sum(r["demand_percent"] or 0 for r in rows)
     for r in rows:
         r["share_percent"] = round((r["demand_percent"] or 0) / total * 100, 1) if total else 0.0
     return sorted(rows, key=lambda r: str(r["name"]).lower())
 
 
-def _room_row(key, name, ctrls):
+def _room_row(hass, key, name, ctrls):
     demand = next((c.demand_percent for c in ctrls if c.demand_percent is not None), None)
     expected = next((c.expected_demand_percent for c in ctrls if c.expected_demand_percent is not None), None)
     # Same already-computed values the card/climate entity uses (Controller.room_temperature,
@@ -129,21 +129,25 @@ def _room_row(key, name, ctrls):
     # So the dev UI's Huis-overzicht can draw the CV-ketel/regelaar (backend_kind "setpoint",
     # e.g. the mock CV-thermostaat) as the boiler card instead of guessing from its name.
     backend_kind = next((c.backend_kind for c in ctrls if getattr(c, "backend_kind", None) is not None), None)
+    devices = [row for c in ctrls for row in _device_rows(hass, c)]
     return {"key": key, "name": name, "demand_percent": demand, "expected_demand_percent": expected,
             "current_temperature": current_temperature, "target_temperature": target_temperature,
-            "backend_kind": backend_kind, "devices": [_device_row(c) for c in ctrls]}
+            "backend_kind": backend_kind, "devices": devices}
 
 
-def _device_row(ctrl):
-    """One device within a room's panel/rooms entry, for fase 4's per-apparaat kaart
-    (dev-paneel): enough per-device fields to draw a stage or setpoint/cv_zone card
-    without the UI guessing or inventing anything not already on the Controller.
+def _device_rows(hass, ctrl):
+    """The device(s) of one controller, for fase 4's per-apparaat kaart (dev-paneel).
+
+    A cv_zone controller is one Controller but can cover several physical valves
+    (ctrl.zone_entities, e.g. two thermostat valves in one room) - vcc-panel.js's
+    _sceneSvg already draws one radiator icon per valve for exactly this reason
+    (see valveName there). Yield one row per valve instead of one row for the whole
+    zone, so each valve gets its own card instead of being silently collapsed into
+    one; every other backend_kind yields exactly its own single row, as before.
     """
     backend_kind = getattr(ctrl, "backend_kind", "stage")
     values = getattr(ctrl, "values", None) or {}
-    return {
-        "key": ctrl.entry.entry_id,
-        "name": ctrl.name,
+    base = {
         "backend_kind": backend_kind,
         "output_percent": json_safe(getattr(ctrl, "output_percent", None)),
         "room_priority": json_safe(values.get("room_priority")),
@@ -155,8 +159,16 @@ def _device_row(ctrl):
         # Setpoint/cv_zone only: the boost ceiling the target may be raised by, for the
         # boost-schaal (see Controller.output_percent and ._anticipation_boost).
         "anticipation_max": json_safe(values.get("anticipation_max")) if backend_kind != "stage" else None,
-        "zone_count": len(ctrl.zone_entities) if backend_kind == "cv_zone" and getattr(ctrl, "zone_entities", None) else None,
     }
+    zone_entities = list(ctrl.zone_entities) if backend_kind == "cv_zone" and getattr(ctrl, "zone_entities", None) else None
+    if not zone_entities:
+        return [{"key": ctrl.entry.entry_id, "name": ctrl.name, "zone_count": None, **base}]
+    return [
+        {"key": f"{ctrl.entry.entry_id}:{entity_id}",
+         "name": friendly_name(hass, entity_id) or ctrl.name,
+         "zone_count": len(zone_entities), **base}
+        for entity_id in zone_entities
+    ]
 
 
 def friendly_name(hass, entity_id):

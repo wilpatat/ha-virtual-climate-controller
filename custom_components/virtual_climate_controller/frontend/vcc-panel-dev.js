@@ -204,52 +204,49 @@ class VccPanelDev extends HTMLElement {
   _deviceCards(room) {
     const devices = room.devices || [];
     if (!devices.length) return "";
-    return `<div class="device-cards">${devices.map((d) => this._deviceCard(d)).join("")}</div>`;
+    return `<div class="device-cards">${devices.map((d) => this._deviceCard(d, room)).join("")}</div>`;
   }
 
-  _deviceCard(d) {
+  // Compacte, vierkante kaart (±4 per rij -- bijgesteld 2026-12-15 op verzoek van de
+  // eigenaar: de eerdere kaarten waren vollebreedte en te groot). Prioriteit en Levert%
+  // staan altijd zichtbaar onderaan, niet weggestopt achter nog een knop.
+  _deviceCard(d, room) {
     const priority = d.room_priority == null ? "–" : fmt(d.room_priority, 0);
     const output = d.output_percent == null ? "–" : fmt(d.output_percent, 0, "%");
-    const meta = `<dl class="device-meta">
-        <dt>Levert</dt><dd>${output}</dd>
-        <dt>Prioriteit</dt><dd>${priority}</dd>
-      </dl>`;
-    const visual = d.backend_kind === "setpoint" || d.backend_kind === "cv_zone" ? this._boostCardVisual(d) : this._stageCardVisual(d);
+    const visual = d.backend_kind === "setpoint" || d.backend_kind === "cv_zone" ? this._boostCardVisual(d) : this._stageCardVisual(d, room);
     return `<div class="device-card">
-        <div class="device-card-head">
-          <span class="device-name">${esc(d.name ?? "–")}</span>
-          <span class="device-kind">${esc(this._deviceKindLabel(d.backend_kind))}</span>
-        </div>
+        <div class="device-name" title="${esc(d.name ?? "–")}">${esc(d.name ?? "–")}</div>
+        <div class="device-kind">${esc(this._deviceKindLabel(d.backend_kind))}</div>
         ${visual}
-        ${meta}
+        <dl class="device-meta">
+          <dt>Levert</dt><dd>${output}</dd>
+          <dt>Prioriteit</dt><dd>${priority}</dd>
+        </dl>
       </div>`;
   }
 
-  // Stage-apparaat (Eurom-achtig): golfjes-icoon + huidige stand + vermogensbalken per
-  // stand -- zelfde beeldtaal als vcc-panel.js's _heaterIcon (golven, stand-stippen) en
-  // _powerBars (balk per stand, High op 100%), maar hier zelfstandig getekend zonder de
-  // instellingen-context (ctx/drafts) die die functies daar nodig hebben.
-  _stageCardVisual(d) {
-    const STAGES = ["low", "medium", "high"];
+  // Stage-apparaat (Eurom-achtig): golfjes-icoon + stand-stippen, zelfde beeldtaal als
+  // vcc-panel.js's _heaterIcon/_stageDots. Bijgesteld 2026-12-15: de eerdere drie
+  // vermogensbalken (Low/Medium/High) zeiden de eigenaar niets ("doe een check op
+  // zinvolle info") -- vervangen door wat het bestaande paneel wél als zinvolle info
+  // toont voor een kachel: de stand in tekst, en één zin die 'm koppelt aan de
+  // werkelijke vraag van de ruimte (room.demand_percent, al beschikbaar, niets nieuws
+  // berekend) -- zelfde soort uitleg als vcc-panel.js's _heaterSum/calcSum.
+  _stageCardVisual(d, room) {
     const STAGE_LABEL = { off: "Uit", low: "Low", medium: "Medium", high: "High" };
-    const STAGE_COLOR = { low: "#8bc4e8", medium: "#e8a23c", high: "#e8722c" };
     const st = d.actual_power || "off";
     const waveN = { off: 0, low: 1, medium: 2, high: 3 };
     const waves = Array.from({ length: (waveN[st] ?? 0) * 2 }, (_, j) => `
       <path d="M${10 + (j % 2) * 16} 18 q 4 -6 0 -12 q -4 -6 0 -12" fill="none" stroke="var(--error-color, #c62828)" stroke-width="2" stroke-linecap="round"/>`).join("");
-    const dots = STAGES.map((s, k) => `<circle cx="${14 + k * 10}" cy="40" r="3" fill="${(waveN[st] ?? 0) > k ? "var(--error-color, #c62828)" : "var(--divider-color, #999)"}"/>`).join("");
+    const dots = ["low", "medium", "high"].map((s, k) => `<circle cx="${14 + k * 10}" cy="40" r="3" fill="${(waveN[st] ?? 0) > k ? "var(--error-color, #c62828)" : "var(--divider-color, #999)"}"/>`).join("");
     const icon = `<svg width="48" height="48" viewBox="0 0 48 48">
         <rect x="2" y="2" width="44" height="44" rx="7" fill="#3b4048"/>${waves}${dots}
       </svg>`;
-    const low = d.power_low == null ? 40 : Number(d.power_low);
-    const medium = d.power_medium == null ? 60 : Number(d.power_medium);
-    const bars = [["Low", low], ["Medium", medium], ["High", 100]].map(([label, v]) => `
-        <div class="pwbar${STAGE_LABEL[st] === label ? " active" : ""}">
-          <span>${label}</span>
-          <div class="t"><span style="width:${Math.max(0, Math.min(100, v))}%"></span></div>
-          <em>${fmt(v, 0, "%")}</em>
-        </div>`).join("");
-    return `<div class="device-visual">${icon}<div class="pwbars-mini"><div class="sub">Stand: <b>${esc(STAGE_LABEL[st] ?? st)}</b></div>${bars}</div></div>`;
+    const demand = room?.demand_percent;
+    const note = st === "off"
+      ? (demand != null && demand > 0 ? `Staat uit, vraag is ${fmt(demand, 0, "%")}.` : "Geen vraag, staat uit.")
+      : (demand == null ? `Stand ${esc(STAGE_LABEL[st] ?? st)}.` : `Stand ${esc(STAGE_LABEL[st] ?? st)} bij ${fmt(demand, 0, "%")} vraag.`);
+    return `<div class="device-visual"><div class="device-visual-top">${icon}<div class="stage-label">${esc(STAGE_LABEL[st] ?? st)}</div></div><p class="sub device-note">${note}</p></div>`;
   }
 
   // Setpoint/cv_zone-apparaat (CV-thermostaat/kraan): ronde wijzerplaat zoals vcc-panel.js's
@@ -257,19 +254,18 @@ class VccPanelDev extends HTMLElement {
   // boven het doel (anticipation_max) nu wordt gebruikt (zie Controller.output_percent).
   _boostCardVisual(d) {
     const on = (d.output_percent ?? 0) > 0;
-    const icon = `<svg width="48" height="48" viewBox="0 0 48 48">
-        <circle cx="24" cy="24" r="21" fill="#f4f0e8" stroke="#8a8378" stroke-width="2"/>
-        <circle cx="24" cy="24" r="17" fill="${on ? "#fde3cf" : "#ece7dc"}"/>
+    const icon = `<svg width="40" height="40" viewBox="0 0 40 40">
+        <circle cx="20" cy="20" r="17" fill="#f4f0e8" stroke="#8a8378" stroke-width="2"/>
+        <circle cx="20" cy="20" r="13" fill="${on ? "#fde3cf" : "#ece7dc"}"/>
       </svg>`;
     const cap = d.anticipation_max == null ? null : Number(d.anticipation_max);
     const used = d.output_percent == null ? 0 : Math.max(0, Math.min(100, Number(d.output_percent)));
-    const scale = cap == null ? `<p class="sub">Geen boost-marge ingesteld.</p>` : `
+    const scale = cap == null ? `<p class="sub device-note">Geen boost-marge ingesteld.</p>` : `
         <div class="boost-scale">
           <div class="t"><span style="width:${used}%"></span></div>
-          <div class="labels"><span>+0°</span><span>+${fmt(cap, 1, "°")}</span></div>
         </div>
-        <div class="sub">Boost: <b>${fmt(used, 0, "%")}</b> van de marge (+${fmt((cap * used) / 100, 1, "°")} van +${fmt(cap, 1, "°")})</div>`;
-    return `<div class="device-visual">${icon}<div class="pwbars-mini">${scale}</div></div>`;
+        <p class="sub device-note">+${fmt((cap * used) / 100, 1, "°")} van +${fmt(cap, 1, "°")}</p>`;
+    return `<div class="device-visual"><div class="device-visual-top">${icon}</div>${scale}</div>`;
   }
 
   // Fase 3: de vier vaste blokken van een ruimte-detail, als knoppenrij i.p.v. losse
@@ -593,27 +589,22 @@ class VccPanelDev extends HTMLElement {
         .block-body { margin: 0 0 14px; }
         .block-body.sub { color: var(--secondary-text-color); font-size: 0.9em; }
         .base-info { margin: 0 0 14px; padding-bottom: 12px; border-bottom: 1px solid var(--divider-color, #ccc); }
-        .device-cards { display: flex; flex-direction: column; gap: 10px; margin: 0 0 14px; }
-        .device-card { border: 1px solid var(--divider-color, #ccc); border-radius: 8px; padding: 10px 12px; }
-        .device-card-head { display: flex; justify-content: space-between; align-items: baseline; margin: 0 0 8px; }
-        .device-name { font-weight: 600; }
-        .device-kind { color: var(--secondary-text-color); font-size: 0.8em; }
-        .device-visual { display: flex; gap: 12px; align-items: center; }
+        /* Compacte, vierkante kaarten naast elkaar, ±4 per rij (bijgesteld 2026-12-15 op
+           verzoek van de eigenaar -- was vollebreedte, één onder de ander). */
+        .device-cards { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
+        .device-card { width: 128px; border: 1px solid var(--divider-color, #ccc); border-radius: 8px; padding: 8px; display: flex; flex-direction: column; align-items: center; text-align: center; }
+        .device-name { font-weight: 600; font-size: 0.82em; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .device-kind { color: var(--secondary-text-color); font-size: 0.72em; margin: 0 0 4px; }
+        .device-visual { width: 100%; }
+        .device-visual-top { display: flex; flex-direction: column; align-items: center; gap: 2px; }
         .device-visual svg { flex: none; }
-        .pwbars-mini { flex: 1; min-width: 0; }
-        .pwbars-mini .sub { color: var(--secondary-text-color); font-size: 0.85em; margin: 0 0 4px; }
-        .pwbar { display: flex; align-items: center; gap: 6px; font-size: 0.75em; margin: 2px 0; }
-        .pwbar span:first-child { width: 42px; flex: none; color: var(--secondary-text-color); }
-        .pwbar .t { flex: 1; height: 6px; background: var(--divider-color, #ddd); border-radius: 3px; overflow: hidden; }
-        .pwbar .t span { display: block; height: 100%; background: #8bc4e8; }
-        .pwbar.active .t span { background: var(--error-color, #c62828); }
-        .pwbar em { width: 32px; flex: none; text-align: right; font-style: normal; }
-        .boost-scale .t { height: 8px; background: var(--divider-color, #ddd); border-radius: 4px; overflow: hidden; }
+        .stage-label { font-size: 0.78em; font-weight: 600; }
+        .device-note { color: var(--secondary-text-color); font-size: 0.68em; margin: 3px 0 0; line-height: 1.25; }
+        .boost-scale .t { margin-top: 4px; height: 6px; background: var(--divider-color, #ddd); border-radius: 3px; overflow: hidden; }
         .boost-scale .t span { display: block; height: 100%; background: var(--error-color, #c62828); }
-        .boost-scale .labels { display: flex; justify-content: space-between; font-size: 0.75em; color: var(--secondary-text-color); margin-top: 2px; }
-        .device-meta { display: flex; gap: 18px; margin: 10px 0 0; }
-        .device-meta dt { margin: 0; font-size: 0.75em; }
-        .device-meta dd { font-size: 0.95em; }
+        .device-meta { display: flex; justify-content: center; gap: 10px; margin: 6px 0 0; width: 100%; }
+        .device-meta dt { margin: 0; font-size: 0.65em; }
+        .device-meta dd { font-size: 0.8em; }
         .tabs { display: flex; gap: 8px; margin: 0 0 16px; }
         .tab { padding: 6px 12px; border-radius: 16px; cursor: pointer; color: var(--secondary-text-color); font-size: 0.9em; }
         .tab:hover { background: var(--secondary-background-color, #f0f0f0); }
