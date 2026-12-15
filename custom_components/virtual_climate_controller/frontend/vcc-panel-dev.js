@@ -627,7 +627,7 @@ class VccPanelDev extends HTMLElement {
              <div class="cv-outdoor">Buiten: <strong>${this._outdoorShort()}</strong></div>
            </div>
            <p class="sub">Warmtevraag per ruimte</p>`
-        : `<h1>VCC (nieuw) — fase 1</h1>`}
+        : `<h1>Ruimtes</h1>`}
       <div class="tabs">
         <span class="tab${this._view === "rooms" ? " active" : ""}" data-view="rooms">Ruimtes</span>
         <span class="tab${this._view === "house" ? " active" : ""}" data-view="house">Huis-overzicht</span>

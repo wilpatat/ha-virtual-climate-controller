@@ -1,5 +1,27 @@
 # Notes for Claude
 
+- **Fase 4e (definitive UI design, in progress)**: a new, separate dev panel ("VCC (nieuw)",
+  `vcc-panel-dev.js` + `vcc-pipes.js`), built step by step on branch
+  `claude/vcc-ui-phase0-dev-panel` entirely in the local test Home Assistant - the owner's own HA
+  and the existing `vcc-panel.js` are left untouched for now (that panel disappears once the
+  cutover happens; it stays as a working backup until then). Nothing on this branch is pushed yet;
+  no PR until the owner explicitly says to push. See the Claude Doc "UI-ontwerp VCC-paneel (fase
+  4e)" for the full design and the step-by-step plan. Status per step, so this stays current
+  instead of needing to be re-derived from git log:
+  - ✅ Fase 0 (lege shell) - ✅ Fase 1 (ruimtelijst per verdieping + ruimte-detail)
+  - ✅ Fase 2 (Huis-overzicht/CV-netwerk: ketel-kaart, aanvoer/retour-hoofdleiding, inklapbare
+    verdiepingen; de leiding-logica zit in een pure, geteste functie, `vcc-pipes.js`)
+  - ✅ Fase 3 (ruimte-detail: basisinfo-blok altijd zichtbaar + knoppenrij i.p.v. losse folds)
+  - ✅ Fase 4 (apparaatkaarten per backend_kind - stage/setpoint/cv_zone - compact en vierkant,
+    hergebruikt de bestaande beeldtaal uit `vcc-panel.js`)
+  - ⬜ Fase 5 (module-opsplitsing van `vcc-panel.js` zelf, zie het ontwerpdocument's sectie
+    "Opsplitsen van vcc-panel.js") - niet gestart: dat raakt 3665 regels productiecode zonder
+    eigen rendertest, dus dit verdient een eigen, voorzichtige stap-voor-stap ronde in plaats van
+    in dezelfde adem als een UI-fase.
+  - **Werkwijze-afspraak** (herbevestigd 2026-12-15, stond eerder al in het ontwerpdocument maar
+    was hier niet terug te vinden): bij elke fase een status-checklist bijhouden (zoals hierboven),
+    dit bestand na elke fase bijwerken met de status en de eerstvolgende stap, en pas een PR openen
+    zodra er na een goedgekeurde fase ook echt gepusht mag worden van de owner.
 - Home Assistant integration `virtual_climate_controller` (VCC). Pull requests go to `develop`.
 - **Tests need Python ≥3.14.2** (`pytest-homeassistant`'s requirement). If the sandbox's own
   `python3` is older, run `scripts/setup-tests.sh` once (uses `uv` to install Python 3.14 and a
