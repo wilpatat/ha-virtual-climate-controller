@@ -20,6 +20,7 @@ class VccPanelDev extends HTMLElement {
     this._error = null;
     this._selected = null;
     this._view = "rooms";
+    this._fetchedAt = null;
     this.shadowRoot.addEventListener("click", (e) => {
       const tab = e.target.closest("[data-view]");
       if (tab) { this._view = tab.dataset.view; this._render(); return; }
@@ -53,10 +54,22 @@ class VccPanelDev extends HTMLElement {
       this._floors = floors || [];
       this._areas = areas || [];
       this._selected = this._rooms[0]?.key ?? null;
+      this._fetchedAt = new Date();
     } catch (err) {
       this._error = err?.message || String(err);
     }
     this._render();
+  }
+
+  // Alleen de temperatuurwaarde, voor in de kop van het huis-overzicht (geen entiteitsnaam
+  // erbij, dat past niet in een korte kopregel). Dezelfde bron als _outdoorLine().
+  _outdoorShort() {
+    const entity = this._house?.outdoor_weather || this._house?.outdoor_sensor || null;
+    if (!entity) return "–";
+    const st = this._hass?.states?.[entity];
+    if (!st) return "–";
+    const temp = this._house?.outdoor_weather ? st.attributes?.temperature : st.state;
+    return temp === undefined || temp === null || temp === "" || Number.isNaN(Number(temp)) ? "–" : fmt(temp, 1, "°");
   }
 
   // De huis-buitentemperatuur: een weather-entiteit geeft z'n huidige temperatuur via
@@ -130,116 +143,176 @@ class VccPanelDev extends HTMLElement {
               stroke="${color}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>`;
   }
 
-  // Eén omlijnd blok per verdieping (dezelfde groepering als fase 1's ruimtelijst): een
-  // kopregel met huis-icoon, naam en een "in bedrijf"/"geen vraag"-badge, en daaronder per
-  // ruimte/apparaat een kaart (icoon, naam, status, vraagbalk). Een rode aanvoerlijn en een
-  // blauwe retourlijn lopen horizontaal door elk blok, met een korte aftakking per kaart; een
-  // gestippelde verbinding tussen de blokken suggereert dat het leidingstelsel in werkelijkheid
-  // door het hele huis loopt, niet per verdieping een eigen kringetje is. Effen rood/blauw,
-  // geen kleurverloop. Een apparaat zonder eigen Area (zoals de CV-regelaar, zolang die er geen
-  // heeft) is zelf ook gewoon zo'n kaart, in de groep waar zijn Area het plaatst -- geen apart
-  // "ketel-gebied" verzonnen, en geen verzonnen aanvoer/retour-temperatuur: alleen
-  // demand_percent/expected_demand_percent uit panel/rooms, die hardware (OpenTherm) is er nog
-  // niet (fase 6).
+  // Rood (net de ketel uit) naar blauwig (alle onderweg gepasseerde vraag al afgenomen).
+  // TIJDELIJKE AANNAME, zie _houseNetwork: vervangen door een echte OpenTherm-aanvoer-
+  // meting op precies deze plek zodra die bestaat (fase 6).
+  _flowColor(fraction) {
+    const f = Math.max(0, Math.min(1, fraction));
+    return `hsl(${f * 220}, 70%, 50%)`;
+  }
+
+  // Dezelfde radiator-illustratie als de bestaande huisweergave (vcc-panel.js's _valveIcon:
+  // vinnen met een vulniveau naar vraag%, een knop met de doeltemperatuur) -- hier opnieuw
+  // getekend omdat de twee panelen geen gedeelde module hebben (geen bundler, elk een eigen
+  // customElement-script), maar met dezelfde vormen/kleuren, geen nieuwe tekenstijl.
+  _radiatorIcon(x, topY, w, h, demand, target, on) {
+    const kr = Math.min(11, w * 0.22);
+    const kcx = x + w / 2, kcy = topY + kr + 2;
+    const finsTop = kcy + kr + 6;
+    const finsH = Math.max(0, topY + h - finsTop);
+    const fins = [0, 1, 2, 3, 4].map((j) =>
+      `<rect x="${x + 3 + (j * (w - 6)) / 5}" y="${finsTop}" width="${(w - 6) / 5 - 2.5}" height="${finsH}" rx="2"
+         fill="${on ? "#d8754a" : "#8d9096"}"/>`).join("");
+    const frac = Math.max(0, Math.min(100, demand)) / 100;
+    const fillH = finsH * frac;
+    const fill = frac <= 0 ? "" : `<rect x="${x}" y="${topY + h - fillH}" width="${w}" height="${fillH}" rx="4" fill="#e8722c" fill-opacity=".45"/>`;
+    return `
+      <rect x="${x}" y="${finsTop}" width="${w}" height="${finsH}" rx="4" fill="${on ? "#c45a30" : "#6b6e73"}"/>
+      ${fins}${fill}
+      <circle cx="${kcx}" cy="${kcy}" r="${kr}" fill="#f4f0e8" stroke="#8a8378" stroke-width="1.6"/>
+      <circle cx="${kcx}" cy="${kcy}" r="${kr - 3.5}" fill="${on ? "#fde3cf" : "#ece7dc"}"/>
+      <text x="${kcx}" y="${kcy + kr * 0.3}" text-anchor="middle" font-size="${Math.max(8, kr * 0.8)}" font-weight="600"
+            fill="${on ? "#c0552a" : "#55504a"}">${target === null || target === undefined ? "–" : Math.round(target)}°</text>`;
+  }
+
+  // Huis-overzicht: één doorlopende aanvoer/retour-hoofdstijging links (twee lijnen naast
+  // elkaar), die door alle verdiepingen heen loopt -- niet per verdieping een eigen kringetje
+  // (zie de vorige iteratie). Per verdieping (dezelfde floor-groepering als fase 1) een
+  // horizontale aftakking vanaf die hoofdstijging naar een rij ruimte/apparaat-kaarten, elk
+  // met een korte stub. Elke kaart toont de bestaande radiator-illustratie (_radiatorIcon),
+  // naam, kamer/doeltemperatuur en de vraag% met een balk eronder.
+  //
+  // TIJDELIJKE AANNAME: de aanvoerleiding kleurt op basis van de cumulatieve demand_percent
+  // die ruimtes onderweg al "afnemen" (heet/rood vlak bij de ketel, kouder na elke aftakking)
+  // -- dit is geen gemeten aanvoertemperatuur, want die hardware (OpenTherm) bestaat nog niet.
+  // Zodra fase 6 een echte aanvoer/retour-meting toevoegt, vervangt die 1-op-1 deze aanname op
+  // precies dezelfde plek (dezelfde segmenten, nu met een gemeten in plaats van afgeleide kleur).
+  // De retourleiding blijft bewust kalm/egaal (komt sowieso al afgekoeld terug).
+  //
+  // Een apparaat zonder eigen Area (zoals de mock CV-thermostaat/-regelaar, zolang die er geen
+  // heeft) is zelf ook gewoon zo'n kaart, in de groep waar zijn eigen Area het plaatst (vandaag
+  // "Geen verdieping") -- geen apart, los "ketel-gebied" verzonnen.
   _houseNetwork() {
     const groups = this._grouped();
-    const cardW = 128;
-    const cardH = 70;
-    const colGap = 24;
+    const cardW = 150;
+    const cardH = 134;
+    const colGap = 22;
     const colWidth = cardW + colGap;
     const maxCols = 4;
-    const pad = 20;
-    const headerH = 36;
-    const subRowH = 130;
-    const blockGap = 36;
-    const supplyColor = "var(--error-color, #c62828)";
+    const riserGap = 16; // tussen aanvoer- en retourlijn van de hoofdstijging
+    const riserX = 14;
+    const branchStart = riserX + riserGap + 16;
+    const cardsX = branchStart + 20;
+    const headerH = 30;
+    const subRowH = 160;
+    const blockGap = 30;
+    const supplyBase = "var(--error-color, #c62828)";
     const returnColor = "var(--info-color, #1976d2)";
     const barH = 6;
+
+    const flatRooms = groups.flatMap((g) => g.rooms);
+    const totalDemand = flatRooms.reduce((s, r) => s + (Number(r.demand_percent) || 0), 0);
+    let cumulative = 0;
+    const fractionBefore = new Map();
+    for (const r of flatRooms) {
+      fractionBefore.set(r.key, totalDemand > 0 ? cumulative / totalDemand : 0);
+      cumulative += Number(r.demand_percent) || 0;
+    }
+    const finalFraction = totalDemand > 0 ? cumulative / totalDemand : 0;
 
     let y = 10;
     let svg = "";
     let maxWidth = 0;
-    let prevBlock = null; // { x, bottom } van de vorige blok se eerste kolom, voor de gestippelde doorverbinding
+    const riserSegments = []; // { y0, y1 } per verdieping, kleur = fractie bij binnenkomst
 
     for (const group of groups) {
       const n = group.rooms.length;
       const cols = Math.min(n, maxCols);
       const subRows = Math.ceil(n / maxCols);
-      const blockWidth = pad * 2 + cols * colWidth - colGap;
-      const blockHeight = headerH + subRows * subRowH + pad;
+      const blockWidth = cardsX + cols * colWidth - colGap + 16;
+      const blockHeight = headerH + subRows * subRowH + 10;
       maxWidth = Math.max(maxWidth, blockWidth);
 
-      const busy = group.rooms.some((r) => (Number(r.demand_percent) || 0) > 0);
-      const badgeText = busy ? "in bedrijf" : "geen vraag";
-      const badgeColor = busy ? "var(--success-color, #2e7d32)" : "var(--disabled-text-color, #9e9e9e)";
-      const badgeW = busy ? 72 : 76;
+      svg += this._houseIcon(cardsX - 20, y + 8, "var(--secondary-text-color)");
+      svg += `<text x="${cardsX + 2}" y="${y + 22}" fill="var(--primary-text-color)" font-size="13" font-weight="600">${esc(group.name)}</text>`;
 
-      svg += `<rect x="0" y="${y}" width="${blockWidth}" height="${blockHeight}" rx="10"
-                fill="none" stroke="var(--divider-color, #ccc)" stroke-width="1.5"/>`;
-      svg += this._houseIcon(pad, y + 10, "var(--secondary-text-color)");
-      svg += `<text x="${pad + 28}" y="${y + 24}" fill="var(--primary-text-color)" font-size="13" font-weight="600">${esc(group.name)}</text>
-              <rect x="${blockWidth - pad - badgeW}" y="${y + 10}" width="${badgeW}" height="20" rx="10" fill="${badgeColor}" opacity="0.18"/>
-              <circle cx="${blockWidth - pad - badgeW + 11}" cy="${y + 20}" r="4" fill="${badgeColor}"/>
-              <text x="${blockWidth - pad - badgeW + 20}" y="${y + 24}" fill="${badgeColor}" font-size="11">${badgeText}</text>`;
-
-      const firstColX = pad + cardW / 2;
-      const blockTop = y + headerH;
-
-      // Gestippelde doorverbinding met het vorige blok: suggereert dat de aanvoer/retour
-      // in werkelijkheid doorloopt door het hele huis, niet per verdieping stopt.
-      if (prevBlock) {
-        svg += `<line x1="${prevBlock.x}" y1="${prevBlock.bottom}" x2="${firstColX}" y2="${blockTop}"
-                  stroke="${supplyColor}" stroke-width="2" stroke-dasharray="3 4" opacity="0.6"/>
-                <line x1="${prevBlock.x + 14}" y1="${prevBlock.bottom}" x2="${firstColX + 14}" y2="${blockTop}"
-                  stroke="${returnColor}" stroke-width="2" stroke-dasharray="3 4" opacity="0.6"/>`;
-      }
+      const branchY = y + headerH + 20;
+      riserSegments.push({ y0: y, y1: branchY, fraction: fractionBefore.get(group.rooms[0]?.key) ?? finalFraction });
 
       group.rooms.forEach((r, i) => {
         const subRow = Math.floor(i / maxCols);
         const col = i % maxCols;
         const rowTop = y + headerH + subRow * subRowH;
-        const supplyY = rowTop + 18;
-        const returnY = rowTop + subRowH - 30;
-        const x = pad + col * colWidth + cardW / 2;
-        const cardY = (supplyY + returnY) / 2 - cardH / 2;
+        const rowBranchY = subRow === 0 ? branchY : rowTop + 20;
+        const x = cardsX + col * colWidth;
+        const cardY = rowBranchY + 14;
         const colsInRow = Math.min(n - subRow * maxCols, maxCols);
-        const rowRight = pad + colsInRow * colWidth - colGap;
 
         const demand = Math.max(0, Math.min(100, Number(r.demand_percent) || 0));
         const expected = Number(r.expected_demand_percent) || 0;
         const waiting = demand === 0 && expected > 0;
+        const on = demand > 0;
+        const incoming = this._flowColor(fractionBefore.get(r.key) ?? finalFraction);
         const dash = waiting ? `stroke-dasharray="4 4"` : "";
-        const image = this._roomImage(r.demand_percent, expected);
-        const statusText = waiting ? `${this._statusLabel(image)} — verwacht ${fmt(expected, 0, "%")}` : this._statusLabel(image);
 
-        if (col === 0) {
-          svg += `<line x1="${pad}" y1="${supplyY}" x2="${rowRight}" y2="${supplyY}" stroke="${supplyColor}" stroke-width="3"/>
-                  <line x1="${pad}" y1="${returnY}" x2="${rowRight}" y2="${returnY}" stroke="${returnColor}" stroke-width="3" opacity="0.8"/>`;
+        if (col === 0 && subRow > 0) {
+          // Verbinding van de verdieping-aftakking naar een volgende sub-rij kaarten.
+          svg += `<line x1="${branchStart}" y1="${branchY}" x2="${branchStart}" y2="${rowBranchY}" stroke="${incoming}" stroke-width="3"/>
+                  <line x1="${branchStart + riserGap}" y1="${branchY}" x2="${branchStart + riserGap}" y2="${rowBranchY}" stroke="${returnColor}" stroke-width="2.5" opacity="0.8"/>`;
         }
-        const barX = x - cardW / 2 + 8;
-        const barW = cardW - 16;
-        const barY = cardY + cardH - 14;
+        if (col === 0) {
+          const rowRightX = cardsX + colsInRow * colWidth - colGap;
+          svg += `<line x1="${branchStart}" y1="${rowBranchY}" x2="${rowRightX}" y2="${rowBranchY}" stroke="${incoming}" stroke-width="3"/>
+                  <line x1="${branchStart + riserGap}" y1="${rowBranchY + 8}" x2="${rowRightX}" y2="${rowBranchY + 8}" stroke="${returnColor}" stroke-width="2.5" opacity="0.8"/>`;
+        }
+
+        const statusText = waiting
+          ? `${fmt(expected, 0, "%")} verwacht`
+          : (r.current_temperature === null || r.current_temperature === undefined
+              ? "Onbekend"
+              : `${fmt(r.current_temperature, 1, "°")} → ${r.target_temperature == null ? "–" : Math.round(r.target_temperature) + "°"}`);
+        const barX = x + 11;
+        const barW = cardW - 22;
+        const barY = cardY + cardH - 16;
+
         svg += `
-          <g opacity="${waiting ? 0.6 : 1}">
-            <line x1="${x}" y1="${supplyY}" x2="${x}" y2="${cardY}" stroke="${waiting ? "var(--secondary-text-color)" : supplyColor}" stroke-width="2.5" ${dash}/>
-            <line x1="${x}" y1="${cardY + cardH}" x2="${x}" y2="${returnY}" stroke="${returnColor}" stroke-width="2" opacity="0.7"/>
-            <rect x="${x - cardW / 2}" y="${cardY}" width="${cardW}" height="${cardH}" rx="8"
+          <g opacity="${waiting ? 0.65 : 1}">
+            <line x1="${x + 8}" y1="${rowBranchY}" x2="${x + 8}" y2="${cardY}" stroke="${incoming}" stroke-width="2.5" ${dash}/>
+            <line x1="${x + 8 + riserGap / 2}" y1="${rowBranchY + 8}" x2="${x + 8 + riserGap / 2}" y2="${cardY}" stroke="${returnColor}" stroke-width="2" opacity="0.7"/>
+            <rect x="${x}" y="${cardY}" width="${cardW}" height="${cardH}" rx="10"
                   fill="var(--card-background-color, #fff)" stroke="var(--divider-color, #ccc)"/>
-            <image href="/virtual_climate_controller_panel/huis/${image}.svg" x="${x - cardW / 2 + 8}" y="${cardY + 8}" width="20" height="20"/>
-            <text x="${x - cardW / 2 + 33}" y="${cardY + 18}" fill="var(--primary-text-color)" font-size="12">${esc(r.name ?? r.key ?? "–")}</text>
-            <text x="${x - cardW / 2 + 33}" y="${cardY + 32}" fill="var(--secondary-text-color)" font-size="10">${esc(statusText)}</text>
+            <text x="${x + cardW / 2}" y="${cardY + 18}" text-anchor="middle" fill="var(--primary-text-color)" font-size="12" font-weight="600">${esc(r.name ?? r.key ?? "–")}</text>
+            <text x="${x + cardW / 2}" y="${cardY + 33}" text-anchor="middle" fill="var(--secondary-text-color)" font-size="11">${esc(statusText)}</text>
+            ${this._radiatorIcon(x + (cardW - 70) / 2, cardY + 40, 70, 56, demand, r.target_temperature, on)}
+            <text x="${x + 8}" y="${cardY + cardH - 22}" fill="${waiting ? "var(--secondary-text-color)" : supplyBase}" font-size="11" font-weight="600">${fmt(demand, 0, "%")}</text>
             <rect x="${barX}" y="${barY}" width="${barW}" height="${barH}" rx="3" fill="var(--divider-color, #ddd)"/>
-            <rect x="${barX}" y="${barY}" width="${barW * demand / 100}" height="${barH}" rx="3" fill="${supplyColor}"/>
+            <rect x="${barX}" y="${barY}" width="${barW * demand / 100}" height="${barH}" rx="3" fill="${supplyBase}"/>
           </g>`;
       });
 
-      prevBlock = { x: firstColX, bottom: y + blockHeight };
       y += blockHeight + blockGap;
     }
 
-    const width = maxWidth + pad;
+    // De doorlopende hoofdstijging: één aanvoerlijn (cumulatief verkleurend per verdieping-
+    // segment) en één egale retourlijn, van de eerste tot de laatste verdieping-aftakking.
+    let riser = "";
+    riserSegments.forEach((seg, i) => {
+      const color = this._flowColor(seg.fraction);
+      riser += `<line x1="${riserX}" y1="${seg.y0}" x2="${riserX}" y2="${seg.y1}" stroke="${color}" stroke-width="4"/>
+                <line x1="${riserX + riserGap}" y1="${seg.y0}" x2="${riserX + riserGap}" y2="${seg.y1}" stroke="${returnColor}" stroke-width="3" opacity="0.8"/>`;
+      const next = riserSegments[i + 1];
+      if (next) {
+        riser += `<line x1="${riserX}" y1="${seg.y1}" x2="${riserX}" y2="${next.y0}" stroke="${color}" stroke-width="4"/>
+                  <line x1="${riserX + riserGap}" y1="${seg.y1}" x2="${riserX + riserGap}" y2="${next.y0}" stroke="${returnColor}" stroke-width="3" opacity="0.8"/>`;
+      } else {
+        // Einde van de lijn: aanvoer buigt hier terug de retour in (de kring sluit).
+        riser += `<line x1="${riserX}" y1="${seg.y1}" x2="${riserX + riserGap}" y2="${seg.y1}" stroke="${this._flowColor(finalFraction)}" stroke-width="3"/>`;
+      }
+    });
+
+    const width = maxWidth + 16;
     const height = y;
-    return `<svg viewBox="0 0 ${width} ${height}" width="100%" style="max-width:${width}px">${svg}</svg>`;
+    return `<svg viewBox="0 0 ${width} ${height}" width="100%" style="max-width:${width}px">${riser}${svg}</svg>`;
   }
 
   _render() {
@@ -289,9 +362,23 @@ class VccPanelDev extends HTMLElement {
         .tab { padding: 6px 12px; border-radius: 16px; cursor: pointer; color: var(--secondary-text-color); font-size: 0.9em; }
         .tab:hover { background: var(--secondary-background-color, #f0f0f0); }
         .tab.active { background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); }
-        .network-sub { color: var(--secondary-text-color); font-size: 0.85em; margin: 0 0 12px; max-width: 560px; }
+        .cv-header { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin: 0 0 4px; flex-wrap: wrap; }
+        .cv-title { display: flex; align-items: center; gap: 8px; }
+        .cv-title h1 { margin: 0; }
+        .cv-outdoor { color: var(--secondary-text-color); font-size: 1em; white-space: nowrap; }
+        .cv-footer { color: var(--secondary-text-color); font-size: 0.8em; margin-top: 14px; }
       </style>
-      <h1>VCC (nieuw) — fase ${this._view === "house" ? "2" : "1"}</h1>
+      ${this._view === "house"
+        ? `<div class="cv-header">
+             <div class="cv-title">
+               <svg width="22" height="22" viewBox="0 0 24 24"><path fill="var(--error-color, #c62828)"
+                 d="M12 2c1 3-2 4-2 7a3 3 0 0 0 6 0c0-1-.5-2-.5-2 1 .5 2 2 2 4a5.5 5.5 0 0 1-11 0c0-3 2-4 3-6 .5-1 .5-2 .5-3z"/></svg>
+               <h1>CV Installatie</h1>
+             </div>
+             <div class="cv-outdoor">Buiten: <strong>${this._outdoorShort()}</strong></div>
+           </div>
+           <p class="sub">Warmtevraag per ruimte</p>`
+        : `<h1>VCC (nieuw) — fase 1</h1>`}
       <div class="tabs">
         <span class="tab${this._view === "rooms" ? " active" : ""}" data-view="rooms">Ruimtes</span>
         <span class="tab${this._view === "house" ? " active" : ""}" data-view="house">Huis-overzicht</span>
@@ -299,12 +386,8 @@ class VccPanelDev extends HTMLElement {
       ${this._error
         ? `<p class="error">Ophalen is mislukt: ${esc(this._error)}</p>`
         : this._view === "house"
-          ? `<p class="network-sub">Eén blok per verdieping, met een rode aanvoerlijn en een blauwe
-               retourlijn die er doorheen lopen en per ruimte/apparaat aftakken — de gestippelde lijn
-               tussen de blokken laat zien dat het leidingstelsel in werkelijkheid door het hele huis
-               loopt. Dit toont alleen de gevraagde warmte per ruimte (0-100%); er is nog geen echte
-               aanvoer/retour-temperatuurmeting, die hardware (OpenTherm) is er nog niet (fase 6).</p>
-             ${this._rooms ? this._houseNetwork() : "<p class=\"sub\">Laden…</p>"}`
+          ? `${this._rooms ? this._houseNetwork() : "<p class=\"sub\">Laden…</p>"}
+             ${this._fetchedAt ? `<p class="cv-footer">Laatst bijgewerkt: ${esc(this._fetchedAt.toLocaleTimeString("nl-NL"))}</p>` : ""}`
           : `<p class="house">Buitentemperatuur huis: <strong>${this._outdoorLine()}</strong></p>
              <div class="layout">
                <div class="list">${roomList || `<p class="sub">${this._rooms ? "Geen ruimtes gevonden." : "Laden…"}</p>`}</div>

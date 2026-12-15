@@ -45,6 +45,18 @@ async def test_rooms_overview_expected_demand_from_the_forecast(hass: HomeAssist
     assert room["expected_demand_percent"] == 42
 
 
+async def test_rooms_overview_includes_current_and_target_temperature(hass: HomeAssistant, controller, hass_ws_client):
+    """The room's current/target, straight from the already-computed values the
+    card/climate entity use (Controller.room_temperature/.target) - no new
+    measurement, needed for the dev UI's per-room temperature display."""
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": f"{DOMAIN}/panel/rooms"})
+    msg = await client.receive_json()
+    room = msg["result"]["rooms"][0]
+    assert room["current_temperature"] == controller.room_temperature
+    assert room["target_temperature"] == controller.target
+
+
 class _FakeEntry:
     def __init__(self, entry_id):
         self.entry_id = entry_id
@@ -70,3 +82,13 @@ async def test_rooms_overview_splits_share_across_rooms(hass: HomeAssistant):
     rooms = {r["name"]: r for r in rooms_overview(hass)}
     assert rooms["Woonkamer"]["share_percent"] == 75.0
     assert rooms["Bijkeuken"]["share_percent"] == 25.0
+
+
+async def test_rooms_overview_temperature_missing_without_crashing(hass: HomeAssistant):
+    """A minimal controller with no room_temperature/target attribute at all
+    (like _FakeController) must not crash rooms_overview - it just reports
+    None, same as a missing demand_percent."""
+    hass.data[DOMAIN] = {"a": _FakeController("a", "Woonkamer", 30)}
+    room = rooms_overview(hass)[0]
+    assert room["current_temperature"] is None
+    assert room["target_temperature"] is None

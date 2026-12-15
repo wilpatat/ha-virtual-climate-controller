@@ -122,7 +122,12 @@ def rooms_overview(hass):
 def _room_row(key, name, ctrls):
     demand = next((c.demand_percent for c in ctrls if c.demand_percent is not None), None)
     expected = next((c.expected_demand_percent for c in ctrls if c.expected_demand_percent is not None), None)
-    return {"key": key, "name": name, "demand_percent": demand, "expected_demand_percent": expected}
+    # Same already-computed values the card/climate entity uses (Controller.room_temperature,
+    # .target), not a new measurement - see Controller.delta for the same pairing.
+    current_temperature = next((c.room_temperature for c in ctrls if getattr(c, "room_temperature", None) is not None), None)
+    target_temperature = next((c.target for c in ctrls if getattr(c, "target", None) is not None), None)
+    return {"key": key, "name": name, "demand_percent": demand, "expected_demand_percent": expected,
+            "current_temperature": current_temperature, "target_temperature": target_temperature}
 
 
 def friendly_name(hass, entity_id):
