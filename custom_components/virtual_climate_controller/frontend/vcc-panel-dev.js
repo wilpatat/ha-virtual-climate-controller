@@ -922,6 +922,11 @@ class VccPanelDev extends HTMLElement {
 
     this.shadowRoot.innerHTML = `
       <style>
+        /* Zelfde kleuren als vcc-panel.js's eigen STYLE (richtlijn 6: consistente kleuren
+           tussen de twee panelen, niet een eigen losse set die later uit de pas loopt). */
+        :host { --vcc-room: var(--vcc-color-room, #d9774f); --vcc-eurom: var(--vcc-color-eurom, #b9a08c);
+          --vcc-target: var(--vcc-color-target, #6f93c7); --vcc-low: rgba(230, 160, 90, 0.28);
+          --vcc-medium: rgba(225, 130, 70, 0.45); --vcc-high: rgba(215, 95, 55, 0.65); }
         :host { display: block; padding: 16px 24px; font-family: var(--paper-font-body1_-_font-family, Roboto, sans-serif); color: var(--primary-text-color); }
         h1 { font-size: 1.3em; margin: 0 0 4px; }
         .sub { color: var(--secondary-text-color); margin: 0 0 16px; }
