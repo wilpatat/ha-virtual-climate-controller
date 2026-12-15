@@ -36,6 +36,10 @@ class VccPanelDev extends HTMLElement {
     // dat zijn onnodige websocket-calls. "Regelpad" staat standaard open, zie _openBlocks.
     this._deviceStates = {};
     this._STATE_BLOCKS = new Set(["regelpad", "sensoren", "optimalisatie"]);
+    // Stap G: history/history_during_period per apparaat, zelfde lazy-aanpak als
+    // _deviceStates hierboven - alleen opgehaald zodra "grafieken" openstaat.
+    this._deviceHistory = {};
+    this._HISTORY_BLOCKS = new Set(["grafieken"]);
     this.shadowRoot.addEventListener("click", (e) => {
       const tab = e.target.closest("[data-view]");
       if (tab) { this._view = tab.dataset.view; this._render(); return; }
@@ -53,6 +57,7 @@ class VccPanelDev extends HTMLElement {
         if (this._openBlocks.has(key)) this._openBlocks.delete(key);
         else this._openBlocks.add(key);
         if (this._STATE_BLOCKS.has(key) && this._openBlocks.has(key)) this._ensureDeviceStates();
+        if (this._HISTORY_BLOCKS.has(key) && this._openBlocks.has(key)) this._ensureDeviceHistories();
         this._render();
         return;
       }
@@ -65,6 +70,7 @@ class VccPanelDev extends HTMLElement {
       if (!row) return;
       this._selected = row.dataset.room;
       if ([...this._openBlocks].some((k) => this._STATE_BLOCKS.has(k))) this._ensureDeviceStates();
+      if ([...this._openBlocks].some((k) => this._HISTORY_BLOCKS.has(k))) this._ensureDeviceHistories();
       this._render();
     });
     this.shadowRoot.addEventListener("change", (e) => {
@@ -144,6 +150,49 @@ class VccPanelDev extends HTMLElement {
       }
     }));
     this._render();
+  }
+
+  // Stap G: history/history_during_period op heater.source + heater.climate, exact de
+  // twee entiteiten vcc-panel.js's _loadHistory ook ophaalt - één gedeelde databron voor
+  // deze kleine statische grafiek en de latere volledige zoom/pan-versie, geen tweede weg.
+  // Per device.key (niet per entry_id): een cv_zone-kraan heeft zijn eigen climate_entity_id
+  // per klep, dus elke klep krijgt zijn eigen historie i.p.v. die van de controller te delen.
+  async _ensureDeviceHistories() {
+    const room = (this._rooms || []).find((r) => r.key === this._selected);
+    const devices = (room?.devices || []).filter((d) => d.source || d.climate_entity_id);
+    const missing = devices.filter((d) => !this._deviceHistory[d.key]);
+    if (!missing.length) return;
+    const t1 = Date.now();
+    const t0 = t1 - 24 * 3600 * 1000;
+    await Promise.all(missing.map(async (d) => {
+      const ids = [d.source, d.climate_entity_id].filter(Boolean);
+      try {
+        const data = await this._hass.callWS({
+          type: "history/history_during_period", start_time: new Date(t0).toISOString(),
+          end_time: new Date(t1).toISOString(), entity_ids: ids,
+          minimal_response: false, no_attributes: false, significant_changes_only: false,
+        });
+        this._deviceHistory[d.key] = { data, source: d.source, climate: d.climate_entity_id, t0, t1 };
+      } catch (err) {
+        this._deviceHistory[d.key] = { error: err?.message || String(err) };
+      }
+    }));
+    this._render();
+  }
+
+  _chartsBlock(room) {
+    const devices = room.devices || [];
+    if (!devices.length) return `<p class="block-body sub">Geen apparaten in deze ruimte.</p>`;
+    return `<div class="block-body">${devices.map((d) => this._chartForDevice(d)).join("")}</div>`;
+  }
+
+  _chartForDevice(device) {
+    const h = this._deviceHistory[device.key];
+    if (!h) return `<div class="sensor-device"><h5>${esc(device.name ?? "–")}</h5><p class="sub">Laden…</p></div>`;
+    if (h.error) return `<div class="sensor-device"><h5>${esc(device.name ?? "–")}</h5><p class="sub">Niet beschikbaar: ${esc(h.error)}</p></div>`;
+    const ser = chartSeries(h.data, h);
+    return `<div class="sensor-device"><h5>${esc(device.name ?? "–")}</h5>${staticChart(ser, h.t0, h.t1)}
+        <p class="sub">Laatste 24 uur · kamer, kachelmeting en doel</p></div>`;
   }
 
   set hass(hass) {
@@ -400,6 +449,7 @@ class VccPanelDev extends HTMLElement {
       { key: "optimalisatie", label: "Optimalisatie" },
       { key: "sensoren", label: "Sensoren" },
       { key: "instellingen", label: "Instellingen" },
+      { key: "grafieken", label: "Grafieken" },
     ];
     const buttons = BLOCKS.map((b) => `
       <button type="button" class="block-btn${this._openBlocks.has(b.key) ? " active" : ""}" data-block-toggle="${b.key}">${esc(b.label)}</button>`).join("");
@@ -416,6 +466,7 @@ class VccPanelDev extends HTMLElement {
       if (key === "optimalisatie") return this._learningBlock(room);
       if (key === "sensoren") return this._sensorsBlock(room);
       if (key === "instellingen") return this._settingsBlock(room);
+      if (key === "grafieken") return this._chartsBlock(room);
       return `<p class="block-body sub">Nog niet beschikbaar in dit dev-paneel (staat wel in het bestaande paneel).</p>`;
     };
 
@@ -981,6 +1032,62 @@ class VccPanelDev extends HTMLElement {
         Buitensensor (anders): ${sel("outdoor_sensor", temps, this._house?.outdoor_sensor)}
       </p>`;
   }
+}
+
+// Stap G: letterlijke port van vcc-panel.js's chartSeries(data, heater) - zelfde vorm
+// (een object met heater.source/heater.climate) zodat deze functie straks ongewijzigd
+// meekan naar de volledige zoom/pan-grafiek; alleen de aanroeper hier geeft een device
+// (met climate_entity_id i.p.v. climate) in plaats van vcc-panel.js's heater-object door.
+function chartSeries(data, heater) {
+  const pts = (id, pick) => (data[id] || [])
+    .map((r) => ({ t: (r.lu ?? r.lc) * 1000 || Date.parse(r.last_updated || r.last_changed), v: pick(r) }))
+    .filter((p) => p.v !== null && p.v !== undefined && !Number.isNaN(Number(p.v)))
+    .map((p) => ({ t: p.t, v: Number(p.v) }));
+  const attr = (r) => r.a || r.attributes || {};
+  const climate = heater.climate ?? heater.climate_entity_id;
+  const eurom = pts(heater.source, (r) => attr(r).current_temperature);
+  const target = climate ? pts(climate, (r) => ((r.s ?? r.state) === "off" ? null : attr(r).temperature)) : [];
+  const room = climate ? pts(climate, (r) => attr(r).current_temperature) : [];
+  const heating = (data[heater.source] || []).map((r) => ({
+    t: (r.lu ?? r.lc) * 1000 || Date.parse(r.last_updated || r.last_changed),
+    fan: attr(r).fan_mode,
+  }));
+  return { eurom, target, room, heating };
+}
+
+const STAGE_FILL = { low: "var(--vcc-low, #7fa8c9)", medium: "var(--vcc-medium, #d9a441)", high: "var(--vcc-high, #c0392b)" };
+
+// Een kleine, statische lijngrafiek (geen zoom/pan/legenda) - bewust beperkt, zie Stap G's
+// melding in de commit: de volledige interactieve versie (renderTimeChart/renderNav uit
+// vcc-panel.js) is een eigen, latere stap die op dezelfde chartSeries()-data kan bouwen.
+function staticChart(ser, t0, t1) {
+  const W = 280, H = 90, stripH = 10, padTop = 6, padBottom = 4;
+  const vals = [...ser.room, ...ser.eurom, ...ser.target].map((p) => p.v);
+  const lo = vals.length ? Math.floor(Math.min(...vals) - 0.5) : 15;
+  const hi = vals.length ? Math.ceil(Math.max(...vals) + 0.5) : 20;
+  const x = (t) => ((t - t0) / Math.max(1, t1 - t0)) * W;
+  const y = (v) => padTop + (1 - (v - lo) / Math.max(0.1, hi - lo)) * (H - padTop - padBottom);
+  const path = (pts, step) => {
+    const inRange = pts.filter((p) => p.t >= t0 && p.t <= t1);
+    if (!inRange.length) return "";
+    let d = `M${x(inRange[0].t).toFixed(1)},${y(inRange[0].v).toFixed(1)}`;
+    for (let i = 1; i < inRange.length; i++) {
+      if (step) d += ` H${x(inRange[i].t).toFixed(1)}`;
+      d += ` L${x(inRange[i].t).toFixed(1)},${y(inRange[i].v).toFixed(1)}`;
+    }
+    return d;
+  };
+  const strip = ser.heating.filter((p) => p.t >= t0 && p.t <= t1).map((p, i, arr) => {
+    const x0 = x(p.t), x1 = i + 1 < arr.length ? x(arr[i + 1].t) : W;
+    const fill = STAGE_FILL[p.fan] || "transparent";
+    return fill === "transparent" ? "" : `<rect x="${x0.toFixed(1)}" y="0" width="${(x1 - x0).toFixed(1)}" height="${stripH}" fill="${fill}"/>`;
+  }).join("");
+  return `<svg viewBox="0 0 ${W} ${H + stripH + 2}" width="100%" style="max-width:${W}px;display:block" preserveAspectRatio="none">
+      <g transform="translate(0,${H + 2})">${strip}</g>
+      <path d="${path(ser.room, false)}" fill="none" stroke="var(--vcc-room, #4caf50)" stroke-width="1.6"/>
+      <path d="${path(ser.eurom, true)}" fill="none" stroke="var(--vcc-eurom, #9e9e9e)" stroke-width="1.1"/>
+      <path d="${path(ser.target, true)}" fill="none" stroke="var(--vcc-target, #2196f3)" stroke-width="1.3" stroke-dasharray="4 3"/>
+    </svg>`;
 }
 
 customElements.define("vcc-panel-dev", VccPanelDev);

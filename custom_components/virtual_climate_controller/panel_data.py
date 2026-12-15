@@ -161,6 +161,12 @@ def _device_rows(hass, ctrl):
     base = {
         "backend_kind": backend_kind,
         "output_percent": json_safe(getattr(ctrl, "output_percent", None)),
+        # Stap G: the same two entities vcc-panel.js's own chartSeries(data, heater) reads
+        # out of history/history_during_period (heater.source, heater.climate) - so the
+        # dev-paneel's history fetch and the later full zoom/pan chart can share one data
+        # path instead of each growing their own.
+        "source": getattr(ctrl, "source", None),
+        "climate_entity_id": virtual_entity_id(hass, ctrl),
         "room_priority": json_safe(values.get("room_priority")),
         # Stage only (Eurom-achtig): the fan stage it is actually running, and the
         # configured power of each stage (same numbers _powerBars draws in vcc-panel.js).

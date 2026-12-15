@@ -93,6 +93,9 @@ async def test_rooms_overview_includes_devices(hass: HomeAssistant, controller, 
     assert device["power_low"] == controller.values.get("power_low")
     assert device["power_medium"] == controller.values.get("power_medium")
     assert device["anticipation_max"] is None  # stage backend: boost ceiling is setpoint/cv_zone-only
+    assert device["source"] == controller.source
+    assert device["climate_entity_id"] is not None
+    assert hass.states.get(device["climate_entity_id"]) is not None
 
 
 async def test_rooms_overview_includes_climate_entity_id(hass: HomeAssistant, controller, hass_ws_client):
