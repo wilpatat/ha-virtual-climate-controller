@@ -42,17 +42,34 @@
     Stap B-samenvatting blijft dé Regelpad-weergave. Grafieken en geleerde data blijven wel
     behouden en moeten volledig worden overgezet. Vastgelegd als uitzondering op richtlijn 10 in
     `docs/dashboard-richtlijnen.md` en in de pariteitstabel (🗑️ bewust vervallen).
-  - ⬜ Afgesproken volgorde hierna: eerst het Bedieningsblok (modusknoppen, handmatige standen,
-    Doorleren-toggle) en Instellingen (volledige lijst, wizard, export/import/backup), dan de
-    volledige Optimalisatie-grafiek en de interactieve zoom-grafiek (met behoud van geleerde
-    data), daarna NL/EN in één doorlopende pass.
+  - ✅ Bedieningsblok (2026-12-15): thermostaat uit/automatisch, werkwijze (Lerende regeling/
+    Bandregeling/Eco van de kachel/1-op-1 doorgeven, met uitleg), Doorleren aan/uit en de
+    handmatige stand (Automatisch/Uit/Low/Medium/High), per apparaat - tekst en opties
+    letterlijk geport uit vcc-panel.js's MODE_NAMES/MODE_WHO/MODE_HELP/MANUAL_POWERS. Geen
+    nieuw backend-veld nodig (panel/state had alles al); hvac/handmatige stand via
+    climate.set_hvac_mode/set_fan_mode, werkwijze/Doorleren via de bestaande
+    panel/set_operating_mode/panel/set_keep_learning.
+  - ✅ Instellingen, volledige lijst + export/import/backup (2026-12-15): de oude handgekozen
+    subset (Stap D) vervangen door elk veld dat `panel/settings` zelf teruggeeft
+    (number.SPECS) - dus automatisch compleet, nooit meer uit de pas met number.py. NAME_NL/
+    DESC_NL zijn een letterlijke port van vcc-panel.js's SPEC_NAMES/SPEC_DESC_NL. Per apparaat
+    ook: "Regelpad exporteren" (huidige stand/beslissing, zonder de bewust vervallen
+    beslissingen-tijdlijn) en, voor beheerders, "Backup downloaden"/"Backup herstellen"
+    (instellingen + geleerde waarden, via de bestaande panel/export_settings/
+    panel/import_settings).
+  - ⬜ Nog open van de afgesproken volgorde: de wizard voor een eerste-keer-instellen (lagere
+    prioriteit - gaat over het onboarden van een nieuwe kachel, niet over het dagelijks
+    bijstellen dat hierboven al werkt), dan de volledige Optimalisatie-grafiek en de
+    interactieve zoom-grafiek (met behoud van geleerde data), daarna NL/EN in één doorlopende
+    pass.
   - ❌ Fase 5 (module-opsplitsing van het bestaande `vcc-panel.js`) - **losgelaten (2026-12-15,
     expliciet herbevestigd door de eigenaar)**: dat oude productiepaneel wordt niet meer
     opgesplitst of verder ontwikkeld, we ontwerpen een nieuw paneel volgens het eigen plan
     (dit dev-paneel). `vcc-panel.js` blijft puur als werkende back-up staan tot de cutover,
     zoals hierboven al stond - niet meer als een eigen vervolgfase behandelen.
-  - ✱ Volgende stap (2026-12-15, op instructie van de eigenaar): het Bedieningsblok
-    (modusknoppen, handmatige standen, Doorleren-toggle), zie de afgesproken volgorde hierboven.
+  - ✱ Volgende stap (2026-12-15, op instructie van de eigenaar): de volledige
+    Optimalisatie-grafiek en de interactieve zoom-grafiek (met behoud van geleerde data), zie
+    de afgesproken volgorde hierboven. De wizard staat ook nog open, lagere prioriteit.
   - **Werkwijze-afspraak** (herbevestigd 2026-12-15, stond eerder al in het ontwerpdocument maar
     was hier niet terug te vinden): bij elke fase een status-checklist bijhouden (zoals hierboven),
     dit bestand na elke fase bijwerken met de status en de eerstvolgende stap, en pas een PR openen
