@@ -67,6 +67,26 @@ class VccPanelDev extends HTMLElement {
       if ([...this._openBlocks].some((k) => this._STATE_BLOCKS.has(k))) this._ensureDeviceStates();
       this._render();
     });
+    this.shadowRoot.addEventListener("change", (e) => {
+      const input = e.target.closest("[data-setting]");
+      if (!input) return;
+      const [entryId, key] = input.dataset.setting.split("|");
+      this._setValue(entryId, key, Number(input.value));
+    });
+  }
+
+  // Stap D: dezelfde schrijfweg als vcc-panel.js's _settingsTab (panel/set_value,
+  // admin-only, met de grenzen uit number.SPECS - hier als SETTING_SPECS gekopieerd
+  // voor de paar velden die deze stap nodig heeft, niet de volledige lijst).
+  async _setValue(entryId, key, value) {
+    try {
+      await this._hass.callWS({ type: `${DOMAIN}/panel/set_value`, entry_id: entryId, key, value });
+      delete this._deviceStates[entryId];
+      await Promise.all([this._refetchRooms(), this._ensureDeviceStates()]);
+    } catch (err) {
+      this._error = err?.message || String(err);
+      this._render();
+    }
   }
 
   async _stepRoomTarget(delta) {
@@ -360,6 +380,7 @@ class VccPanelDev extends HTMLElement {
         </dl>${this._pathBlock(room)}`;
       }
       if (key === "sensoren") return this._sensorsBlock(room);
+      if (key === "instellingen") return this._settingsBlock(room);
       return `<p class="block-body sub">Nog niet beschikbaar in dit dev-paneel (staat wel in het bestaande paneel).</p>`;
     };
 
@@ -397,6 +418,50 @@ class VccPanelDev extends HTMLElement {
         </div>`;
     }).join("");
     return `<div class="sensors-block">${rows}</div>`;
+  }
+
+  // Stap D: per apparaat (weer gegroepeerd op entry_id, dezelfde reden als bij Sensoren/
+  // Regelpad - de twee kranen van één cv_zone delen één Controller, dus één instellingenset)
+  // een gedeeld veld (room_priority, geldt voor elk type) en een type-eigen blok: vermogen
+  // per stand voor stage, de boost-marge voor setpoint/cv_zone - alleen de velden die voor
+  // dat type gelden, zoals de ontwerptabel "Apparaat-niveau per type" vastlegt. house_priority
+  // hoort bij Stap F (huisniveau, CV-overzicht), niet hier. Waarden komen al uit panel/rooms
+  // (room.devices, fase 4), dus geen extra panel/state nodig; schrijven gaat via
+  // panel/set_value (admin-only, dezelfde weg als vcc-panel.js's _settingsTab).
+  _settingsBlock(room) {
+    const devices = room.devices || [];
+    if (!devices.length) return `<p class="block-body sub">Geen apparaten in deze ruimte.</p>`;
+    const admin = this._hass?.user?.is_admin;
+    const byEntry = new Map();
+    for (const d of devices) {
+      if (!d.entry_id) continue;
+      if (!byEntry.has(d.entry_id)) byEntry.set(d.entry_id, { names: [], device: d });
+      byEntry.get(d.entry_id).names.push(d.name);
+    }
+    const SPEC = {
+      room_priority: ["Room-prioriteit", 0, 9, 1, ""],
+      power_low: ["Vermogen op Low", 5, 95, 1, "%"],
+      power_medium: ["Vermogen op Medium", 10, 99, 1, "%"],
+      anticipation_max: ["Maximale boost op het doel", 0, 5, 0.1, "°"],
+    };
+    const field = (entryId, key, value) => {
+      const [label, lo, hi, step, unit] = SPEC[key];
+      return `<tr><td>${esc(label)}</td><td>${admin
+        ? `<input type="number" min="${lo}" max="${hi}" step="${step}" value="${esc(value ?? "")}" data-setting="${esc(entryId)}|${key}">`
+        : esc(value == null ? "–" : `${value}${unit}`)}</td></tr>`;
+    };
+    const rows = [...byEntry.entries()].map(([entryId, { names, device }]) => {
+      const typeFields = device.backend_kind === "stage" ? ["power_low", "power_medium"] : ["anticipation_max"];
+      return `<div class="sensor-device">
+          <h5>${esc(names.join(", "))}</h5>
+          <table class="sensor-table">${field(entryId, "room_priority", device.room_priority)}
+            ${typeFields.map((k) => field(entryId, k, device[k])).join("")}</table>
+        </div>`;
+    }).join("");
+    return `<div class="block-body">
+        ${admin ? "" : `<p class="sub">Alleen een beheerder kan dit wijzigen.</p>`}
+        ${rows}
+      </div>`;
   }
 
   // Stap C: per apparaat (gegroepeerd op entry_id, zodat de twee kranen van één cv_zone
