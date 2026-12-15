@@ -60,17 +60,22 @@
   - ✅ Optimalisatie: de verliesgetal-grafiek (`_lossChart`, 2026-12-15) - letterlijke port,
     zelfde assen/stippen/"nu"-lijn, vaste breedte i.p.v. de volle-tab-breedte van het oude
     paneel.
-  - ⬜ Nog open van de afgesproken volgorde: de interactieve zoom/pan-grafiek voor Regelpad-
-    historie/Grafieken (met behoud van geleerde data), de wizard voor een eerste-keer-instellen
-    (lagere prioriteit), daarna NL/EN in één doorlopende pass.
+  - ✅ Grafieken: interactieve zoom/pan-grafiek, deel 1 (2026-12-15) - letterlijke port van
+    renderTimeChart/renderNav/_zoomBar/_wireNav/_wireChart, per apparaat zelfstandig te zoomen,
+    legenda-aan/uit, hover-tooltip. Vervangt Stap G's statische grafiek (verwijderd, was dode
+    code). Zonder de "Rekenpad openen"-knop (hoort bij de bewust vervallen Regelpad-historie).
+  - ⬜ Nog open van de afgesproken volgorde: deel 2, de verwacht-en-gedaan-grafiek
+    (`_expectedChart`, met `panel/forecasts` en `panel/path` - nieuwe backend-aansluitingen die
+    het dev-paneel nog niet gebruikt), de wizard voor een eerste-keer-instellen (lagere
+    prioriteit), daarna NL/EN in één doorlopende pass.
   - ❌ Fase 5 (module-opsplitsing van het bestaande `vcc-panel.js`) - **losgelaten (2026-12-15,
     expliciet herbevestigd door de eigenaar)**: dat oude productiepaneel wordt niet meer
     opgesplitst of verder ontwikkeld, we ontwerpen een nieuw paneel volgens het eigen plan
     (dit dev-paneel). `vcc-panel.js` blijft puur als werkende back-up staan tot de cutover,
     zoals hierboven al stond - niet meer als een eigen vervolgfase behandelen.
-  - ✱ Volgende stap (2026-12-15, op instructie van de eigenaar): de interactieve zoom/pan-
-    grafiek (met behoud van geleerde data), zie de afgesproken volgorde hierboven. De wizard
-    staat ook nog open, lagere prioriteit.
+  - ✱ Volgende stap (2026-12-15, op instructie van de eigenaar): de verwacht-en-gedaan-grafiek
+    (deel 2), zie de afgesproken volgorde hierboven. De wizard staat ook nog open, lagere
+    prioriteit.
   - **Werkwijze-afspraak** (herbevestigd 2026-12-15, stond eerder al in het ontwerpdocument maar
     was hier niet terug te vinden): bij elke fase een status-checklist bijhouden (zoals hierboven),
     dit bestand na elke fase bijwerken met de status en de eerstvolgende stap, en pas een PR openen

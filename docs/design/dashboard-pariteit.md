@@ -43,7 +43,7 @@ Voor een echte Huis-pagina horen minstens deze drie bij elkaar, plus het CV-netw
 | Bedieningsblok: thermostaat uit/automatisch, regelmodus-knoppen (VCC-automatisch/Leren/Handmatig/…), handmatige-standknoppen, Doorleren-toggle | ✅ Volledig | Toegevoegd (2026-12-15): een "Bediening"-blok per apparaat, tekst en opties letterlijk geport uit vcc-panel.js's MODE_NAMES/MODE_WHO/MODE_HELP/MANUAL_POWERS. |
 | Kernkaarten Nu (kamertemperatuur, doel, bandadvies, lerend advies, gevraagd vermogen + ingrijpfactor-schuif, stand, kalibratie-kaart) | 🟡 Beperkt | Regelpad/Optimalisatie-blokken tonen delen hiervan (vraag/stand/laatste keuze, leerstatus/kp/ki), maar niet de bandadvies/lerend-advies-kaarten naast elkaar, geen ingrijpfactor-schuifregelaar, geen kalibratie-voortgangskaart (x/3 standen gekalibreerd). |
 | "Waarom"-blok (status, laatste actie, terugmelding kachel) | 🟡 Beperkt | "Laatste keuze" in Regelpad-blok toont ruwe/Engelse status-/reason-tekst (gemeld als los punt bij Stap B), geen `statusText()`-vertaaltabel, geen apart "Waarom"-blok met badges. |
-| Temperatuur-en-standgrafiek met bereikknoppen/zoom/pan/legenda (`_chart`, zie richtlijn 4) | 🟡 Beperkt | Stap G: kleine statische grafiek per apparaat (laatste 24u, geen zoom/pan/bereikknoppen/legenda), met akkoord bewust zo gehouden; zelfde databron als straks de volledige versie. |
+| Temperatuur-en-standgrafiek met bereikknoppen/zoom/pan/legenda (`_chart`, zie richtlijn 4) | ✅ Volledig | Toegevoegd (2026-12-15): letterlijke port van renderTimeChart/renderNav/_zoomBar, per apparaat onafhankelijk te zoomen, met legenda-aan/uit en hover-tooltip. De "verwacht-en-gedaan"-grafiek (met voorspellingen en gevraagd/geleverd vermogen) is een apart, nog niet gebouwd stuk - zie de toelichting bij `_expectedChart` verderop. |
 
 ## Regelpad-tab
 
@@ -117,15 +117,15 @@ dev-paneel. Zie ook [dashboard-richtlijnen.md](../dashboard-richtlijnen.md) punt
 ## Samenvatting
 
 - **Totaal geïnventariseerde items**: 40 (de aparte huisinstellingen-tabel bovenaan niet meegeteld, dat is een samenvatting, geen los pariteitsitem).
-- ✅ **Volledig**: 8 (Huis-overzicht/CV-netwerk als eigen toevoeging, de verliesgetal-tabel én -grafiek in Optimalisatie, kleuren/donker-thema, het Bedieningsblok, de volledige instellingenlijst, Regelpad-export en de instellingen-backup).
-- 🟡 **Beperkt**: 13.
+- ✅ **Volledig**: 9 (Huis-overzicht/CV-netwerk als eigen toevoeging, de verliesgetal-tabel én -grafiek in Optimalisatie, de interactieve Regelpad-grafiek, kleuren/donker-thema, het Bedieningsblok, de volledige instellingenlijst, Regelpad-export en de instellingen-backup).
+- 🟡 **Beperkt**: 12.
 - ❌ **Ontbreekt**: 13.
 - 🔁 **Anders opgelost** (geen gat, eerdere designbeslissing): 3.
 - 🗑️ **Bewust vervallen** (besluit eigenaar 2026-12-15, zie [dashboard-richtlijnen.md](../dashboard-richtlijnen.md) punt 10): 3 - de hele SHC-koppeling-tab, en binnen Regelpad de uitklapbare "Rekenpad nu"-laagweergave en de Beslissingen-tijdlijn. Grafieken en geleerde data blijven uitdrukkelijk wel behouden.
 
 **Grootste nog openstaande stukken, op volgorde van omvang:**
 1. **Taal (NL/EN)** - raakt vrijwel elke regel tekst in het bestand; geen `t()`/`T()`-systeem, dus geen Engelse gebruikers mogelijk op dit moment.
-2. **Interactieve zoom/pan-grafiek** (Regelpad-historie/Grafieken) - met akkoord al bewust uitgesteld (Stap G); blijft behouden (zie besluit hierboven). De verliesgetal-grafiek in Optimalisatie (_lossChart) is op 2026-12-15 wel geport en is nu Volledig.
+2. **Verwacht-en-gedaan-grafiek** (`_expectedChart`) - de tweede interactieve grafiek, met voorspellingen (`panel/forecasts`) en gevraagd/geleverd vermogen (`panel/path`); blijft behouden (zie besluit hierboven). De Regelpad-overzichtgrafiek met zoom/pan en de verliesgetal-grafiek in Optimalisatie zijn op 2026-12-15 wel geport en zijn nu Volledig.
 3. **Algemene instellingen (gedeeld over alle kachels)** - de "g"-scope uit het oude paneel ontbreekt nog, net als de bijbehorende "verschilt per kachel"-melding.
 4. **Instellingen-wizard** - lagere prioriteit, gaat over het onboarden van een nieuwe kachel.
 
