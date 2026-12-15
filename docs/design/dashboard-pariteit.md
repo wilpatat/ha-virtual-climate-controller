@@ -40,7 +40,7 @@ Voor een echte Huis-pagina horen minstens deze drie bij elkaar, plus het CV-netw
 | Onderdeel | Status | Toelichting |
 |---|---|---|
 | "In gewone taal"-verhaal (`_story`) | 🟡 Beperkt | Nu op de 5 blokken van het dev-paneel (net toegevoegd), niet met de in/uitklap-knop die het oude paneel heeft. |
-| Bedieningsblok: thermostaat uit/automatisch, regelmodus-knoppen (VCC-automatisch/Leren/Handmatig/…), handmatige-standknoppen, Doorleren-toggle | ❌ Ontbreekt | Dev-paneel heeft alleen de ruimte-brede doel-stepper (Stap A). Geen manier om de modus, een handmatige stand of Doorleren te wijzigen. |
+| Bedieningsblok: thermostaat uit/automatisch, regelmodus-knoppen (VCC-automatisch/Leren/Handmatig/…), handmatige-standknoppen, Doorleren-toggle | ✅ Volledig | Toegevoegd (2026-12-15): een "Bediening"-blok per apparaat, tekst en opties letterlijk geport uit vcc-panel.js's MODE_NAMES/MODE_WHO/MODE_HELP/MANUAL_POWERS. |
 | Kernkaarten Nu (kamertemperatuur, doel, bandadvies, lerend advies, gevraagd vermogen + ingrijpfactor-schuif, stand, kalibratie-kaart) | 🟡 Beperkt | Regelpad/Optimalisatie-blokken tonen delen hiervan (vraag/stand/laatste keuze, leerstatus/kp/ki), maar niet de bandadvies/lerend-advies-kaarten naast elkaar, geen ingrijpfactor-schuifregelaar, geen kalibratie-voortgangskaart (x/3 standen gekalibreerd). |
 | "Waarom"-blok (status, laatste actie, terugmelding kachel) | 🟡 Beperkt | "Laatste keuze" in Regelpad-blok toont ruwe/Engelse status-/reason-tekst (gemeld als los punt bij Stap B), geen `statusText()`-vertaaltabel, geen apart "Waarom"-blok met badges. |
 | Temperatuur-en-standgrafiek met bereikknoppen/zoom/pan/legenda (`_chart`, zie richtlijn 4) | 🟡 Beperkt | Stap G: kleine statische grafiek per apparaat (laatste 24u, geen zoom/pan/bereikknoppen/legenda), met akkoord bewust zo gehouden; zelfde databron als straks de volledige versie. |
@@ -91,11 +91,11 @@ punt 10.**
 | Onderdeel | Status | Toelichting |
 |---|---|---|
 | Algemene instellingen (gedeeld over alle kachels, `_scope("g")`) | ❌ Ontbreekt | Nergens in het dev-paneel; zie ook de huisinstellingen-tabel bovenaan. |
-| Per-kachel instellingen: volledige lijst (`SETTING_GROUPS`, gegroepeerd, met omschrijving en min/max/eenheid per veld) | 🟡 Beperkt | Dev-paneel toont alleen room_priority + het type-eigen veld (power_low/medium of anticipation_max) (Stap D), met harde min/max maar zonder omschrijvingstekst per veld en zonder de overige instellingen (harde grens, manual_expiry, enz. - zie `SETTING_GROUPS`/`SPECS` in `number.py`). |
-| Instellingen-wizard (`_wizard`, eerste-configuratiestap) | ❌ Ontbreekt | - |
-| "Verschilt per kachel"-melding bij gedeelde instellingen | ❌ Ontbreekt | - |
-| Export: Regelpad-export (JSON) | ❌ Ontbreekt | Zie ook Regelpad-tab hierboven. |
-| Export/import: instellingen-backup (`panel/export_settings`/`import_settings`) | ❌ Ontbreekt | - |
+| Per-kachel instellingen: volledige lijst (`SETTING_GROUPS`, gegroepeerd, met omschrijving en min/max/eenheid per veld) | ✅ Volledig | Toegevoegd (2026-12-15): elk veld uit `panel/settings` (number.SPECS), met Nederlandse naam/omschrijving (NAME_NL/DESC_NL, letterlijke port van vcc-panel.js's SPEC_NAMES/SPEC_DESC_NL) en min/max/eenheid. Niet gegroepeerd per `SETTING_GROUPS`-indeling (dat is cosmetisch, geen gat in de gegevens). |
+| Instellingen-wizard (`_wizard`, eerste-configuratiestap) | ❌ Ontbreekt | Lagere prioriteit (gaat over het onboarden van een nieuwe kachel, niet het dagelijks bijstellen). |
+| "Verschilt per kachel"-melding bij gedeelde instellingen | ❌ Ontbreekt | Hoort bij de "g"-scope (algemene instellingen gedeeld over alle kachels), die zelf ook nog ontbreekt - zie de rij hierboven. |
+| Export: Regelpad-export (JSON) | ✅ Volledig | Toegevoegd (2026-12-15): per apparaat, zonder de bewust vervallen beslissingen-tijdlijn (zie Regelpad-tab hierboven). |
+| Export/import: instellingen-backup (`panel/export_settings`/`import_settings`) | ✅ Volledig | Toegevoegd (2026-12-15): "Backup downloaden"/"Backup herstellen" per apparaat, dezelfde websocket-commando's als het oude paneel. |
 
 ## SHC-koppeling-tab
 
@@ -117,14 +117,16 @@ dev-paneel. Zie ook [dashboard-richtlijnen.md](../dashboard-richtlijnen.md) punt
 ## Samenvatting
 
 - **Totaal geïnventariseerde items**: 40 (de aparte huisinstellingen-tabel bovenaan niet meegeteld, dat is een samenvatting, geen los pariteitsitem).
-- ✅ **Volledig**: 3 (Huis-overzicht/CV-netwerk als eigen toevoeging, de verliesgetal-tabel in Optimalisatie, kleuren/donker-thema).
-- 🟡 **Beperkt**: 14.
-- ❌ **Ontbreekt**: 17.
+- ✅ **Volledig**: 7 (Huis-overzicht/CV-netwerk als eigen toevoeging, de verliesgetal-tabel in Optimalisatie, kleuren/donker-thema, het Bedieningsblok, de volledige instellingenlijst, Regelpad-export en de instellingen-backup).
+- 🟡 **Beperkt**: 13.
+- ❌ **Ontbreekt**: 14.
 - 🔁 **Anders opgelost** (geen gat, eerdere designbeslissing): 3.
 - 🗑️ **Bewust vervallen** (besluit eigenaar 2026-12-15, zie [dashboard-richtlijnen.md](../dashboard-richtlijnen.md) punt 10): 3 - de hele SHC-koppeling-tab, en binnen Regelpad de uitklapbare "Rekenpad nu"-laagweergave en de Beslissingen-tijdlijn. Grafieken en geleerde data blijven uitdrukkelijk wel behouden.
 
 **Grootste nog openstaande stukken, op volgorde van omvang:**
 1. **Taal (NL/EN)** - raakt vrijwel elke regel tekst in het bestand; geen `t()`/`T()`-systeem, dus geen Engelse gebruikers mogelijk op dit moment.
-2. **Bedieningsblok** (modusknoppen, handmatige stand, Doorleren-toggle) - zonder dit kan een gebruiker de regeling niet op handmatig/leren/automatisch zetten vanuit het dev-paneel, alleen de doeltemperatuur.
-3. **Instellingen** - de volledige instellingenlijst (harde grens, manual_expiry, enz.), de wizard, en export/import/backup ontbreken; nu is alleen een klein deel van de per-apparaat-instellingen bewerkbaar.
-4. **Volledige Optimalisatie-grafiek + interactieve zoom-grafiek** - met akkoord al bewust uitgesteld (Stap E/G); blijven behouden (zie besluit hierboven), dus geen vervallen punt maar wel de resterende grootste contentstap richting volledige pariteit voor grafieken/geleerde data.
+2. **Volledige Optimalisatie-grafiek + interactieve zoom-grafiek** - met akkoord al bewust uitgesteld (Stap E/G); blijven behouden (zie besluit hierboven), dus geen vervallen punt maar wel de resterende grootste contentstap richting volledige pariteit voor grafieken/geleerde data.
+3. **Algemene instellingen (gedeeld over alle kachels)** - de "g"-scope uit het oude paneel ontbreekt nog, net als de bijbehorende "verschilt per kachel"-melding.
+4. **Instellingen-wizard** - lagere prioriteit, gaat over het onboarden van een nieuwe kachel.
+
+(Het Bedieningsblok en de rest van de per-apparaat-instellingen - volledige lijst, Regelpad-export, instellingen-backup - zijn op 2026-12-15 afgerond, zie hierboven.)
