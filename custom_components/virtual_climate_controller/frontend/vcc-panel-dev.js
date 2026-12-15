@@ -6,6 +6,22 @@ import { buildRiserSegments } from "./vcc-pipes.js";
 
 const DOMAIN = "virtual_climate_controller";
 
+// Bedieningsblok: letterlijke tekst-port van vcc-panel.js's eigen MODE_NAMES/MODE_WHO/MODE_HELP
+// en MANUAL_POWERS - dezelfde namen en uitleg, niet een eigen, afwijkende formulering.
+const MODE_NAMES = { learning: "Lerende regeling", band: "Bandregeling", eco: "Eco van de kachel", passthrough: "1-op-1 doorgeven" };
+const MODE_WHO = {
+  learning: "VCC kiest, en leert van je kamer", band: "VCC kiest met vaste drempels",
+  eco: "de kachel kiest zelf (Eco)", passthrough: "de kachel kiest zelf; VCC geeft alleen het doel door",
+};
+const MODE_HELP = {
+  learning: "VCC mengt de bandregeling met wat het over je kamer geleerd heeft, volgens de ingrijpfactor. Bij 0% werkt het precies als de bandregeling.",
+  band: "VCC kiest Low, Medium of High uit het verschil tussen doel en kamer, en zet de kachel uit op het doel. Er wordt niets geleerd dat meestuurt.",
+  eco: "VCC zet de kachel in zijn eigen Eco-stand en laat de stand aan de kachel. VCC zet hem alleen uit als de thermostaat uit staat of het te warm wordt.",
+  passthrough: "VCC stuurt Uit/Aan en het doel 1-op-1 door; de kachel regelt zelf (en kan naar zijn eigen Auto gaan).",
+};
+const MANUAL_POWERS = ["auto", "off", "low", "medium", "high"];
+const MANUAL_POWER_LABEL = { auto: "Automatisch", off: "Uit", low: "Low", medium: "Medium", high: "High" };
+
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fmt = (v, digits = 0, unit = "") =>
   v === null || v === undefined || Number.isNaN(Number(v)) ? "–" : `${Number(v).toLocaleString("nl", { minimumFractionDigits: digits, maximumFractionDigits: digits })}${unit}`;
@@ -30,12 +46,12 @@ class VccPanelDev extends HTMLElement {
     // Sensoren/Instellingen) staan als knoppenrij bovenaan, niet als losse klapkoppen door
     // de pagina -- welke blokken open staan, per ruimte-detail, zelfde idee als de
     // in/uitklapbare verdiepingen hierboven. "Regelpad" staat standaard open.
-    this._openBlocks = new Set(["regelpad"]);
+    this._openBlocks = new Set(["bediening", "regelpad"]);
     // Stap B/C (Regelpad-samenvatting, Sensoren): panel/state per apparaat, lazy opgehaald
     // zodra een van deze blokken openstaat -- niet vooraf voor elk apparaat in elke ruimte,
     // dat zijn onnodige websocket-calls. "Regelpad" staat standaard open, zie _openBlocks.
     this._deviceStates = {};
-    this._STATE_BLOCKS = new Set(["regelpad", "sensoren", "optimalisatie"]);
+    this._STATE_BLOCKS = new Set(["regelpad", "sensoren", "optimalisatie", "bediening"]);
     // Stap G: history/history_during_period per apparaat, zelfde lazy-aanpak als
     // _deviceStates hierboven - alleen opgehaald zodra "grafieken" openstaat.
     this._deviceHistory = {};
@@ -66,6 +82,14 @@ class VccPanelDev extends HTMLElement {
         this._stepRoomTarget(Number(stepper.dataset.roomTarget));
         return;
       }
+      const hvac = e.target.closest("[data-hvac]");
+      if (hvac) { const [entryId, mode] = hvac.dataset.hvac.split("|"); this._setHvac(entryId, mode); return; }
+      const opmode = e.target.closest("[data-opmode]");
+      if (opmode) { const [entryId, mode] = opmode.dataset.opmode.split("|"); this._setOperatingMode(entryId, mode); return; }
+      const manual = e.target.closest("[data-manual-power]");
+      if (manual) { const [entryId, power] = manual.dataset.manualPower.split("|"); this._setManualPower(entryId, power); return; }
+      const keep = e.target.closest("[data-keep]");
+      if (keep) { const [entryId, on] = keep.dataset.keep.split("|"); this._setKeepLearning(entryId, on === "1"); return; }
       const row = e.target.closest("[data-room]");
       if (!row) return;
       this._selected = row.dataset.room;
@@ -111,6 +135,51 @@ class VccPanelDev extends HTMLElement {
       this._error = err?.message || String(err);
       this._render();
     }
+  }
+
+  // Bedieningsblok: de HA-zijde (hvac/handmatige stand) gaat via climate.set_hvac_mode/
+  // set_fan_mode op het apparaat's eigen virtuele climate-entiteit, exact zoals vcc-panel.js's
+  // eigen _climate() helper; werkwijze/doorleren gaan via de bestaande panel/set_operating_mode
+  // en panel/set_keep_learning (admin-only), ook dezelfde route als het oude paneel.
+  _deviceForEntry(entryId) {
+    const room = (this._rooms || []).find((r) => r.key === this._selected);
+    return (room?.devices || []).find((d) => d.entry_id === entryId);
+  }
+
+  async _setHvac(entryId, mode) {
+    const device = this._deviceForEntry(entryId);
+    if (!device?.climate_entity_id) return;
+    try {
+      await this._hass.callService("climate", "set_hvac_mode", { entity_id: device.climate_entity_id, hvac_mode: mode });
+      delete this._deviceStates[entryId];
+      await this._ensureDeviceStates();
+    } catch (err) { this._error = err?.message || String(err); this._render(); }
+  }
+
+  async _setManualPower(entryId, power) {
+    const device = this._deviceForEntry(entryId);
+    if (!device?.climate_entity_id) return;
+    try {
+      await this._hass.callService("climate", "set_fan_mode", { entity_id: device.climate_entity_id, fan_mode: power });
+      delete this._deviceStates[entryId];
+      await this._ensureDeviceStates();
+    } catch (err) { this._error = err?.message || String(err); this._render(); }
+  }
+
+  async _setOperatingMode(entryId, mode) {
+    try {
+      await this._hass.callWS({ type: `${DOMAIN}/panel/set_operating_mode`, entry_id: entryId, operating_mode: mode });
+      delete this._deviceStates[entryId];
+      await this._ensureDeviceStates();
+    } catch (err) { this._error = err?.message || String(err); this._render(); }
+  }
+
+  async _setKeepLearning(entryId, on) {
+    try {
+      await this._hass.callWS({ type: `${DOMAIN}/panel/set_keep_learning`, entry_id: entryId, on });
+      delete this._deviceStates[entryId];
+      await this._ensureDeviceStates();
+    } catch (err) { this._error = err?.message || String(err); this._render(); }
   }
 
   async _stepRoomTarget(delta) {
@@ -450,6 +519,7 @@ class VccPanelDev extends HTMLElement {
   // i.p.v. verzonnen cijfers te tonen (zie CLAUDE.md: nooit cijfers fabriceren).
   _roomDetailBlocks(room) {
     const BLOCKS = [
+      { key: "bediening", label: "Bediening" },
       { key: "regelpad", label: "Regelpad" },
       { key: "optimalisatie", label: "Optimalisatie" },
       { key: "sensoren", label: "Sensoren" },
@@ -461,6 +531,7 @@ class VccPanelDev extends HTMLElement {
 
     const body = (key) => {
       if (!this._openBlocks.has(key)) return "";
+      if (key === "bediening") return this._controlBlock(room);
       if (key === "regelpad") {
         return `<p class="sub">Regelpad laat per apparaat zien wat deze ruimte nu vraagt en welke keuze het apparaat daarop maakte.
           ${room.demand_percent != null ? ` Nu vraagt deze ruimte ${fmt(room.demand_percent, 0, "%")} van het vermogen.` : ""}
@@ -558,6 +629,58 @@ class VccPanelDev extends HTMLElement {
           geldt alleen voor dat ene apparaat.</p>
         ${admin ? "" : `<p class="sub">Alleen een beheerder kan dit wijzigen.</p>`}
         ${rows}
+      </div>`;
+  }
+
+  // Bedieningsblok (afgesproken volgorde na de pariteitsinventaris): thermostaat uit/automatisch,
+  // werkwijze (wie kiest de stand), Doorleren aan/uit en de handmatige stand - per apparaat
+  // (gegroepeerd op entry_id, zelfde patroon als Instellingen/Sensoren), met echte state uit
+  // panel/state. Geen "Ruimte"-veld hier: dat zit al in HA's eigen Apparaten-pagina, en dit
+  // dev-paneel groepeert toch al op ruimte.
+  _controlBlock(room) {
+    const devices = room.devices || [];
+    if (!devices.length) return `<p class="block-body sub">Geen apparaten in deze ruimte.</p>`;
+    const byEntry = new Map();
+    for (const d of devices) {
+      if (!d.entry_id) continue;
+      if (!byEntry.has(d.entry_id)) byEntry.set(d.entry_id, []);
+      byEntry.get(d.entry_id).push(d.name);
+    }
+    return `<div class="block-body">
+        <p class="sub">Bediening bepaalt per apparaat of de thermostaat aan staat, wie de stand kiest (VCC
+          automatisch, lerend, of de kachel zelf), of VCC blijft doorleren, en een eventuele handmatige stand.</p>
+        ${[...byEntry.entries()].map(([entryId, names]) => this._controlForDevice(entryId, names.join(", "))).join("")}
+      </div>`;
+  }
+
+  _controlForDevice(entryId, heading) {
+    const state = this._deviceStates[entryId];
+    if (!state) return `<div class="sensor-device"><h5>${esc(heading)}</h5><p class="sub">Laden…</p></div>`;
+    if (state.error) return `<div class="sensor-device"><h5>${esc(heading)}</h5><p class="sub">Niet beschikbaar: ${esc(state.error)}</p></div>`;
+    const admin = this._hass?.user?.is_admin;
+    const dis = admin ? "" : "disabled";
+    const facade = state.mode === "off" ? "off" : "auto";
+    const modes = (state.operating_modes || Object.keys(MODE_NAMES));
+    return `<div class="sensor-device">
+        <h5>${esc(heading)}</h5>
+        <p class="sub">Thermostaat</p>
+        <div class="seg">
+          <button type="button" class="chip" data-hvac="${esc(entryId)}|off" aria-pressed="${facade === "off"}" ${dis}>Uit</button>
+          <button type="button" class="chip" data-hvac="${esc(entryId)}|auto" aria-pressed="${facade === "auto"}" ${dis}>Automatisch</button>
+        </div>
+        <p class="sub">Regeling: wie kiest de stand?</p>
+        <div class="seg">${modes.map((m) => `<button type="button" class="chip" data-opmode="${esc(entryId)}|${esc(m)}"
+          aria-pressed="${m === state.operating_mode}" ${dis}>${esc(MODE_NAMES[m] ?? m)}</button>`).join("")}</div>
+        <p class="sub">${esc(MODE_WHO[state.operating_mode] ?? "")} - ${esc(MODE_HELP[state.operating_mode] ?? "")}</p>
+        <p class="sub">Doorleren</p>
+        <div class="seg">
+          <button type="button" class="chip" data-keep="${esc(entryId)}|1" aria-pressed="${state.keep_learning !== false}" ${dis}>Aan</button>
+          <button type="button" class="chip" data-keep="${esc(entryId)}|0" aria-pressed="${state.keep_learning === false}" ${dis}>Uit, bevriezen</button>
+        </div>
+        <p class="sub">Handmatige stand</p>
+        <div class="seg">${MANUAL_POWERS.map((p) => `<button type="button" class="chip" data-manual-power="${esc(entryId)}|${p}"
+          aria-pressed="${(state.manual_power || "auto") === p}" ${dis}>${esc(MANUAL_POWER_LABEL[p])}</button>`).join("")}</div>
+        <p class="sub">Automatisch laat VCC kiezen. Een vaste stand loopt na de ingestelde tijd af.</p>
       </div>`;
   }
 
