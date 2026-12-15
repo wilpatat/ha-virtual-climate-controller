@@ -8,6 +8,7 @@ from custom_components.virtual_climate_controller.backup import (
     validate_backup,
 )
 from custom_components.virtual_climate_controller.const import DOMAIN
+from custom_components.virtual_climate_controller.house import async_get_house
 from custom_components.virtual_climate_controller.panel_ws import decision_log
 
 
@@ -27,6 +28,7 @@ def test_export_shape(controller):
     assert backup["settings"]["target"] == controller.target
     assert backup["settings"]["medium"] == controller.values["medium"]
     assert backup["options"]["room_sensors"] == [{"entity_id": "sensor.test_room"}]
+    assert backup["house"] == {"outdoor_weather": None, "outdoor_sensor": None}  # fase 4d: no House set up yet
     assert not validate_backup(backup)
 
 
@@ -153,3 +155,46 @@ async def test_import_restores_learned_data_across_the_reload(hass: HomeAssistan
     assert new_ctrl.learner.samples == 78
     assert new_ctrl.learner.sums["0"] == [8.594042260097417, 24.21974234609558]
     assert new_ctrl.measurement.lead_learner.learned["medium"] == [0.148, 1.8]
+
+
+async def test_import_restores_the_house_setting(hass: HomeAssistant, controller, hass_ws_client):
+    """Fase 4d: the house-wide outdoor fallback round-trips through a
+    device's own backup too, same as the room's shared learner above."""
+    entry_id = controller.entry.entry_id
+    backup = export_backup(controller)
+    backup["house"] = {"outdoor_weather": "weather.buienradar", "outdoor_sensor": None}
+
+    admin = await hass_ws_client(hass)
+    msg = await _call(admin, {"type": f"{DOMAIN}/panel/import_settings", "entry_id": entry_id, "backup": backup})
+    assert msg["success"]
+    await hass.async_block_till_done()
+
+    house = await async_get_house(hass)
+    assert house.outdoor_weather == "weather.buienradar"
+
+
+def test_validate_rejects_bad_house_outdoor(controller):
+    backup = export_backup(controller)
+    backup["house"] = {"outdoor_weather": "not_a_weather_entity"}
+    assert validate_backup(backup)
+
+
+async def test_import_persists_the_rooms_shared_learner_to_its_own_store(hass: HomeAssistant, hass_ws_client):
+    """Without this, the room's separate Store (room.py) keeps its old value
+    until the next periodic save - a restart right after an import would
+    silently undo it. See backup.py's import_backup."""
+    from .test_room import _setup_room
+
+    _eurom, stage, _setpoint = await _setup_room(hass, hass_ws_client)
+    entry_id = stage.entry.entry_id
+    backup = export_backup(stage)
+    backup["learned"] = {"sums": {"0": [1.0, 2.0]}, "samples": 5, "since": {"0": 100.0}}
+
+    admin = await hass_ws_client(hass)
+    msg = await _call(admin, {"type": f"{DOMAIN}/panel/import_settings", "entry_id": entry_id, "backup": backup})
+    assert msg["success"]
+    await hass.async_block_till_done()
+
+    new_ctrl = hass.data[DOMAIN][entry_id]
+    stored = await new_ctrl.room._store.async_load()
+    assert stored["samples"] == 5
