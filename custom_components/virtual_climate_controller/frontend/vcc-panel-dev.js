@@ -134,6 +134,16 @@ class VccPanelDev extends HTMLElement {
       if (manual) { const [entryId, power] = manual.dataset.manualPower.split("|"); this._setManualPower(entryId, power); return; }
       const keep = e.target.closest("[data-keep]");
       if (keep) { const [entryId, on] = keep.dataset.keep.split("|"); this._setKeepLearning(entryId, on === "1"); return; }
+      const expRegelpad = e.target.closest("[data-export-regelpad]");
+      if (expRegelpad) { this._exportRegelpad(expRegelpad.dataset.exportRegelpad); return; }
+      const expBackup = e.target.closest("[data-export-backup]");
+      if (expBackup) { this._exportBackup(expBackup.dataset.exportBackup); return; }
+      const impBackup = e.target.closest("[data-import-backup]");
+      if (impBackup) {
+        const entryId = impBackup.dataset.importBackup;
+        this.shadowRoot.querySelector(`[data-backup-file="${entryId}"]`)?.click();
+        return;
+      }
       const row = e.target.closest("[data-room]");
       if (!row) return;
       this._selected = row.dataset.room;
@@ -151,6 +161,8 @@ class VccPanelDev extends HTMLElement {
       }
       const outdoor = e.target.closest("[data-house-outdoor]");
       if (outdoor) this._setHouse(outdoor.dataset.houseOutdoor, outdoor.value);
+      const backupFile = e.target.closest("[data-backup-file]");
+      if (backupFile && backupFile.files?.[0]) this._importBackup(backupFile.dataset.backupFile, backupFile.files[0]);
     });
   }
 
@@ -242,6 +254,45 @@ class VccPanelDev extends HTMLElement {
       await this._hass.callWS({ type: `${DOMAIN}/panel/set_keep_learning`, entry_id: entryId, on });
       delete this._deviceStates[entryId];
       await this._ensureDeviceStates();
+    } catch (err) { this._error = err?.message || String(err); this._render(); }
+  }
+
+  // Export/backup: zelfde bestanden en dezelfde websocket-commando's als vcc-panel.js's eigen
+  // _export()/_exportBackup()/_importBackup() (panel/export_settings, panel/import_settings) -
+  // de Regelpad-export laat de beslissingen-tijdlijn weg (die is bewust vervallen, zie
+  // dashboard-pariteit.md), maar de huidige stand/beslissing en de instellingen-backup
+  // (incl. geleerde waarden) blijven volledig, zoals de eigenaar heeft gevraagd.
+  _downloadJson(filename, data) {
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+
+  _exportRegelpad(entryId) {
+    const device = this._deviceForEntry(entryId);
+    const state = this._deviceStates[entryId];
+    this._downloadJson(`vcc-regelpad-${(device?.name || "apparaat").replace(/\W+/g, "_")}.json`,
+      { device: { name: device?.name, entry_id: entryId }, exported: new Date().toISOString(), state });
+  }
+
+  async _exportBackup(entryId) {
+    const device = this._deviceForEntry(entryId);
+    try {
+      const res = await this._hass.callWS({ type: `${DOMAIN}/panel/export_settings`, entry_id: entryId });
+      this._downloadJson(`vcc-backup-${(device?.name || "apparaat").replace(/\W+/g, "_")}.json`, res.backup);
+    } catch (err) { this._error = err?.message || String(err); this._render(); }
+  }
+
+  async _importBackup(entryId, file) {
+    try {
+      const backup = JSON.parse(await file.text());
+      await this._hass.callWS({ type: `${DOMAIN}/panel/import_settings`, entry_id: entryId, backup });
+      delete this._deviceStates[entryId];
+      delete this._deviceSettings[entryId];
+      await Promise.all([this._refetchRooms(), this._ensureDeviceStates(), this._ensureDeviceSettings()]);
     } catch (err) { this._error = err?.message || String(err); this._render(); }
   }
 
@@ -695,6 +746,15 @@ class VccPanelDev extends HTMLElement {
     return `<div class="sensor-device">
         <h5>${esc(heading)}</h5>
         <table class="sensor-table">${(st.specs || []).map(row).join("")}</table>
+        <p class="sub">Regelpad-export: de huidige stand en beslissing van dit apparaat, als bestand voor diagnose.</p>
+        <button type="button" class="chip" data-export-regelpad="${esc(entryId)}">Regelpad exporteren</button>
+        ${admin ? `
+          <p class="sub">Instellingen-backup: de instellingen en geleerde waarden van dit apparaat in één bestand.
+            Herstellen vervangt de huidige instellingen en geleerde data door die uit het bestand.</p>
+          <button type="button" class="chip" data-export-backup="${esc(entryId)}">Backup downloaden</button>
+          <button type="button" class="chip" data-import-backup="${esc(entryId)}">Backup herstellen</button>
+          <input type="file" accept="application/json" hidden data-backup-file="${esc(entryId)}">`
+          : `<p class="sub">Instellingen en geleerde data herstellen uit een backup kan alleen een beheerder.</p>`}
       </div>`;
   }
 
