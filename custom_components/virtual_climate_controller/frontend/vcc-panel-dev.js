@@ -22,6 +22,45 @@ const MODE_HELP = {
 const MANUAL_POWERS = ["auto", "off", "low", "medium", "high"];
 const MANUAL_POWER_LABEL = { auto: "Automatisch", off: "Uit", low: "Low", medium: "Medium", high: "High" };
 
+// Instellingen: letterlijke port van vcc-panel.js's SPEC_NAMES/SPEC_DESC_NL (de Nederlandse
+// namen/uitleg voor number.SPECS, die zelf alleen Engels teruggeeft), aangevuld met de drie
+// velden waar het oude paneel zelf nog geen Nederlandse tekst voor heeft (room_priority/
+// house_priority/anticipation_max) - dezelfde bewoording als Stap D al gebruikte.
+const NAME_NL = {
+  power_low: "Vermogen Low", power_medium: "Vermogen Medium",
+  intervention: "Ingrijpfactor", kp: "Bijstuurkracht", ki: "Trage correctie", lead_low: "Te warm gemeten op Low",
+  lead_medium: "Te warm gemeten op Medium", lead_high: "Te warm gemeten op High", lag_minutes: "Naijltijd",
+  lead_cap: "Maximaal te warm gemeten", lead_fade_after: "Vangnet: te warm gemeten afbouwen na",
+  medium: "Drempel Medium", high: "Drempel High", hysteresis: "Opnieuw aan vanaf", delay: "Stabiliteitsvertraging",
+  max_overshoot: "Maximale overshoot", heater_limit: "Harde grens kachelmeting", manual_expiry: "Handmatige stand en handbediening duren",
+  feedback_delay: "Wachttijd terugmelding", room_priority: "Room-prioriteit", house_priority: "House-prioriteit",
+  anticipation_max: "Maximale boost op het doel",
+};
+const DESC_NL = {
+  medium: "Tekort waarbij Medium in aanmerking komt. Hysterese en stabiliteitsvertraging gelden ook.",
+  high: "Tekort waarbij High in aanmerking komt. Moet groter zijn dan de drempel voor Medium.",
+  hysteresis: "Dode zone om snel heen en weer schakelen rond een drempel te voorkomen.",
+  delay: "Zo lang moet een nieuwe vraag gelijk blijven voor een gewone standwissel. Uit gaat meteen.",
+  max_overshoot: "Extra uitschakelgrens boven het doel, in software. Geen vervanging van de beveiliging van de kachel.",
+  feedback_delay: "Wachttijd om wijzigingen aan de kachel te bundelen en de terugmelding te controleren. Vertraagt een veiligheids-uit niet.",
+  intervention: "Hoeveel het lerend advies meetelt, 0 tot 100 %. Bij 0 % kijkt VCC alleen mee en leert; de bandregeling schakelt.",
+  heater_limit: "Harde grens op de eigen meting van de kachel (die loopt voor op de kamer). Op of boven deze waarde gaat de kachel uit, in elke regeling behalve 1-op-1 doorgeven.",
+  kp: "Lerende regeling: extra procent vermogen per °C dat de kamer onder het doel zit.",
+  ki: "Lerende regeling: hoe snel de trage correctie opbouwt, in procent per °C per uur (begrensd op ±20 %).",
+  lead_low: "Hoeveel de eigen meting van de kachel voorloopt op de kamer na een tijdje op Low. Startwaarde: met een kamersensor leert VCC dit zelf.",
+  lead_medium: "Hoeveel de eigen meting van de kachel voorloopt op de kamer na een tijdje op Medium. Startwaarde: met een kamersensor leert VCC dit zelf.",
+  lead_high: "Hoeveel de eigen meting van de kachel voorloopt op de kamer na een tijdje op High. Startwaarde: met een kamersensor leert VCC dit zelf.",
+  power_low: "Vermogen van Low als procent van High (Alutherm 2000: 800 van 2000 W = 40 %). Gebruikt door de lerende regeling en de blokplanner. Een andere waarde verandert wat het geleerde verliesgetal betekent: wis de leerdata na een grote wijziging.",
+  power_medium: "Vermogen van Medium als procent van High (Alutherm 2000: 1200 van 2000 W = 60 %). Moet boven Low liggen.",
+  lag_minutes: "Hoe snel het te warm meten opbouwt of wegzakt na een standwissel (tijdconstante).",
+  lead_cap: "Zoveel graden trekt VCC hooguit af van de kachelmeting, wat er ook geleerd of ingesteld is. Een kleine correctie is veilig; meet de kachel veel meer te warm, plaats dan een tweede sensor.",
+  lead_fade_after: "Vangnet: zit de kachelmeting al op het doel maar de schatting niet, en stookt de kachel al zo lang achter elkaar, dan bouwt VCC de correctie in 30 minuten af naar 0. Na 30 minuten uit geldt de gewone correctie weer. 0 zet het vangnet uit.",
+  manual_expiry: "Zo lang duren een handmatige stand en handbediening op de kachel voordat VCC weer regelt (standaard 120 minuten, net als een handmatige wijziging in Smart Heating Control). 0 houdt een handmatige stand vast tot je hem wijzigt; handbediening duurt dan 120 minuten.",
+  room_priority: "Geldt voor de hele ruimte: bij een tekort krijgt het apparaat met de hoogste prioriteit in deze ruimte voorrang.",
+  house_priority: "Huisbrede prioriteit: bij een tekort op de CV-ketel krijgt de ruimte met de hoogste prioriteit voorrang.",
+  anticipation_max: "Hoeveel het doel hooguit vooruit mag lopen om een koude start eerder te verwarmen.",
+};
+
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fmt = (v, digits = 0, unit = "") =>
   v === null || v === undefined || Number.isNaN(Number(v)) ? "–" : `${Number(v).toLocaleString("nl", { minimumFractionDigits: digits, maximumFractionDigits: digits })}${unit}`;
@@ -56,6 +95,10 @@ class VccPanelDev extends HTMLElement {
     // _deviceStates hierboven - alleen opgehaald zodra "grafieken" openstaat.
     this._deviceHistory = {};
     this._HISTORY_BLOCKS = new Set(["grafieken"]);
+    // Instellingen: panel/settings per apparaat (number.SPECS met min/max/eenheid/omschrijving),
+    // zelfde lazy-aanpak als _deviceStates/_deviceHistory hierboven.
+    this._deviceSettings = {};
+    this._SETTINGS_BLOCKS = new Set(["instellingen"]);
     this.shadowRoot.addEventListener("click", (e) => {
       const tab = e.target.closest("[data-view]");
       if (tab) { this._view = tab.dataset.view; this._render(); return; }
@@ -74,6 +117,7 @@ class VccPanelDev extends HTMLElement {
         else this._openBlocks.add(key);
         if (this._STATE_BLOCKS.has(key) && this._openBlocks.has(key)) this._ensureDeviceStates();
         if (this._HISTORY_BLOCKS.has(key) && this._openBlocks.has(key)) this._ensureDeviceHistories();
+        if (this._SETTINGS_BLOCKS.has(key) && this._openBlocks.has(key)) this._ensureDeviceSettings();
         this._render();
         return;
       }
@@ -95,6 +139,7 @@ class VccPanelDev extends HTMLElement {
       this._selected = row.dataset.room;
       if ([...this._openBlocks].some((k) => this._STATE_BLOCKS.has(k))) this._ensureDeviceStates();
       if ([...this._openBlocks].some((k) => this._HISTORY_BLOCKS.has(k))) this._ensureDeviceHistories();
+      if ([...this._openBlocks].some((k) => this._SETTINGS_BLOCKS.has(k))) this._ensureDeviceSettings();
       this._render();
     });
     this.shadowRoot.addEventListener("change", (e) => {
@@ -130,11 +175,29 @@ class VccPanelDev extends HTMLElement {
     try {
       await this._hass.callWS({ type: `${DOMAIN}/panel/set_value`, entry_id: entryId, key, value });
       delete this._deviceStates[entryId];
-      await Promise.all([this._refetchRooms(), this._ensureDeviceStates()]);
+      delete this._deviceSettings[entryId];
+      await Promise.all([this._refetchRooms(), this._ensureDeviceStates(), this._ensureDeviceSettings()]);
     } catch (err) {
       this._error = err?.message || String(err);
       this._render();
     }
+  }
+
+  // Instellingen: panel/settings geeft de volledige number.SPECS-lijst terug (met min/max/
+  // eenheid/omschrijving), zelfde lazy-per-entry_id-aanpak als _ensureDeviceStates hierboven.
+  async _ensureDeviceSettings() {
+    const room = (this._rooms || []).find((r) => r.key === this._selected);
+    const entryIds = [...new Set((room?.devices || []).map((d) => d.entry_id).filter(Boolean))];
+    const missing = entryIds.filter((id) => !this._deviceSettings[id]);
+    if (!missing.length) return;
+    await Promise.all(missing.map(async (entryId) => {
+      try {
+        this._deviceSettings[entryId] = await this._hass.callWS({ type: `${DOMAIN}/panel/settings`, entry_id: entryId });
+      } catch (err) {
+        this._deviceSettings[entryId] = { error: err?.message || String(err) };
+      }
+    }));
+    this._render();
   }
 
   // Bedieningsblok: de HA-zijde (hvac/handmatige stand) gaat via climate.set_hvac_mode/
@@ -593,6 +656,13 @@ class VccPanelDev extends HTMLElement {
   // hoort bij Stap F (huisniveau, CV-overzicht), niet hier. Waarden komen al uit panel/rooms
   // (room.devices, fase 4), dus geen extra panel/state nodig; schrijven gaat via
   // panel/set_value (admin-only, dezelfde weg als vcc-panel.js's _settingsTab).
+  // Volledige instellingenlijst (afgesproken volgorde na de pariteitsinventaris): niet langer
+  // een handgekozen subset (de oude Stap D), maar elk veld dat de backend zelf teruggeeft via
+  // panel/settings (number.SPECS, met min/max/eenheid/omschrijving) - dus automatisch compleet
+  // en nooit meer uit de pas met wat number.py aanbiedt. NAME_NL/DESC_NL zijn een letterlijke
+  // port van vcc-panel.js's SPEC_NAMES/SPEC_DESC_NL (plus de drie velden die daar zelf nog geen
+  // Nederlandse tekst voor hebben: room_priority/house_priority/anticipation_max, met dezelfde
+  // bewoording als Stap D al gebruikte).
   _settingsBlock(room) {
     const devices = room.devices || [];
     if (!devices.length) return `<p class="block-body sub">Geen apparaten in deze ruimte.</p>`;
@@ -600,35 +670,31 @@ class VccPanelDev extends HTMLElement {
     const byEntry = new Map();
     for (const d of devices) {
       if (!d.entry_id) continue;
-      if (!byEntry.has(d.entry_id)) byEntry.set(d.entry_id, { names: [], device: d });
-      byEntry.get(d.entry_id).names.push(d.name);
+      if (!byEntry.has(d.entry_id)) byEntry.set(d.entry_id, []);
+      byEntry.get(d.entry_id).push(d.name);
     }
-    const SPEC = {
-      room_priority: ["Room-prioriteit", 0, 9, 1, ""],
-      power_low: ["Vermogen op Low", 5, 95, 1, "%"],
-      power_medium: ["Vermogen op Medium", 10, 99, 1, "%"],
-      anticipation_max: ["Maximale boost op het doel", 0, 5, 0.1, "°"],
-    };
-    const field = (entryId, key, value) => {
-      const [label, lo, hi, step, unit] = SPEC[key];
-      return `<tr><td>${esc(label)}</td><td>${admin
-        ? `<input type="number" min="${lo}" max="${hi}" step="${step}" value="${esc(value ?? "")}" data-setting="${esc(entryId)}|${key}">`
-        : esc(value == null ? "–" : `${value}${unit}`)}</td></tr>`;
-    };
-    const rows = [...byEntry.entries()].map(([entryId, { names, device }]) => {
-      const typeFields = device.backend_kind === "stage" ? ["power_low", "power_medium"] : ["anticipation_max"];
-      return `<div class="sensor-device">
-          <h5>${esc(names.join(", "))}</h5>
-          <table class="sensor-table">${field(entryId, "room_priority", device.room_priority)}
-            ${typeFields.map((k) => field(entryId, k, device[k])).join("")}</table>
-        </div>`;
-    }).join("");
     return `<div class="block-body">
-        <p class="sub">Room-prioriteit geldt voor de hele ruimte: bij een tekort krijgt het apparaat met de hoogste
-          prioriteit in deze ruimte voorrang. Het type-eigen veld (vermogen per stand, of de maximale boost op het doel)
-          geldt alleen voor dat ene apparaat.</p>
         ${admin ? "" : `<p class="sub">Alleen een beheerder kan dit wijzigen.</p>`}
-        ${rows}
+        ${[...byEntry.entries()].map(([entryId, names]) => this._settingsForDevice(entryId, names.join(", "))).join("")}
+      </div>`;
+  }
+
+  _settingsForDevice(entryId, heading) {
+    const st = this._deviceSettings[entryId];
+    if (!st) return `<div class="sensor-device"><h5>${esc(heading)}</h5><p class="sub">Laden…</p></div>`;
+    if (st.error) return `<div class="sensor-device"><h5>${esc(heading)}</h5><p class="sub">Niet beschikbaar: ${esc(st.error)}</p></div>`;
+    const admin = this._hass?.user?.is_admin;
+    const row = (x) => {
+      const label = NAME_NL[x.key] ?? x.name;
+      const desc = DESC_NL[x.key] ?? x.description;
+      return `<tr><td>${esc(label)}<div class="sub" style="margin:0">${esc(desc)} (${esc(x.min)}-${esc(x.max)} ${esc(x.unit)})</div></td>
+          <td>${admin
+            ? `<input type="number" min="${x.min}" max="${x.max}" step="${x.step}" value="${esc(x.value ?? "")}" data-setting="${esc(entryId)}|${x.key}">`
+            : esc(x.value == null ? "–" : `${x.value}${x.unit}`)}</td></tr>`;
+    };
+    return `<div class="sensor-device">
+        <h5>${esc(heading)}</h5>
+        <table class="sensor-table">${(st.specs || []).map(row).join("")}</table>
       </div>`;
   }
 
