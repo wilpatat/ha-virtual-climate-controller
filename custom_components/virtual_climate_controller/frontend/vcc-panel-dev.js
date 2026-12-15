@@ -360,6 +360,13 @@ class VccPanelDev extends HTMLElement {
             </g>`;
         });
 
+        // Na de laatste kaartenrij moet de leiding doorlopen tot de onderkant van dit blok --
+        // anders gaapt hier een stuk zonder lijn tussen deze verdieping en de volgende (zie
+        // de laatste correctie: het gat zat precies hier, na de kaartenrij).
+        const lastRowBranchY = branchY + (subRows - 1) * subRowH;
+        aanvoerPath += ` M ${riserX} ${lastRowBranchY} L ${riserX} ${blockHeight}`;
+        retourPath += ` M ${riserX + riserGap} ${lastRowBranchY + 8} L ${riserX + riserGap} ${blockHeight}`;
+
         rows.push(`<svg viewBox="0 0 ${width} ${blockHeight}" width="100%" style="max-width:${width}px;display:block">
             <path d="${aanvoerPath}" fill="none" stroke="${floorColor}" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
             <path d="${retourPath}" fill="none" stroke="${returnColor}" stroke-width="3" opacity="0.8" stroke-linejoin="round" stroke-linecap="round"/>
