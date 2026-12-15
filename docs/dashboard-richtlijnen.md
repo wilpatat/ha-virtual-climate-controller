@@ -56,6 +56,13 @@ Regels voor elke wijziging aan het zijpaneel (`frontend/vcc-panel.js`). Zo blijf
 ## 10. Niets weghalen
 - Bestaande functies blijven: bediening met modusknoppen, handmatige stand, doel, Doorleren, ruimte; Regelpad met Rekenpad en Beslissingen; Verwacht en gedaan; Overgeslagen periodes; leerdata wissen; de lijst met alle instellingen; de grafiekfuncties uit punt 4.
 - Wil je iets weghalen of samenvoegen, vraag het eerst.
+- **Uitzondering, met uitdrukkelijk akkoord van de eigenaar (2026-12-15), alleen voor het nieuwe
+  dev-paneel (`vcc-panel-dev.js`)**: de SHC-koppeling-tab vervalt (geen meerwaarde), en binnen
+  Regelpad vervallen de uitklapbare "Rekenpad nu"-laagweergave en de Beslissingen-tijdlijn - de
+  Stap B-samenvatting (gevraagd%/stand + laatste keuze) is daar dé Regelpad-weergave. Grafieken en
+  geleerde data blijven wel behouden en moeten volledig worden overgezet. Zie
+  `docs/design/dashboard-pariteit.md` voor de volledige pariteitsinventaris. Zet dit niet als
+  "fout" terug zonder een nieuw akkoord van de eigenaar.
 
 ## 11. Testen en plaatjes
 - Test in de demo met nepdata: NL en EN, telefoon (390 px) en laptop (1100 px), licht en donker, zonder fouten in de console en zonder horizontaal scrollen.

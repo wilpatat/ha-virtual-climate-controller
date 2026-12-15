@@ -32,19 +32,27 @@
     visuele verbeterslag tegen `docs/dashboard-richtlijnen.md`: ontbrekende `--vcc-*`
     kleurvariabelen alsnog gedefinieerd (ze bestonden alleen in vcc-panel.js's eigen shadow
     root), mobiel/desktop/licht/donker gecontroleerd.
-  - ⬜ Openstaand (bewust niet in stilte gebouwd, zie boven): richtlijn 3 "Uitleg in gewone taal"
-    bovenaan elk tabblad - contentwerk per tabblad/apparaattype, nog niet gedaan. De volledige
-    interactieve Regelpad-tijdlijn en Optimalisatie-grafiek/tabel staan ook nog open, met akkoord
-    bewust uitgesteld (zie Stap B/E hierboven).
+  - ✅ Richtlijn 3 "Uitleg in gewone taal" bovenaan elk tabblad (2026-12-15): toegevoegd aan
+    Regelpad/Optimalisatie/Sensoren/Instellingen/Grafieken.
+  - ✅ Pariteitsinventaris (2026-12-15, alleen-lezen): `docs/design/dashboard-pariteit.md` - elk
+    onderdeel van `vcc-panel.js` naast de status in het dev-paneel, plus waar de huisbrede
+    instellingen nu staan (basis voor een Huis-pagina).
+  - **Besluit (2026-12-15, de eigenaar)**: de SHC-koppeling-tab vervalt (geen meerwaarde); binnen
+    Regelpad vervallen de uitklapbare "Rekenpad nu"-laagweergave en de Beslissingen-tijdlijn - de
+    Stap B-samenvatting blijft dé Regelpad-weergave. Grafieken en geleerde data blijven wel
+    behouden en moeten volledig worden overgezet. Vastgelegd als uitzondering op richtlijn 10 in
+    `docs/dashboard-richtlijnen.md` en in de pariteitstabel (🗑️ bewust vervallen).
+  - ⬜ Afgesproken volgorde hierna: eerst het Bedieningsblok (modusknoppen, handmatige standen,
+    Doorleren-toggle) en Instellingen (volledige lijst, wizard, export/import/backup), dan de
+    volledige Optimalisatie-grafiek en de interactieve zoom-grafiek (met behoud van geleerde
+    data), daarna NL/EN in één doorlopende pass.
   - ❌ Fase 5 (module-opsplitsing van het bestaande `vcc-panel.js`) - **losgelaten (2026-12-15,
     expliciet herbevestigd door de eigenaar)**: dat oude productiepaneel wordt niet meer
     opgesplitst of verder ontwikkeld, we ontwerpen een nieuw paneel volgens het eigen plan
     (dit dev-paneel). `vcc-panel.js` blijft puur als werkende back-up staan tot de cutover,
     zoals hierboven al stond - niet meer als een eigen vervolgfase behandelen.
-  - ✱ Volgende stap (2026-12-15, op instructie van de eigenaar): verder ontwikkelen van het
-    dev-paneel. Eerstvolgende concrete punt: richtlijn 3 "Uitleg in gewone taal" bovenaan elk
-    tabblad (zie het openstaande punt hierboven), daarna de nog uitgestelde volledige
-    interactieve Regelpad-tijdlijn en Optimalisatie-grafiek/tabel (Stap B/E, met akkoord).
+  - ✱ Volgende stap (2026-12-15, op instructie van de eigenaar): het Bedieningsblok
+    (modusknoppen, handmatige standen, Doorleren-toggle), zie de afgesproken volgorde hierboven.
   - **Werkwijze-afspraak** (herbevestigd 2026-12-15, stond eerder al in het ontwerpdocument maar
     was hier niet terug te vinden): bij elke fase een status-checklist bijhouden (zoals hierboven),
     dit bestand na elke fase bijwerken met de status en de eerstvolgende stap, en pas een PR openen

@@ -47,12 +47,18 @@ Voor een echte Huis-pagina horen minstens deze drie bij elkaar, plus het CV-netw
 
 ## Regelpad-tab
 
+**Bewust vervallen (besluit eigenaar 2026-12-15): de Regelpad-historie met de uitklapsecties
+(laag-voor-laag rekenpad en de beslissingen-tijdlijn) wordt niet overgenomen. De Stap B-
+samenvatting (gevraagd%/stand + laatste keuze) blijft dé Regelpad-weergave van het dev-paneel.
+Grafieken en geleerde data blijven wel behouden, zie [dashboard-richtlijnen.md](../dashboard-richtlijnen.md)
+punt 10.**
+
 | Onderdeel | Status | Toelichting |
 |---|---|---|
 | "In gewone taal"-verhaal | 🟡 Beperkt | Toegevoegd, geen in/uitklap. |
-| Rekenpad nu (`_calcView`, expandeerbare laag-blokken meten/beslissen/mengen/uitvoeren/effect, formule-popovers) | 🟡 Beperkt | "Rekenpad nu" in Stap B is één samenvattingsregel (gevraagd%/stand), niet de laag-voor-laag uitklapbare weergave met formules. |
-| Verwacht-en-gedaan-grafiek (`_expectedChart`) | ❌ Ontbreekt | Geen equivalent. |
-| Beslissingen-tijdlijn: filters (chips per soort), "meer tonen"-paginering, per-beslissing uitklap met `_calcView`, vastzetten | ❌ Ontbreekt | Alleen "laatste keuze" als één regel, geen tijdlijn, geen filters, geen geschiedenis van eerdere beslissingen. |
+| Rekenpad nu (`_calcView`, expandeerbare laag-blokken meten/beslissen/mengen/uitvoeren/effect, formule-popovers) | 🗑️ Bewust vervallen (besluit eigenaar 2026-12-15) | De Stap B-samenvatting (gevraagd%/stand) blijft de Regelpad-weergave in plaats van de laag-voor-laag uitklapbare weergave met formules. |
+| Verwacht-en-gedaan-grafiek (`_expectedChart`) | ❌ Ontbreekt | Blijft een te porten grafiek (grafieken blijven behouden, zie besluit hierboven) - geen equivalent nu. |
+| Beslissingen-tijdlijn: filters (chips per soort), "meer tonen"-paginering, per-beslissing uitklap met `_calcView`, vastzetten | 🗑️ Bewust vervallen (besluit eigenaar 2026-12-15) | Alleen "laatste keuze" als één regel blijft; geen tijdlijn, filters of geschiedenis van eerdere beslissingen. |
 | Regelpad van de hele ruimte (`_roomPathRow`, bij >1 kachel) | ❌ Ontbreekt | - |
 | Regelpad-export (JSON-download voor diagnose) | ❌ Ontbreekt | - |
 
@@ -93,9 +99,12 @@ Voor een echte Huis-pagina horen minstens deze drie bij elkaar, plus het CV-netw
 
 ## SHC-koppeling-tab
 
+**Bewust vervallen (besluit eigenaar 2026-12-15): geen meerwaarde, wordt niet overgenomen in het
+dev-paneel. Zie ook [dashboard-richtlijnen.md](../dashboard-richtlijnen.md) punt 10.**
+
 | Onderdeel | Status | Toelichting |
 |---|---|---|
-| Hele tab (SHC-detectie, wie stuurt de thermostaat, entiteiten-tabel, wijzigingen-log, service-calls-log) | ❌ Ontbreekt volledig | Geen enkel onderdeel hiervan zit in het dev-paneel. Dit is de grootste nog ontbrekende tab. |
+| Hele tab (SHC-detectie, wie stuurt de thermostaat, entiteiten-tabel, wijzigingen-log, service-calls-log) | 🗑️ Bewust vervallen (besluit eigenaar 2026-12-15) | Was de grootste ontbrekende tab; met dit besluit geen openstaand punt meer. |
 
 ## Overig (niet tab-gebonden)
 
@@ -109,13 +118,13 @@ Voor een echte Huis-pagina horen minstens deze drie bij elkaar, plus het CV-netw
 
 - **Totaal geïnventariseerde items**: 40 (de aparte huisinstellingen-tabel bovenaan niet meegeteld, dat is een samenvatting, geen los pariteitsitem).
 - ✅ **Volledig**: 3 (Huis-overzicht/CV-netwerk als eigen toevoeging, de verliesgetal-tabel in Optimalisatie, kleuren/donker-thema).
-- 🟡 **Beperkt**: 15.
-- ❌ **Ontbreekt**: 19.
+- 🟡 **Beperkt**: 14.
+- ❌ **Ontbreekt**: 17.
 - 🔁 **Anders opgelost** (geen gat, eerdere designbeslissing): 3.
+- 🗑️ **Bewust vervallen** (besluit eigenaar 2026-12-15, zie [dashboard-richtlijnen.md](../dashboard-richtlijnen.md) punt 10): 3 - de hele SHC-koppeling-tab, en binnen Regelpad de uitklapbare "Rekenpad nu"-laagweergave en de Beslissingen-tijdlijn. Grafieken en geleerde data blijven uitdrukkelijk wel behouden.
 
-**Grootste ontbrekende stukken, op volgorde van omvang:**
-1. **SHC-koppeling-tab** - volledig ontbrekend, eigen tab met een eigen stuk backend-koppeling (wie stuurt de thermostaat, wijzigingen-/service-call-log). Grootste losse gat.
-2. **Taal (NL/EN)** - raakt vrijwel elke regel tekst in het bestand; geen `t()`/`T()`-systeem, dus geen Engelse gebruikers mogelijk op dit moment.
-3. **Bedieningsblok** (modusknoppen, handmatige stand, Doorleren-toggle) - zonder dit kan een gebruiker de regeling niet op handmatig/leren/automatisch zetten vanuit het dev-paneel, alleen de doeltemperatuur.
-4. **Instellingen** - de volledige instellingenlijst (harde grens, manual_expiry, enz.), de wizard, en export/import/backup ontbreken; nu is alleen een klein deel van de per-apparaat-instellingen bewerkbaar.
-5. **Volledige interactieve Regelpad-tijdlijn + Optimalisatie-grafiek/zoom-grafiek** - met akkoord al bewust uitgesteld (Stap B/E/G), dus geen nieuwe bevinding, maar wel de resterende grootste contentstappen richting volledige pariteit.
+**Grootste nog openstaande stukken, op volgorde van omvang:**
+1. **Taal (NL/EN)** - raakt vrijwel elke regel tekst in het bestand; geen `t()`/`T()`-systeem, dus geen Engelse gebruikers mogelijk op dit moment.
+2. **Bedieningsblok** (modusknoppen, handmatige stand, Doorleren-toggle) - zonder dit kan een gebruiker de regeling niet op handmatig/leren/automatisch zetten vanuit het dev-paneel, alleen de doeltemperatuur.
+3. **Instellingen** - de volledige instellingenlijst (harde grens, manual_expiry, enz.), de wizard, en export/import/backup ontbreken; nu is alleen een klein deel van de per-apparaat-instellingen bewerkbaar.
+4. **Volledige Optimalisatie-grafiek + interactieve zoom-grafiek** - met akkoord al bewust uitgesteld (Stap E/G); blijven behouden (zie besluit hierboven), dus geen vervallen punt maar wel de resterende grootste contentstap richting volledige pariteit voor grafieken/geleerde data.
