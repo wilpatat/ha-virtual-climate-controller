@@ -1,5 +1,12 @@
 # Notes for Claude
 
+- **Status (2026-12-15)**: the functional work is done through fase 5 (CV-overzicht), 4c (smart
+  allocation within a room) and 4d (one house-wide outdoor temperature, and the CV-ketel divided
+  across rooms by priority). A full system review and a check against real measurement data found
+  no correctness or safety issues - see the development plan artifact for the write-up and the
+  open, non-blocking points (two worth watching as the integration grows: `House.allocate()`
+  recomputes fresh every tick with no caching, and `vcc-panel.js` keeps growing - see the plan for
+  the full performance note). Fase 6 (OpenTherm/SAT on real hardware) is the one after fase 4e.
 - **Fase 4e (definitive UI design, in progress)**: a new, separate dev panel ("VCC (nieuw)",
   `vcc-panel-dev.js` + `vcc-pipes.js`), built step by step on branch
   `claude/vcc-ui-phase0-dev-panel` entirely in the local test Home Assistant - the owner's own HA
@@ -84,6 +91,10 @@
   - A derived/summarized form (chosen fields, renamed, not the raw export) is fine too - mark it
     with a `"format"` field (e.g. `"derived_samples_v1"`) so it is never mistaken for the export
     itself.
+  - `tests/test_data_captures.py` smoke-tests every kept capture in `tests/data/` (parses, has a
+    `format`/`note`, every `anomalies` entry has a label and reason, indexes in range) - not a
+    replay/regression test, just enough so a kept file can't silently rot or go unused. Add a new
+    capture's filename to that test's list too, even when it isn't worth a full replay test.
   - **Validate before it goes in**: scan the series for a jump or dip that heating behavior
     (stage, target, outdoor) doesn't explain, and give each one an `anomalies` entry rather than
     letting it pass as unremarked normal data:
