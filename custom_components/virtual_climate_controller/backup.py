@@ -23,6 +23,7 @@ from .const import CONF_OUTDOOR_SENSOR, CONF_OUTDOOR_WEATHER, CONF_ROOM_SENSORS,
 from .controller import MANUAL_POWERS, public_mode
 from .core.learn import Learner
 from .core.measure import LeadLearner
+from .house import async_get_house
 from .storage import SettingsStore
 
 BACKUP_MAJOR = 1
@@ -33,8 +34,18 @@ STRATEGIES = ("learning", "band")
 
 
 def export_backup(ctrl):
-    """Everything needed to recreate this heater's settings and learned state."""
+    """Everything needed to recreate this heater's settings and learned state.
+
+    "learned" already carries the room's own shared values too when this
+    device belongs to one (ctrl.learner is that shared Learner, see
+    room.py) - but only in memory until the room's own save interval; see
+    import_backup's explicit room.save_learner() for why that is not
+    enough on its own. "house" is the one house-wide setting (fase 4d) -
+    not any one device's own, so it is captured once per export, same as
+    every device would show the same value.
+    """
     options = ctrl.entry.options
+    house = ctrl.hass.data.get(f"{DOMAIN}_house")
     return {
         "backup_major": BACKUP_MAJOR,
         "domain": DOMAIN,
@@ -45,6 +56,10 @@ def export_backup(ctrl):
             CONF_ROOM_SENSORS: [dict(s) for s in options.get(CONF_ROOM_SENSORS, []) or []],
             CONF_OUTDOOR_WEATHER: options.get(CONF_OUTDOOR_WEATHER),
             CONF_OUTDOOR_SENSOR: options.get(CONF_OUTDOOR_SENSOR),
+        },
+        "house": {
+            "outdoor_weather": house.outdoor_weather if house else None,
+            "outdoor_sensor": house.outdoor_sensor if house else None,
         },
         "settings": {
             "target": ctrl.target,
@@ -92,6 +107,17 @@ def validate_backup(data):
         outdoor_sensor = options.get(CONF_OUTDOOR_SENSOR)
         if outdoor_sensor is not None and not str(outdoor_sensor).startswith("sensor."):
             errors.append(f"Ongeldige buitensensor: {outdoor_sensor!r}")
+
+    house = data.get("house")
+    if house is not None and not isinstance(house, dict):
+        errors.append("'house' is geen object")
+    elif isinstance(house, dict):
+        weather = house.get("outdoor_weather")
+        if weather is not None and not str(weather).startswith("weather."):
+            errors.append(f"Ongeldige buiten-weerentiteit (huis): {weather!r}")
+        outdoor_sensor = house.get("outdoor_sensor")
+        if outdoor_sensor is not None and not str(outdoor_sensor).startswith("sensor."):
+            errors.append(f"Ongeldige buitensensor (huis): {outdoor_sensor!r}")
 
     settings = data.get("settings")
     if not isinstance(settings, dict):
@@ -162,8 +188,19 @@ async def import_backup(hass, ctrl, data):
             ctrl.room.learner = ctrl._own_learner
             for member in ctrl.room.members:
                 member.learner = ctrl.room.learner
+            # Without this, the room's own separate Store (room.py) keeps its
+            # old value until the next periodic save - a restart right after
+            # this import would silently undo it.
+            await ctrl.room.save_learner(hass)
         ctrl.measurement.saved_lead = learned.get("heater_lead")
         ctrl.measurement.lead_learner = LeadLearner.from_dict(learned.get("lead_learned"))
+
+    house_data = data.get("house")
+    if house_data is not None:
+        house = await async_get_house(hass)
+        house.outdoor_weather = house_data.get("outdoor_weather")
+        house.outdoor_sensor = house_data.get("outdoor_sensor")
+        await house.save(hass)
 
     options = data.get("options") or {}
     new_options = dict(ctrl.entry.options)
