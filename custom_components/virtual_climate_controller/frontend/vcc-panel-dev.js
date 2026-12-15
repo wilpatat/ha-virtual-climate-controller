@@ -31,9 +31,11 @@ class VccPanelDev extends HTMLElement {
     // de pagina -- welke blokken open staan, per ruimte-detail, zelfde idee als de
     // in/uitklapbare verdiepingen hierboven. "Regelpad" staat standaard open.
     this._openBlocks = new Set(["regelpad"]);
-    // Stap C (Sensoren): panel/state per apparaat, lazy opgehaald zodra het blok opengaat
-    // -- niet vooraf voor elk apparaat in elke ruimte, dat zijn onnodige websocket-calls.
+    // Stap B/C (Regelpad-samenvatting, Sensoren): panel/state per apparaat, lazy opgehaald
+    // zodra een van deze blokken openstaat -- niet vooraf voor elk apparaat in elke ruimte,
+    // dat zijn onnodige websocket-calls. "Regelpad" staat standaard open, zie _openBlocks.
     this._deviceStates = {};
+    this._STATE_BLOCKS = new Set(["regelpad", "sensoren"]);
     this.shadowRoot.addEventListener("click", (e) => {
       const tab = e.target.closest("[data-view]");
       if (tab) { this._view = tab.dataset.view; this._render(); return; }
@@ -50,7 +52,7 @@ class VccPanelDev extends HTMLElement {
         const key = blockToggle.dataset.blockToggle;
         if (this._openBlocks.has(key)) this._openBlocks.delete(key);
         else this._openBlocks.add(key);
-        if (key === "sensoren" && this._openBlocks.has(key)) this._ensureDeviceStates();
+        if (this._STATE_BLOCKS.has(key) && this._openBlocks.has(key)) this._ensureDeviceStates();
         this._render();
         return;
       }
@@ -62,7 +64,7 @@ class VccPanelDev extends HTMLElement {
       const row = e.target.closest("[data-room]");
       if (!row) return;
       this._selected = row.dataset.room;
-      if (this._openBlocks.has("sensoren")) this._ensureDeviceStates();
+      if ([...this._openBlocks].some((k) => this._STATE_BLOCKS.has(k))) this._ensureDeviceStates();
       this._render();
     });
   }
@@ -130,6 +132,7 @@ class VccPanelDev extends HTMLElement {
       this._areas = areas || [];
       this._selected = this._rooms[0]?.key ?? null;
       this._fetchedAt = new Date();
+      if ([...this._openBlocks].some((k) => this._STATE_BLOCKS.has(k))) this._ensureDeviceStates();
     } catch (err) {
       this._error = err?.message || String(err);
     }
@@ -354,13 +357,46 @@ class VccPanelDev extends HTMLElement {
           <dt>Vraag nu</dt><dd>${fmt(room.demand_percent, 0, "%")}</dd>
           <dt>Verwachte vraag</dt><dd>${fmt(room.expected_demand_percent, 0, "%")}</dd>
           <dt>Aandeel</dt><dd>${fmt(room.share_percent, 0, "%")}</dd>
-        </dl>`;
+        </dl>${this._pathBlock(room)}`;
       }
       if (key === "sensoren") return this._sensorsBlock(room);
       return `<p class="block-body sub">Nog niet beschikbaar in dit dev-paneel (staat wel in het bestaande paneel).</p>`;
     };
 
     return `<div class="block-buttons">${buttons}</div>${BLOCKS.map((b) => body(b.key)).join("")}`;
+  }
+
+  // Stap B (bewust beperkt tot dit, in overleg met de eigenaar: de volledige live
+  // tijdlijn met uitklapbare rekenlagen en zoom-grafiek is een eigen, latere stap -
+  // "optie 1 de volledige tijdlijn is mogelijk wat overkill komen we later op terug").
+  // "Rekenpad nu" + laatste beslissing per apparaat, uit panel/state - dezelfde velden als
+  // vcc-panel.js's _heaterSum/calcSum (decision.requested, actual_power, status, reason).
+  _pathBlock(room) {
+    const devices = room.devices || [];
+    if (!devices.length) return "";
+    const byEntry = new Map();
+    for (const d of devices) {
+      if (!d.entry_id) continue;
+      if (!byEntry.has(d.entry_id)) byEntry.set(d.entry_id, []);
+      byEntry.get(d.entry_id).push(d.name);
+    }
+    const STAGE_LABEL = { off: "Uit", low: "Low", medium: "Medium", high: "High" };
+    const rows = [...byEntry.entries()].map(([entryId, names]) => {
+      const heading = names.join(", ");
+      const state = this._deviceStates[entryId];
+      if (!state) return `<div class="sensor-device"><h5>${esc(heading)}</h5><p class="sub">Laden…</p></div>`;
+      if (state.error) return `<div class="sensor-device"><h5>${esc(heading)}</h5><p class="sub">Niet beschikbaar: ${esc(state.error)}</p></div>`;
+      const d = state.decision || {};
+      const stand = STAGE_LABEL[state.actual_power] ?? state.commanded ?? "–";
+      const calcSum = [d.requested != null ? `gevraagd ${fmt(d.requested, 0, "%")}` : null, `stand ${esc(stand)}`].filter(Boolean).join(" · ");
+      const last = state.reason || state.last_action || state.status || "–";
+      return `<div class="sensor-device">
+          <h5>${esc(heading)}</h5>
+          <p class="sub">${esc(calcSum)}</p>
+          <p class="sub">Laatste keuze: ${esc(last)}</p>
+        </div>`;
+    }).join("");
+    return `<div class="sensors-block">${rows}</div>`;
   }
 
   // Stap C: per apparaat (gegroepeerd op entry_id, zodat de twee kranen van één cv_zone
