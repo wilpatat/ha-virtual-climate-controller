@@ -24,6 +24,7 @@ SPECS = {
     "lead_fade_after": ("Safety net: fade out reads too warm after", 0, 480, 15, "min"),
     "anticipation_max": ("Maximum setpoint boost", 0, 5, 0.1, "°C"),
     "room_priority": ("Room priority", 0, 9, 1, ""),
+    "house_priority": ("House priority", 0, 9, 1, ""),
 }
 DESCRIPTIONS = {
     "medium": "Temperature difference at which medium heating power becomes eligible. Hysteresis and stability delay also apply.",
@@ -47,6 +48,7 @@ DESCRIPTIONS = {
     "manual_expiry": "How long a manual power stage (Low, Medium, High, Off) and hand control on the heater last before VCC regulates again (default 120 minutes, the same as Smart Heating Control's manual change). 0 keeps a manual stage until changed; hand control then lasts 120 minutes.",
     "anticipation_max": "Setpoint and valve backends only: hard ceiling on how far above the virtual target VCC may push the physical setpoint, to anticipate the room falling behind (see controller.py's demand-based anticipation). Always capped here regardless of what is learned.",
     "room_priority": "Only matters with another device in the same room (see room.py). A lower number goes first: that device gets the room's full demand, and a higher-numbered sibling only gets what is left once it is already delivering. Equal numbers (the default, 0 for every device) change nothing.",
+    "house_priority": "Only matters with another room (or standalone device) in the house (see house.py). A lower number goes first: that room gets its full demand, and a higher-numbered room only gets what the boiler has left once the lower-numbered rooms are already using it. Equal numbers (the default, 0 for every room) change nothing.",
 }
 
 async def async_setup_entry(hass, entry, async_add_entities):

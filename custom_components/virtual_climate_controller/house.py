@@ -37,6 +37,33 @@ class House:
             self._store = Store(hass, STORAGE_VERSION, f"{DOMAIN}_house")
         await self._store.async_save({"outdoor_weather": self.outdoor_weather, "outdoor_sensor": self.outdoor_sensor})
 
+    def allocate(self, hass, controller, demand):
+        """Fase 4d: the same idea as Room.allocate() (fase 4c), one level up -
+        across rooms (and standalone devices) sharing one house-wide
+        resource (the boiler). A room or standalone device with a lower
+        house_priority number is tried first; what it is already delivering
+        (output_percent) reduces what a higher-numbered room or device is
+        still asked to add, never below 0. Equal priority (the default, 0
+        for everyone) is a no-op, same as Room.allocate().
+        """
+        if demand is None:
+            return demand
+        own_room = getattr(controller, "room", None)
+        own_priority = own_room.house_priority if own_room is not None else controller.values.get("house_priority", 0)
+
+        covered = 0.0
+        for room in hass.data.get(f"{DOMAIN}_rooms", {}).values():
+            if room is own_room:
+                continue
+            if room.house_priority < own_priority:
+                covered += room.output_percent or 0
+        for other in hass.data.get(DOMAIN, {}).values():
+            if not hasattr(other, "source") or other is controller or getattr(other, "room", None) is not None:
+                continue  # not a real controller, is this one, or already counted through its room above
+            if other.values.get("house_priority", 0) < own_priority:
+                covered += other.output_percent or 0
+        return max(0.0, demand - covered)
+
 
 async def async_get_house(hass):
     """The one shared House for this hass instance, created and loaded on first use."""

@@ -6,7 +6,7 @@ from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import callback, CoreState
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import dt as dt_util
-from .const import BACKEND_CV_ZONE, BACKEND_SETPOINT, BACKEND_STAGE, CONF_BACKEND_TYPE, CONF_HEATER_ENTITY, CONF_ZONE_ENTITIES, DEFAULTS, OLD_LEAD_DEFAULTS, TUNING
+from .const import BACKEND_CV_ZONE, BACKEND_SETPOINT, BACKEND_STAGE, CONF_BACKEND_TYPE, CONF_HEATER_ENTITY, CONF_ZONE_ENTITIES, DEFAULTS, DOMAIN, OLD_LEAD_DEFAULTS, TUNING
 from .core.band import BandSettings, band_advice
 from .measuring import Measurement
 from .feedback import FeedbackMonitor, PENDING_GRACE_SECONDS
@@ -338,6 +338,19 @@ class Controller(StageBackend, LearningControl):
         demand = self.demand_percent
         return self.room.allocate(self, demand) if self.room is not None else demand
 
+    @property
+    def house_allocated_demand_percent(self):
+        """allocated_demand_percent, reduced again by what a higher house-
+        priority room or standalone device is already delivering (fase 4d,
+        see house.py's allocate()). Without a House set up, or without a
+        priority set anywhere, this is just allocated_demand_percent
+        unchanged - the same "no-op unless deliberately configured" shape
+        as fase 4c's room-level allocation.
+        """
+        demand = self.allocated_demand_percent
+        house = self.hass.data.get(f"{DOMAIN}_house")
+        return house.allocate(self.hass, self, demand) if house is not None else demand
+
     @callback
     def _changed(self, event):
         self.measurement.heater_reading(self.current)
@@ -459,17 +472,18 @@ class Controller(StageBackend, LearningControl):
         right now (setpoint/cv_zone backends only), so the device starts
         catching up before the room actually falls behind.
 
-        Uses allocated_demand_percent, not the raw demand_percent: a
-        higher-priority sibling already covering the room reduces this (fase
-        4c, room.py). Without a priority set, the two are identical. A stage
-        backend turns its own allocated share into a stage via the Executor
-        the same way; demand_percent itself already comes from the room's
-        shared, learned loss model when this device belongs to a room (see
-        room.py); anticipation_max is the one fixed safety ceiling, never
-        learned, so a bad or very early estimate can never push the setpoint
-        further than the installer allowed.
+        Uses house_allocated_demand_percent, not the raw demand_percent: a
+        higher-priority sibling in the same room (fase 4c) or a higher
+        house-priority room elsewhere in the house (fase 4d) already
+        covering the room reduces this. Without any priority set, the two
+        are identical. A stage backend turns its own allocated share into a
+        stage via the Executor the same way; demand_percent itself already
+        comes from the room's shared, learned loss model when this device
+        belongs to a room (see room.py); anticipation_max is the one fixed
+        safety ceiling, never learned, so a bad or very early estimate can
+        never push the setpoint further than the installer allowed.
         """
-        demand = self.allocated_demand_percent
+        demand = self.house_allocated_demand_percent
         if demand is None:
             return 0.0
         return max(0.0, min(1.0, demand / 100.0)) * self.values["anticipation_max"]

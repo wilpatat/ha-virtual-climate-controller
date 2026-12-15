@@ -164,9 +164,34 @@ async def test_allocated_demand_percent_reflects_a_siblings_priority(hass: HomeA
 class _FakeMember:
     """Just enough for Room.allocate(): fase 4c, see room.py."""
 
-    def __init__(self, room_priority, output_percent):
-        self.values = {"room_priority": room_priority}
+    def __init__(self, room_priority=0, output_percent=0, demand_percent=None, house_priority=0):
+        self.values = {"room_priority": room_priority, "house_priority": house_priority}
         self.output_percent = output_percent
+        self.demand_percent = demand_percent
+
+
+def test_room_demand_and_output_percent_speak_for_the_room():
+    """Fase 4d: Room.demand_percent/output_percent let the house layer treat
+    a whole room as one unit, the same "any member speaks for the room"
+    rule the CV-overzicht (fase 5) already uses."""
+    room = Room("x")
+    quiet = _FakeMember(demand_percent=None, output_percent=0)
+    busy = _FakeMember(demand_percent=45, output_percent=30)
+    room.members = [quiet, busy]
+    assert room.demand_percent == 45  # the first member with a value
+    assert room.output_percent == 30  # the highest of the members' own output
+
+    room.members = []
+    assert room.demand_percent is None
+    assert room.output_percent is None
+
+
+def test_room_house_priority_is_the_first_members():
+    room = Room("x")
+    room.members = [_FakeMember(house_priority=2), _FakeMember(house_priority=5)]
+    assert room.house_priority == 2
+    room.members = []
+    assert room.house_priority == 0
 
 
 def test_allocate_reduces_demand_by_a_higher_priority_siblings_output():
