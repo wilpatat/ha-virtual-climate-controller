@@ -2,6 +2,7 @@
 // echte schermindeling; bewijst elke fase dat de sidebar-entry werkt met dezelfde data als
 // het bestaande paneel (vcc-panel.js). Geen framework, geen bundler - verdwijnt weer zodra
 // de cutover naar het nieuwe ontwerp klaar is.
+import { buildRiserSegments } from "./vcc-pipes.js";
 
 const DOMAIN = "virtual_climate_controller";
 
@@ -25,6 +26,11 @@ class VccPanelDev extends HTMLElement {
     // bijgehouden, zodat de verticale hoofdleiding (zie _houseNetwork) nooit van een
     // meekrimpend element afhangt en dus overeind blijft, in- of uitgeklapt.
     this._collapsedFloors = new Set();
+    // Fase 3 (bouwplan): de vaste blokken van een ruimte-detail (Regelpad/Optimalisatie/
+    // Sensoren/Instellingen) staan als knoppenrij bovenaan, niet als losse klapkoppen door
+    // de pagina -- welke blokken open staan, per ruimte-detail, zelfde idee als de
+    // in/uitklapbare verdiepingen hierboven. "Regelpad" staat standaard open.
+    this._openBlocks = new Set(["regelpad"]);
     this.shadowRoot.addEventListener("click", (e) => {
       const tab = e.target.closest("[data-view]");
       if (tab) { this._view = tab.dataset.view; this._render(); return; }
@@ -33,6 +39,14 @@ class VccPanelDev extends HTMLElement {
         const key = floorToggle.dataset.floorToggle;
         if (this._collapsedFloors.has(key)) this._collapsedFloors.delete(key);
         else this._collapsedFloors.add(key);
+        this._render();
+        return;
+      }
+      const blockToggle = e.target.closest("[data-block-toggle]");
+      if (blockToggle) {
+        const key = blockToggle.dataset.blockToggle;
+        if (this._openBlocks.has(key)) this._openBlocks.delete(key);
+        else this._openBlocks.add(key);
         this._render();
         return;
       }
@@ -161,6 +175,42 @@ class VccPanelDev extends HTMLElement {
             fill="${on ? "#c0552a" : "#55504a"}">${target == null ? "–" : Math.round(target)}°</text>`;
   }
 
+  // Fase 3: de vier vaste blokken van een ruimte-detail, als knoppenrij i.p.v. losse
+  // klapkoppen (zie de constructor). Regelpad en Sensoren tonen de echte velden die
+  // panel/rooms al meegeeft; Optimalisatie en Instellingen bestaan in de productiepaneel
+  // (vcc-panel.js) maar zijn in dit dev-paneel nog niet geport -- dat wordt eerlijk gezegd
+  // i.p.v. verzonnen cijfers te tonen (zie CLAUDE.md: nooit cijfers fabriceren).
+  _roomDetailBlocks(room) {
+    const BLOCKS = [
+      { key: "regelpad", label: "Regelpad" },
+      { key: "optimalisatie", label: "Optimalisatie" },
+      { key: "sensoren", label: "Sensoren" },
+      { key: "instellingen", label: "Instellingen" },
+    ];
+    const buttons = BLOCKS.map((b) => `
+      <button type="button" class="block-btn${this._openBlocks.has(b.key) ? " active" : ""}" data-block-toggle="${b.key}">${esc(b.label)}</button>`).join("");
+
+    const body = (key) => {
+      if (!this._openBlocks.has(key)) return "";
+      if (key === "regelpad") {
+        return `<dl class="block-body">
+          <dt>Vraag nu</dt><dd>${fmt(room.demand_percent, 0, "%")}</dd>
+          <dt>Verwachte vraag</dt><dd>${fmt(room.expected_demand_percent, 0, "%")}</dd>
+          <dt>Aandeel</dt><dd>${fmt(room.share_percent, 0, "%")}</dd>
+        </dl>`;
+      }
+      if (key === "sensoren") {
+        return `<dl class="block-body">
+          <dt>Huidige temperatuur</dt><dd>${room.current_temperature == null ? "–" : fmt(room.current_temperature, 1, "°")}</dd>
+          <dt>Doeltemperatuur</dt><dd>${room.target_temperature == null ? "–" : fmt(room.target_temperature, 0, "°")}</dd>
+        </dl>`;
+      }
+      return `<p class="block-body sub">Nog niet beschikbaar in dit dev-paneel (staat wel in het bestaande paneel).</p>`;
+    };
+
+    return `<div class="block-buttons">${buttons}</div>${BLOCKS.map((b) => body(b.key)).join("")}`;
+  }
+
   // Dezelfde verdieping-groepering als _grouped(), maar met de bovenste verdieping eerst
   // (aflopend op floor level) -- "Geen verdieping" (geen floor, dus geen level) blijft
   // achteraan, dat is geen echte verdieping maar de restgroep.
@@ -267,6 +317,25 @@ class VccPanelDev extends HTMLElement {
         <line x1="${riserX + riserGap}" y1="0" x2="${riserX + riserGap}" y2="${height}" stroke="${returnColor}" stroke-width="3" opacity="0.8" stroke-linecap="round"/>
       </svg>`;
 
+    // Eén sectie per verdieping, met precies de informatie die buildRiserSegments nodig
+    // heeft (zie vcc-pipes.js) om te bepalen waar de leiding doorloopt en waar hij stopt --
+    // dat is geen gok meer per sectie tijdens het tekenen, maar het resultaat van die ene,
+    // los geteste functie.
+    const sections = groups.map((group) => {
+      const subRows = Math.ceil(group.rooms.length / maxCols);
+      return {
+        group,
+        open: !this._collapsedFloors.has(group.name),
+        subRows,
+        bodyHeight: branchY + subRows * subRowH + 10,
+        lastBranchY: branchY + (subRows - 1) * subRowH,
+      };
+    });
+    const segments = buildRiserSegments(
+      sections.map((s) => ({ open: s.open, bodyHeight: s.bodyHeight, lastBranchY: s.lastBranchY })),
+      { headerHeight: headerH, connectorHeight: connectorH },
+    );
+
     const rows = [];
 
     if (ketelRooms.length) {
@@ -284,27 +353,27 @@ class VccPanelDev extends HTMLElement {
           <text x="${riserX + 6}" y="29" fill="var(--primary-text-color)" font-size="12" font-weight="600">${esc(kr.name ?? "–")}</text>
           ${this._ketelIcon(riserX + 6, 36, 170, 38, kr.target_temperature, on)}
         </svg>`);
-      rows.push(pipeRow(connectorH, this._flowColor(groups.length ? floorFraction(groups[0]) : 0)));
+      if (sections.length) rows.push(pipeRow(connectorH, this._flowColor(floorFraction(groups[0]))));
     }
 
-    groups.forEach((group, gi) => {
-      const n = group.rooms.length;
-      const subRows = Math.ceil(n / maxCols);
+    for (const seg of segments) {
+      const section = sections[seg.section];
+      const group = section.group;
       const floorColor = this._flowColor(floorFraction(group));
-      const collapsed = this._collapsedFloors.has(group.name);
 
-      rows.push(`<div data-floor-toggle="${esc(group.name)}" class="floor-head">
-          <svg viewBox="0 0 ${width} ${headerH}" width="100%" style="max-width:${width}px;display:block">
-            <line x1="${riserX}" y1="0" x2="${riserX}" y2="${headerH}" stroke="${floorColor}" stroke-width="4" stroke-linecap="round"/>
-            <line x1="${riserX + riserGap}" y1="0" x2="${riserX + riserGap}" y2="${headerH}" stroke="${returnColor}" stroke-width="3" opacity="0.8" stroke-linecap="round"/>
-            <g transform="translate(${cardsX - 20}, ${headerH / 2 - 8})">${this._houseIcon(0, 0, "var(--secondary-text-color)")}</g>
-            <text x="${cardsX + 2}" y="${headerH / 2 + 5}" fill="var(--primary-text-color)" font-size="13" font-weight="600">${esc(group.name)}</text>
-            <text x="${width - 18}" y="${headerH / 2 + 5}" text-anchor="middle" fill="var(--secondary-text-color)" font-size="12">${collapsed ? "▸" : "▾"}</text>
-          </svg>
-        </div>`);
-
-      if (!collapsed) {
-        const blockHeight = branchY + subRows * subRowH + 10;
+      if (seg.part === "header") {
+        const collapsed = !section.open;
+        rows.push(`<div data-floor-toggle="${esc(group.name)}" class="floor-head">
+            <svg viewBox="0 0 ${width} ${seg.height}" width="100%" style="max-width:${width}px;display:block">
+              <line x1="${riserX}" y1="0" x2="${riserX}" y2="${seg.height}" stroke="${floorColor}" stroke-width="4" stroke-linecap="round"/>
+              <line x1="${riserX + riserGap}" y1="0" x2="${riserX + riserGap}" y2="${seg.height}" stroke="${returnColor}" stroke-width="3" opacity="0.8" stroke-linecap="round"/>
+              <g transform="translate(${cardsX - 20}, ${seg.height / 2 - 8})">${this._houseIcon(0, 0, "var(--secondary-text-color)")}</g>
+              <text x="${cardsX + 2}" y="${seg.height / 2 + 5}" fill="var(--primary-text-color)" font-size="13" font-weight="600">${esc(group.name)}</text>
+              <text x="${width - 18}" y="${seg.height / 2 + 5}" text-anchor="middle" fill="var(--secondary-text-color)" font-size="12">${collapsed ? "▸" : "▾"}</text>
+            </svg>
+          </div>`);
+      } else if (seg.part === "body") {
+        const n = group.rooms.length;
         let cardsSvg = "";
         let aanvoerPath = `M ${riserX} 0 L ${riserX} ${branchY}`;
         let retourPath = `M ${riserX + riserGap} 0 L ${riserX + riserGap} ${branchY + 8}`;
@@ -360,24 +429,23 @@ class VccPanelDev extends HTMLElement {
             </g>`;
         });
 
-        // Na de laatste kaartenrij moet de leiding doorlopen tot de onderkant van dit blok --
-        // anders gaapt hier een stuk zonder lijn tussen deze verdieping en de volgende (zie
-        // de laatste correctie: het gat zat precies hier, na de kaartenrij).
-        const lastRowBranchY = branchY + (subRows - 1) * subRowH;
-        aanvoerPath += ` M ${riserX} ${lastRowBranchY} L ${riserX} ${blockHeight}`;
-        retourPath += ` M ${riserX + riserGap} ${lastRowBranchY + 8} L ${riserX + riserGap} ${blockHeight}`;
+        // De leiding binnen dit blok loopt precies zo ver als buildRiserSegments besliste:
+        // tot de onderkant van het blok voor elke niet-laatste sectie (zodat hij zonder gat
+        // overgaat in het verbindingsstukje hierna), of tot de laatste aftakking zelf voor
+        // de allerlaatste sectie (geen leiding voorbij het laatste apparaat).
+        aanvoerPath += ` M ${riserX} ${section.lastBranchY} L ${riserX} ${seg.height}`;
+        retourPath += ` M ${riserX + riserGap} ${section.lastBranchY + 8} L ${riserX + riserGap} ${seg.height}`;
 
-        rows.push(`<svg viewBox="0 0 ${width} ${blockHeight}" width="100%" style="max-width:${width}px;display:block">
+        rows.push(`<svg viewBox="0 0 ${width} ${section.bodyHeight}" width="100%" style="max-width:${width}px;display:block">
             <path d="${aanvoerPath}" fill="none" stroke="${floorColor}" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
             <path d="${retourPath}" fill="none" stroke="${returnColor}" stroke-width="3" opacity="0.8" stroke-linejoin="round" stroke-linecap="round"/>
             ${cardsSvg}
           </svg>`);
+      } else if (seg.part === "connector") {
+        const nextColor = this._flowColor(floorFraction(sections[seg.section + 1].group));
+        rows.push(pipeRow(seg.height, nextColor));
       }
-
-      if (gi < groups.length - 1) {
-        rows.push(pipeRow(connectorH, this._flowColor(floorFraction(groups[gi + 1]))));
-      }
-    });
+    }
 
     return `<div class="network">${rows.join("")}</div>`;
   }
@@ -398,12 +466,7 @@ class VccPanelDev extends HTMLElement {
       </div>`).join("");
 
     const detail = selected
-      ? `<dl>
-           <dt>Ruimte</dt><dd>${esc(selected.name ?? selected.key ?? "–")}</dd>
-           <dt>Vraag nu</dt><dd>${fmt(selected.demand_percent, 0, "%")}</dd>
-           <dt>Verwachte vraag</dt><dd>${fmt(selected.expected_demand_percent, 0, "%")}</dd>
-           <dt>Aandeel</dt><dd>${fmt(selected.share_percent, 0, "%")}</dd>
-         </dl>`
+      ? `<div class="room-heading">${esc(selected.name ?? selected.key ?? "–")}</div>${this._roomDetailBlocks(selected)}`
       : `<p class="sub">${this._rooms ? "Geen ruimte geselecteerd." : "Laden…"}</p>`;
 
     this.shadowRoot.innerHTML = `
@@ -425,6 +488,13 @@ class VccPanelDev extends HTMLElement {
         dt { color: var(--secondary-text-color); font-size: 0.85em; margin-top: 10px; }
         dt:first-child { margin-top: 0; }
         dd { margin: 0; font-size: 1.1em; }
+        .room-heading { font-size: 1.1em; font-weight: 600; margin: 0 0 10px; }
+        .block-buttons { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 12px; }
+        .block-btn { font: inherit; font-size: 0.85em; padding: 5px 12px; border-radius: 14px; border: 1px solid var(--divider-color, #ccc);
+          background: var(--card-background-color, transparent); color: var(--secondary-text-color); cursor: pointer; }
+        .block-btn.active { background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); border-color: var(--primary-color, #03a9f4); }
+        .block-body { margin: 0 0 14px; }
+        .block-body.sub { color: var(--secondary-text-color); font-size: 0.9em; }
         .tabs { display: flex; gap: 8px; margin: 0 0 16px; }
         .tab { padding: 6px 12px; border-radius: 16px; cursor: pointer; color: var(--secondary-text-color); font-size: 0.9em; }
         .tab:hover { background: var(--secondary-background-color, #f0f0f0); }
