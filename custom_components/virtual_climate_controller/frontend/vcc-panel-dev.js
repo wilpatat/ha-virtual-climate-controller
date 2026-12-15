@@ -4,9 +4,6 @@
 // de cutover naar het nieuwe ontwerp klaar is.
 
 const DOMAIN = "virtual_climate_controller";
-// Dezelfde statische route als de bestaande huisweergave (zie explain.py's IMAGE_URL) -
-// hergebruik het bestand zelf, geen eigen getekende kopie.
-const houseImageUrl = (situation) => `/${DOMAIN}_panel/huis/${situation}.svg`;
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fmt = (v, digits = 0, unit = "") =>
@@ -111,36 +108,6 @@ class VccPanelDev extends HTMLElement {
     return without ? [...withFloor, without] : withFloor;
   }
 
-  // Hetzelfde statusicoon als de bestaande huisweergave (frontend/huis/*.svg, zie
-  // explain.py's IMAGES/IMAGE_URL), zodat het CV-netwerk niet zijn eigen icoonstijl verzint.
-  // panel/rooms kent geen kant-en-klare "situation" zoals explain.py die voor een heater
-  // kent, dus een eenvoudige, beste-gok afleiding uit demand/expected: vraag nu -> heating,
-  // niets nu maar straks verwacht -> off (nog niets aan de hand), niets nu en niets verwacht
-  // -> at_target, geen bruikbare waarde -> unavailable.
-  _roomImage(demand, expected) {
-    if (demand === null || demand === undefined || Number.isNaN(Number(demand))) return "unavailable";
-    if (demand > 0) return "heating";
-    if (expected > 0) return "off";
-    return "at_target";
-  }
-
-  // Eén omlijnd blok per verdieping (dezelfde groepering als fase 1's ruimtelijst), met
-  // binnen elk blok een rode aanvoerlijn en een blauwe retourlijn die er horizontaal
-  // doorheen lopen, en een korte aftakking naar elke ruimte/apparaat-kaart. Geen kleurverloop
-  // meer (dat was de vorige iteratie): effen rood/blauw, net als de rustige lijnstijl van de
-  // rest van het paneel. Een apparaat zonder eigen Home Assistant Area (zoals de CV-ketel/
-  // regelaar, zolang die geen Area heeft) is zelf ook gewoon zo'n kaart, in de groep waar
-  // zijn Area het plaatst -- geen apart "ketel-gebied" verzonnen.
-  //
-  // Alleen demand_percent/expected_demand_percent uit panel/rooms -- geen echte aanvoer/
-  // retour-temperatuur, die hardware (OpenTherm) is er nog niet (fase 6).
-  // Nederlands statuswoord bij hetzelfde beste-gok statusicoon (_roomImage), voor onder de
-  // naam op de kaart.
-  _statusLabel(image) {
-    return { heating: "Vraagt warmte", at_target: "Op temperatuur", off: "Wacht",
-      unavailable: "Onbekend" }[image] ?? image;
-  }
-
   _houseIcon(x, y, color) {
     return `<path transform="translate(${x},${y})" d="M2 9.5 10 3l8 6.5M4 8.5v8h12v-8" fill="none"
               stroke="${color}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>`;
@@ -158,10 +125,40 @@ class VccPanelDev extends HTMLElement {
     return `hsl(4, ${saturation}%, ${lightness}%)`;
   }
 
-  // Letterlijk hetzelfde statusplaatje als de bestaande huisweergave (frontend/huis/*.svg,
-  // via dezelfde route als explain.py's IMAGE_URL) -- geen eigen getekende radiator-stijl.
-  _roomIconImage(situation, x, y, size) {
-    return `<image href="${houseImageUrl(situation)}" x="${x}" y="${y}" width="${size}" height="${size}"/>`;
+  // Exact dezelfde radiator-tekening als vcc-panel.js's _valveIcon (de echte radiator/
+  // apparaat-illustratie van het bestaande ruimteplaatje: vinnen, een vulniveau naar
+  // vraag%, een knop met de doeltemperatuur) -- de huis-statusiconen (frontend/huis/*.svg)
+  // zijn voor een ander scherm en horen hier niet, dat was de fout van de vorige ronde.
+  // Hier zonder de "golfjes"-animatie (puur decoratief, geen onderdeel van de vorm zelf).
+  _radiatorIcon(x, topY, w, h, demand, target, on) {
+    const kr = Math.min(16, w * 0.28);
+    const kcy = topY + kr + 2, top = kcy + kr + 8;
+    const rx = x + 4, rw = w - 8, fullH = Math.max(0, topY + h - 14 - top);
+    const kcx = rx + rw / 2;
+    const fins = [0, 1, 2, 3, 4].map((j) =>
+      `<rect x="${rx + 4 + (j * (rw - 8)) / 5}" y="${top}" width="${(rw - 8) / 5 - 3}" height="${fullH}" rx="2"
+         fill="${on ? "#d8754a" : "#8d9096"}"/>`).join("");
+    const frac = Math.max(0, Math.min(100, demand)) / 100;
+    const fillH = fullH * frac;
+    const fill = frac <= 0 ? "" : `<rect x="${rx}" y="${top + fullH - fillH}" width="${rw}" height="${fillH}" rx="4" fill="#e8722c" fill-opacity=".45"/>`;
+    return `
+      <rect x="${rx}" y="${top}" width="${rw}" height="${fullH}" rx="4" fill="${on ? "#c45a30" : "#6b6e73"}"/>${fins}${fill}
+      <circle cx="${kcx}" cy="${kcy}" r="${kr}" fill="#f4f0e8" stroke="#8a8378" stroke-width="2"/>
+      <circle cx="${kcx}" cy="${kcy}" r="${kr - 4}" fill="${on ? "#fde3cf" : "#ece7dc"}"/>
+      <text x="${kcx}" y="${kcy + kr * 0.35}" text-anchor="middle" font-size="${Math.min(11, kr * 0.75)}" font-weight="600"
+            fill="${on ? "#c0552a" : "#55504a"}">${target == null ? "–" : Math.round(target)}°</text>`;
+  }
+
+  // Dezelfde verdieping-groepering als _grouped(), maar met de bovenste verdieping eerst
+  // (aflopend op floor level) -- "Geen verdieping" (geen floor, dus geen level) blijft
+  // achteraan, dat is geen echte verdieping maar de restgroep.
+  _houseGroups() {
+    const groups = this._grouped();
+    const last = groups[groups.length - 1];
+    const noFloor = last && last.level == null && last.name === "Geen verdieping" ? last : null;
+    const floors = noFloor ? groups.slice(0, -1) : groups.slice();
+    floors.reverse();
+    return noFloor ? [...floors, noFloor] : floors;
   }
 
   // De CV-ketel/-regelaar (backend_kind "setpoint") ziet er bewust anders uit dan een
@@ -184,14 +181,17 @@ class VccPanelDev extends HTMLElement {
             fill="${on ? "#c0552a" : "#55504a"}">${target === null || target === undefined ? "–" : Math.round(target)}°</text>`;
   }
 
-  // Huis-overzicht: één doorlopende aanvoer/retour-hoofdstijging links (twee lijnen naast
-  // elkaar), die door alle verdiepingen heen loopt -- niet per verdieping een eigen kringetje
-  // (zie de vorige iteratie). Per verdieping (dezelfde floor-groepering als fase 1) een
-  // horizontale aftakking vanaf die hoofdstijging naar een rij ruimte/apparaat-kaarten, elk
-  // met een korte stub. Elke kaart toont hetzelfde statusplaatje als de huisweergave
-  // (frontend/huis/*.svg), naam, kamer/doeltemperatuur en de vraag% met een balk eronder.
-  // De CV-ketel/-regelaar (backend_kind "setpoint") krijgt in plaats daarvan het
-  // ketel+thermostaat-plaatje (_ketelIcon), zodat die kaart duidelijk anders oogt.
+  // Huis-overzicht: elke verdieping is een inklapbaar blok (<details>, bovenste verdieping
+  // eerst, zie _houseGroups), met daarin een eigen stukje aanvoer/retour-hoofdleiding dat
+  // boven in het blok begint en precies bij de laatste ruimte-aftakking van die verdieping
+  // stopt -- geen leiding die doorloopt in lege ruimte erna. Verticaal en horizontaal zijn
+  // telkens één doorlopend path (geen twee losse lijnstukken), zodat de hoek er echt
+  // aangesloten uitziet. Alle verdiepingen gebruiken dezelfde SVG-breedte, zodat de
+  // hoofdleiding niet opzij schuift als de ene verdieping meer kaarten heeft dan de andere.
+  // Elke kaart toont de echte radiator-illustratie van het ruimteplaatje (_radiatorIcon),
+  // naam, kamer/doeltemperatuur en de vraag% met een balk eronder. De CV-ketel/-regelaar
+  // (backend_kind "setpoint") krijgt in plaats daarvan het ketel+thermostaat-plaatje
+  // (_ketelIcon), zodat die kaart duidelijk anders oogt.
   //
   // TIJDELIJKE AANNAME: de aanvoerleiding kleurt op basis van de cumulatieve demand_percent
   // die ruimtes onderweg al "afnemen" (heet/rood vlak bij de ketel, kouder na elke aftakking)
@@ -204,19 +204,17 @@ class VccPanelDev extends HTMLElement {
   // heeft) is zelf ook gewoon zo'n kaart, in de groep waar zijn eigen Area het plaatst (vandaag
   // "Geen verdieping") -- geen apart, los "ketel-gebied" verzonnen.
   _houseNetwork() {
-    const groups = this._grouped();
+    const groups = this._houseGroups();
     const cardW = 150;
     const cardH = 134;
     const colGap = 22;
     const colWidth = cardW + colGap;
     const maxCols = 4;
-    const riserGap = 16; // tussen aanvoer- en retourlijn van de hoofdstijging
+    const riserGap = 16; // tussen aanvoer- en retourlijn van de hoofdleiding
     const riserX = 14;
-    const branchStart = riserX + riserGap + 16;
-    const cardsX = branchStart + 20;
-    const headerH = 30;
+    const cardsX = riserX + riserGap + 36;
+    const branchY = 20;
     const subRowH = 160;
-    const blockGap = 30;
     const supplyBase = "var(--error-color, #c62828)";
     const returnColor = "var(--info-color, #1976d2)";
     const barH = 6;
@@ -231,30 +229,27 @@ class VccPanelDev extends HTMLElement {
     }
     const finalFraction = totalDemand > 0 ? cumulative / totalDemand : 0;
 
-    let y = 10;
-    let svg = "";
-    let maxWidth = 0;
-    const riserSegments = []; // { y0, y1 } per verdieping, kleur = fractie bij binnenkomst
-
+    // Eerste doorgang: dezelfde breedte voor elke verdieping (zie de uitleg hierboven).
+    let width = 0;
     for (const group of groups) {
+      const cols = Math.min(group.rooms.length, maxCols);
+      width = Math.max(width, cardsX + cols * colWidth - colGap + 16);
+    }
+
+    const blocks = groups.map((group) => {
       const n = group.rooms.length;
-      const cols = Math.min(n, maxCols);
       const subRows = Math.ceil(n / maxCols);
-      const blockWidth = cardsX + cols * colWidth - colGap + 16;
-      const blockHeight = headerH + subRows * subRowH + 10;
-      maxWidth = Math.max(maxWidth, blockWidth);
+      const blockHeight = branchY + subRows * subRowH + 10;
+      const floorColor = this._flowColor(fractionBefore.get(group.rooms[0]?.key) ?? finalFraction);
 
-      svg += this._houseIcon(cardsX - 20, y + 8, "var(--secondary-text-color)");
-      svg += `<text x="${cardsX + 2}" y="${y + 22}" fill="var(--primary-text-color)" font-size="13" font-weight="600">${esc(group.name)}</text>`;
-
-      const branchY = y + headerH + 20;
-      riserSegments.push({ y0: y, y1: branchY, fraction: fractionBefore.get(group.rooms[0]?.key) ?? finalFraction });
+      let cardsSvg = "";
+      let aanvoerPath = `M ${riserX} 0 L ${riserX} ${branchY}`;
+      let retourPath = `M ${riserX + riserGap} 0 L ${riserX + riserGap} ${branchY + 8}`;
 
       group.rooms.forEach((r, i) => {
         const subRow = Math.floor(i / maxCols);
         const col = i % maxCols;
-        const rowTop = y + headerH + subRow * subRowH;
-        const rowBranchY = subRow === 0 ? branchY : rowTop + 20;
+        const rowBranchY = subRow === 0 ? branchY : branchY + subRow * subRowH;
         const x = cardsX + col * colWidth;
         const cardY = rowBranchY + 14;
         const colsInRow = Math.min(n - subRow * maxCols, maxCols);
@@ -267,15 +262,16 @@ class VccPanelDev extends HTMLElement {
         const incoming = this._flowColor(fractionBefore.get(r.key) ?? finalFraction);
         const dash = waiting ? `stroke-dasharray="4 4"` : "";
 
-        if (col === 0 && subRow > 0) {
-          // Verbinding van de verdieping-aftakking naar een volgende sub-rij kaarten.
-          svg += `<line x1="${branchStart}" y1="${branchY}" x2="${branchStart}" y2="${rowBranchY}" stroke="${incoming}" stroke-width="3"/>
-                  <line x1="${branchStart + riserGap}" y1="${branchY}" x2="${branchStart + riserGap}" y2="${rowBranchY}" stroke="${returnColor}" stroke-width="2.5" opacity="0.8"/>`;
-        }
         if (col === 0) {
           const rowRightX = cardsX + colsInRow * colWidth - colGap;
-          svg += `<line x1="${branchStart}" y1="${rowBranchY}" x2="${rowRightX}" y2="${rowBranchY}" stroke="${incoming}" stroke-width="3"/>
-                  <line x1="${branchStart + riserGap}" y1="${rowBranchY + 8}" x2="${rowRightX}" y2="${rowBranchY + 8}" stroke="${returnColor}" stroke-width="2.5" opacity="0.8"/>`;
+          if (subRow > 0) {
+            // Eén doorlopend path, inclusief de knik naar de volgende sub-rij kaarten --
+            // geen los lijnstuk dat toevallig op dezelfde plek eindigt.
+            aanvoerPath += ` L ${riserX} ${rowBranchY}`;
+            retourPath += ` L ${riserX + riserGap} ${rowBranchY + 8}`;
+          }
+          aanvoerPath += ` L ${rowRightX} ${rowBranchY}`;
+          retourPath += ` L ${rowRightX} ${rowBranchY + 8}`;
         }
 
         const statusText = waiting
@@ -289,9 +285,9 @@ class VccPanelDev extends HTMLElement {
 
         const icon = isKetel
           ? this._ketelIcon(x + 10, cardY + 38, cardW - 20, 58, r.target_temperature, on)
-          : this._roomIconImage(this._roomImage(demand, expected), x + (cardW - 56) / 2, cardY + 40, 56);
+          : this._radiatorIcon(x + (cardW - 56) / 2, cardY + 38, 56, 58, demand, r.target_temperature, on);
 
-        svg += `
+        cardsSvg += `
           <g opacity="${waiting ? 0.65 : 1}">
             <line x1="${x + 8}" y1="${rowBranchY}" x2="${x + 8}" y2="${cardY}" stroke="${incoming}" stroke-width="2.5" ${dash}/>
             <line x1="${x + 8 + riserGap / 2}" y1="${rowBranchY + 8}" x2="${x + 8 + riserGap / 2}" y2="${cardY}" stroke="${returnColor}" stroke-width="2" opacity="0.7"/>
@@ -308,29 +304,20 @@ class VccPanelDev extends HTMLElement {
           </g>`;
       });
 
-      y += blockHeight + blockGap;
-    }
+      const svg = `<svg viewBox="0 0 ${width} ${blockHeight}" width="100%" style="max-width:${width}px;display:block">
+          <path d="${aanvoerPath}" fill="none" stroke="${floorColor}" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+          <path d="${retourPath}" fill="none" stroke="${returnColor}" stroke-width="3" opacity="0.8" stroke-linejoin="round" stroke-linecap="round"/>
+          ${cardsSvg}
+        </svg>`;
 
-    // De doorlopende hoofdstijging: één aanvoerlijn (cumulatief verkleurend per verdieping-
-    // segment) en één egale retourlijn, van de eerste tot de laatste verdieping-aftakking.
-    let riser = "";
-    riserSegments.forEach((seg, i) => {
-      const color = this._flowColor(seg.fraction);
-      riser += `<line x1="${riserX}" y1="${seg.y0}" x2="${riserX}" y2="${seg.y1}" stroke="${color}" stroke-width="4"/>
-                <line x1="${riserX + riserGap}" y1="${seg.y0}" x2="${riserX + riserGap}" y2="${seg.y1}" stroke="${returnColor}" stroke-width="3" opacity="0.8"/>`;
-      const next = riserSegments[i + 1];
-      if (next) {
-        riser += `<line x1="${riserX}" y1="${seg.y1}" x2="${riserX}" y2="${next.y0}" stroke="${color}" stroke-width="4"/>
-                  <line x1="${riserX + riserGap}" y1="${seg.y1}" x2="${riserX + riserGap}" y2="${next.y0}" stroke="${returnColor}" stroke-width="3" opacity="0.8"/>`;
-      } else {
-        // Einde van de lijn: aanvoer buigt hier terug de retour in (de kring sluit).
-        riser += `<line x1="${riserX}" y1="${seg.y1}" x2="${riserX + riserGap}" y2="${seg.y1}" stroke="${this._flowColor(finalFraction)}" stroke-width="3"/>`;
-      }
+      return `<details class="floor-sec" open>
+          <summary><svg class="floor-ic" width="18" height="18" viewBox="0 0 20 18">${this._houseIcon(0, 0, "var(--secondary-text-color)")}</svg>
+            <span class="floor-title">${esc(group.name)}</span></summary>
+          <div class="floor-body">${svg}</div>
+        </details>`;
     });
 
-    const width = maxWidth + 16;
-    const height = y;
-    return `<svg viewBox="0 0 ${width} ${height}" width="100%" style="max-width:${width}px">${riser}${svg}</svg>`;
+    return `<div class="network">${blocks.join("")}</div>`;
   }
 
   _render() {
@@ -385,6 +372,15 @@ class VccPanelDev extends HTMLElement {
         .cv-title h1 { margin: 0; }
         .cv-outdoor { color: var(--secondary-text-color); font-size: 1em; white-space: nowrap; }
         .cv-footer { color: var(--secondary-text-color); font-size: 0.8em; margin-top: 14px; }
+        .network { display: flex; flex-direction: column; }
+        .floor-sec { border: none; margin: 0; }
+        .floor-sec summary { display: flex; align-items: center; gap: 6px; cursor: pointer; list-style: none;
+          padding: 6px 0; color: var(--primary-text-color); }
+        .floor-sec summary::-webkit-details-marker { display: none; }
+        .floor-sec summary::before { content: "▾"; color: var(--secondary-text-color); font-size: 0.75em; transition: transform .15s; }
+        .floor-sec:not([open]) summary::before { transform: rotate(-90deg); }
+        .floor-title { font-size: 13px; font-weight: 600; }
+        .floor-body { overflow: hidden; }
       </style>
       ${this._view === "house"
         ? `<div class="cv-header">
