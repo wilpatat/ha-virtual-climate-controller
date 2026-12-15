@@ -134,9 +134,16 @@ def _room_row(hass, key, name, ctrls):
     # member's virtual climate entity works to set it, since setting it there broadcasts
     # to the rest of the room - same entity vcc-panel.js's own "doel" stepper calls.
     climate_entity_id = next((eid for c in ctrls if (eid := virtual_entity_id(hass, c))), None)
+    # Fase 4d/Stap F: house_priority is one number per house-wide allocation round, but
+    # room.py's own Room.house_priority already treats it as a room-level setting - the
+    # first member's value speaks for the whole room (see room.py, same reasoning). Mirror
+    # that here: one value and one entry_id (to write it) per room, not one per device.
+    house_priority = next((json_safe(c.values.get("house_priority")) for c in ctrls if getattr(c, "values", None)), None)
+    house_priority_entry_id = ctrls[0].entry.entry_id if ctrls else None
     return {"key": key, "name": name, "demand_percent": demand, "expected_demand_percent": expected,
             "current_temperature": current_temperature, "target_temperature": target_temperature,
-            "backend_kind": backend_kind, "devices": devices, "climate_entity_id": climate_entity_id}
+            "backend_kind": backend_kind, "devices": devices, "climate_entity_id": climate_entity_id,
+            "house_priority": house_priority, "house_priority_entry_id": house_priority_entry_id}
 
 
 def _device_rows(hass, ctrl):

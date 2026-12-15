@@ -69,10 +69,28 @@ class VccPanelDev extends HTMLElement {
     });
     this.shadowRoot.addEventListener("change", (e) => {
       const input = e.target.closest("[data-setting]");
-      if (!input) return;
-      const [entryId, key] = input.dataset.setting.split("|");
-      this._setValue(entryId, key, Number(input.value));
+      if (input) {
+        const [entryId, key] = input.dataset.setting.split("|");
+        this._setValue(entryId, key, Number(input.value));
+        return;
+      }
+      const outdoor = e.target.closest("[data-house-outdoor]");
+      if (outdoor) this._setHouse(outdoor.dataset.houseOutdoor, outdoor.value);
     });
+  }
+
+  // Stap F: huis-brede buitenbron, dezelfde admin-only schrijfweg als vcc-panel.js's
+  // _houseOutdoorBlock (panel/set_house) - herlaadt alle entries, dus bewust niet live
+  // bevestigd in de test (dat duurt te lang voor een screenshot-check); wel de websocket-
+  // call zelf gecontroleerd via de netwerktab.
+  async _setHouse(key, value) {
+    try {
+      this._house = await this._hass.callWS({ type: `${DOMAIN}/panel/set_house`, [key]: value || null });
+      this._render();
+    } catch (err) {
+      this._error = err?.message || String(err);
+      this._render();
+    }
   }
 
   // Stap D: dezelfde schrijfweg als vcc-panel.js's _settingsTab (panel/set_value,
@@ -265,7 +283,23 @@ class VccPanelDev extends HTMLElement {
         <dt>Apparaten</dt><dd>${devices.length
           ? devices.map((d) => `${esc(d.name ?? "–")} (${esc(this._deviceKindLabel(d.backend_kind))})`).join(", ")
           : "–"}</dd>
+        <dt>House-prioriteit</dt><dd>${this._housePriorityField(room)}</dd>
       </dl>`;
+  }
+
+  // Stap F: house_priority zichtbaar/instelbaar per ruimte - in het basisinfo-blok, niet
+  // in de SVG van het Huis-overzicht/CV-netwerk (_houseNetwork): die kaarten zijn getekend
+  // in pure SVG <text>, zonder foreignObject, en daar een bewerkbaar veld in zetten raakt de
+  // leiding-tekenlogica die al eerder brozer bleek dan gedacht (zie de eerdere gat-bugs in
+  // de hoofdleiding) - dit is dus een bewuste afwijking van "in het CV-overzicht", gemeld
+  // i.p.v. stilzwijgend gekozen. De SVG-kaart zelf toont de waarde al niet, dus niets gaat
+  // dubbel. Zelfde schrijfweg als room_priority in Stap D (panel/set_value).
+  _housePriorityField(room) {
+    if (room.house_priority_entry_id == null) return fmt(room.house_priority, 0);
+    const admin = this._hass?.user?.is_admin;
+    if (!admin) return fmt(room.house_priority, 0);
+    return `<input type="number" min="0" max="9" step="1" value="${esc(room.house_priority ?? 0)}"
+      data-setting="${esc(room.house_priority_entry_id)}|house_priority">`;
   }
 
   // De ruimte-brede regelaar (het gedeelde doel, fase 2 - niet een losse regelaar per
@@ -920,11 +954,32 @@ class VccPanelDev extends HTMLElement {
           ? `${this._rooms ? this._houseNetwork() : "<p class=\"sub\">Laden…</p>"}
              ${this._fetchedAt ? `<p class="cv-footer">Laatst bijgewerkt: ${esc(this._fetchedAt.toLocaleTimeString("nl-NL"))}</p>` : ""}`
           : `<p class="house">Buitentemperatuur huis: <strong>${this._outdoorLine()}</strong></p>
+             ${this._houseOutdoorPicker()}
              <div class="layout">
                <div class="list">${roomList || `<p class="sub">${this._rooms ? "Geen ruimtes gevonden." : "Laden…"}</p>`}</div>
                <div class="detail">${detail}</div>
              </div>`}
     `;
+  }
+
+  // Stap F: de buitentemperatuur-bron hoort op huisniveau ingesteld te worden (panel/house
+  // / panel/set_house), niet per apparaat - dit dev-paneel toont die bron sowieso al alleen
+  // hier (Sensoren, Stap C, toont hem per apparaat alleen ter info, read-only), dus van
+  // dubbel instellen was al geen sprake; dit voegt het ontbrekende stuk toe: ze ook kunnen
+  // kiezen. Admin-only, dezelfde weg als vcc-panel.js's _houseOutdoorBlock.
+  _houseOutdoorPicker() {
+    const admin = this._hass?.user?.is_admin;
+    if (!admin) return "";
+    const states = this._hass?.states || {};
+    const weathers = Object.keys(states).filter((id) => id.startsWith("weather."));
+    const temps = Object.keys(states).filter((id) => id.startsWith("sensor.")
+      && (states[id].attributes?.device_class === "temperature" || ["°C", "°F"].includes(states[id].attributes?.unit_of_measurement)));
+    const sel = (id, list, current) => `<select data-house-outdoor="${id}"><option value="">Geen</option>${list.map((e) =>
+      `<option value="${esc(e)}" ${e === current ? "selected" : ""}>${esc(states[e]?.attributes?.friendly_name || e)}</option>`).join("")}</select>`;
+    return `<p class="sub">
+        Weerbron (eerst): ${sel("outdoor_weather", weathers, this._house?.outdoor_weather)}
+        Buitensensor (anders): ${sel("outdoor_sensor", temps, this._house?.outdoor_sensor)}
+      </p>`;
   }
 }
 

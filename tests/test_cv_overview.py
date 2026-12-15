@@ -107,6 +107,17 @@ async def test_rooms_overview_includes_climate_entity_id(hass: HomeAssistant, co
     assert hass.states.get(room["climate_entity_id"]) is not None
 
 
+async def test_rooms_overview_includes_house_priority(hass: HomeAssistant, controller, hass_ws_client):
+    """Stap F (huisniveau, CV-overzicht): house_priority is editable per room, mirroring
+    Room.house_priority's own rule that the first member's value speaks for the room."""
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": f"{DOMAIN}/panel/rooms"})
+    msg = await client.receive_json()
+    room = msg["result"]["rooms"][0]
+    assert room["house_priority"] == controller.values.get("house_priority", 0)
+    assert room["house_priority_entry_id"] == controller.entry.entry_id
+
+
 async def test_rooms_overview_cv_zone_gets_one_device_per_valve(hass: HomeAssistant, cv_zone_valves, hass_ws_client):
     """A room with a cv_zone controller covering two physical valves (e.g. the
     Woonkamer's two thermostat valves in one zone) must list two devices, one
