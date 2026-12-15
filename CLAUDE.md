@@ -21,6 +21,21 @@
   - ✅ Fase 3 (ruimte-detail: basisinfo-blok altijd zichtbaar + knoppenrij i.p.v. losse folds)
   - ✅ Fase 4 (apparaatkaarten per backend_kind - stage/setpoint/cv_zone - compact en vierkant,
     hergebruikt de bestaande beeldtaal uit `vcc-panel.js`)
+  - ✅ Dashboard-inhoud, Stap A t/m G (2026-12-15): ruimte-brede regelaar (A); Regelpad- en
+    Optimalisatie-samenvatting i.p.v. de volledige interactieve tijdlijn/grafiek, met akkoord
+    bewust kleiner gehouden (B, E); Sensoren (C); Instellingen per apparaattype (D); huisniveau
+    - buitenbron + house_priority per ruimte (F); een kleine, statische grafiek per apparaat (G),
+    opgezet op dezelfde databron (`history/history_during_period` op heater.source/.climate,
+    `chartSeries()` letterlijk geport) als de latere volledige zoom/pan-versie, zodat die er
+    zonder ombouw bovenop kan - zelfde controle gedaan voor B/E: die gebruiken ook al
+    `panel/state`, dezelfde route als de volledige tabs, dus geen ombouw-risico daar. Daarna een
+    visuele verbeterslag tegen `docs/dashboard-richtlijnen.md`: ontbrekende `--vcc-*`
+    kleurvariabelen alsnog gedefinieerd (ze bestonden alleen in vcc-panel.js's eigen shadow
+    root), mobiel/desktop/licht/donker gecontroleerd.
+  - ⬜ Openstaand (bewust niet in stilte gebouwd, zie boven): richtlijn 3 "Uitleg in gewone taal"
+    bovenaan elk tabblad - contentwerk per tabblad/apparaattype, nog niet gedaan. De volledige
+    interactieve Regelpad-tijdlijn en Optimalisatie-grafiek/tabel staan ook nog open, met akkoord
+    bewust uitgesteld (zie Stap B/E hierboven).
   - ⬜ Fase 5 (module-opsplitsing van `vcc-panel.js` zelf, zie het ontwerpdocument's sectie
     "Opsplitsen van vcc-panel.js") - niet gestart: dat raakt 3665 regels productiecode zonder
     eigen rendertest, dus dit verdient een eigen, voorzichtige stap-voor-stap ronde in plaats van
