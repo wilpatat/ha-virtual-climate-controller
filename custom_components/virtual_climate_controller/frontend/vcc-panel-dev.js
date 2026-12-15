@@ -100,6 +100,12 @@ class VccPanelDev extends HTMLElement {
     // zelfde lazy-aanpak als _deviceStates/_deviceHistory hierboven.
     this._deviceSettings = {};
     this._SETTINGS_BLOCKS = new Set(["instellingen"]);
+    // Interactieve zoom/pan-grafiek: per apparaat (device.key) een ingezoomd venster of null
+    // (hele periode); _hiddenSeries is bewust gedeeld over apparaten (dezelfde serie-namen
+    // overal), zelfde keuze als vcc-panel.js's this._hidden.
+    this._chartView = {};
+    this._hiddenSeries = new Set();
+    this._chartSpecs = {};
     this.shadowRoot.addEventListener("click", (e) => {
       const tab = e.target.closest("[data-view]");
       if (tab) { this._view = tab.dataset.view; this._render(); return; }
@@ -143,6 +149,15 @@ class VccPanelDev extends HTMLElement {
       if (impBackup) {
         const entryId = impBackup.dataset.importBackup;
         this.shadowRoot.querySelector(`[data-backup-file="${entryId}"]`)?.click();
+        return;
+      }
+      const zoomBtn = e.target.closest("[data-zoom]");
+      if (zoomBtn) { this._zoomChart(zoomBtn.dataset.zoom, zoomBtn.closest("[data-chart]")?.dataset.chart); return; }
+      const seriesBtn = e.target.closest("[data-series]");
+      if (seriesBtn) {
+        const key = seriesBtn.dataset.series;
+        if (this._hiddenSeries.has(key)) this._hiddenSeries.delete(key); else this._hiddenSeries.add(key);
+        this._render();
         return;
       }
       const row = e.target.closest("[data-room]");
@@ -364,24 +379,205 @@ class VccPanelDev extends HTMLElement {
     this._render();
   }
 
+  // Zoom/pan: letterlijke port van vcc-panel.js's _setView/_zoom/_zoomBar/_wireNav/_wireChart,
+  // op _chartView[deviceKey] i.p.v. één gedeeld this._view (elk apparaat zoomt onafhankelijk).
+  _setChartView(deviceKey, t0, t1, f0, f1) {
+    const MIN = 10 * 60 * 1000;
+    if (t1 - t0 < MIN) { const c = (t0 + t1) / 2; t0 = c - MIN / 2; t1 = c + MIN / 2; }
+    if (t1 - t0 >= (f1 - f0) * 0.98) delete this._chartView[deviceKey];
+    else {
+      if (t0 < f0) { t1 += f0 - t0; t0 = f0; }
+      if (t1 > f1) { t0 -= t1 - f1; t1 = f1; }
+      this._chartView[deviceKey] = { t0, t1 };
+    }
+    this._render();
+  }
+
+  _zoomChart(how, deviceKey) {
+    const spec = this._chartSpecs[deviceKey];
+    if (!spec) return;
+    const { t0, t1, full0, full1 } = spec;
+    const span = t1 - t0, mid = (t0 + t1) / 2;
+    if (how === "all") { delete this._chartView[deviceKey]; this._render(); }
+    else if (how === "in") this._setChartView(deviceKey, mid - span / 4, mid + span / 4, full0, full1);
+    else if (how === "out") this._setChartView(deviceKey, mid - span, mid + span, full0, full1);
+    else if (how === "left") this._setChartView(deviceKey, t0 - span / 2, t1 - span / 2, full0, full1);
+    else if (how === "right") this._setChartView(deviceKey, t0 + span / 2, t1 + span / 2, full0, full1);
+  }
+
+  _zoomBar(spec) {
+    const zoomed = spec.t0 > spec.full0 + 1000 || spec.t1 < spec.full1 - 1000;
+    return `<div class="zoombar" data-chart="${esc(spec.id)}">
+      <button type="button" class="chip" data-zoom="in" title="Inzoomen">+</button>
+      <button type="button" class="chip" data-zoom="out" title="Uitzoomen" ${zoomed ? "" : "disabled"}>-</button>
+      <button type="button" class="chip" data-zoom="left" title="Eerder" ${spec.t0 > spec.full0 + 1000 ? "" : "disabled"}>&lt;</button>
+      <button type="button" class="chip" data-zoom="right" title="Later" ${spec.t1 < spec.full1 - 1000 ? "" : "disabled"}>&gt;</button>
+      ${zoomed ? `<button type="button" class="chip" data-zoom="all">Hele periode</button>
+        <span class="sub">In beeld: ${esc(periodLabel(spec.t0, spec.t1))}</span>` : `<span class="sub">Sleep over de grafiek om in te zoomen</span>`}</div>`;
+  }
+
+  // De strook onder een grafiek is een bereik-schuifbalk: sleep een greep om te zoomen, het
+  // venster om te verschuiven, klik om te springen - letterlijke port van vcc-panel.js's
+  // _wireNav().
+  _wireNavEl(el) {
+    const spec = this._chartSpecs[el.dataset.chart];
+    const svg = el.querySelector("svg");
+    if (!spec || !svg) return;
+    const W = spec.cw || 320;
+    const { full0, full1 } = spec;
+    const MIN = 10 * 60 * 1000;
+    const tAt = (ev) => { const r = svg.getBoundingClientRect(); return full0 + ((ev.clientX - r.left) / r.width) * (full1 - full0); };
+    const px = (t) => ((t - full0) / (full1 - full0)) * W;
+    const q = (c) => svg.querySelector(c);
+    const draw = (a, b) => {
+      q(".win").setAttribute("x", px(a)); q(".win").setAttribute("width", Math.max(3, px(b) - px(a)));
+      q(".shade0").setAttribute("width", px(a)); q(".shade1").setAttribute("x", px(b)); q(".shade1").setAttribute("width", W - px(b));
+      const hx = (v) => Math.max(0, Math.min(W - 10, v - 5));
+      q(".h0").setAttribute("x", hx(px(a))); q(".h1").setAttribute("x", hx(px(b)));
+    };
+    let drag = null;
+    svg.addEventListener("pointerdown", (ev) => {
+      const tt = tAt(ev);
+      const near = (full1 - full0) * 0.015;
+      let a = spec.t0, b = spec.t1, mode;
+      if (Math.abs(tt - a) <= near * 1.5 || ev.target.classList.contains("h0")) mode = "a";
+      else if (Math.abs(tt - b) <= near * 1.5 || ev.target.classList.contains("h1")) mode = "b";
+      else if (tt > a && tt < b && b - a < (full1 - full0) * 0.98) mode = "move";
+      else {
+        const span = b - a >= (full1 - full0) * 0.98 ? (full1 - full0) / 4 : b - a;
+        a = Math.max(full0, Math.min(full1 - span, tt - span / 2)); b = a + span; mode = "move";
+      }
+      drag = { mode, a, b, off: tt - a };
+      svg.setPointerCapture(ev.pointerId);
+      draw(a, b);
+    });
+    svg.addEventListener("pointermove", (ev) => {
+      if (!drag) return;
+      const tt = Math.max(full0, Math.min(full1, tAt(ev)));
+      if (drag.mode === "a") drag.a = Math.min(tt, drag.b - MIN);
+      else if (drag.mode === "b") drag.b = Math.max(tt, drag.a + MIN);
+      else { const span = drag.b - drag.a; drag.a = Math.max(full0, Math.min(full1 - span, tt - drag.off)); drag.b = drag.a + span; }
+      draw(drag.a, drag.b);
+    });
+    const end = () => {
+      if (!drag) return;
+      const { a, b } = drag;
+      drag = null;
+      this._setChartView(el.dataset.chart, a, b, full0, full1);
+    };
+    svg.addEventListener("pointerup", end);
+    svg.addEventListener("pointercancel", () => { drag = null; });
+  }
+
+  // Sleep zijwaarts over de grafiek om in dat stuk in te zoomen; beweeg de muis voor een
+  // kruisdraad-tooltip met de waarden op dat moment - letterlijke port van vcc-panel.js's
+  // _wireChart(), zonder de "Rekenpad openen"-knop (die hoort bij de bewust vervallen
+  // Regelpad-historie, niet bij de grafiek/geleerde data die juist behouden moeten blijven).
+  _wireChartEl(el) {
+    const spec = this._chartSpecs[el.dataset.chart];
+    if (!spec) return;
+    const CW = spec.cw || 320;
+    const tip = el.querySelector(".tip");
+    const svgs = [...el.querySelectorAll("svg")];
+    const show = (t) => {
+      const span = spec.t1 - spec.t0;
+      const frac = (t - spec.t0) / span;
+      const px = CL + frac * (CW - CL - CR);
+      svgs.forEach((svg) => { const c = svg.querySelector(".cursor"); if (c) { c.setAttribute("x1", px); c.setAttribute("x2", px); } });
+      tip.innerHTML = this._tipHtml(spec, t);
+      tip.hidden = false;
+      const w = el.clientWidth || CW;
+      const left = (px / CW) * w;
+      tip.style.left = `${Math.max(0, Math.min(w - 160, left + (left > w / 2 ? -172 : 12)))}px`;
+    };
+    const timeAt = (ev) => {
+      const r = svgs[0].getBoundingClientRect();
+      const vx = ((ev.clientX - r.left) / r.width) * CW;
+      const frac = Math.min(1, Math.max(0, (vx - CL) / (CW - CL - CR)));
+      return spec.t0 + frac * (spec.t1 - spec.t0);
+    };
+    let sel = null, dragged = false;
+    const box = el.querySelector(".sel");
+    svgs.forEach((svg) => {
+      svg.addEventListener("pointerdown", (ev) => {
+        if (ev.button !== 0) return;
+        sel = { x: ev.clientX, t: timeAt(ev), id: ev.pointerId };
+        dragged = false;
+      });
+      svg.addEventListener("pointermove", (ev) => {
+        if (!sel) return;
+        if (!dragged && Math.abs(ev.clientX - sel.x) < 8) return;
+        if (!dragged) { dragged = true; svg.setPointerCapture(sel.id); tip.hidden = true; }
+        const r = el.getBoundingClientRect();
+        const a = Math.min(sel.x, ev.clientX) - r.left, b = Math.max(sel.x, ev.clientX) - r.left;
+        box.hidden = false;
+        box.style.left = `${Math.max(0, a)}px`;
+        box.style.width = `${Math.max(0, Math.min(r.width, b) - Math.max(0, a))}px`;
+      });
+      svg.addEventListener("pointerup", (ev) => {
+        if (!sel) return;
+        const start = sel.t;
+        sel = null;
+        if (!dragged) return;
+        box.hidden = true;
+        const t = timeAt(ev);
+        this._setChartView(el.dataset.chart, Math.min(start, t), Math.max(start, t), spec.full0, spec.full1);
+      });
+      svg.addEventListener("pointercancel", () => { sel = null; dragged = false; box.hidden = true; });
+      svg.addEventListener("mousemove", (ev) => { if (!sel) show(timeAt(ev)); });
+      svg.addEventListener("mouseleave", () => { tip.hidden = true; });
+    });
+  }
+
+  _tipHtml(spec, at) {
+    const rows = [];
+    spec.panels.forEach((panel) => panel.series.forEach((ser) => {
+      if (this._hiddenSeries.has(ser.key)) return;
+      const v = seriesAt(ser, at);
+      if (v === null || v === undefined) return;
+      rows.push(`<div class="r"><i style="background:${ser.color}"></i><span>${esc(ser.label)}</span><span>${fmt(v, ser.digits ?? 1, ser.unit ?? "")}</span></div>`);
+    }));
+    const heat = spec.heating ? spec.heating.filter((p) => p.t <= at).slice(-1)[0] : null;
+    if (heat) rows.push(`<div class="r"><span>Stand kachel</span><span>${esc(MANUAL_POWER_LABEL[heat.on ? heat.fan : "off"] ?? heat.fan ?? "–")}</span></div>`);
+    return `<div class="t">${esc(new Date(at).toLocaleString("nl", { weekday: "short", hour: "2-digit", minute: "2-digit" }))}</div>${rows.join("")}`;
+  }
+
   _chartsBlock(room) {
     const devices = room.devices || [];
     if (!devices.length) return `<p class="block-body sub">Geen apparaten in deze ruimte.</p>`;
     return `<div class="block-body">
         <p class="sub">De grafiek toont per apparaat de kamertemperatuur, de kachelmeting en het doel van de laatste 24 uur,
-          met de stand als kleurstrip eronder. Dit is voorlopig een vaste blik op de laatste dag; een instelbare periode
-          met in- en uitzoomen is een latere, eigen stap.</p>
+          met de stand als kleurstrip eronder. Sleep over de grafiek of de strook eronder om in te zoomen.</p>
         ${devices.map((d) => this._chartForDevice(d)).join("")}
       </div>`;
   }
 
+  // Interactieve zoom/pan-grafiek (afgesproken volgorde na de pariteitsinventaris, deel 1):
+  // letterlijke port van vcc-panel.js's renderTimeChart/renderNav/_zoomBar/_viewBounds, met
+  // dezelfde databron als de eerdere (statische) Stap G-grafiek - alleen het tekenwerk is nu
+  // het volledige zoom/pan-systeem in plaats van staticChart(). De tooltip laat de "beslissing"
+  // (open-record-knop) weg: die hoort bij de bewust vervallen Regelpad-historie.
   _chartForDevice(device) {
     const h = this._deviceHistory[device.key];
     if (!h) return `<div class="sensor-device"><h5>${esc(device.name ?? "–")}</h5><p class="sub">Laden…</p></div>`;
     if (h.error) return `<div class="sensor-device"><h5>${esc(device.name ?? "–")}</h5><p class="sub">Niet beschikbaar: ${esc(h.error)}</p></div>`;
     const ser = chartSeries(h.data, h);
-    return `<div class="sensor-device"><h5>${esc(device.name ?? "–")}</h5>${staticChart(ser, h.t0, h.t1)}
-        <p class="sub">Laatste 24 uur · kamer, kachelmeting en doel</p></div>`;
+    const full0 = h.t0, full1 = h.t1;
+    const view = this._chartView[device.key];
+    const [t0, t1] = view ? viewBounds(view, full0, full1) : [full0, full1];
+    const spec = {
+      id: device.key, t0, t1, full0, full1, heating: ser.heating, cw: 320,
+      panels: [
+        { height: 170, unit: "°C", label: "Temperatuur", series: [
+          { key: "room", label: "Kamer", color: "var(--vcc-room)", points: ser.room, width: 2, unit: " °C" },
+          { key: "eurom", label: "Kachelmeting", color: "var(--vcc-eurom)", points: ser.eurom, step: true, width: 1.3, unit: " °C" },
+          { key: "target", label: "Doel", color: "var(--vcc-target)", points: ser.target, step: true, dash: "6 4", width: 1.4, unit: " °C" },
+        ] },
+        { height: 32, min: 0, max: 1, label: "Stand", series: [], bands: stageBands(ser.heating, t1, 6, 20), bandLegend: STAGE_LEGEND },
+      ],
+    };
+    this._chartSpecs[device.key] = spec;
+    return `<div class="sensor-device"><h5>${esc(device.name ?? "–")}</h5>${this._zoomBar(spec)}${renderTimeChart(spec, this._hiddenSeries, renderNav(spec, ser.room))}</div>`;
   }
 
   set hass(hass) {
@@ -1320,6 +1516,16 @@ class VccPanelDev extends HTMLElement {
                <div class="detail">${detail}</div>
              </div>`}
     `;
+    this._wireCharts();
+  }
+
+  // Interactieve zoom/pan-grafiek (Regelpad-overzicht): na elke render de nav-stroken en de
+  // grafieken zelf van pointer-events voorzien, zelfde aanpak als vcc-panel.js's eigen
+  // _wireNav()/_wireChart() (die ook na render, niet via de centrale click-listener hierboven,
+  // werken omdat drag/move gebeurtenissen buiten een enkel klikmoment lopen).
+  _wireCharts() {
+    this.shadowRoot.querySelectorAll(".nav[data-chart]").forEach((el) => this._wireNavEl(el));
+    this.shadowRoot.querySelectorAll(".tchart[data-chart]").forEach((el) => this._wireChartEl(el));
   }
 
   // Stap F: de buitentemperatuur-bron hoort op huisniveau ingesteld te worden (panel/house
@@ -1359,6 +1565,7 @@ function chartSeries(data, heater) {
   const room = climate ? pts(climate, (r) => attr(r).current_temperature) : [];
   const heating = (data[heater.source] || []).map((r) => ({
     t: (r.lu ?? r.lc) * 1000 || Date.parse(r.last_updated || r.last_changed),
+    on: (r.s ?? r.state) !== "off" && attr(r).fan_mode && attr(r).fan_mode !== "off",
     fan: attr(r).fan_mode,
   }));
   return { eurom, target, room, heating };
@@ -1366,37 +1573,142 @@ function chartSeries(data, heater) {
 
 const STAGE_FILL = { low: "var(--vcc-low, #7fa8c9)", medium: "var(--vcc-medium, #d9a441)", high: "var(--vcc-high, #c0392b)" };
 
-// Een kleine, statische lijngrafiek (geen zoom/pan/legenda) - bewust beperkt, zie Stap G's
-// melding in de commit: de volledige interactieve versie (renderTimeChart/renderNav uit
-// vcc-panel.js) is een eigen, latere stap die op dezelfde chartSeries()-data kan bouwen.
-function staticChart(ser, t0, t1) {
-  const W = 280, H = 90, stripH = 10, padTop = 6, padBottom = 4;
-  const vals = [...ser.room, ...ser.eurom, ...ser.target].map((p) => p.v);
-  const lo = vals.length ? Math.floor(Math.min(...vals) - 0.5) : 15;
-  const hi = vals.length ? Math.ceil(Math.max(...vals) + 0.5) : 20;
-  const x = (t) => ((t - t0) / Math.max(1, t1 - t0)) * W;
-  const y = (v) => padTop + (1 - (v - lo) / Math.max(0.1, hi - lo)) * (H - padTop - padBottom);
-  const path = (pts, step) => {
-    const inRange = pts.filter((p) => p.t >= t0 && p.t <= t1);
-    if (!inRange.length) return "";
-    let d = `M${x(inRange[0].t).toFixed(1)},${y(inRange[0].v).toFixed(1)}`;
-    for (let i = 1; i < inRange.length; i++) {
-      if (step) d += ` H${x(inRange[i].t).toFixed(1)}`;
-      d += ` L${x(inRange[i].t).toFixed(1)},${y(inRange[i].v).toFixed(1)}`;
+const STAGE_LEGEND = ["low", "medium", "high"].map((k) => ({ color: STAGE_FILL[k], label: MANUAL_POWER_LABEL[k] }));
+const CL = 36, CR = 8;
+
+function viewBounds(view, f0, f1) {
+  const span = Math.min(view.t1 - view.t0, f1 - f0);
+  let a = Math.max(f0, view.t0);
+  if (a + span > f1) a = f1 - span;
+  return [a, a + span];
+}
+
+function timeLabel(t, span) {
+  const d = new Date(t);
+  if (span > 36 * 3600 * 1000) return d.toLocaleDateString("nl", { weekday: "short", day: "numeric" }) + " " + d.toLocaleTimeString("nl", { hour: "2-digit", minute: "2-digit" });
+  return d.toLocaleTimeString("nl", { hour: "2-digit", minute: "2-digit" });
+}
+
+function periodLabel(t0, t1) {
+  const d = (t) => new Date(t).toLocaleString("nl", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  return `${d(t0)} - ${d(t1)}`;
+}
+
+function niceStep(span) {
+  const steps = [15, 30, 60, 120, 180, 360, 720, 1440].map((m) => m * 60000);
+  return steps.find((st) => span / st <= 7) || steps[steps.length - 1];
+}
+
+// Value at time t: last point at or before t (step) or interpolated (line) - letterlijke port.
+function seriesAt(ser, t) {
+  const pts = ser.points;
+  if (!pts.length || t < pts[0].t) return null;
+  let i = 0;
+  while (i + 1 < pts.length && pts[i + 1].t <= t) i++;
+  if (ser.step || i + 1 >= pts.length) return ser.future && i + 1 >= pts.length && t > pts[i].t + 6e5 ? null : pts[i].v;
+  const a = pts[i], b = pts[i + 1];
+  return a.v + ((b.v - a.v) * (t - a.t)) / (b.t - a.t);
+}
+
+// Merge consecutive history rows with the same stage into one block - letterlijke port.
+function stageBands(heating, t1, y, h) {
+  const blocks = [];
+  heating.forEach((p, i) => {
+    const st = p.on && STAGE_FILL[p.fan] ? p.fan : null;
+    const end = i + 1 < heating.length ? heating[i + 1].t : t1;
+    const last = blocks[blocks.length - 1];
+    if (last && last.stage === st) last.t1 = end;
+    else blocks.push({ stage: st, t0: p.t, t1: end });
+  });
+  return blocks.filter((b) => b.stage)
+    .map((b) => ({ t0: b.t0, t1: b.t1, color: STAGE_FILL[b.stage], label: MANUAL_POWER_LABEL[b.stage], y, h, rx: 2 }));
+}
+
+// Een grafiek met een of meer panelen die één tijd-as delen - letterlijke port van
+// vcc-panel.js's renderTimeChart (zelfde assen/paden/banden/legenda-logica), zonder de
+// pin/ghost-ondersteuning (geen voorspellingen hier - die horen bij de verwacht-en-gedaan-
+// grafiek, een apart, nog niet gebouwd stuk).
+function renderTimeChart(spec, hidden, below = "") {
+  const { t0, t1 } = spec;
+  const CW = spec.cw || 320;
+  const span = t1 - t0;
+  const x = (t) => CL + ((Math.min(t1, Math.max(t0, t)) - t0) / span) * (CW - CL - CR);
+  const now = Date.now();
+  let svgs = "";
+  spec.panels.forEach((panel, pi) => {
+    const H = panel.height, T = 6, B = pi === spec.panels.length - 1 ? 18 : 4;
+    const visible = panel.series.filter((ser) => !hidden.has(ser.key));
+    let lo = panel.min, hi = panel.max;
+    if (lo === undefined || hi === undefined) {
+      const vals = visible.flatMap((ser) => ser.points.filter((p) => p.t >= t0 - 3600e3 && p.t <= t1).map((p) => p.v));
+      if (!vals.length) vals.push(15, 20);
+      lo = Math.floor(Math.min(...vals) - 0.5); hi = Math.ceil(Math.max(...vals) + 0.5);
+      if (hi - lo < 3) hi = lo + 3;
     }
-    return d;
-  };
-  const strip = ser.heating.filter((p) => p.t >= t0 && p.t <= t1).map((p, i, arr) => {
-    const x0 = x(p.t), x1 = i + 1 < arr.length ? x(arr[i + 1].t) : W;
-    const fill = STAGE_FILL[p.fan] || "transparent";
-    return fill === "transparent" ? "" : `<rect x="${x0.toFixed(1)}" y="0" width="${(x1 - x0).toFixed(1)}" height="${stripH}" fill="${fill}"/>`;
-  }).join("");
-  return `<svg viewBox="0 0 ${W} ${H + stripH + 2}" width="100%" style="max-width:${W}px;display:block" preserveAspectRatio="none">
-      <g transform="translate(0,${H + 2})">${strip}</g>
-      <path d="${path(ser.room, false)}" fill="none" stroke="var(--vcc-room, #4caf50)" stroke-width="1.6"/>
-      <path d="${path(ser.eurom, true)}" fill="none" stroke="var(--vcc-eurom, #9e9e9e)" stroke-width="1.1"/>
-      <path d="${path(ser.target, true)}" fill="none" stroke="var(--vcc-target, #2196f3)" stroke-width="1.3" stroke-dasharray="4 3"/>
-    </svg>`;
+    const y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
+    const path = (ser) => {
+      const pts = ser.points.filter((p, i, a) => p.t <= t1 && (p.t >= t0 || (a[i + 1] && a[i + 1].t >= t0)));
+      if (!pts.length) return "";
+      let d = `M${x(pts[0].t).toFixed(1)},${y(pts[0].v).toFixed(1)}`;
+      for (let i = 1; i < pts.length; i++) d += ser.step ? `H${x(pts[i].t).toFixed(1)}V${y(pts[i].v).toFixed(1)}` : `L${x(pts[i].t).toFixed(1)},${y(pts[i].v).toFixed(1)}`;
+      if (ser.step && !ser.future) d += `H${x(Math.min(t1, now)).toFixed(1)}`;
+      return d;
+    };
+    let g = "";
+    const ystep = Math.max(panel.unit === "%" ? 50 : 1, Math.round((hi - lo) / 3));
+    for (let v = lo; panel.series.length && v <= hi; v += ystep) {
+      g += `<line x1="${CL}" x2="${CW - CR}" y1="${y(v)}" y2="${y(v)}" stroke="currentColor" stroke-opacity="0.08"/>
+        <text x="${CL - 5}" y="${y(v) + 3}" text-anchor="end" font-size="9" fill="currentColor" fill-opacity="0.55">${v}${panel.unit === "%" ? "%" : ""}</text>`;
+    }
+    if (B > 8) {
+      const st = niceStep(span);
+      for (let t = Math.ceil(t0 / st) * st; t <= t1; t += st) {
+        g += `<line x1="${x(t)}" x2="${x(t)}" y1="${T}" y2="${H - B}" stroke="currentColor" stroke-opacity="0.05"/>
+          <text x="${x(t)}" y="${H - 5}" text-anchor="middle" font-size="9" fill="currentColor" fill-opacity="0.55">${esc(timeLabel(t, span))}</text>`;
+      }
+    }
+    const bands = (panel.bands || []).filter((b) => b.t1 > t0 && b.t0 < t1).map((b) => {
+      const w = Math.max(0.5, x(b.t1) - x(b.t0));
+      return `<rect x="${x(b.t0).toFixed(1)}" y="${b.y ?? T}" width="${w.toFixed(1)}" height="${b.h ?? H - T - B}" fill="${b.color}" rx="${b.rx ?? 0}"/>`;
+    }).join("");
+    const lines = visible.map((ser) => `<path d="${path(ser)}" fill="none" stroke="${ser.color}" stroke-width="${ser.width || 2}"
+      ${ser.dash ? `stroke-dasharray="${ser.dash}"` : ""} stroke-linejoin="round" stroke-linecap="round"/>`).join("");
+    const nowLine = now > t0 && now < t1 ? `<line x1="${x(now)}" x2="${x(now)}" y1="${T}" y2="${H - B}" stroke="currentColor" stroke-opacity="0.35" stroke-dasharray="2 2"/>` : "";
+    svgs += `<svg viewBox="0 0 ${CW} ${H}" data-panel="${pi}" width="100%" height="${H}" aria-label="${esc(panel.label || "")}">${bands}${g}${lines}${nowLine}
+      <line class="cursor" x1="-10" x2="-10" y1="${T}" y2="${H - B}" stroke="currentColor" stroke-opacity="0.5"/></svg>`;
+  });
+  const legend = [];
+  spec.panels.forEach((panel) => {
+    panel.series.forEach((ser) => legend.push(`<button type="button" class="chip" data-series="${esc(ser.key)}" aria-pressed="${!hidden.has(ser.key)}">
+      <i style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${ser.color};margin-right:3px"></i>${esc(ser.label)}</button>`));
+    (panel.bandLegend || []).forEach((b) => legend.push(`<span class="sub"><i style="display:inline-block;width:8px;height:8px;background:${b.color};margin-right:3px"></i>${esc(b.label)}</span>`));
+  });
+  return `<div class="tchart" data-chart="${esc(spec.id)}" style="position:relative">${svgs}<div class="sel" hidden style="position:absolute;top:0;bottom:0;background:rgba(127,127,127,.2);pointer-events:none"></div><div class="tip" hidden style="position:absolute;top:0;background:var(--card-background-color,#222);border:1px solid currentColor;border-radius:4px;padding:4px 6px;font-size:10px;pointer-events:none;z-index:2"></div></div>${below}
+    <div class="legend" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:2px">${legend.join("")}</div>`;
+}
+
+// Strook onder een gezoomde grafiek: de hele periode, de kamerlijn, en het deel in beeld -
+// letterlijke port van vcc-panel.js's renderNav.
+function renderNav(spec, room) {
+  const { full0, full1, t0, t1 } = spec;
+  const W = spec.cw || 320, H = 24;
+  const x = (t) => ((Math.min(full1, Math.max(full0, t)) - full0) / (full1 - full0)) * W;
+  const pts = room.filter((p) => p.t >= full0 && p.t <= full1);
+  let line = "";
+  if (pts.length) {
+    const lo = Math.min(...pts.map((p) => p.v)), hi = Math.max(...pts.map((p) => p.v)) + 0.01;
+    const y = (v) => 3 + (1 - (v - lo) / (hi - lo)) * (H - 6);
+    line = `<path d="${pts.map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)},${y(p.v).toFixed(1)}`).join("")}" fill="none" stroke="var(--vcc-room)" stroke-width="1" stroke-opacity=".7"/>`;
+  }
+  const a = x(t0), b = x(t1);
+  return `<div class="nav" data-chart="${esc(spec.id)}" style="touch-action:none" title="Sleep de grepen om in te zoomen, of het venster om te verschuiven"><svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" preserveAspectRatio="none" style="display:block;cursor:pointer">
+    <rect x="0" y="0" width="${W}" height="${H}" fill="currentColor" fill-opacity=".04" rx="3"/>${line}
+    <rect class="shade0" x="0" y="0" width="${a.toFixed(1)}" height="${H}" fill="currentColor" fill-opacity=".14"/>
+    <rect class="shade1" x="${b.toFixed(1)}" y="0" width="${(W - b).toFixed(1)}" height="${H}" fill="currentColor" fill-opacity=".14"/>
+    <rect class="win" x="${a.toFixed(1)}" y="1" width="${Math.max(3, b - a).toFixed(1)}" height="${H - 2}" fill="var(--primary-color, #03a9f4)" fill-opacity=".10"
+      stroke="var(--primary-color, #03a9f4)" stroke-width="1.5" rx="2"/>
+    <rect class="h0" x="${Math.max(0, Math.min(W - 10, a - 5)).toFixed(1)}" y="4" width="10" height="${H - 8}" rx="2" fill="var(--primary-color, #03a9f4)"/>
+    <rect class="h1" x="${Math.max(0, Math.min(W - 10, b - 5)).toFixed(1)}" y="4" width="10" height="${H - 8}" rx="2" fill="var(--primary-color, #03a9f4)"/></svg></div>`;
 }
 
 customElements.define("vcc-panel-dev", VccPanelDev);
