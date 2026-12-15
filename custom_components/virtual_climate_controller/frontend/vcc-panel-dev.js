@@ -4,6 +4,9 @@
 // de cutover naar het nieuwe ontwerp klaar is.
 
 const DOMAIN = "virtual_climate_controller";
+// Dezelfde statische route als de bestaande huisweergave (zie explain.py's IMAGE_URL) -
+// hergebruik het bestand zelf, geen eigen getekende kopie.
+const houseImageUrl = (situation) => `/${DOMAIN}_panel/huis/${situation}.svg`;
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fmt = (v, digits = 0, unit = "") =>
@@ -143,35 +146,41 @@ class VccPanelDev extends HTMLElement {
               stroke="${color}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>`;
   }
 
-  // Rood (net de ketel uit) naar blauwig (alle onderweg gepasseerde vraag al afgenomen).
+  // Blijft altijd binnen rood (vaste hue) -- alleen verzadiging/helderheid verschuiven: feller
+  // en lichter rood vlak bij de ketel (veel vraag nog te verdelen), donkerder en gedoofder
+  // verderop (vraag al onderweg afgenomen). Nooit oranje, geel, groen of blauw.
   // TIJDELIJKE AANNAME, zie _houseNetwork: vervangen door een echte OpenTherm-aanvoer-
   // meting op precies deze plek zodra die bestaat (fase 6).
   _flowColor(fraction) {
     const f = Math.max(0, Math.min(1, fraction));
-    return `hsl(${f * 220}, 70%, 50%)`;
+    const lightness = 52 - f * 20;
+    const saturation = 85 - f * 30;
+    return `hsl(4, ${saturation}%, ${lightness}%)`;
   }
 
-  // Dezelfde radiator-illustratie als de bestaande huisweergave (vcc-panel.js's _valveIcon:
-  // vinnen met een vulniveau naar vraag%, een knop met de doeltemperatuur) -- hier opnieuw
-  // getekend omdat de twee panelen geen gedeelde module hebben (geen bundler, elk een eigen
-  // customElement-script), maar met dezelfde vormen/kleuren, geen nieuwe tekenstijl.
-  _radiatorIcon(x, topY, w, h, demand, target, on) {
-    const kr = Math.min(11, w * 0.22);
-    const kcx = x + w / 2, kcy = topY + kr + 2;
-    const finsTop = kcy + kr + 6;
-    const finsH = Math.max(0, topY + h - finsTop);
-    const fins = [0, 1, 2, 3, 4].map((j) =>
-      `<rect x="${x + 3 + (j * (w - 6)) / 5}" y="${finsTop}" width="${(w - 6) / 5 - 2.5}" height="${finsH}" rx="2"
-         fill="${on ? "#d8754a" : "#8d9096"}"/>`).join("");
-    const frac = Math.max(0, Math.min(100, demand)) / 100;
-    const fillH = finsH * frac;
-    const fill = frac <= 0 ? "" : `<rect x="${x}" y="${topY + h - fillH}" width="${w}" height="${fillH}" rx="4" fill="#e8722c" fill-opacity=".45"/>`;
+  // Letterlijk hetzelfde statusplaatje als de bestaande huisweergave (frontend/huis/*.svg,
+  // via dezelfde route als explain.py's IMAGE_URL) -- geen eigen getekende radiator-stijl.
+  _roomIconImage(situation, x, y, size) {
+    return `<image href="${houseImageUrl(situation)}" x="${x}" y="${y}" width="${size}" height="${size}"/>`;
+  }
+
+  // De CV-ketel/-regelaar (backend_kind "setpoint") ziet er bewust anders uit dan een
+  // gewone ruimte-kaart: een ketel-silhouet met vlam (zelfde vlampad als vcc-panel.js's
+  // ICONS.flame) naast een ronde thermostaat-wijzerplaat met de doeltemperatuur.
+  _ketelIcon(x, topY, w, h, target, on) {
+    const boilerW = w * 0.46;
+    const dialCx = x + boilerW + 10 + (w - boilerW - 10) / 2;
+    const dialCy = topY + h / 2;
+    const dialR = Math.min(w - boilerW - 10, h) / 2 - 2;
+    const flameColor = on ? "var(--error-color, #c62828)" : "var(--disabled-text-color, #888)";
     return `
-      <rect x="${x}" y="${finsTop}" width="${w}" height="${finsH}" rx="4" fill="${on ? "#c45a30" : "#6b6e73"}"/>
-      ${fins}${fill}
-      <circle cx="${kcx}" cy="${kcy}" r="${kr}" fill="#f4f0e8" stroke="#8a8378" stroke-width="1.6"/>
-      <circle cx="${kcx}" cy="${kcy}" r="${kr - 3.5}" fill="${on ? "#fde3cf" : "#ece7dc"}"/>
-      <text x="${kcx}" y="${kcy + kr * 0.3}" text-anchor="middle" font-size="${Math.max(8, kr * 0.8)}" font-weight="600"
+      <rect x="${x}" y="${topY}" width="${boilerW}" height="${h}" rx="6" fill="${on ? "#5b5f66" : "#6b6e73"}" stroke="#3d4147"/>
+      <g transform="translate(${x + boilerW / 2 - 9}, ${topY + h / 2 - 11}) scale(0.75)">
+        <path d="M12 2c1.2 2.6-1.6 4-1.9 6.6-.2 1.7 1 2.9 2.4 2.5 1-.3 1.4-1.3 1.1-2.3 1.7 1 2.9 3 2.9 5.2a5 5 0 0 1-10 0c0-4.8 3.6-7.3 5.5-12Z" fill="${flameColor}"/>
+      </g>
+      <circle cx="${dialCx}" cy="${dialCy}" r="${dialR}" fill="#f4f0e8" stroke="#8a8378" stroke-width="1.6"/>
+      <circle cx="${dialCx}" cy="${dialCy}" r="${dialR - 3.5}" fill="${on ? "#fde3cf" : "#ece7dc"}"/>
+      <text x="${dialCx}" y="${dialCy + dialR * 0.3}" text-anchor="middle" font-size="${Math.max(9, dialR * 0.55)}" font-weight="600"
             fill="${on ? "#c0552a" : "#55504a"}">${target === null || target === undefined ? "–" : Math.round(target)}°</text>`;
   }
 
@@ -179,8 +188,10 @@ class VccPanelDev extends HTMLElement {
   // elkaar), die door alle verdiepingen heen loopt -- niet per verdieping een eigen kringetje
   // (zie de vorige iteratie). Per verdieping (dezelfde floor-groepering als fase 1) een
   // horizontale aftakking vanaf die hoofdstijging naar een rij ruimte/apparaat-kaarten, elk
-  // met een korte stub. Elke kaart toont de bestaande radiator-illustratie (_radiatorIcon),
-  // naam, kamer/doeltemperatuur en de vraag% met een balk eronder.
+  // met een korte stub. Elke kaart toont hetzelfde statusplaatje als de huisweergave
+  // (frontend/huis/*.svg), naam, kamer/doeltemperatuur en de vraag% met een balk eronder.
+  // De CV-ketel/-regelaar (backend_kind "setpoint") krijgt in plaats daarvan het
+  // ketel+thermostaat-plaatje (_ketelIcon), zodat die kaart duidelijk anders oogt.
   //
   // TIJDELIJKE AANNAME: de aanvoerleiding kleurt op basis van de cumulatieve demand_percent
   // die ruimtes onderweg al "afnemen" (heet/rood vlak bij de ketel, kouder na elke aftakking)
@@ -252,6 +263,7 @@ class VccPanelDev extends HTMLElement {
         const expected = Number(r.expected_demand_percent) || 0;
         const waiting = demand === 0 && expected > 0;
         const on = demand > 0;
+        const isKetel = r.backend_kind === "setpoint";
         const incoming = this._flowColor(fractionBefore.get(r.key) ?? finalFraction);
         const dash = waiting ? `stroke-dasharray="4 4"` : "";
 
@@ -275,15 +287,21 @@ class VccPanelDev extends HTMLElement {
         const barW = cardW - 22;
         const barY = cardY + cardH - 16;
 
+        const icon = isKetel
+          ? this._ketelIcon(x + 10, cardY + 38, cardW - 20, 58, r.target_temperature, on)
+          : this._roomIconImage(this._roomImage(demand, expected), x + (cardW - 56) / 2, cardY + 40, 56);
+
         svg += `
           <g opacity="${waiting ? 0.65 : 1}">
             <line x1="${x + 8}" y1="${rowBranchY}" x2="${x + 8}" y2="${cardY}" stroke="${incoming}" stroke-width="2.5" ${dash}/>
             <line x1="${x + 8 + riserGap / 2}" y1="${rowBranchY + 8}" x2="${x + 8 + riserGap / 2}" y2="${cardY}" stroke="${returnColor}" stroke-width="2" opacity="0.7"/>
             <rect x="${x}" y="${cardY}" width="${cardW}" height="${cardH}" rx="10"
-                  fill="var(--card-background-color, #fff)" stroke="var(--divider-color, #ccc)"/>
-            <text x="${x + cardW / 2}" y="${cardY + 18}" text-anchor="middle" fill="var(--primary-text-color)" font-size="12" font-weight="600">${esc(r.name ?? r.key ?? "–")}</text>
-            <text x="${x + cardW / 2}" y="${cardY + 33}" text-anchor="middle" fill="var(--secondary-text-color)" font-size="11">${esc(statusText)}</text>
-            ${this._radiatorIcon(x + (cardW - 70) / 2, cardY + 40, 70, 56, demand, r.target_temperature, on)}
+                  fill="var(--card-background-color, #fff)"
+                  stroke="${isKetel ? supplyBase : "var(--divider-color, #ccc)"}" stroke-width="${isKetel ? 2 : 1}"/>
+            ${isKetel ? `<text x="${x + cardW / 2}" y="${cardY + 13}" text-anchor="middle" fill="${supplyBase}" font-size="9" font-weight="700" letter-spacing="0.03em">CV-KETEL + REGELAAR</text>` : ""}
+            <text x="${x + cardW / 2}" y="${cardY + (isKetel ? 27 : 18)}" text-anchor="middle" fill="var(--primary-text-color)" font-size="12" font-weight="600">${esc(r.name ?? r.key ?? "–")}</text>
+            <text x="${x + cardW / 2}" y="${cardY + (isKetel ? 38 : 33)}" text-anchor="middle" fill="var(--secondary-text-color)" font-size="11">${esc(statusText)}</text>
+            ${icon}
             <text x="${x + 8}" y="${cardY + cardH - 22}" fill="${waiting ? "var(--secondary-text-color)" : supplyBase}" font-size="11" font-weight="600">${fmt(demand, 0, "%")}</text>
             <rect x="${barX}" y="${barY}" width="${barW}" height="${barH}" rx="3" fill="var(--divider-color, #ddd)"/>
             <rect x="${barX}" y="${barY}" width="${barW * demand / 100}" height="${barH}" rx="3" fill="${supplyBase}"/>

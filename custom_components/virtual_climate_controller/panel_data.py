@@ -126,8 +126,12 @@ def _room_row(key, name, ctrls):
     # .target), not a new measurement - see Controller.delta for the same pairing.
     current_temperature = next((c.room_temperature for c in ctrls if getattr(c, "room_temperature", None) is not None), None)
     target_temperature = next((c.target for c in ctrls if getattr(c, "target", None) is not None), None)
+    # So the dev UI's Huis-overzicht can draw the CV-ketel/regelaar (backend_kind "setpoint",
+    # e.g. the mock CV-thermostaat) as the boiler card instead of guessing from its name.
+    backend_kind = next((c.backend_kind for c in ctrls if getattr(c, "backend_kind", None) is not None), None)
     return {"key": key, "name": name, "demand_percent": demand, "expected_demand_percent": expected,
-            "current_temperature": current_temperature, "target_temperature": target_temperature}
+            "current_temperature": current_temperature, "target_temperature": target_temperature,
+            "backend_kind": backend_kind}
 
 
 def friendly_name(hass, entity_id):

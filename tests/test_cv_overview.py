@@ -57,6 +57,16 @@ async def test_rooms_overview_includes_current_and_target_temperature(hass: Home
     assert room["target_temperature"] == controller.target
 
 
+async def test_rooms_overview_includes_backend_kind(hass: HomeAssistant, controller, hass_ws_client):
+    """So the dev UI can single out the CV-ketel/regelaar card (backend_kind
+    "setpoint") without guessing from the entity's name."""
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": f"{DOMAIN}/panel/rooms"})
+    msg = await client.receive_json()
+    room = msg["result"]["rooms"][0]
+    assert room["backend_kind"] == controller.backend_kind
+
+
 class _FakeEntry:
     def __init__(self, entry_id):
         self.entry_id = entry_id
@@ -92,3 +102,4 @@ async def test_rooms_overview_temperature_missing_without_crashing(hass: HomeAss
     room = rooms_overview(hass)[0]
     assert room["current_temperature"] is None
     assert room["target_temperature"] is None
+    assert room["backend_kind"] is None
