@@ -94,6 +94,18 @@ async def test_rooms_overview_includes_devices(hass: HomeAssistant, controller, 
     assert device["anticipation_max"] is None  # stage backend: boost ceiling is setpoint/cv_zone-only
 
 
+async def test_rooms_overview_includes_climate_entity_id(hass: HomeAssistant, controller, hass_ws_client):
+    """The room-wide thermostat stepper (dev-paneel, Stap A) needs a climate entity
+    it can call set_temperature on - any member's virtual climate entity works,
+    since Room.broadcast_target syncs the target across the room from there."""
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": f"{DOMAIN}/panel/rooms"})
+    msg = await client.receive_json()
+    room = msg["result"]["rooms"][0]
+    assert room["climate_entity_id"] is not None
+    assert hass.states.get(room["climate_entity_id"]) is not None
+
+
 async def test_rooms_overview_cv_zone_gets_one_device_per_valve(hass: HomeAssistant, cv_zone_valves, hass_ws_client):
     """A room with a cv_zone controller covering two physical valves (e.g. the
     Woonkamer's two thermostat valves in one zone) must list two devices, one

@@ -50,11 +50,36 @@ class VccPanelDev extends HTMLElement {
         this._render();
         return;
       }
+      const stepper = e.target.closest("[data-room-target]");
+      if (stepper) {
+        this._stepRoomTarget(Number(stepper.dataset.roomTarget));
+        return;
+      }
       const row = e.target.closest("[data-room]");
       if (!row) return;
       this._selected = row.dataset.room;
       this._render();
     });
+  }
+
+  async _stepRoomTarget(delta) {
+    const room = (this._rooms || []).find((r) => r.key === this._selected);
+    const entity = room?.climate_entity_id;
+    const t = Number(room?.target_temperature);
+    if (!entity || !Number.isFinite(t)) return;
+    try {
+      await this._hass.callService("climate", "set_temperature", { entity_id: entity, temperature: Math.round((t + delta) * 2) / 2 });
+      await this._refetchRooms();
+    } catch (err) {
+      this._error = err?.message || String(err);
+      this._render();
+    }
+  }
+
+  async _refetchRooms() {
+    const rooms = await this._hass.callWS({ type: `${DOMAIN}/panel/rooms` });
+    this._rooms = rooms.rooms || [];
+    this._render();
   }
 
   set hass(hass) {
@@ -188,12 +213,27 @@ class VccPanelDev extends HTMLElement {
     const devices = room.devices || [];
     return `<dl class="block-body base-info">
         <dt>Kamertemperatuur</dt><dd>${room.current_temperature == null ? "–" : fmt(room.current_temperature, 1, "°")}</dd>
-        <dt>Doel</dt><dd>${room.target_temperature == null ? "–" : fmt(room.target_temperature, 0, "°")}</dd>
+        <dt>Doel</dt><dd>${this._roomTargetStepper(room)}</dd>
         <dt>Vraag</dt><dd>${fmt(room.demand_percent, 0, "%")}</dd>
         <dt>Apparaten</dt><dd>${devices.length
           ? devices.map((d) => `${esc(d.name ?? "–")} (${esc(this._deviceKindLabel(d.backend_kind))})`).join(", ")
           : "–"}</dd>
       </dl>`;
+  }
+
+  // De ruimte-brede regelaar (het gedeelde doel, fase 2 - niet een losse regelaar per
+  // apparaat): dezelfde ±0.5-stepper als vcc-panel.js's ".ctl .tgt" (_controlPanel daar),
+  // hier op room.climate_entity_id i.p.v. een los apparaat. Zet het doel via
+  // climate.set_temperature, dat Room.broadcast_target binnen de ruimte verder verspreidt.
+  _roomTargetStepper(room) {
+    if (room.climate_entity_id == null) return fmt(room.target_temperature, 0, "°");
+    const admin = this._hass?.user?.is_admin;
+    const dis = admin ? "" : "disabled";
+    return `<span class="tgt-stepper">
+        <button type="button" class="chip" data-room-target="-0.5" ${dis}>－</button>
+        <b>${fmt(room.target_temperature, 1, "°")}</b>
+        <button type="button" class="chip" data-room-target="0.5" ${dis}>＋</button>
+      </span>`;
   }
 
   // Fase 4: één kaart per apparaat, met tekenlogica die bewust hetzelfde beeld gebruikt
@@ -589,6 +629,10 @@ class VccPanelDev extends HTMLElement {
         .block-body { margin: 0 0 14px; }
         .block-body.sub { color: var(--secondary-text-color); font-size: 0.9em; }
         .base-info { margin: 0 0 14px; padding-bottom: 12px; border-bottom: 1px solid var(--divider-color, #ccc); }
+        .tgt-stepper { display: inline-flex; align-items: center; gap: 8px; }
+        .tgt-stepper b { font-size: 1.1em; }
+        .tgt-stepper .chip { border: 1px solid var(--divider-color, #999); border-radius: 50%; width: 26px; height: 26px; line-height: 24px; text-align: center; padding: 0; background: var(--card-background-color, #222); color: inherit; cursor: pointer; font-size: 1em; }
+        .tgt-stepper .chip:disabled { opacity: 0.4; cursor: default; }
         /* Compacte, vierkante kaarten naast elkaar, ±4 per rij (bijgesteld 2026-12-15 op
            verzoek van de eigenaar -- was vollebreedte, één onder de ander). */
         .device-cards { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }

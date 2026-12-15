@@ -130,9 +130,13 @@ def _room_row(hass, key, name, ctrls):
     # e.g. the mock CV-thermostaat) as the boiler card instead of guessing from its name.
     backend_kind = next((c.backend_kind for c in ctrls if getattr(c, "backend_kind", None) is not None), None)
     devices = [row for c in ctrls for row in _device_rows(hass, c)]
+    # The room-wide thermostat (fase 2's shared target, Room.broadcast_target): any one
+    # member's virtual climate entity works to set it, since setting it there broadcasts
+    # to the rest of the room - same entity vcc-panel.js's own "doel" stepper calls.
+    climate_entity_id = next((eid for c in ctrls if (eid := virtual_entity_id(hass, c))), None)
     return {"key": key, "name": name, "demand_percent": demand, "expected_demand_percent": expected,
             "current_temperature": current_temperature, "target_temperature": target_temperature,
-            "backend_kind": backend_kind, "devices": devices}
+            "backend_kind": backend_kind, "devices": devices, "climate_entity_id": climate_entity_id}
 
 
 def _device_rows(hass, ctrl):
