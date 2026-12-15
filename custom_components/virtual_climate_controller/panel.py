@@ -15,6 +15,9 @@ STATIC_URL = f"/{DOMAIN}_panel"
 FRONTEND_DIR = Path(__file__).parent / "frontend"
 _STATIC_DONE = f"{DOMAIN}_panel_static"
 _PANEL_DONE = f"{DOMAIN}_panel_registered"
+# Tijdelijk dev-paneel voor het UI-herontwerp (fase 4e); verdwijnt weer bij de cutover.
+DEV_PANEL_URL = "vcc_new"
+_DEV_PANEL_DONE = f"{DOMAIN}_panel_dev_registered"
 
 
 def _version():
@@ -51,6 +54,18 @@ async def async_setup_panel(hass):
         require_admin=False,
         config={"domain": DOMAIN},
     )
+    if not hass.data.get(_DEV_PANEL_DONE):
+        hass.data[_DEV_PANEL_DONE] = True
+        await panel_custom.async_register_panel(
+            hass,
+            frontend_url_path=DEV_PANEL_URL,
+            webcomponent_name="vcc-panel-dev",
+            sidebar_title="VCC (nieuw)",
+            sidebar_icon="mdi:tools",
+            module_url=f"{STATIC_URL}/vcc-panel-dev.js?v={version}",
+            require_admin=False,
+            config={"domain": DOMAIN},
+        )
 
 
 async def async_start_heater(hass, ctrl):
@@ -74,3 +89,5 @@ def async_remove_panel_if_unused(hass):
         return
     if hass.data.pop(_PANEL_DONE, False):
         frontend.async_remove_panel(hass, PANEL_URL, warn_if_unknown=False)
+    if hass.data.pop(_DEV_PANEL_DONE, False):
+        frontend.async_remove_panel(hass, DEV_PANEL_URL, warn_if_unknown=False)
