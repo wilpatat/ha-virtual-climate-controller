@@ -100,6 +100,16 @@
       apparaat-eigen velden (HEATER_KEYS) plus room_priority.
     Niet veranderd, met reden: `_openBlocks` (welk blok open staat - Bediening/Regelpad/...)
     is al panel-breed en blijft dus al staan bij het wisselen van ruimte; dat klopte dus al.
+  - ✅ **Huisstatus-kaart, SHC-geïnspireerd** (2026-12-16, eerste stap van een gefaseerde
+    visuele verbeterslag - de eigenaar wil dit stap voor stap, niet in één keer). Van de platte
+    huisbalk (losse tekstregels) naar vier echte kaarten (zelfde `.card`/`h3`/`.big`/`.sub`-
+    patroon als de rest van het paneel, richtlijn §2: titel klein/grijs, groot getal, uitlegregel
+    eronder, max. 4 naast elkaar / 2 op telefoon): Buiten (+ bron), Warmtevraag (+ bron: ketel of
+    gemiddelde), Kamers op doel, Verwarmt nu. Geverifieerd: desktop licht/donker, mobiel (375px,
+    2 kolommen, geen horizontaal scrollen), console schoon. SHC-presets/niveaus en een
+    tijdlijnbalkje zijn bewust niet overgenomen - VCC kent geen vaste niveaus of schema's, dat
+    zou een functie tonen die niet bestaat. De ronde wijzerplaat-stijl is nog niet gebouwd: puur
+    visueel, geen functie, hoort bij een latere stap als de eigenaar dat wil.
   - ❌ Fase 5 (module-opsplitsing van het bestaande `vcc-panel.js`) - **losgelaten (2026-12-15,
     expliciet herbevestigd door de eigenaar)**: dat oude productiepaneel wordt niet meer
     opgesplitst of verder ontwikkeld, we ontwerpen een nieuw paneel volgens het eigen plan

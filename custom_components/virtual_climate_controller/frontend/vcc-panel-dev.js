@@ -1529,11 +1529,14 @@ class VccPanelDev extends HTMLElement {
     return `<div class="network">${rows.join("")}</div>`;
   }
 
-  // Huis-regel (op instructie van de eigenaar 2026-12-16): altijd zichtbaar, ongeacht welke
-  // tab/ruimte is gekozen - buitengemiddelde, de totale CV-vraag (hergebruikt uit het
-  // Huis-overzicht: de ketelrij, of bij ontbreken daarvan het gemiddelde over de ruimtes) en
-  // dezelfde algemene status/bediening als vcc-panel.js's eigen _houseBar (kamers op doel,
-  // welke ruimtes nu verwarmen). "Stookseizoen" uit het ontwerpdocument is bewust weggelaten:
+  // Huisstatus-kaart (op instructie van de eigenaar 2026-12-16, SHC-achtige hiërarchie: rustige
+  // kaart met grote hoofdgetallen en kleine labels i.p.v. een platte balk). Altijd zichtbaar,
+  // ongeacht welke tab/ruimte is gekozen. Vier kaarten naast elkaar (richtlijn §2: "hooguit vier
+  // naast elkaar, op een telefoon twee"), elk titel/groot getal/uitlegregel, net als de kaarten
+  // elders in het paneel. Alleen echte VCC-data: buitentemperatuur + bron, de totale warmtevraag
+  // (de ketelrij uit het Huis-overzicht, of bij ontbreken daarvan het gemiddelde over de
+  // ruimtes), kamers op doel en welke ruimtes nu verwarmen - dezelfde algemene status als
+  // vcc-panel.js's eigen _houseBar. "Stookseizoen" uit het ontwerpdocument is bewust weggelaten:
   // VCC kent dat begrip niet, dus niet verzinnen - zie het rapport aan de eigenaar.
   _houseBar() {
     const rooms = this._rooms || [];
@@ -1545,12 +1548,29 @@ class VccPanelDev extends HTMLElement {
     const onTarget = normal.filter((r) => r.current_temperature != null && r.target_temperature != null
       && Math.abs(r.current_temperature - r.target_temperature) <= 0.3);
     const heatingNow = normal.filter((r) => (Number(r.demand_percent) || 0) > 0);
+    const outdoorEntity = this._house?.outdoor_weather || this._house?.outdoor_sensor || null;
+    const outdoorSource = outdoorEntity ? (this._hass?.states?.[outdoorEntity]?.attributes?.friendly_name || outdoorEntity) : null;
     return `<div class="house-bar">
-      <div class="hb-item"><div class="hb-v">${this._outdoorShort()}</div><div class="hb-l">${t("Buiten")}</div></div>
-      <div class="hb-item"><div class="hb-v">${totalDemand == null ? "–" : fmt(totalDemand, 0, "%")}</div><div class="hb-l">${t("Warmtevraag")}</div></div>
-      <div class="hb-item"><div class="hb-v">${onTarget.length} / ${normal.length}</div><div class="hb-l">${t("kamers op doel")}</div></div>
-      <div class="hb-item"><div class="hb-v${heatingNow.length ? " hot" : ""}">${heatingNow.length ? esc(heatingNow.map((r) => r.name).join(", ")) : t("Geen")}</div>
-        <div class="hb-l">${t("verwarmt nu")}</div></div>
+      <div class="card hb-card">
+        <h3>${t("Buiten")}</h3>
+        <div class="big">${this._outdoorShort()}</div>
+        <div class="sub">${outdoorSource ? esc(outdoorSource) : t("Geen buitenbron ingesteld")}</div>
+      </div>
+      <div class="card hb-card">
+        <h3>${t("Warmtevraag")}</h3>
+        <div class="big">${totalDemand == null ? "–" : fmt(totalDemand, 0, "%")}</div>
+        <div class="sub">${ketel ? t("van de CV-ketel") : T`gemiddelde over ${normal.length} ruimtes`}</div>
+      </div>
+      <div class="card hb-card">
+        <h3>${t("Kamers op doel")}</h3>
+        <div class="big">${onTarget.length} / ${normal.length}</div>
+        <div class="sub">${t("temperatuur binnen 0,3° van doel")}</div>
+      </div>
+      <div class="card hb-card">
+        <h3>${t("Verwarmt nu")}</h3>
+        <div class="big${heatingNow.length ? " hot" : ""}">${heatingNow.length || t("Geen")}</div>
+        <div class="sub">${heatingNow.length ? esc(heatingNow.map((r) => r.name).join(", ")) : t("geen enkele ruimte")}</div>
+      </div>
     </div>`;
   }
 
@@ -1651,12 +1671,14 @@ class VccPanelDev extends HTMLElement {
         .cv-footer { color: var(--secondary-text-color); font-size: 0.8em; margin-top: 14px; }
         .network { display: flex; flex-direction: column; }
         .floor-head { cursor: pointer; }
-        .house-bar { display: flex; gap: 20px; flex-wrap: wrap; align-items: center; padding: 8px 0 14px;
-          margin: 0 0 14px; border-bottom: 1px solid var(--divider-color, #ccc); }
-        .hb-item { display: flex; flex-direction: column; }
-        .hb-v { font-size: 1.1em; font-weight: 600; }
-        .hb-v.hot { color: var(--error-color, #c62828); }
-        .hb-l { color: var(--secondary-text-color); font-size: 0.75em; text-transform: uppercase; letter-spacing: .02em; }
+        .house-bar { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 0 0 16px; }
+        @media (max-width: 480px) { .house-bar { grid-template-columns: repeat(2, 1fr); } }
+        .card { background: var(--card-background-color); border-radius: 12px; padding: 14px 16px;
+          border: 1px solid var(--divider-color, #444); }
+        .card h3 { margin: 0 0 6px; font-size: 13px; font-weight: 500; color: var(--secondary-text-color); }
+        .hb-card .big { font-size: 1.6em; font-weight: 300; line-height: 1.1; overflow-wrap: anywhere; }
+        .hb-card .big.hot { color: var(--error-color, #c62828); }
+        .hb-card .sub { font-size: 0.8em; color: var(--secondary-text-color); margin-top: 4px; overflow-wrap: anywhere; }
         .room-row { display: grid; grid-template-columns: 1fr auto auto; }
         .room-temp { color: var(--secondary-text-color); }
         .room-total { font-weight: 600; border-top: 1px solid var(--divider-color, #ccc); margin-top: 4px; padding-top: 10px; cursor: default; }
@@ -2010,8 +2032,13 @@ const EN = {
   "Kachel (standen)": "Heater (stages)", "CV-thermostaat": "Heating thermostat", "Radiatorkraan": "Radiator valve",
   "Instellingen die voor alle kachels gelden staan op de Huis-tab.": "Settings that apply to every heater are on the House tab.",
   "Warmtevraag": "Heat demand",
-  "kamers op doel": "rooms on target",
-  "verwarmt nu": "heating now",
+  "Kamers op doel": "Rooms on target",
+  "Verwarmt nu": "Heating now",
+  "Geen buitenbron ingesteld": "No outdoor source set",
+  "van de CV-ketel": "from the boiler",
+  "gemiddelde over {} ruimtes": "average over {} rooms",
+  "temperatuur binnen 0,3° van doel": "temperature within 0.3° of target",
+  "geen enkele ruimte": "no room at all",
   "Woning (totaal)": "House (total)",
   "(geen huisinstelling)": "(no house setting)",
   "Aan": "On",
