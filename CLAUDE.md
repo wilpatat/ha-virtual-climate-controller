@@ -411,8 +411,57 @@
     categorieën met kaders, Grafieken-knop toont ruimte-grafiek + apparaatgrafieken naast
     elkaar, Optimalisatie toont het gedeelde cijfer één keer, elektra-icoon verschijnt en
     verdwijnt naast de vlam met een echt aan/uit-gezet Eurom-apparaat (zie punt 8).
-  - ✱ Volgende stap (2026-12-16): wacht op nieuwe instructie/goedkeuring van de eigenaar op de
-    hierboven beschreven tiende ronde, voordat verder gegaan wordt.
+  - ✅ **Elfde ronde (2026-12-16)**, kaders/kleuren/compactheid/echte sensordata - uit een enkel
+    bericht van de eigenaar (met 3 screenshots) plus een reeks losse coördinator-relays, elk
+    apart afgevinkt:
+    1. Periode-knoppen bij alle grafieken (ruimte- en apparaatgrafieken): "6 uur"/"12 uur"/"Hele
+       periode", zoomt binnen de al opgehaalde 24u-historie (geen grotere backend-fetch) -
+       `_rangePresets`/`_setChartRange`, eigen nieuwe feature (ook `vcc-panel.js` heeft dit niet,
+       dus geen port). Live getest: knop zoomt het juiste grafiek-paar naar het juiste venster.
+    2. Eén totaalkader (`.detail-frame`, eigen achtergrondkleur i.p.v. dezelfde kaartkleur als
+       de onderdelen erin - anders vielen kader-in-kader-lagen tegen elkaar weg) om hoofdkaart +
+       detailkaart + apparaten + knoppenrij/panelen, net als `.nav-frame` om de ruimtekaartjes.
+       Apparaten hebben nu ook een eigen "Apparaten"-kader (`.device-cards-frame`).
+    3. Bediening/Regelpad/Sensoren: per apparaat nu een volle-breedte kader (`.device-stack`)
+       i.p.v. naast elkaar, met de inhoud intern in 2 kolommen (`.detail-cols`) - "kader-in-kader
+       zoals bij Instellingen". Optimalisatie had dit patroon (ruimte-blok eerst, dan compact
+       per-apparaat) al uit de tiende ronde.
+    4. Grid-gat gedicht: `.device-cols`/`.wfields` gebruikten `1fr 1fr`, dus één losse
+       config-entry-groep (bv. Woonkamers 2 kranen delen er één) of een oneven aantal velden
+       liet een zichtbare lege tweede kolom staan - nu `repeat(auto-fit, minmax(Npx, 1fr))`.
+    5. Kleuren levendiger: `--vcc-room`/`--vcc-eurom`/`--vcc-target` kregen nieuwe, fellere
+       waarden (bewust losgelaten van richtlijn-6-pariteit met `vcc-panel.js`'s eigen kleuren
+       voor dit nieuwe ontwerp); knoppen (`.chip`/`.btn-pill`/`.block-btn`) kregen een
+       kleur-getinte rand, hover-tint en een gloed op de actieve staat i.p.v. plat grijs/cyaan.
+    6. Kleurregel CV=rood/elektra=amber doorgevoerd waar nog rood stond voor elektra: de
+       golfjes/stip in de Eurom-apparaatkaart (`_stageCardVisual`) en het bliksem-icoon in het
+       Huis-netwerk-schema (`_euromIcon`, nu hetzelfde radiator-icoon als `ICONS_SM.elecHeat`,
+       alleen de echte elektra-aansluiting/-leiding houdt de bliksem). Chart-kleuren
+       (Kachelmeting al amber via `--vcc-eurom`) en de STAGE_FILL/STAGE_LEGEND-standkleuren
+       (blauw/amber/rood als gedeelde vraag-intensiteitsschaal, geen apparaat-identiteit) waren
+       al goed en zijn bewust ongewijzigd gelaten.
+    7. Kraankaart kreeg hetzelfde warmtevraag-concept als de Eurom-kaart: een vraag% + rode balk
+       uit `room.demand_percent` (bestaand veld), naast de bestaande boost-marge-info (geen
+       dubbele cijfers, ander cijfer).
+    8. Kopstijl: een dunne scheidingslijn onder elke kop/subkop (kamerkop, detailkaart-
+       subkoppen `.detail-heading`, paneelkaders `.card h3`, `.sensor-device h5`) - geen
+       kleur-markering, puur structuur, zelfde patroon als het bestaande `.hb-head`.
+    9. Detailkaart: het dubbele "Apparaten"-blokje (alleen naam+type, verderop staan de echte
+       apparaatkaarten al) verwijderd. "Sensoren" toonde alleen "Beschikbaar/Niet beschikbaar" -
+       toont nu de echte per-sensor tabel (naam, meetwaarde, correctie, telt mee, status) plus
+       de (gewogen) kamertemperatuur, via een nieuwe gedeelde `_sensorRows`/
+       `_detailSensorSummary` - zelfde databron als het Sensoren-paneel, geen aparte
+       gewicht-per-sensor of afwijkings-waarde beschikbaar in `panel/state`, dus niet verzonnen.
+    Getest: node --check, testsuite (242 passed, ongewijzigd), live op 1530×940 en 375px mobiel
+    op Bijkeuken (2 apparaten) en Woonkamer (2 kranen, 1 entry - bevestigd: rendert als één
+    volle-breedte 2-koloms blok, geen bug).
+    **Nog niet gedaan uit deze ronde** (volgende stap): de Huis-tab Instellingen-pagina (en de
+    rest van de Huis-pagina) mist nog dezelfde totaalkader-structuur; de kopstijl-lijn is nog
+    niet expliciet op de Huis-pagina/linkermenu gecontroleerd; de livelier-kleuren/knoppenstijl
+    en de CV/elektra-kleurregel zijn nog niet vastgelegd in `docs/dashboard-richtlijnen.md`.
+  - ✱ Volgende stap (2026-12-16): Huis-Instellingen-kaders (Buitentemperatuur/House-prioriteit/
+    Algemeen, elk een eigen kader met 2-koloms velden) + het palet/de kleurregel/kopstijl
+    vastleggen in `docs/dashboard-richtlijnen.md`, dan wachten op akkoord van de eigenaar.
   - **Werkwijze-afspraak** (herbevestigd 2026-12-15, stond eerder al in het ontwerpdocument maar
     was hier niet terug te vinden): bij elke fase een status-checklist bijhouden (zoals hierboven),
     dit bestand na elke fase bijwerken met de status en de eerstvolgende stap, en pas een PR openen

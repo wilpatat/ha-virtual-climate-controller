@@ -232,6 +232,8 @@ class VccPanelDev extends HTMLElement {
       }
       const zoomBtn = e.target.closest("[data-zoom]");
       if (zoomBtn) { this._zoomChart(zoomBtn.dataset.zoom, zoomBtn.closest("[data-chart]")?.dataset.chart); return; }
+      const rangeBtn = e.target.closest("[data-range]");
+      if (rangeBtn) { const [id, hours] = rangeBtn.dataset.range.split("|"); this._setChartRange(id, Number(hours)); return; }
       const seriesBtn = e.target.closest("[data-series]");
       if (seriesBtn) {
         const key = seriesBtn.dataset.series;
@@ -571,15 +573,39 @@ class VccPanelDev extends HTMLElement {
     else if (how === "right") this._setChartView(deviceKey, t0 + span / 2, t1 + span / 2, full0, full1);
   }
 
+  // Periode-knoppen (2026-12-16, elfde ronde: "periode kiezen is er nu niet" - het oude
+  // paneel heeft dit zelf ook niet, maar de eigenaar mist het nu wel, dus toegevoegd als
+  // eigen stuk). Korte, vaste keuzes binnen de al opgehaalde 24u-historie (geen grotere
+  // backend-fetch, geen nieuwe route) - bij elk apparaat en de ruimtegrafiek hetzelfde.
+  _rangePresets(spec) {
+    const totalH = Math.max(1, Math.round((spec.full1 - spec.full0) / 3600000));
+    const options = [6, 12, totalH].filter((h, i, a) => h > 0 && h <= totalH && a.indexOf(h) === i);
+    const curH = Math.round((spec.t1 - spec.t0) / 3600000);
+    const isAll = spec.t0 <= spec.full0 + 1000 && spec.t1 >= spec.full1 - 1000;
+    return `<div class="seg range-presets">${options.map((h) => {
+      const active = h === totalH ? isAll : !isAll && h === curH;
+      return `<button type="button" class="chip" data-range="${esc(spec.id)}|${h}" aria-pressed="${active}">${h === totalH ? t("Hele periode") : T`${h} uur`}</button>`;
+    }).join("")}</div>`;
+  }
+
+  _setChartRange(deviceKey, hours) {
+    const spec = this._chartSpecs[deviceKey];
+    if (!spec) return;
+    const totalH = Math.round((spec.full1 - spec.full0) / 3600000);
+    if (hours >= totalH) { delete this._chartView[deviceKey]; this._render(); return; }
+    this._chartView[deviceKey] = { t0: spec.full1 - hours * 3600000, t1: spec.full1 };
+    this._render();
+  }
+
   _zoomBar(spec) {
     const zoomed = spec.t0 > spec.full0 + 1000 || spec.t1 < spec.full1 - 1000;
     return `<div class="zoombar" data-chart="${esc(spec.id)}">
+      ${this._rangePresets(spec)}
       <button type="button" class="chip" data-zoom="in" title="${t("Inzoomen")}">+</button>
       <button type="button" class="chip" data-zoom="out" title="${t("Uitzoomen")}" ${zoomed ? "" : "disabled"}>-</button>
       <button type="button" class="chip" data-zoom="left" title="${t("Eerder")}" ${spec.t0 > spec.full0 + 1000 ? "" : "disabled"}>&lt;</button>
       <button type="button" class="chip" data-zoom="right" title="${t("Later")}" ${spec.t1 < spec.full1 - 1000 ? "" : "disabled"}>&gt;</button>
-      ${zoomed ? `<button type="button" class="chip" data-zoom="all">${t("Hele periode")}</button>
-        <span class="sub">${T`In beeld: ${esc(periodLabel(spec.t0, spec.t1))}`}</span>` : `<span class="sub">${t("Sleep over de grafiek om in te zoomen")}</span>`}</div>`;
+      ${zoomed ? `<span class="sub">${T`In beeld: ${esc(periodLabel(spec.t0, spec.t1))}`}</span>` : `<span class="sub">${t("Sleep over de grafiek om in te zoomen")}</span>`}</div>`;
   }
 
   // De strook onder een grafiek is een bereik-schuifbalk: sleep een greep om te zoomen, het
@@ -973,7 +999,12 @@ class VccPanelDev extends HTMLElement {
   _deviceCards(room) {
     const devices = room.devices || [];
     if (!devices.length) return "";
-    return `<div class="device-cards">${devices.map((d) => this._deviceCard(d, room)).join("")}</div>`;
+    // Eigen kader "Apparaten" binnen het totaalkader (2026-12-16, elfde ronde) - elk
+    // apparaat behoudt zijn eigen kaartje daarbinnen (kader-in-kader).
+    return `<div class="card device-cards-frame">
+        <h3>${t("Apparaten")}</h3>
+        <div class="device-cards">${devices.map((d) => this._deviceCard(d, room)).join("")}</div>
+      </div>`;
   }
 
   // Compacte, vierkante kaart (±4 per rij -- bijgesteld 2026-12-15 op verzoek van de
@@ -982,7 +1013,7 @@ class VccPanelDev extends HTMLElement {
   _deviceCard(d, room) {
     const priority = d.room_priority == null ? "–" : fmt(d.room_priority, 0);
     const output = d.output_percent == null ? "–" : fmt(d.output_percent, 0, "%");
-    const visual = d.backend_kind === "setpoint" || d.backend_kind === "cv_zone" ? this._boostCardVisual(d) : this._stageCardVisual(d, room);
+    const visual = d.backend_kind === "setpoint" || d.backend_kind === "cv_zone" ? this._boostCardVisual(d, room) : this._stageCardVisual(d, room);
     // Een apparaatkaart opent nu ook zijn eigen thermostaat (2026-12-16, tiende ronde: "de
     // thermostaten om de ruimte zelf" misten dit nog, alleen de grote dial deed het al) -
     // zelfde hass-more-info-event, rechtstreeks op deze ene climate-entiteit.
@@ -1009,9 +1040,11 @@ class VccPanelDev extends HTMLElement {
     const STAGE_LABEL = { off: t("Uit"), low: "Low", medium: "Medium", high: "High" };
     const st = d.actual_power || "off";
     const waveN = { off: 0, low: 1, medium: 2, high: 3 };
+    // Amber (--vcc-eurom), niet rood: rood is voor CV (kranen/vlam), elektrisch
+    // (Eurom/stage) krijgt overal dezelfde amberkleur (2026-12-16, kleurcorrectie).
     const waves = Array.from({ length: (waveN[st] ?? 0) * 2 }, (_, j) => `
-      <path d="M${10 + (j % 2) * 16} 18 q 4 -6 0 -12 q -4 -6 0 -12" fill="none" stroke="var(--error-color, #c62828)" stroke-width="2" stroke-linecap="round"/>`).join("");
-    const dots = ["low", "medium", "high"].map((s, k) => `<circle cx="${14 + k * 10}" cy="40" r="3" fill="${(waveN[st] ?? 0) > k ? "var(--error-color, #c62828)" : "var(--divider-color, #999)"}"/>`).join("");
+      <path d="M${10 + (j % 2) * 16} 18 q 4 -6 0 -12 q -4 -6 0 -12" fill="none" stroke="var(--vcc-eurom)" stroke-width="2" stroke-linecap="round"/>`).join("");
+    const dots = ["low", "medium", "high"].map((s, k) => `<circle cx="${14 + k * 10}" cy="40" r="3" fill="${(waveN[st] ?? 0) > k ? "var(--vcc-eurom)" : "var(--divider-color, #999)"}"/>`).join("");
     const icon = `<svg width="48" height="48" viewBox="0 0 48 48">
         <rect x="2" y="2" width="44" height="44" rx="7" fill="#3b4048"/>${waves}${dots}
       </svg>`;
@@ -1025,20 +1058,28 @@ class VccPanelDev extends HTMLElement {
   // Setpoint/cv_zone-apparaat (CV-thermostaat/kraan): ronde wijzerplaat zoals vcc-panel.js's
   // _thermostatIcon/_valveIcon, plus een boost-schaal: hoeveel van de toegestane marge
   // boven het doel (anticipation_max) nu wordt gebruikt (zie Controller.output_percent).
-  _boostCardVisual(d) {
+  // Vraagbalk toegevoegd (2026-12-16, elfde ronde: de kraankaart miste het "warmtevraag"-
+  // concept dat de Eurom-kaart al had) - zelfde opzet, vraag% + balk, CV-rood i.p.v. amber,
+  // uit room.demand_percent (al bestaand veld, niets nieuws). Blijft naast de bestaande
+  // boost-marge-regel staan (ander cijfer, geen dubbeling).
+  _boostCardVisual(d, room) {
     const on = (d.output_percent ?? 0) > 0;
+    const demand = room?.demand_percent;
+    const demandPct = demand == null ? 0 : Math.max(0, Math.min(100, Number(demand)));
     const icon = `<svg width="40" height="40" viewBox="0 0 40 40">
         <circle cx="20" cy="20" r="17" fill="#f4f0e8" stroke="#8a8378" stroke-width="2"/>
         <circle cx="20" cy="20" r="13" fill="${on ? "#fde3cf" : "#ece7dc"}"/>
       </svg>`;
+    const demandBar = demand == null ? "" : `
+        <div class="boost-scale demand-scale"><div class="t"><span style="width:${demandPct}%"></span></div></div>
+        <p class="sub device-note">${T`Vraag ${fmt(demand, 0, "%")}`}</p>`;
     const cap = d.anticipation_max == null ? null : Number(d.anticipation_max);
     const used = d.output_percent == null ? 0 : Math.max(0, Math.min(100, Number(d.output_percent)));
-    const scale = cap == null ? `<p class="sub device-note">${t("Geen boost-marge ingesteld.")}</p>` : `
-        <div class="boost-scale">
-          <div class="t"><span style="width:${used}%"></span></div>
-        </div>
+    const scale = cap == null
+      ? (demand == null ? `<p class="sub device-note">${t("Geen boost-marge ingesteld.")}</p>` : "")
+      : `<div class="boost-scale"><div class="t"><span style="width:${used}%"></span></div></div>
         <p class="sub device-note">+${fmt((cap * used) / 100, 1, "°")} van +${fmt(cap, 1, "°")}</p>`;
-    return `<div class="device-visual"><div class="device-visual-top">${icon}</div>${scale}</div>`;
+    return `<div class="device-visual"><div class="device-visual-top">${icon}</div>${demandBar}${scale}</div>`;
   }
 
   // Hoofdkaart van de ruimte-overzichtspagina (2026-12-16, zesde ronde - SHC-concept):
@@ -1139,7 +1180,9 @@ class VccPanelDev extends HTMLElement {
         <h3>${esc(t(b.label))}</h3>
         ${this._roomBlockBody(room, b.key)}
       </div>`).join("");
-    return `<div class="block-buttons">${buttons}</div>${panels}`;
+    // Eigen totaalkader om de knoppenrij + open panelen (2026-12-16, elfde ronde) - de
+    // knoppen zelf blijven ongekaderd, de panelen behouden hun eigen kader daarbinnen.
+    return `<div class="card blocks-frame"><div class="block-buttons">${buttons}</div>${panels}</div>`;
   }
 
   // Inhoud van de vijf panelen - ongewijzigd gebleven tijdens de dialoog-ronde en nu weer
@@ -1229,18 +1272,47 @@ class VccPanelDev extends HTMLElement {
             </div>
             <div class="detail-section">
               <div class="detail-heading"><span class="detail-icon">${ICONS_SM.outdoor}</span><h4>${t("Sensoren")}</h4></div>
-              ${firstState ? `<div class="detail-row"><span>${t("Status")}</span><b>${firstState.error ? t("Niet beschikbaar") : t("Beschikbaar")}</b></div>` : `<p class="sub">${t("Laden…")}</p>`}
+              ${this._detailSensorSummary(room, devices)}
               ${sensorWarnings.length ? `<div class="warnbox">${sensorWarnings.map((w) => `<p>⚠ ${esc(this._warnText(w))}</p>`).join("")}</div>` : ""}
-            </div>
-            <div class="detail-section">
-              <div class="detail-heading"><span class="detail-icon">${ICONS_SM.eurom}</span><h4>${t("Apparaten")}</h4></div>
-              ${devices.length
-                ? devices.map((d) => `<div class="detail-row"><span>${esc(d.name ?? "–")}</span><b>${esc(this._deviceKindLabel(d.backend_kind))}</b></div>`).join("")
-                : `<p class="sub">${t("Geen apparaten in deze ruimte.")}</p>`}
             </div>
           </div>
         </div>
       </div>`;
+  }
+
+  // Sensoren in de Detailkaart: echte per-sensor meetwaarden i.p.v. alleen "Beschikbaar/
+  // Niet beschikbaar" (2026-12-16, elfde ronde correctie - dat zei niets). Letterlijke
+  // uitlezing van state.room_sensors/measurement.group_result, dezelfde bron als
+  // _sensorsForDevice/vcc-panel.js's sensortabel - geen nieuwe databron, geen verzonnen
+  // cijfers. Bij precies één device-groep tonen we die rechtstreeks (compact, past in de
+  // Detailkaart); bij meerdere groepen (zelden verschillende sensor-sets per apparaat in
+  // dezelfde ruimte) alleen een korte samenvatting, de volledige tabel staat al in het
+  // Sensoren-paneel.
+  _detailSensorSummary(room, devices) {
+    const byEntry = new Map();
+    for (const d of devices) {
+      if (!d.entry_id) continue;
+      if (!byEntry.has(d.entry_id)) byEntry.set(d.entry_id, []);
+      byEntry.get(d.entry_id).push(d.name);
+    }
+    const entries = [...byEntry.keys()];
+    if (!entries.length) return `<p class="sub">${t("Geen apparaten in deze ruimte.")}</p>`;
+    if (entries.length > 1) {
+      const rows = entries.map((entryId) => {
+        const state = this._deviceStates[entryId];
+        const heading = byEntry.get(entryId).join(", ");
+        if (!state) return `<div class="detail-row"><span>${esc(heading)}</span><b>${t("Laden…")}</b></div>`;
+        if (state.error) return `<div class="detail-row"><span>${esc(heading)}</span><b>${T`Niet beschikbaar: ${esc(state.error)}`}</b></div>`;
+        const sensors = state.room_sensors || [];
+        const used = new Set(state.measurement?.group_result?.used || []);
+        return `<div class="detail-row"><span>${esc(heading)}</span><b>${T`${sensors.filter((s) => used.has(s.entity_id)).length} van ${sensors.length} sensoren gebruikt`}</b></div>`;
+      }).join("");
+      return rows + `<button type="button" class="chip" data-block-toggle="sensoren">${t("Alle sensoren…")}</button>`;
+    }
+    const state = this._deviceStates[entries[0]];
+    if (!state) return `<p class="sub">${t("Laden…")}</p>`;
+    if (state.error) return `<p class="sub">${T`Niet beschikbaar: ${esc(state.error)}`}</p>`;
+    return this._sensorRows(state);
   }
 
   // Stap B (bewust beperkt tot dit, in overleg met de eigenaar: de volledige live
@@ -1269,11 +1341,13 @@ class VccPanelDev extends HTMLElement {
       const last = state.reason || state.last_action || state.status || "–";
       return `<div class="sensor-device">
           <h5>${esc(heading)}</h5>
-          <p class="sub">${esc(calcSum)}</p>
-          <p class="sub">${esc(T`Laatste keuze: ${last}`)}</p>
+          <div class="detail-cols">
+            <p class="sub">${esc(calcSum)}</p>
+            <p class="sub">${esc(T`Laatste keuze: ${last}`)}</p>
+          </div>
         </div>`;
     }).join("");
-    return `<div class="sensors-block">${rows}</div>`;
+    return `<div class="device-stack">${rows}</div>`;
   }
 
   // Stap D: per apparaat (weer gegroepeerd op entry_id, dezelfde reden als bij Sensoren/
@@ -1371,10 +1445,13 @@ class VccPanelDev extends HTMLElement {
     }
     return `<div class="block-body">
         <p class="sub">${t("Bediening bepaalt per apparaat of de thermostaat aan staat, wie de stand kiest (VCC automatisch, lerend, of de kachel zelf), of VCC blijft doorleren, en een eventuele handmatige stand.")}</p>
-        <div class="device-cols">${[...byEntry.entries()].map(([entryId, names]) => this._controlForDevice(entryId, names.join(", "))).join("")}</div>
+        <div class="device-stack">${[...byEntry.entries()].map(([entryId, names]) => this._controlForDevice(entryId, names.join(", "))).join("")}</div>
       </div>`;
   }
 
+  // Volle breedte per apparaat, 2 kolommen intern (2026-12-16, elfde ronde: "elk apparaat
+  // gebruikt 2 kolommen over de hele breedte, maakt het compacter" i.p.v. apparaten naast
+  // elkaar) - links Thermostaat+Regeling, rechts Doorleren+Handmatige stand.
   _controlForDevice(entryId, heading) {
     const state = this._deviceStates[entryId];
     if (!state) return `<div class="sensor-device"><h5>${esc(heading)}</h5><p class="sub">${t("Laden…")}</p></div>`;
@@ -1385,24 +1462,30 @@ class VccPanelDev extends HTMLElement {
     const modes = (state.operating_modes || Object.keys(MODE_NAMES));
     return `<div class="sensor-device">
         <h5>${esc(heading)}</h5>
-        <p class="sub">${t("Thermostaat")}</p>
-        <div class="seg">
-          <button type="button" class="chip" data-hvac="${esc(entryId)}|off" aria-pressed="${facade === "off"}" ${dis}>${t("Uit")}</button>
-          <button type="button" class="chip" data-hvac="${esc(entryId)}|auto" aria-pressed="${facade === "auto"}" ${dis}>${t("Automatisch")}</button>
+        <div class="detail-cols">
+          <div class="detail-col">
+            <p class="sub">${t("Thermostaat")}</p>
+            <div class="seg">
+              <button type="button" class="chip" data-hvac="${esc(entryId)}|off" aria-pressed="${facade === "off"}" ${dis}>${t("Uit")}</button>
+              <button type="button" class="chip" data-hvac="${esc(entryId)}|auto" aria-pressed="${facade === "auto"}" ${dis}>${t("Automatisch")}</button>
+            </div>
+            <p class="sub">${t("Regeling: wie kiest de stand?")}</p>
+            <div class="seg">${modes.map((m) => `<button type="button" class="chip" data-opmode="${esc(entryId)}|${esc(m)}"
+              aria-pressed="${m === state.operating_mode}" ${dis}>${esc(t(MODE_NAMES[m] ?? m))}</button>`).join("")}</div>
+            <p class="sub">${esc(t(MODE_WHO[state.operating_mode] ?? ""))} - ${esc(t(MODE_HELP[state.operating_mode] ?? ""))}</p>
+          </div>
+          <div class="detail-col">
+            <p class="sub">${t("Doorleren")}</p>
+            <div class="seg">
+              <button type="button" class="chip" data-keep="${esc(entryId)}|1" aria-pressed="${state.keep_learning !== false}" ${dis}>${t("Aan")}</button>
+              <button type="button" class="chip" data-keep="${esc(entryId)}|0" aria-pressed="${state.keep_learning === false}" ${dis}>${t("Uit, bevriezen")}</button>
+            </div>
+            <p class="sub">${t("Handmatige stand")}</p>
+            <div class="seg">${MANUAL_POWERS.map((p) => `<button type="button" class="chip" data-manual-power="${esc(entryId)}|${p}"
+              aria-pressed="${(state.manual_power || "auto") === p}" ${dis}>${esc(t(MANUAL_POWER_LABEL[p]))}</button>`).join("")}</div>
+            <p class="sub">${t("Automatisch laat VCC kiezen. Een vaste stand loopt na de ingestelde tijd af.")}</p>
+          </div>
         </div>
-        <p class="sub">${t("Regeling: wie kiest de stand?")}</p>
-        <div class="seg">${modes.map((m) => `<button type="button" class="chip" data-opmode="${esc(entryId)}|${esc(m)}"
-          aria-pressed="${m === state.operating_mode}" ${dis}>${esc(t(MODE_NAMES[m] ?? m))}</button>`).join("")}</div>
-        <p class="sub">${esc(t(MODE_WHO[state.operating_mode] ?? ""))} - ${esc(t(MODE_HELP[state.operating_mode] ?? ""))}</p>
-        <p class="sub">${t("Doorleren")}</p>
-        <div class="seg">
-          <button type="button" class="chip" data-keep="${esc(entryId)}|1" aria-pressed="${state.keep_learning !== false}" ${dis}>${t("Aan")}</button>
-          <button type="button" class="chip" data-keep="${esc(entryId)}|0" aria-pressed="${state.keep_learning === false}" ${dis}>${t("Uit, bevriezen")}</button>
-        </div>
-        <p class="sub">${t("Handmatige stand")}</p>
-        <div class="seg">${MANUAL_POWERS.map((p) => `<button type="button" class="chip" data-manual-power="${esc(entryId)}|${p}"
-          aria-pressed="${(state.manual_power || "auto") === p}" ${dis}>${esc(t(MANUAL_POWER_LABEL[p]))}</button>`).join("")}</div>
-        <p class="sub">${t("Automatisch laat VCC kiezen. Een vaste stand loopt na de ingestelde tijd af.")}</p>
       </div>`;
   }
 
@@ -1522,7 +1605,7 @@ class VccPanelDev extends HTMLElement {
     }
     return `<div class="block-body sensors-block">
         <p class="sub">${t("Sensoren laat zien welke kamer- en buitensensor VCC nu per apparaat gebruikt, en of er een waarschuwing is. Zonder kamersensor schat VCC de kamer uit de kachelmeting, min hoeveel de kachel zelf te warm meet.")}</p>
-        <div class="device-cols">${[...byEntry.entries()].map(([entryId, names]) => this._sensorsForDevice(entryId, names.join(", "))).join("")}</div>
+        <div class="device-stack">${[...byEntry.entries()].map(([entryId, names]) => this._sensorsForDevice(entryId, names.join(", "))).join("")}</div>
       </div>`;
   }
 
@@ -1530,6 +1613,16 @@ class VccPanelDev extends HTMLElement {
     const state = this._deviceStates[entryId];
     if (!state) return `<div class="sensor-device"><h5>${esc(heading)}</h5><p class="sub">${t("Laden…")}</p></div>`;
     if (state.error) return `<div class="sensor-device"><h5>${esc(heading)}</h5><p class="sub">${T`Niet beschikbaar: ${esc(state.error)}`}</p></div>`;
+    return `<div class="sensor-device"><h5>${esc(heading)}</h5>${this._sensorRows(state)}</div>`;
+  }
+
+  // Per-sensor meetwaarden + het gewogen/gebruikte resultaat, gedeeld door het Sensoren-
+  // paneel en de Detailkaart-samenvatting (elfde ronde: "Beschikbaar/Niet beschikbaar"
+  // zei niets, dit toont wat vcc-panel.js ook toont - naam, meetwaarde, correctie, telt
+  // mee, status - plus de kamertemperatuur die VCC er zelf uit afleidt). Er bestaat geen
+  // apart gewicht-per-sensor of afwijking-t.o.v.-gemiddelde-veld in panel/state (alleen
+  // group_result.used/skipped) - dus niet verzonnen, alleen "telt mee: ja/nee" + status.
+  _sensorRows(state) {
     const m = state.measurement || {};
     const sensors = state.room_sensors || [];
     const used = new Set(m.group_result?.used || []);
@@ -1545,13 +1638,10 @@ class VccPanelDev extends HTMLElement {
         <td>${corr ? fmt(corr, 1, "°") : "–"}</td><td>${s.include ? t("ja") : t("nee")}</td><td>${esc(status)}</td></tr>`;
     }).join("") : "";
     const warnings = (Array.isArray(m.warnings) ? m.warnings : []).map((w) => (typeof w === "string" ? { code: w } : w || {})).filter((w) => w.code);
-    return `<div class="sensor-device">
-        <h5>${esc(heading)}</h5>
-        ${sensors.length ? `<table class="sensor-table"><tr><th>${t("Sensor")}</th><th>${t("Waarde")}</th><th>${t("Correctie")}</th><th>${t("Telt mee")}</th><th>${t("Status")}</th></tr>${rows}</table>`
-          : `<p class="sub">${t("Geen kamersensoren; VCC schat de kamer uit de kachelmeting.")}</p>`}
-        <p class="sub">${t("Kamertemperatuur")}: ${fmt(m.room_temperature, 1, "°")} · ${t("buiten")}: ${fmt(m.outdoor_temperature, 1, "°")}${state.outdoor_entity ? ` (${esc(this._hass?.states?.[state.outdoor_entity]?.attributes?.friendly_name || state.outdoor_entity)})` : ""}</p>
-        ${warnings.length ? `<div class="warnbox">${warnings.map((w) => `<p>⚠ ${esc(this._warnText(w))}</p>`).join("")}</div>` : ""}
-      </div>`;
+    return `${sensors.length ? `<table class="sensor-table"><tr><th>${t("Sensor")}</th><th>${t("Waarde")}</th><th>${t("Correctie")}</th><th>${t("Telt mee")}</th><th>${t("Status")}</th></tr>${rows}</table>`
+        : `<p class="sub">${t("Geen kamersensoren; VCC schat de kamer uit de kachelmeting.")}</p>`}
+      <p class="sub">${sensors.length > 1 ? t("Gewogen kamertemperatuur") : t("Kamertemperatuur")}: ${fmt(m.room_temperature, 1, "°")} · ${t("buiten")}: ${fmt(m.outdoor_temperature, 1, "°")}${state.outdoor_entity ? ` (${esc(this._hass?.states?.[state.outdoor_entity]?.attributes?.friendly_name || state.outdoor_entity)})` : ""}</p>
+      ${warnings.length ? `<div class="warnbox">${warnings.map((w) => `<p>⚠ ${esc(this._warnText(w))}</p>`).join("")}</div>` : ""}`;
   }
 
   // Alleen de twee gevallen die de eigenaar noemde (sensor weg/gedeeld); de overige vier
@@ -1621,13 +1711,21 @@ class VccPanelDev extends HTMLElement {
     const bw = w * 0.6, bx = x + (w - bw) / 2, by = topY + 4, bh = h - 16;
     const frac = Math.max(0, Math.min(100, pct)) / 100;
     const fillH = bh * frac;
-    const boltColor = on ? "#e0a800" : "#aaa";
+    // Radiatortje met warmtegolfjes i.p.v. een bliksem (2026-12-16, elfde ronde: een
+    // bliksem op het apparaat zelf las als "stroom", niet als "dit verwarmt" - bliksem
+    // blijft gereserveerd voor de echte elektra-aansluiting/-leiding). Zelfde tekening
+    // als ICONS_SM.elecHeat, hier als losse paden omdat dit stuk al in een eigen
+    // viewBox/transform tekent i.p.v. een los <svg>-element.
+    const heatColor = on ? "#e0a800" : "#aaa";
     const scale = (Math.min(bw, bh) / 24) * 0.5;
-    const boltX = bx + bw / 2 - 12 * scale, boltY = by + bh / 2 - 12 * scale;
+    const iconX = bx + bw / 2 - 12 * scale, iconY = by + bh / 2 - 12 * scale;
     return `
       <rect x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="6" fill="${on ? "#5b5f66" : "#6b6e73"}" stroke="#3d4147"/>
       ${frac > 0 ? `<rect x="${bx}" y="${by + bh - fillH}" width="${bw}" height="${fillH}" rx="6" fill="#e0a800" fill-opacity=".45"/>` : ""}
-      <g transform="translate(${boltX},${boltY}) scale(${scale})"><path d="M13 2 4 14h6l-1 8 9-12h-6z" fill="${boltColor}"/></g>`;
+      <g transform="translate(${iconX},${iconY}) scale(${scale})">
+        <path fill="none" stroke="${heatColor}" stroke-width="2" stroke-linecap="round" d="M6 20v-8a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v8M5 20h14M8 11V8M12 11V8M16 11V8"/>
+        <path fill="none" stroke="${heatColor}" stroke-width="1.8" stroke-linecap="round" d="M7 5.5c.7-.8.7-1.7 0-2.5M12 5.5c.7-.8.7-1.7 0-2.5M17 5.5c.7-.8.7-1.7 0-2.5"/>
+      </g>`;
   }
 
   // Huis-overzicht. Twee aanpassingen op de eerdere opzet:
@@ -2132,24 +2230,33 @@ class VccPanelDev extends HTMLElement {
           <span class="room-temp">${fmt(houseAvg, 1, "°")}</span>
         </div>` : "")}</div>`;
 
-    // Ruimte-overzichtspagina (bijgesteld 2026-12-16, tiende ronde): hoofdkaart, dan de
-    // altijd-zichtbare detailkaart (_roomDetailkaart), dan de apparaatkaarten, dan de
-    // knoppenrij met de panelen in vaste volgorde eronder (_roomDetailBlocks) - Grafieken
-    // staat nu weer achter een knop (zie _roomDetailBlocks' BLOCKS) i.p.v. altijd zichtbaar.
+    // Ruimte-overzichtspagina (bijgesteld 2026-12-16, elfde ronde): hoofdkaart, detailkaart,
+    // apparaten en de knoppenrij+panelen staan nu samen in ÉÉN totaalkader (`.detail-frame`),
+    // net als het linkermenu één `.nav-frame` heeft met de ruimte-kaartjes erin - elk
+    // onderdeel blijft zelf ook een eigen kader (kader-in-kader), de knoppen zelf niet.
     const detail = this._view === "house"
       ? this._housePage()
       : selected
-        ? `${this._roomHoofdkaart(selected)}
-           ${this._roomDetailkaart(selected)}
-           ${this._deviceCards(selected)}${this._roomDetailBlocks(selected)}`
+        ? `<div class="card detail-frame">
+             ${this._roomHoofdkaart(selected)}
+             ${this._roomDetailkaart(selected)}
+             ${this._deviceCards(selected)}${this._roomDetailBlocks(selected)}
+           </div>`
         : `<p class="sub">${this._rooms ? "Geen ruimte geselecteerd." : "Laden…"}</p>`;
 
     this.shadowRoot.innerHTML = `
       <style>
-        /* Zelfde kleuren als vcc-panel.js's eigen STYLE (richtlijn 6: consistente kleuren
-           tussen de twee panelen, niet een eigen losse set die later uit de pas loopt). */
-        :host { --vcc-room: var(--vcc-color-room, #d9774f); --vcc-eurom: var(--vcc-color-eurom, #b9a08c);
-          --vcc-target: var(--vcc-color-target, #6f93c7); --vcc-low: rgba(230, 160, 90, 0.28);
+        /* Tot de elfde ronde (2026-12-16) waren dit dezelfde kleuren als vcc-panel.js's eigen
+           STYLE (richtlijn 6). Op uitdrukkelijk verzoek nu een levendiger eigen palet voor dit
+           nieuwe ontwerp (zie de toelichting direct hieronder) - vcc-panel.js blijft ongemoeid
+           als werkende back-up, dus geen parity-eis meer hiervoor. */
+        /* Levendiger SHC-palet (2026-12-16, elfde ronde): warmer/voller i.p.v. de gedempte
+           tinten hiervoor - CV/warmte blijft oranje-rood, elektrisch wordt dezelfde heldere
+           amber als de rest van het paneel (--e0a800, huisheader/Euroms-netwerk), doel blijft
+           blauw, accent cyaan (--primary-color, elders al gezet). Vastgelegd in
+           docs/dashboard-richtlijnen.md. */
+        :host { --vcc-room: var(--vcc-color-room, #e0893f); --vcc-eurom: var(--vcc-color-eurom, #e0a800);
+          --vcc-target: var(--vcc-color-target, #4d96d9); --vcc-low: rgba(230, 160, 90, 0.28);
           --vcc-medium: rgba(225, 130, 70, 0.45); --vcc-high: rgba(215, 95, 55, 0.65); }
         :host { display: block; padding: 16px 24px; font-family: var(--paper-font-body1_-_font-family, Roboto, sans-serif); color: var(--primary-text-color); }
         /* Defensief (2026-12-16, vierde ronde): box-sizing:border-box overal, zodat padding
@@ -2215,7 +2322,9 @@ class VccPanelDev extends HTMLElement {
         .room-mode-badge { font-size: 0.72em; padding: 3px 9px; border-radius: 10px; background: var(--secondary-background-color, #2a2a2a);
           color: var(--secondary-text-color); white-space: nowrap; flex: none; }
         .room-hoofd-flame { flex: none; }
-        .room-hoofd-sub { margin: 4px 0 0; }
+        /* Koplijn (elfde ronde, op verzoek: "onder elke kop een nette scheidingslijn" - geen
+           kleur-markering, puur structuur) onder de hele hoofdkaart-kop. */
+        .room-hoofd-sub { margin: 4px 0 10px; padding-bottom: 10px; border-bottom: 1px solid var(--divider-color, #444); }
         .room-hoofd-body { display: flex; gap: 20px; align-items: center; flex-wrap: wrap; margin-top: 14px; }
         .room-dial-wrap { position: relative; flex: none; }
         .thermostat-picker { position: absolute; top: calc(100% + 6px); left: 0; z-index: 5; display: flex;
@@ -2231,19 +2340,24 @@ class VccPanelDev extends HTMLElement {
         .room-stat-label { font-size: 0.72em; text-transform: uppercase; letter-spacing: .02em; color: var(--secondary-text-color); margin: 0 0 4px; }
         .room-stat-row { display: flex; justify-content: space-between; gap: 10px; font-size: 0.9em; padding: 2px 0; }
         .block-buttons { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 0 0 12px; max-width: 420px; }
-        .block-btn { font: inherit; font-size: 0.85em; padding: 5px 12px; border-radius: 14px; border: 1px solid var(--divider-color, #ccc);
-          background: var(--card-background-color, transparent); color: var(--secondary-text-color); cursor: pointer; }
-        .block-btn.active { background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); border-color: var(--primary-color, #03a9f4); }
-        /* Eén knopstijl overal (2026-12-16, tiende ronde: "knoppen style aanpassen naar nieuwe
-           overal", geen ruwe browserknoppen meer) - .chip is de algemene pil-knop (bediening,
-           bereik/zoom, legenda, export/backup/reset), aria-pressed="true" is de actieve stand.
-           .tgt-stepper .chip hieronder blijft de ronde +/- variant voor de stepper. */
-        .chip, .btn-pill { font: inherit; font-size: 0.85em; padding: 5px 12px; border-radius: 14px;
-          border: 1px solid var(--divider-color, #666); background: var(--card-background-color, transparent);
-          color: var(--secondary-text-color); cursor: pointer; margin: 2px 4px 2px 0; }
-        .chip:hover, .btn-pill:hover { border-color: var(--primary-color, #03a9f4); }
-        .chip[aria-pressed="true"] { background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); border-color: var(--primary-color, #03a9f4); }
-        .chip:disabled, .btn-pill:disabled { opacity: 0.4; cursor: default; border-color: var(--divider-color, #666); }
+        .block-btn { font: inherit; font-size: 0.85em; font-weight: 500; padding: 6px 14px; border-radius: 16px;
+          border: 1.5px solid color-mix(in srgb, var(--primary-color, #03a9f4) 40%, var(--divider-color, #666) 60%);
+          background: var(--card-background-color, transparent); color: var(--primary-color, #03a9f4); cursor: pointer; }
+        .block-btn:hover { background: color-mix(in srgb, var(--primary-color, #03a9f4) 12%, transparent); }
+        .block-btn.active { background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); border-color: var(--primary-color, #03a9f4);
+          box-shadow: 0 1px 5px color-mix(in srgb, var(--primary-color, #03a9f4) 50%, transparent); }
+        /* Eén knopstijl overal (tiende ronde), levendiger gemaakt (elfde ronde: "de huidige
+           grijze/zwarte pillen vinden ze nog te flets") - gekleurde rand i.p.v. grijs,
+           duidelijke gevulde actieve stand met schaduw. .chip is de algemene pil-knop
+           (bediening, bereik/zoom, legenda, export/backup/reset), aria-pressed="true" is de
+           actieve stand. .tgt-stepper .chip hieronder blijft de ronde +/- variant. */
+        .chip, .btn-pill { font: inherit; font-size: 0.85em; font-weight: 500; padding: 6px 14px; border-radius: 16px;
+          border: 1.5px solid color-mix(in srgb, var(--primary-color, #03a9f4) 35%, var(--divider-color, #666) 65%);
+          background: var(--card-background-color, transparent); color: var(--secondary-text-color); cursor: pointer; margin: 2px 4px 2px 0; }
+        .chip:hover, .btn-pill:hover { border-color: var(--primary-color, #03a9f4); background: color-mix(in srgb, var(--primary-color, #03a9f4) 10%, transparent); }
+        .chip[aria-pressed="true"] { background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); border-color: var(--primary-color, #03a9f4);
+          box-shadow: 0 1px 5px color-mix(in srgb, var(--primary-color, #03a9f4) 45%, transparent); }
+        .chip:disabled, .btn-pill:disabled { opacity: 0.4; cursor: default; border-color: var(--divider-color, #666); background: transparent; box-shadow: none; }
         .block-body { margin: 0 0 14px; }
         .block-body.two-col { display: grid; grid-template-columns: repeat(2, auto); column-gap: 24px; row-gap: 0; }
         /* Panelen in vaste volgorde (2026-12-16, achtste ronde - vervangt het modale
@@ -2259,7 +2373,8 @@ class VccPanelDev extends HTMLElement {
         @media (max-width: 720px) { .detail-cols { grid-template-columns: 1fr; } }
         .detail-section { margin: 0 0 16px; }
         .detail-section:last-child { margin-bottom: 0; }
-        .detail-heading { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; }
+        .detail-heading { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; padding-bottom: 6px;
+          border-bottom: 1px solid var(--divider-color, #444); }
         .detail-heading h4 { margin: 0; font-size: 0.95em; font-weight: 600; color: var(--primary-text-color); }
         .detail-icon { display: flex; opacity: .8; }
         .detail-row { display: flex; justify-content: space-between; gap: 12px; font-size: 0.88em; padding: 3px 0; }
@@ -2268,11 +2383,18 @@ class VccPanelDev extends HTMLElement {
         .detail-progress span { display: block; height: 100%; background: var(--primary-color, #03a9f4); }
         /* Twee kolommen bij meerdere apparaten (2026-12-16, achtste ronde - "het idee van 2
            kolommen overal doorvoeren"): elk apparaat krijgt een eigen cel, op smalle
-           schermen terug naar één kolom. Bij één apparaat blijft dit gewoon één kolom. */
-        .device-cols { display: grid; grid-template-columns: 1fr 1fr; column-gap: 20px; }
+           schermen terug naar één kolom. Bij één apparaat (of een oneven aantal) liet een
+           vaste "1fr 1fr" een lege tweede kolom staan (elfde ronde-fix) - auto-fit laat een
+           losse cel de volle breedte innemen i.p.v. half leeg te blijven. */
+        .device-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); column-gap: 20px; }
         @media (max-width: 720px) { .device-cols { grid-template-columns: 1fr; } }
-        /* Instellingen-pagina (Huis-tab), "Algemeen"-velden - zelfde 2-koloms idee. */
-        .wfields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 20px; margin: 0 0 14px; }
+        /* Volle breedte per apparaat, gestapeld (elfde ronde: Bediening/Regelpad/Sensoren -
+           "elk apparaat een eigen kader dat de hele breedte beslaat", i.p.v. naast elkaar). */
+        .device-stack > .sensor-device { margin-bottom: 14px; }
+        .device-stack > .sensor-device:last-child { margin-bottom: 0; }
+        /* Instellingen-pagina (Huis-tab), "Algemeen"-velden - zelfde 2-koloms idee, ook hier
+           auto-fit tegen een lege tweede kolom bij een oneven aantal velden. */
+        .wfields { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px 20px; margin: 0 0 14px; }
         @media (max-width: 720px) { .wfields { grid-template-columns: 1fr; } }
         .wfield { margin: 0; padding: 10px 12px; }
         .wlabel { display: flex; align-items: center; gap: 8px; margin: 0 0 2px; }
@@ -2285,7 +2407,7 @@ class VccPanelDev extends HTMLElement {
         .settings-cat { margin: 0 0 12px; }
         .settings-cat:last-of-type { margin-bottom: 0; }
         .settings-cat h4 { margin: 0 0 8px; font-size: 0.92em; font-weight: 600; color: var(--primary-color, #03a9f4); }
-        .sensor-device h5 { margin: 0 0 6px; font-size: 0.9em; }
+        .sensor-device h5 { margin: 0 0 8px; padding-bottom: 6px; font-size: 0.9em; border-bottom: 1px solid var(--divider-color, #444); }
         .sensor-table { border-collapse: collapse; font-size: 0.85em; margin-bottom: 6px; }
         .sensor-table th, .sensor-table td { padding: 2px 10px 2px 0; text-align: left; }
         .warnbox p { color: var(--error-color, #c62828); font-size: 0.85em; margin: 2px 0; }
@@ -2325,7 +2447,15 @@ class VccPanelDev extends HTMLElement {
         .floor-head { cursor: pointer; }
         .card { background: var(--card-background-color); border-radius: 12px; padding: 14px 16px;
           border: 1px solid var(--divider-color, #444); }
-        .card h3 { margin: 0 0 6px; font-size: 13px; font-weight: 500; color: var(--secondary-text-color); }
+        /* Totaalkader rond de ruimtepagina (elfde ronde): een eigen, iets donkerdere
+           achtergrond i.p.v. dezelfde kaart-kleur als de onderdelen erin - anders vallen
+           kader-in-kader-lagen van dezelfde kleur tegen elkaar weg, zoals bij .nav-frame
+           (waar de binnenste .room-card's juist GEEN eigen vulling hebben). */
+        .detail-frame { background: var(--secondary-background-color, #1a1a1a); display: flex;
+          flex-direction: column; gap: 14px; }
+        .detail-frame > .card { margin: 0; }
+        .card h3 { margin: 0 0 10px; padding-bottom: 8px; font-size: 13px; font-weight: 500;
+          color: var(--secondary-text-color); border-bottom: 1px solid var(--divider-color, #444); }
         .house-bar { margin: 0 0 16px; padding: 12px 16px 14px; }
         .hb-head { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; padding-bottom: 12px;
           border-bottom: 1px solid var(--divider-color, #444); color: var(--secondary-text-color); }
@@ -2855,6 +2985,10 @@ const EN = {
   "Gevraagd vermogen": "Requested power",
   "Handmatige stand": "Manual stage",
   "Hele periode": "Whole period",
+  "{} uur": "{} h",
+  "Vraag {}": "Demand {}",
+  "Alle sensoren…": "All sensors…",
+  "Gewogen kamertemperatuur": "Weighted room temperature",
   "Herstellen vervangt de huidige instellingen en geleerde data door die uit het bestand.":
     "Restoring replaces the current settings and learned data with those from the file.",
   "Het vangnet is nu actief: de kachelmeting zit al op het doel.": "The safety net is active now: the heater reading is already at the target.",
