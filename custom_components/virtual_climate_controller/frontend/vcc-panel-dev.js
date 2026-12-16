@@ -220,6 +220,20 @@ class VccPanelDev extends HTMLElement {
       if (manual) { const [entryId, power] = manual.dataset.manualPower.split("|"); this._setManualPower(entryId, power); return; }
       const keep = e.target.closest("[data-keep]");
       if (keep) { const [entryId, on] = keep.dataset.keep.split("|"); this._setKeepLearning(entryId, on === "1"); return; }
+      const resetLearn = e.target.closest("[data-reset-learning]");
+      if (resetLearn) {
+        const roomKey = resetLearn.dataset.resetLearning;
+        if (this._confirmResetLearning === roomKey) { this._resetLearning(this._rooms.find((r) => r.key === roomKey)); }
+        else { this._confirmResetLearning = roomKey; this._render(); }
+        return;
+      }
+      const resetCal = e.target.closest("[data-reset-calibration]");
+      if (resetCal) {
+        const entryId = resetCal.dataset.resetCalibration;
+        if (this._confirmResetCalibration === entryId) { this._resetCalibration(entryId); }
+        else { this._confirmResetCalibration = entryId; this._render(); }
+        return;
+      }
       const expRegelpad = e.target.closest("[data-export-regelpad]");
       if (expRegelpad) { this._exportRegelpad(expRegelpad.dataset.exportRegelpad); return; }
       const expBackup = e.target.closest("[data-export-backup]");
@@ -415,6 +429,37 @@ class VccPanelDev extends HTMLElement {
       delete this._deviceStates[entryId];
       await this._ensureDeviceStates();
     } catch (err) { this._error = err?.message || String(err); this._render(); }
+  }
+
+  // Data resetten (twaalfde ronde: "Resetten in Optimalisatie..." leidde nergens heen).
+  // panel/reset_learning en panel/reset_calibration bestaan al als admin-only websocket-
+  // commando's (panel_settings.py, letterlijke port van vcc-panel.js's eigen "Leerdata
+  // wissen"/"Kalibratie wissen") - alleen nog nooit vanuit dit dev-paneel aangeroepen.
+  // reset_learning wist self.learner.reset() - en room.py geeft elk apparaat in een
+  // ruimte letterlijk hetzelfde Learner-object, dus dat IS al de ruimte-reset: één
+  // entry_id in de ruimte aanroepen is genoeg, maar alle apparaatstates van die ruimte
+  // moeten na afloop vernieuwd worden (ze tonen anders de oude periodes/kp/ki).
+  // reset_calibration wist measurement.lead_learner, dat is wél per apparaat.
+  async _resetLearning(room) {
+    const entryIds = [...new Set((room.devices || []).map((d) => d.entry_id).filter(Boolean))];
+    if (!entryIds.length) return;
+    try {
+      await this._hass.callWS({ type: `${DOMAIN}/panel/reset_learning`, entry_id: entryIds[0] });
+      for (const id of entryIds) delete this._deviceStates[id];
+      await this._ensureDeviceStates();
+    } catch (err) { this._error = err?.message || String(err); }
+    this._confirmResetLearning = null;
+    this._render();
+  }
+
+  async _resetCalibration(entryId) {
+    try {
+      await this._hass.callWS({ type: `${DOMAIN}/panel/reset_calibration`, entry_id: entryId });
+      delete this._deviceStates[entryId];
+      await this._ensureDeviceStates();
+    } catch (err) { this._error = err?.message || String(err); }
+    this._confirmResetCalibration = null;
+    this._render();
   }
 
   // Export/backup: zelfde bestanden en dezelfde websocket-commando's als vcc-panel.js's eigen
@@ -1483,7 +1528,7 @@ class VccPanelDev extends HTMLElement {
           <div class="detail-col">
             <p class="sub">${t("Thermostaat")}</p>
             <div class="seg">
-              <button type="button" class="chip" data-hvac="${esc(entryId)}|off" aria-pressed="${facade === "off"}" ${dis}>${t("Uit")}</button>
+              <button type="button" class="chip chip-amber" data-hvac="${esc(entryId)}|off" aria-pressed="${facade === "off"}" ${dis}>${t("Uit")}</button>
               <button type="button" class="chip" data-hvac="${esc(entryId)}|auto" aria-pressed="${facade === "auto"}" ${dis}>${t("Automatisch")}</button>
             </div>
             <p class="sub">${t("Regeling: wie kiest de stand?")}</p>
@@ -1494,11 +1539,11 @@ class VccPanelDev extends HTMLElement {
           <div class="detail-col">
             <p class="sub">${t("Doorleren")}</p>
             <div class="seg">
-              <button type="button" class="chip" data-keep="${esc(entryId)}|1" aria-pressed="${state.keep_learning !== false}" ${dis}>${t("Aan")}</button>
-              <button type="button" class="chip" data-keep="${esc(entryId)}|0" aria-pressed="${state.keep_learning === false}" ${dis}>${t("Uit, bevriezen")}</button>
+              <button type="button" class="chip chip-good" data-keep="${esc(entryId)}|1" aria-pressed="${state.keep_learning !== false}" ${dis}>${t("Aan")}</button>
+              <button type="button" class="chip chip-amber" data-keep="${esc(entryId)}|0" aria-pressed="${state.keep_learning === false}" ${dis}>${t("Uit, bevriezen")}</button>
             </div>
             <p class="sub">${t("Handmatige stand")}</p>
-            <div class="seg">${MANUAL_POWERS.map((p) => `<button type="button" class="chip" data-manual-power="${esc(entryId)}|${p}"
+            <div class="seg">${MANUAL_POWERS.map((p) => `<button type="button" class="chip${p === "off" ? " chip-amber" : ""}" data-manual-power="${esc(entryId)}|${p}"
               aria-pressed="${(state.manual_power || "auto") === p}" ${dis}>${esc(t(MANUAL_POWER_LABEL[p]))}</button>`).join("")}</div>
             <p class="sub">${t("Automatisch laat VCC kiezen. Een vaste stand loopt na de ingestelde tijd af.")}</p>
           </div>
@@ -1536,22 +1581,26 @@ class VccPanelDev extends HTMLElement {
     // van de gedeelde Learner).
     const entries = [...byEntry.entries()];
     const roomState = entries.map(([id]) => this._deviceStates[id]).find((s) => s && !s.error && s.learner);
-    const roomBlock = roomState ? this._learningRoomBlock(roomState, REASONS) : "";
+    const roomBlock = roomState ? this._learningRoomBlock(room, roomState, REASONS) : "";
+    const admin = this._hass?.user?.is_admin;
     const perDevice = entries.map(([entryId, names]) => {
       const state = this._deviceStates[entryId];
       const heading = names.join(", ");
       if (!state) return `<div class="detail-row"><span>${esc(heading)}</span><b>${t("Laden…")}</b></div>`;
       if (state.error) return `<div class="detail-row"><span>${esc(heading)}</span><b>${T`Niet beschikbaar: ${esc(state.error)}`}</b></div>`;
-      return `<div class="detail-row"><span>${esc(heading)}</span><b>${state.learning_active ? t("stuurt mee bij het kiezen van de stand") : t("kijkt nog alleen mee")}</b></div>`;
+      const calConfirming = this._confirmResetCalibration === entryId;
+      return `<div class="detail-row"><span>${esc(heading)}</span><b>${state.learning_active ? t("stuurt mee bij het kiezen van de stand") : t("kijkt nog alleen mee")}</b></div>
+        ${admin ? `<div class="detail-row"><span>${t("Kalibratie (te warm gemeten door de kachel)")}</span>
+          <button type="button" class="chip chip-action danger" data-reset-calibration="${esc(entryId)}">${calConfirming ? t("Zeker weten? Klik nogmaals") : t("Kalibratie wissen")}</button></div>` : ""}`;
     }).join("");
     return `<div class="block-body">
         <p class="sub">${t("VCC leert per ruimte hoeveel vermogen de ruimte nodig heeft bij elke buitentemperatuur, uit rustige periodes van een half uur waarin de kamer stabiel is en er geen andere warmtebron is - alle apparaten in deze ruimte delen dezelfde geleerde cijfers. Kp bepaalt hoe sterk een tekort meteen bijstuurt; ki corrigeert trager na verloop van tijd.")}</p>
         ${roomBlock}
-        ${entries.length > 1 ? `<div class="card settings-cat"><h4>${t("Doorleren per apparaat")}</h4>${perDevice}</div>` : ""}
+        ${entries.length > 1 || admin ? `<div class="card settings-cat"><h4>${t("Doorleren per apparaat")}</h4>${perDevice}</div>` : ""}
       </div>`;
   }
 
-  _learningRoomBlock(state, REASONS) {
+  _learningRoomBlock(room, state, REASONS) {
     const L = state.learner;
     if (!L) return `<p class="sub">${t("De lerende regelaar zit nog niet in deze versie.")}</p>`;
     const v = state.values || {};
@@ -1564,12 +1613,24 @@ class VccPanelDev extends HTMLElement {
       const value = k === "none" ? fmt(q, 0, "%") : `${fmt(q, 2)} %/°C`;
       return `<tr><td>${esc(label)}</td><td>${value}</td><td>${T`${fmt(w, 1)} periodes`}</td></tr>`;
     }).join("");
+    const admin = this._hass?.user?.is_admin;
+    const confirming = this._confirmResetLearning === room.key;
+    // Echte reset (twaalfde ronde, was een dode verwijzing): panel/reset_learning wist
+    // het gedeelde Learner-object van de hele ruimte in één keer (room.py: alle apparaten
+    // in een ruimte delen hetzelfde Learner-object) - geen browser-dialoog, bevestiging
+    // hier in het paneel zelf, met wat precies verdwijnt en dat het niet terug te draaien
+    // is. De kalibratie (per apparaat) blijft hierbuiten, zie _resetCalibration hieronder.
+    const resetBlock = admin ? `<div class="reset-row">
+        <p class="sub">${t("Wist het verliesgetal, kp/ki en alle verzamelde periodes voor deze hele ruimte (niet de kalibratie van losse apparaten). Niet ongedaan te maken - overweeg eerst een instellingen-backup (zie Instellingen) te downloaden.")}</p>
+        <button type="button" class="chip chip-action danger" data-reset-learning="${esc(room.key)}">${confirming ? t("Zeker weten? Klik nogmaals om te wissen") : t("Geleerde waarden wissen")}</button>
+      </div>` : "";
     return `<div class="card room-chart">
         <p class="sub">${T`${L.samples ?? 0} bruikbare periodes geleerd`} · ${esc(REASONS[L.last_reason] ?? L.last_reason ?? "–")}</p>
         <p class="sub">${t("kp (ingrijpfactor per °C tekort)")}: ${fmt(v.kp, 1, "%/°C")} · ${t("ki (trage correctie)")}: ${fmt(v.ki, 1, "%/°C/h")}</p>
         ${bandRows ? `<table class="sensor-table"><tr><th>${t("Buitentemperatuur")}</th><th>${t("Verliesgetal")}</th><th>${t("Periodes")}</th></tr>${bandRows}</table>`
           : `<p class="sub">${t("Nog niets geleerd; VCC gebruikt het startgetal.")}</p>`}
         ${this._lossChart(state)}
+        ${resetBlock}
       </div>`;
   }
 
@@ -2361,38 +2422,43 @@ class VccPanelDev extends HTMLElement {
         .block-buttons { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 0 0 12px; max-width: 420px; }
         .block-btn { font: inherit; font-size: 0.85em; font-weight: 500; padding: 6px 14px; border-radius: 16px;
           border: 1.5px solid var(--divider-color, #555);
-          background: var(--card-background-color, transparent); color: var(--secondary-text-color); cursor: pointer; }
-        .block-btn:hover { border-color: var(--primary-color, #03a9f4); color: var(--primary-text-color); }
-        .block-btn.active { background: var(--card-background-color, transparent); color: var(--primary-color, #03a9f4);
-          border-color: var(--primary-color, #03a9f4); }
-        /* Eén knopstijl overal (twaalfde ronde, op voorbeeld van de SHC-header): donker vlak
-           blijft altijd donker vlak - actief/geselecteerd wordt een dunne gekleurde rand +
-           gekleurde tekst, GEEN volle kleurvulling meer ("die rare blauwe knoppen moeten
-           weg"). Eerdere, levendiger gemaakte versie (elfde ronde: "de huidige grijze/zwarte
-           pillen vinden ze nog te flets") liet de rand al kleur geven; nu ook de actieve
-           staat zelf consequent zo, i.p.v. een volle cyaan vulling met gloed. .chip is de
-           algemene pil-knop (bediening, bereik/zoom, legenda, export/backup/reset),
-           aria-pressed="true" is de actieve stand. .tgt-stepper .chip hieronder blijft de
-           ronde +/- variant. Actieknoppen (export/backup/reset, bevestigen) krijgen
-           daarnaast .chip-action met een eigen kleur (amber/rood/groen) voor rand+tint+
-           icoon - zie die klasse hieronder. */
+          background: var(--card-background-color, transparent); color: var(--primary-text-color, #fff); cursor: pointer; }
+        .block-btn:hover { border-color: var(--primary-color, #03a9f4); }
+        .block-btn.active { color: var(--primary-text-color, #fff); border-color: var(--primary-color, #03a9f4);
+          background: color-mix(in srgb, var(--primary-color, #03a9f4) 20%, transparent); }
+        /* Knopkleuren naar functie (twaalfde ronde, tweede keer bijgesteld): tekst altijd wit,
+           rand blijft zoals hij was, en het actieve/geselecteerde segment krijgt nu ook een
+           transparante kleurtint als achtergrond (eerder bleef die vlak donker) - geel/amber
+           voor stoppen/pauzeren/uitschakelen, groen voor aanzetten/inschakelen, blauw voor
+           een gewone bediening/navigatie-keuze, rood voor iets onomkeerbaars (reset), en
+           neutraal blijft donker met een neutrale rand. .chip is de algemene pil-knop
+           (bediening, bereik/zoom, legenda, export/backup/reset), aria-pressed="true" is de
+           actieve stand - standaard blauw (normale bediening/selectie). .chip-amber/.chip-good
+           herkleuren dat alleen in actieve toestand naar amber/groen voor een segment waarvan
+           de ene kant "uit/stop" en de andere "aan" betekent (Thermostaat Uit, Doorleren
+           Uit-bevriezen = amber; Doorleren Aan = groen). .chip-action is voor losstaande
+           acties (export/backup/reset) die altijd hun kleur tonen, niet pas bij een
+           toggle-status. */
         .chip, .btn-pill { font: inherit; font-size: 0.85em; font-weight: 500; padding: 6px 14px; border-radius: 16px;
           border: 1.5px solid var(--divider-color, #555);
-          background: var(--card-background-color, transparent); color: var(--secondary-text-color); cursor: pointer; margin: 2px 4px 2px 0; }
-        .chip:hover, .btn-pill:hover { border-color: var(--primary-color, #03a9f4); color: var(--primary-text-color); }
-        .chip[aria-pressed="true"] { background: var(--card-background-color, transparent); color: var(--primary-color, #03a9f4);
-          border-color: var(--primary-color, #03a9f4); }
+          background: var(--card-background-color, transparent); color: var(--primary-text-color, #fff); cursor: pointer; margin: 2px 4px 2px 0; }
+        .chip:hover, .btn-pill:hover { border-color: var(--primary-color, #03a9f4); }
+        .chip[aria-pressed="true"] { color: var(--primary-text-color, #fff); border-color: var(--primary-color, #03a9f4);
+          background: color-mix(in srgb, var(--primary-color, #03a9f4) 20%, transparent); }
         .chip:disabled, .btn-pill:disabled { opacity: 0.4; cursor: default; border-color: var(--divider-color, #666); background: transparent; box-shadow: none; }
-        /* Actieknoppen (eigen kleur i.p.v. de neutrale/cyaan toggle-stijl): rand + lichte
-           kleurtint, geen volle vulling - amber voor een voorzichtige/pauzerende actie,
-           rood voor iets onomkeerbaars (reset), groen/teal voor een gewenste bevestiging. */
-        .chip-action { border-width: 1.5px; }
-        .chip-action.amber { border-color: var(--vcc-eurom, #e0a800); color: var(--vcc-eurom, #e0a800); }
-        .chip-action.amber:hover { background: color-mix(in srgb, var(--vcc-eurom, #e0a800) 14%, transparent); }
-        .chip-action.danger { border-color: var(--error-color, #c62828); color: var(--error-color, #c62828); }
-        .chip-action.danger:hover { background: color-mix(in srgb, var(--error-color, #c62828) 14%, transparent); }
-        .chip-action.good { border-color: var(--vcc-delivered, #4caf50); color: var(--vcc-delivered, #4caf50); }
-        .chip-action.good:hover { background: color-mix(in srgb, var(--vcc-delivered, #4caf50) 14%, transparent); }
+        .chip-amber[aria-pressed="true"] { border-color: var(--vcc-eurom, #e0a800);
+          background: color-mix(in srgb, var(--vcc-eurom, #e0a800) 20%, transparent); }
+        .chip-good[aria-pressed="true"] { border-color: var(--vcc-delivered, #4caf50);
+          background: color-mix(in srgb, var(--vcc-delivered, #4caf50) 20%, transparent); }
+        /* Losstaande actieknoppen: altijd hun eigen kleur, niet pas na een toggle. */
+        .chip-action { border-width: 1.5px; color: var(--primary-text-color, #fff); }
+        .chip-action.amber { border-color: var(--vcc-eurom, #e0a800); background: color-mix(in srgb, var(--vcc-eurom, #e0a800) 18%, transparent); }
+        .chip-action.amber:hover { background: color-mix(in srgb, var(--vcc-eurom, #e0a800) 28%, transparent); }
+        .chip-action.danger { border-color: var(--error-color, #c62828); background: color-mix(in srgb, var(--error-color, #c62828) 18%, transparent); }
+        .chip-action.danger:hover { background: color-mix(in srgb, var(--error-color, #c62828) 28%, transparent); }
+        .chip-action.good { border-color: var(--vcc-delivered, #4caf50); background: color-mix(in srgb, var(--vcc-delivered, #4caf50) 18%, transparent); }
+        .chip-action.good:hover { background: color-mix(in srgb, var(--vcc-delivered, #4caf50) 28%, transparent); }
+        .reset-row { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--divider-color, #444); }
         .block-body { margin: 0 0 14px; }
         .block-body.two-col { display: grid; grid-template-columns: repeat(2, auto); column-gap: 24px; row-gap: 0; }
         /* Panelen in vaste volgorde (2026-12-16, achtste ronde - vervangt het modale
@@ -2431,9 +2497,28 @@ class VccPanelDev extends HTMLElement {
            auto-fit tegen een lege tweede kolom bij een oneven aantal velden. */
         .wfields { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px 20px; margin: 0 0 14px; }
         @media (max-width: 720px) { .wfields { grid-template-columns: 1fr; } }
-        .wfield { margin: 0; padding: 10px 12px; }
+        .wfield { margin: 0; padding: 10px 12px; min-width: 0; }
         .wlabel { display: flex; align-items: center; gap: 8px; margin: 0 0 2px; }
         .wfield input[type="number"] { width: 90px; }
+        /* Overloop-bug (2026-12-16, twaalfde ronde): een <select> zonder breedte sizet naar
+           zijn langste optietekst en steekt buiten zijn kader. Elk veld krijgt nu zijn volle
+           kolombreedte als maximum i.p.v. zijn eigen content-breedte. */
+        select, input, .wfield, .prio-row { min-width: 0; max-width: 100%; }
+        .wfield select, .wfield input:not([type="number"]) { width: 100%; }
+
+        /* Statuswaarden netjes uitgelijnd (2026-12-16, twaalfde ronde: gecentreerd op
+           tekstlengte was niet wat gevraagd werd - een vast tweekoloms-grid i.p.v.
+           flex/space-between, zodat elke waarde op dezelfde x-positie begint). */
+        .detail-row { display: grid; grid-template-columns: minmax(90px, 1fr) auto; align-items: baseline; gap: 4px 12px; font-size: 0.88em; padding: 3px 0; }
+        .detail-row > b, .detail-row > span + * { text-align: right; justify-self: end; }
+
+        /* House-prioriteit per ruimte: compact label+veld bij elkaar i.p.v. over de hele
+           kolombreedte uit elkaar getrokken (was .device-cols + .detail-row's space-between,
+           dus het veld landde aan de verre rechterrand). */
+        .prio-grid { display: grid; grid-template-columns: repeat(2, minmax(180px, 1fr)); column-gap: 24px; row-gap: 2px; }
+        @media (max-width: 560px) { .prio-grid { grid-template-columns: 1fr; } }
+        .prio-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 3px 0; font-size: 0.88em; }
+        .prio-row input { width: 48px; flex: none; text-align: center; }
         .badge { font-size: 0.72em; padding: 1px 6px; border-radius: 10px; background: var(--secondary-background-color, #333); color: var(--secondary-text-color); }
         /* Elk apparaat-blok krijgt zelf ook een kader (2026-12-16, tiende ronde: "kaders in
            het kader" overal, niet alleen in het linkermenu) - zelfde stijl als .card. */
@@ -2631,10 +2716,10 @@ class VccPanelDev extends HTMLElement {
     // Twee kolommen (2026-12-16, achtste ronde): rijen i.p.v. een tabel, zodat ze net als
     // de rest van de Instellingen-pagina in .device-cols passen op brede schermen.
     const priorityRows = rooms.length
-      ? `<div class="device-cols">${rooms.map((r) => `<div class="detail-row"><span>${esc(r.name)}</span><b>
+      ? `<div class="prio-grid">${rooms.map((r) => `<div class="prio-row"><span>${esc(r.name)}</span>
           ${admin
             ? `<input type="number" min="0" max="9" step="1" value="${esc(r.house_priority ?? 0)}" data-house-priority="${esc(r.key)}">`
-            : fmt(r.house_priority, 0)}</b></div>`).join("")}</div>`
+            : `<b>${fmt(r.house_priority, 0)}</b>`}</div>`).join("")}</div>`
       : `<p class="sub">${this._rooms ? t("Geen ruimtes gevonden.") : t("Laden…")}</p>`;
 
     const entryIds = this._allEntryIds();
@@ -3037,6 +3122,13 @@ const EN = {
   "Vraag {}": "Demand {}",
   "Alle sensoren…": "All sensors…",
   "Gewogen kamertemperatuur": "Weighted room temperature",
+  "Kalibratie (te warm gemeten door de kachel)": "Calibration (how much the heater reads too warm)",
+  "Kalibratie wissen": "Reset calibration",
+  "Zeker weten? Klik nogmaals": "Sure? Click again",
+  "Wist het verliesgetal, kp/ki en alle verzamelde periodes voor deze hele ruimte (niet de kalibratie van losse apparaten). Niet ongedaan te maken - overweeg eerst een instellingen-backup (zie Instellingen) te downloaden.":
+    "Resets the loss number, kp/ki and all collected periods for this whole room (not the calibration of individual devices). Cannot be undone - consider downloading a settings backup first (see Settings).",
+  "Geleerde waarden wissen": "Reset learned values",
+  "Zeker weten? Klik nogmaals om te wissen": "Sure? Click again to reset",
   "Herstellen vervangt de huidige instellingen en geleerde data door die uit het bestand.":
     "Restoring replaces the current settings and learned data with those from the file.",
   "Het vangnet is nu actief: de kachelmeting zit al op het doel.": "The safety net is active now: the heater reading is already at the target.",

@@ -485,13 +485,38 @@
        inmiddels ongebruikte `.room-top-grid`/`.room-grafiekkaart`-klassen.
     Getest: node --check, testsuite (242 passed), live op 1530×940 en 375px mobiel na een
     herstart van de lokale test-HA (backend-wijziging).
-    **Nog niet gedaan uit de laatste relay-reeks** (grote losse punten, nog niet
-    opgepakt): een zelf te kiezen grafiekperiode (naast 6u/12u/hele periode); echte
-    data-reset in Optimalisatie (backend-call nog niet uitgezocht); koptitel-kleur-
-    consistentie en tekstuitlijning van statuswaarden systematisch nalopen; en de
-    gevraagde volledige dubbelingen/inconsistenties-audit (`docs/design/dashboard-
-    audit.md`). Elk hiervan is op zich al een eigen ronde werk - gemeld i.p.v. half
-    gedaan doorgevoerd.
+    5. **Data-reset in Optimalisatie**: "Resetten in Optimalisatie…" leidde nergens naartoe
+       - bestaande admin-only backend-calls (`panel/reset_learning`, `panel/reset_calibration`,
+       beide al in `panel_settings.py`, letterlijke port van vcc-panel.js's eigen "Leerdata/
+       Kalibratie wissen") nu aangesloten vanuit dit paneel: een "Geleerde waarden wissen"-knop
+       bij het gedeelde ruimteblok (reset_learning wist `self.learner.reset()` - en room.py geeft
+       elk apparaat in een ruimte hetzelfde Learner-object, dus één entry_id volstaat voor de
+       hele ruimte) en een "Kalibratie wissen"-knop per apparaat (reset_calibration is wél per
+       apparaat, wist alleen `measurement.lead_learner`). Bevestiging in het paneel zelf
+       (tweede klik), geen browserdialoog; vooraf een backup van de test-HA-opslag gemaakt.
+    6. **Dropdown/invoervelden die buiten hun kader staken**: een `<select>` zonder breedte
+       sizet naar zijn langste optietekst - nu `width:100%`/`max-width:100%` op elk veld in
+       zijn kolom.
+    7. **House-prioriteit per ruimte**: stond als 1 brede kolom met het invoerveld aan de
+       verre rechterrand (een flex-space-between-rij die de volle kolombreedte kreeg) - nu een
+       eigen `.prio-grid` met 2 kolommen en een compact veld vlak naast het label.
+    8. **Statuswaarden-uitlijning**: alle label/waarde-rijen (Temperaturen/Verwarming/Leren/
+       Sensoren/Regelpad/apparaatinfo) gebruikten flex+space-between, dus de waarde begon op
+       een andere x-positie per regel afhankelijk van de labeltekstlengte - nu een vast
+       tweekoloms-grid (`.detail-row`), elke waarde begint op dezelfde x-positie.
+    9. **Knopkleuren naar functie**: tekst altijd wit, rand ongewijzigd, en het actieve
+       segment krijgt nu een transparante kleurtint als achtergrond i.p.v. een vlakke
+       donkere achtergrond - amber voor stoppen/pauzeren/uitschakelen (Thermostaat "Uit",
+       Doorleren "Uit, bevriezen", Handmatige stand "Uit"), groen voor aanzetten (Doorleren
+       "Aan"), blauw voor een gewone bediening/navigatie-keuze (ongewijzigd, was al zo), rood
+       voor reset/wissen (`.chip-action.danger`, nu ook zonder hover al zichtbaar getint).
+       Geen "Pauze/Gasten/Vakantie"-knoppen of een los "Opslaan"-knop bestaan nog in dit
+       paneel (instellingen slaan direct op bij wijziging) - dus dat deel van de kleurregel
+       is nog niet van toepassing, niet vergeten.
+    Getest: node --check, testsuite (242 passed), live op 1530×940 en 375px mobiel.
+    **Nog niet gedaan**: een zelf te kiezen grafiekperiode (naast 6u/12u/hele periode); de
+    gevraagde volledige dubbelingen/inconsistenties-audit (`docs/design/dashboard-audit.md`).
+    Elk van deze is op zich al een eigen ronde werk - gemeld i.p.v. half gedaan doorgevoerd.
   - ✱ Volgende stap (2026-12-16): palet/kleurregel/kopstijl vastleggen in
     `docs/dashboard-richtlijnen.md`, dan de hierboven genoemde nog-niet-gedane punten,
     op volgorde van de eigenaar's voorkeur.
