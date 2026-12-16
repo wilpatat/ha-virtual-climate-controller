@@ -1697,6 +1697,11 @@ class VccPanelDev extends HTMLElement {
           --vcc-target: var(--vcc-color-target, #6f93c7); --vcc-low: rgba(230, 160, 90, 0.28);
           --vcc-medium: rgba(225, 130, 70, 0.45); --vcc-high: rgba(215, 95, 55, 0.65); }
         :host { display: block; padding: 16px 24px; font-family: var(--paper-font-body1_-_font-family, Roboto, sans-serif); color: var(--primary-text-color); }
+        /* Defensief (2026-12-16, vierde ronde): box-sizing:border-box overal, zodat padding
+           nooit een element breder dan zijn eigen kolom kan maken - de gemelde afkapping aan
+           de linkerrand van het linkermenu kon ik zelf niet reproduceren, maar dit sluit één
+           mogelijke oorzaak sowieso uit. */
+        *, *::before, *::after { box-sizing: border-box; }
         h1 { font-size: 1.3em; margin: 0 0 4px; }
         .sub { color: var(--secondary-text-color); margin: 0 0 16px; }
         .house { margin: 0 0 16px; }
@@ -1723,7 +1728,7 @@ class VccPanelDev extends HTMLElement {
         .room-card-sub { font-size: 0.75em; color: var(--secondary-text-color); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .room-card-flame { color: var(--error-color, #c62828); display: flex; flex: none; }
         .room-card-chevron { color: var(--secondary-text-color); display: flex; flex: none; opacity: .7; }
-        .detail { min-width: 240px; flex: 1 1 480px; max-width: 900px; }
+        .detail { min-width: 240px; flex: 1 1 480px; }
         dl { margin: 0; }
         dt { color: var(--secondary-text-color); font-size: 0.85em; margin-top: 10px; }
         dt:first-child { margin-top: 0; }
@@ -1787,7 +1792,7 @@ class VccPanelDev extends HTMLElement {
         .hb-status-dot.hot { background: color-mix(in srgb, var(--error-color, #c62828) 18%, transparent); color: var(--error-color, #c62828); }
         .hb-status-dot-elec { background: color-mix(in srgb, #e0a800 22%, transparent); color: #e0a800; }
         .hb-segs { display: flex; flex-wrap: wrap; gap: 0; }
-        .hb-seg { flex: 0 1 auto; min-width: 110px; max-width: 220px; padding: 2px 14px; border-left: 1px solid var(--divider-color, #444); }
+        .hb-seg { flex: 0 1 auto; max-width: 220px; padding: 2px 14px; border-left: 1px solid var(--divider-color, #444); }
         .hb-seg:first-child { border-left: none; padding-left: 0; }
         .hb-label { display: flex; align-items: center; gap: 5px; font-size: 0.72em; text-transform: uppercase;
           letter-spacing: .02em; color: var(--secondary-text-color); white-space: nowrap; }
@@ -1803,7 +1808,8 @@ class VccPanelDev extends HTMLElement {
         .room-row { display: grid; grid-template-columns: 1fr auto; }
         .room-temp { color: var(--secondary-text-color); }
         .room-total { font-weight: 600; border-top: 1px solid var(--divider-color, #ccc); margin-top: 4px; padding-top: 10px; cursor: default; padding-left: 10px; padding-right: 10px; }
-        .house-ov-section { margin: 0 0 24px; }
+        .house-ov-grid { display: flex; gap: 28px; flex-wrap: wrap; align-items: flex-start; }
+        .house-ov-col { flex: 1 1 340px; min-width: 300px; max-width: 560px; }
         .house-ov-head { display: flex; align-items: center; gap: 8px; margin: 0 0 2px; }
         .house-ov-head h3 { margin: 0; font-size: 1.05em; font-weight: 600; color: var(--primary-text-color); }
         .house-ov-icon { display: flex; opacity: .8; }
@@ -1857,31 +1863,33 @@ class VccPanelDev extends HTMLElement {
       ${sub === "instellingen" ? this._houseSettingsPage() : this._houseOverviewBody()}`;
   }
 
-  // Huis-overzicht: naast de CV (ketel) nu ook een Euroms-overzicht (alle elektrische
-  // kachels), met bij elk een placeholder voor een gas- resp. elektriciteitsmeter - de
-  // eigenaar zegt uitdrukkelijk dat daar nog geen functie achter zit (2026-12-16, derde
-  // ronde): alleen icoon + label + "volgt nog", geen getal, niets verzonnen.
+  // Huis-overzicht (2026-12-16, vierde ronde - bijgesteld na "niet in verhouding"): één
+  // kopregel (geen dubbele "Huis-overzicht"/"CV Installatie"-titels meer), daarna CV en
+  // Euroms echt NAAST elkaar in een tweekoloms rij (niet onder elkaar met lege ruimte
+  // rechts) - benut zo de breedte die het rechterpaneel nu al heeft. Op smalle schermen
+  // (mobiel) wrapt de rij vanzelf onder elkaar (.house-ov-grid is flex-wrap).
   _houseOverviewBody() {
     return `
       <div class="cv-header">
-        <div class="cv-title">${ICONS_SM.flameBig}<h1>${t("Huis-overzicht")}</h1></div>
         <div class="cv-outdoor">${t("Buiten")}: <strong>${this._outdoorShort()}</strong></div>
       </div>
-      <div class="house-ov-section">
-        <div class="house-ov-head">
-          <span class="house-ov-icon">${ICONS_SM.ketel}</span><h3>${t("CV Installatie")}</h3>
-          <span class="meter-placeholder" title="${t("Nog geen functie - volgt later")}">${ICONS_SM.gasMeter}<em>${t("Gas · volgt nog")}</em></span>
+      <div class="house-ov-grid">
+        <div class="house-ov-col">
+          <div class="house-ov-head">
+            <span class="house-ov-icon">${ICONS_SM.ketel}</span><h3>${t("CV Installatie")}</h3>
+            <span class="meter-placeholder" title="${t("Nog geen functie - volgt later")}">${ICONS_SM.gasMeter}<em>${t("Gas · volgt nog")}</em></span>
+          </div>
+          <p class="sub">${t("Warmtevraag per ruimte")}</p>
+          ${this._rooms ? this._houseNetwork() : `<p class="sub">${t("Laden…")}</p>`}
         </div>
-        <p class="sub">${t("Warmtevraag per ruimte")}</p>
-        ${this._rooms ? this._houseNetwork() : `<p class="sub">${t("Laden…")}</p>`}
-      </div>
-      <div class="house-ov-section">
-        <div class="house-ov-head">
-          <span class="house-ov-icon">${ICONS_SM.eurom}</span><h3>${t("Euroms")}</h3>
-          <span class="meter-placeholder" title="${t("Nog geen functie - volgt later")}">${ICONS_SM.elecMeter}<em>${t("Elektra · volgt nog")}</em></span>
+        <div class="house-ov-col">
+          <div class="house-ov-head">
+            <span class="house-ov-icon">${ICONS_SM.eurom}</span><h3>${t("Euroms")}</h3>
+            <span class="meter-placeholder" title="${t("Nog geen functie - volgt later")}">${ICONS_SM.elecMeter}<em>${t("Elektra · volgt nog")}</em></span>
+          </div>
+          <p class="sub">${t("Elektrische kachels in huis")}</p>
+          ${this._rooms ? this._euromOverview() : `<p class="sub">${t("Laden…")}</p>`}
         </div>
-        <p class="sub">${t("Elektrische kachels in huis")}</p>
-        ${this._rooms ? this._euromOverview() : `<p class="sub">${t("Laden…")}</p>`}
       </div>
       ${this._fetchedAt ? `<p class="cv-footer">${T`Laatst bijgewerkt: ${esc(this._fetchedAt.toLocaleTimeString(LOC))}`}</p>` : ""}`;
   }

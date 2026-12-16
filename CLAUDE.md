@@ -192,6 +192,21 @@
       uit de vorige ronde laadt de nieuwe JS zonder herstart): desktop breed, mobiel 375px,
       licht/donker, Huis-kaartje → Overzicht/Instellingen-subnav, Euroms-blok, ruimte-navigatie
       vanuit het linkermenu, console schoon.
+  - ✅ **Correctie op de vierde ronde ("nog steeds niet in verhouding")** (2026-12-16, nog
+    dezelfde dag): de eigenaar stuurde een screenshot terug - de segmenten in de huisstatus-
+    balk hadden nog steeds vreemde gaten (oorzaak: `.hb-seg` had een `min-width:110px` die
+    korte content kunstmatig breed maakte, nu weg - een segment is nu precies zo breed als
+    zijn eigen inhoud). Het Huis-overzicht had bovendien dubbele koppen ("Huis-overzicht" +
+    "CV Installatie" + "Buiten" op twee plekken) en CV/Euroms stonden nog onder elkaar met
+    veel lege ruimte rechts, niet echt naast elkaar zoals gevraagd: nu één kopregel (alleen
+    "Buiten: X°"), en CV Installatie / Euroms in een echte tweekoloms rij
+    (`.house-ov-grid`/`.house-ov-col`, flex-wrap voor mobiel). Als extra zekerheid tegen de
+    gemelde afkapping aan de linkerrand van het linkermenu (zelf niet kunnen reproduceren)
+    is `box-sizing: border-box` nu overal gezet. Getest: node --check, testsuite
+    (242 passed), en live op exact de resoluties die de eigenaar noemde (1530×940, 1280×800)
+    plus mobiel 375px: geen afkapping, geen lege ruimte rechts, CV en Euroms zichtbaar naast
+    elkaar (of gestapeld op smallere breedte), Gas-/Elektra-placeholders bij allebei
+    zichtbaar, console schoon.
   - ❌ Fase 5 (module-opsplitsing van het bestaande `vcc-panel.js`) - **losgelaten (2026-12-15,
     expliciet herbevestigd door de eigenaar)**: dat oude productiepaneel wordt niet meer
     opgesplitst of verder ontwikkeld, we ontwerpen een nieuw paneel volgens het eigen plan
