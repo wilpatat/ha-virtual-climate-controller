@@ -1529,48 +1529,65 @@ class VccPanelDev extends HTMLElement {
     return `<div class="network">${rows.join("")}</div>`;
   }
 
-  // Huisstatus-kaart (op instructie van de eigenaar 2026-12-16, SHC-achtige hiërarchie: rustige
-  // kaart met grote hoofdgetallen en kleine labels i.p.v. een platte balk). Altijd zichtbaar,
-  // ongeacht welke tab/ruimte is gekozen. Vier kaarten naast elkaar (richtlijn §2: "hooguit vier
-  // naast elkaar, op een telefoon twee"), elk titel/groot getal/uitlegregel, net als de kaarten
-  // elders in het paneel. Alleen echte VCC-data: buitentemperatuur + bron, de totale warmtevraag
-  // (de ketelrij uit het Huis-overzicht, of bij ontbreken daarvan het gemiddelde over de
-  // ruimtes), kamers op doel en welke ruimtes nu verwarmen - dezelfde algemene status als
-  // vcc-panel.js's eigen _houseBar. "Stookseizoen" uit het ontwerpdocument is bewust weggelaten:
-  // VCC kent dat begrip niet, dus niet verzinnen - zie het rapport aan de eigenaar.
+  // Eén segment van de huisstatus-kaart: klein label (met icoon) + grote waarde + korte
+  // uitleg, zelfde opzet als SHC's huiskaart-infobalk (de eigenaar stuurde een screenshot
+  // 2026-12-16). Los stukje zodat een toekomstig energie-segment (gas/CV, elektrisch/Euroms)
+  // er zo naast kan zonder de kaart zelf te hoeven herbouwen - nu nog niet gevuld, VCC meet
+  // geen verbruik.
+  _houseSegment(icon, label, big, sub, extraClass) {
+    return `<div class="hb-seg${extraClass ? ` ${extraClass}` : ""}">
+      <div class="hb-label">${icon ? `<span class="hb-icon">${icon}</span>` : ""}${esc(label)}</div>
+      <div class="hb-big">${big}</div>
+      <div class="hb-sub">${sub}</div>
+    </div>`;
+  }
+
+  // Huisstatus-kaart (SHC-achtige hiërarchie, bijgesteld 2026-12-16 op basis van een SHC-
+  // screenshot van de eigenaar): één kaart met een kop (huis + naam) en daaronder een rij
+  // segmenten, gescheiden door een fijn lijntje, elk klein label/groot getal/uitleg - in
+  // plaats van vier losse kaarten naast elkaar. Op huisniveau vooral basisaflezing, weinig
+  // bediening (eigen opmerking van de eigenaar): CV (de ketel/regelaar-rij) en Euroms totaal
+  // (alle stage-apparaten samen) zijn de twee nieuwe segmenten, naast buiten/kamers op
+  // doel/verwarmt nu die er al stonden. Alleen echte VCC-data - geen stookseizoen, geen modi,
+  // geen energiegetallen (gas/elektrisch verbruik komt pas als VCC dat ooit meet).
   _houseBar() {
     const rooms = this._rooms || [];
     if (!rooms.length) return "";
     const normal = rooms.filter((r) => r.backend_kind !== "setpoint");
     const ketel = rooms.find((r) => r.backend_kind === "setpoint");
-    const totalDemand = ketel ? ketel.demand_percent
-      : (normal.length ? normal.reduce((s, r) => s + (Number(r.demand_percent) || 0), 0) / normal.length : null);
     const onTarget = normal.filter((r) => r.current_temperature != null && r.target_temperature != null
       && Math.abs(r.current_temperature - r.target_temperature) <= 0.3);
     const heatingNow = normal.filter((r) => (Number(r.demand_percent) || 0) > 0);
     const outdoorEntity = this._house?.outdoor_weather || this._house?.outdoor_sensor || null;
     const outdoorSource = outdoorEntity ? (this._hass?.states?.[outdoorEntity]?.attributes?.friendly_name || outdoorEntity) : null;
-    return `<div class="house-bar">
-      <div class="card hb-card">
-        <h3>${t("Buiten")}</h3>
-        <div class="big">${this._outdoorShort()}</div>
-        <div class="sub">${outdoorSource ? esc(outdoorSource) : t("Geen buitenbron ingesteld")}</div>
-      </div>
-      <div class="card hb-card">
-        <h3>${t("Warmtevraag")}</h3>
-        <div class="big">${totalDemand == null ? "–" : fmt(totalDemand, 0, "%")}</div>
-        <div class="sub">${ketel ? t("van de CV-ketel") : T`gemiddelde over ${normal.length} ruimtes`}</div>
-      </div>
-      <div class="card hb-card">
-        <h3>${t("Kamers op doel")}</h3>
-        <div class="big">${onTarget.length} / ${normal.length}</div>
-        <div class="sub">${t("temperatuur binnen 0,3° van doel")}</div>
-      </div>
-      <div class="card hb-card">
-        <h3>${t("Verwarmt nu")}</h3>
-        <div class="big${heatingNow.length ? " hot" : ""}">${heatingNow.length || t("Geen")}</div>
-        <div class="sub">${heatingNow.length ? esc(heatingNow.map((r) => r.name).join(", ")) : t("geen enkele ruimte")}</div>
-      </div>
+
+    // Alle Eurom-achtige (stage) apparaten, uit alle ruimtes - dezelfde percentages-per-stand
+    // als de ruimte-scene (_roomView): Low/Medium uit de eigen instelling, High = vol vermogen.
+    const stageDevices = rooms.flatMap((r) => r.devices || []).filter((d) => d.backend_kind === "stage");
+    const stagePct = (d) => d.actual_power === "high" ? 100
+      : d.actual_power === "medium" ? (Number(d.power_medium) || STAGE_PCT.medium)
+      : d.actual_power === "low" ? (Number(d.power_low) || STAGE_PCT.low) : 0;
+    const stageOn = stageDevices.filter((d) => d.actual_power && d.actual_power !== "off");
+    const stageAvgPct = stageDevices.length ? stageDevices.reduce((s, d) => s + stagePct(d), 0) / stageDevices.length : null;
+
+    const segments = [
+      this._houseSegment(ICONS_SM.ketel, t("CV"),
+        ketel ? fmt(ketel.demand_percent, 0, "%") : "–",
+        ketel ? ((Number(ketel.demand_percent) || 0) > 0 ? t("vraagt warmte") : t("geen vraag")) : t("geen ketel/regelaar gevonden")),
+      this._houseSegment(ICONS_SM.eurom, t("Euroms totaal"),
+        stageDevices.length ? `${stageOn.length}/${stageDevices.length}` : "–",
+        stageDevices.length ? T`${fmt(stageAvgPct, 0, "%")} gemiddeld vermogen` : t("geen Euroms")),
+      this._houseSegment(ICONS_SM.outdoor, t("Buiten"),
+        this._outdoorShort(), outdoorSource ? esc(outdoorSource) : t("geen bron")),
+      this._houseSegment(ICONS_SM.target, t("Kamers op doel"),
+        `${onTarget.length}/${normal.length}`, t("binnen 0,3°")),
+      this._houseSegment(ICONS_SM.flame, t("Verwarmt nu"),
+        heatingNow.length || t("Geen"), heatingNow.length ? esc(heatingNow.map((r) => r.name).join(", ")) : t("nergens"),
+        heatingNow.length ? "hot" : ""),
+    ].join("");
+    return `<div class="card house-bar">
+      <div class="hb-head"><span class="hb-head-icon">${ICONS_SM.house}</span><h2>${t("Woning")}</h2></div>
+      <div class="hb-segs">${segments}</div>
     </div>`;
   }
 
@@ -1671,14 +1688,27 @@ class VccPanelDev extends HTMLElement {
         .cv-footer { color: var(--secondary-text-color); font-size: 0.8em; margin-top: 14px; }
         .network { display: flex; flex-direction: column; }
         .floor-head { cursor: pointer; }
-        .house-bar { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 0 0 16px; }
-        @media (max-width: 480px) { .house-bar { grid-template-columns: repeat(2, 1fr); } }
         .card { background: var(--card-background-color); border-radius: 12px; padding: 14px 16px;
           border: 1px solid var(--divider-color, #444); }
         .card h3 { margin: 0 0 6px; font-size: 13px; font-weight: 500; color: var(--secondary-text-color); }
-        .hb-card .big { font-size: 1.6em; font-weight: 300; line-height: 1.1; overflow-wrap: anywhere; }
-        .hb-card .big.hot { color: var(--error-color, #c62828); }
-        .hb-card .sub { font-size: 0.8em; color: var(--secondary-text-color); margin-top: 4px; overflow-wrap: anywhere; }
+        .house-bar { margin: 0 0 16px; padding: 12px 16px 14px; }
+        .hb-head { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; color: var(--secondary-text-color); }
+        .hb-head h2 { margin: 0; font-size: 1em; font-weight: 600; color: var(--primary-text-color); }
+        .hb-head-icon { display: flex; opacity: .8; }
+        .hb-segs { display: flex; flex-wrap: wrap; }
+        .hb-seg { flex: 1 1 140px; min-width: 110px; padding: 2px 14px; border-left: 1px solid var(--divider-color, #444); }
+        .hb-seg:first-child { border-left: none; padding-left: 0; }
+        .hb-label { display: flex; align-items: center; gap: 5px; font-size: 0.72em; text-transform: uppercase;
+          letter-spacing: .02em; color: var(--secondary-text-color); white-space: nowrap; }
+        .hb-icon { display: flex; opacity: .8; }
+        .hb-big { font-size: 1.4em; font-weight: 300; line-height: 1.3; overflow-wrap: anywhere; }
+        .hb-seg.hot .hb-big { color: var(--error-color, #c62828); }
+        .hb-sub { font-size: 0.75em; color: var(--secondary-text-color); overflow-wrap: anywhere; }
+        @media (max-width: 480px) {
+          .hb-seg { flex-basis: 45%; border-left: none; padding: 8px 0 8px 10px; border-top: 1px solid var(--divider-color, #444); }
+          .hb-seg:nth-child(odd) { border-left: 1px solid var(--divider-color, #444); padding-left: 10px; }
+          .hb-seg:first-child, .hb-seg:nth-child(2) { border-top: none; }
+        }
         .room-row { display: grid; grid-template-columns: 1fr auto auto; }
         .room-temp { color: var(--secondary-text-color); }
         .room-total { font-weight: 600; border-top: 1px solid var(--divider-color, #ccc); margin-top: 4px; padding-top: 10px; cursor: default; }
@@ -1821,6 +1851,17 @@ const STAGE_FILL = { low: "var(--vcc-low, #7fa8c9)", medium: "var(--vcc-medium, 
 
 const STAGE_LEGEND = ["low", "medium", "high"].map((k) => ({ color: STAGE_FILL[k], label: MANUAL_POWER_LABEL[k] }));
 const STAGE_PCT = { off: 0, low: 40, medium: 60, high: 100 };
+
+// Kleine 16px-lijniconen voor de huisstatus-kaart's segment-labels - puur decoratief, geen
+// aparte kleurenset nodig (erft currentColor), dus geen nieuwe stijlafspraak.
+const ICONS_SM = {
+  house: `<svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M12 3 2 12h3v8h5v-6h4v6h5v-8h3z"/></svg>`,
+  ketel: `<svg viewBox="0 0 24 24" width="14" height="14"><path fill="currentColor" d="M12 2c1.2 2.6-1.6 4-1.9 6.6-.2 1.7 1 2.9 2.4 2.5 1-.3 1.4-1.3 1.1-2.3 1.7 1 2.9 3 2.9 5.2a5 5 0 0 1-10 0c0-4.8 3.6-7.3 5.5-12Z"/></svg>`,
+  eurom: `<svg viewBox="0 0 24 24" width="14" height="14"><rect x="7" y="3" width="10" height="18" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M9 8h6M9 12h6M9 16h6" stroke="currentColor" stroke-width="1.4"/></svg>`,
+  outdoor: `<svg viewBox="0 0 24 24" width="14" height="14"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" stroke="currentColor" stroke-width="1.6"/></svg>`,
+  target: `<svg viewBox="0 0 24 24" width="14" height="14"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="12" r="2.5" fill="currentColor"/></svg>`,
+  flame: `<svg viewBox="0 0 24 24" width="14" height="14"><path fill="currentColor" d="M12 2c1.2 2.6-1.6 4-1.9 6.6-.2 1.7 1 2.9 2.4 2.5 1-.3 1.4-1.3 1.1-2.3 1.7 1 2.9 3 2.9 5.2a5 5 0 0 1-10 0c0-4.8 3.6-7.3 5.5-12Z"/></svg>`,
+};
 // Instellingen die per kachel verschillen (vermogen, te warm gemeten, ingrijpfactor, grens) -
 // de rest (medium/high/hysterese/kp/ki/.../house_priority) geldt voor alle kachels tegelijk.
 // Letterlijke kopie van vcc-panel.js's HEATER_KEYS.
@@ -2031,14 +2072,19 @@ const EN = {
   "Bediening": "Control", "Regelpad": "Control path", "Optimalisatie": "Optimization", "Sensoren": "Sensors", "Grafieken": "Charts", "Instellingen": "Settings",
   "Kachel (standen)": "Heater (stages)", "CV-thermostaat": "Heating thermostat", "Radiatorkraan": "Radiator valve",
   "Instellingen die voor alle kachels gelden staan op de Huis-tab.": "Settings that apply to every heater are on the House tab.",
-  "Warmtevraag": "Heat demand",
+  "Woning": "House",
+  "CV": "Boiler",
+  "Euroms totaal": "Heaters total",
   "Kamers op doel": "Rooms on target",
   "Verwarmt nu": "Heating now",
-  "Geen buitenbron ingesteld": "No outdoor source set",
-  "van de CV-ketel": "from the boiler",
-  "gemiddelde over {} ruimtes": "average over {} rooms",
-  "temperatuur binnen 0,3° van doel": "temperature within 0.3° of target",
-  "geen enkele ruimte": "no room at all",
+  "vraagt warmte": "requesting heat",
+  "geen vraag": "no demand",
+  "geen ketel/regelaar gevonden": "no boiler/controller found",
+  "{} gemiddeld vermogen": "{} average power",
+  "geen Euroms": "no heaters",
+  "geen bron": "no source",
+  "binnen 0,3°": "within 0.3°",
+  "nergens": "nowhere",
   "Woning (totaal)": "House (total)",
   "(geen huisinstelling)": "(no house setting)",
   "Aan": "On",

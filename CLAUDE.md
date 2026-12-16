@@ -110,6 +110,23 @@
     tijdlijnbalkje zijn bewust niet overgenomen - VCC kent geen vaste niveaus of schema's, dat
     zou een functie tonen die niet bestaat. De ronde wijzerplaat-stijl is nog niet gebouwd: puur
     visueel, geen functie, hoort bij een latere stap als de eigenaar dat wil.
+  - ✅ **Huisstatus-kaart, tweede bijstelling** (2026-12-16, de eigenaar stuurde een SHC-
+    huiskaart-screenshot: één kader met een kop en daaronder informatiesegmenten gescheiden door
+    een fijn lijntje - niet losse kaarten naast elkaar). Herbouwd als één `.card` met een kop
+    (huisicoon + "Woning") en een `.hb-segs`-rij van segmenten (`_houseSegment()`: klein
+    icoon+label, groot getal, korte uitleg), elk gescheiden door `border-left`. Op huisniveau nu
+    vooral basisaflezing i.p.v. de losse kaarten: **CV** (de ketel/regelaar-vraag) en **Euroms
+    totaal** (hoeveel van alle stage-apparaten nu verwarmen + hun gemiddelde vermogen, uit de al
+    bestaande `power_low`/`power_medium`-instellingen - geen verzonnen getal) zijn de twee nieuwe
+    segmenten, naast Buiten/Kamers op doel/Verwarmt nu die er al stonden ("Warmtevraag" als
+    los segment is vervallen, zit nu in het CV-segment). `_houseSegment()` is een los stukje
+    juist zodat een **energiesegment** (gasverbruik CV, elektrisch verbruik Euroms - expliciete
+    toekomstwens van de eigenaar) er later zo naast kan zonder de kaart te herbouwen; nu nog niet
+    gevuld, VCC meet geen verbruik en dat wordt niet verzonnen. Mobiel (375px) wrapt naar 2
+    kolommen. Getest: node --check, testsuite (242 passed); niet live herladen in de lokale
+    test-HA omdat de eigenaar daar net in zat (paneelregistratie heeft een herstart nodig, zelfde
+    cachebuster-fix als hierboven zorgt dat de browser 'm dan ook echt ophaalt) - visuele
+    controle met een screenshot volgt zodra de eigenaar herstart.
   - ❌ Fase 5 (module-opsplitsing van het bestaande `vcc-panel.js`) - **losgelaten (2026-12-15,
     expliciet herbevestigd door de eigenaar)**: dat oude productiepaneel wordt niet meer
     opgesplitst of verder ontwikkeld, we ontwerpen een nieuw paneel volgens het eigen plan
