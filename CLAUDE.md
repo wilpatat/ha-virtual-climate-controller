@@ -207,13 +207,42 @@
     plus mobiel 375px: geen afkapping, geen lege ruimte rechts, CV en Euroms zichtbaar naast
     elkaar (of gestapeld op smallere breedte), Gas-/Elektra-placeholders bij allebei
     zichtbaar, console schoon.
+  - ✅ **Correctie op de vijfde ronde ("linker menu... nog steeds niet in style", Euroms/CV
+    niet in dezelfde verhouding/opzet, gas-/elektra-aansluiting nog niet getoond)** (2026-12-16,
+    nog dezelfde dag). Drie punten, één voor één:
+    1. **Linkermenu-kaartjes hadden nog geen kader**: alleen de "Huis"-kaart had een
+       achtergrond+rand, de gewone ruimtekaartjes en "Woning (totaal)" nog niet (`.room-card`
+       had alleen hover/selected-achtergrond, geen rust-achtergrond/rand). Nu heeft elke
+       ruimtekaart én de totaalregel dezelfde `background`/`border`/`border-radius` als de
+       Woning-kop.
+    2. **Euroms is nu een echt schema, geen losse kaartjes meer**: een nieuwe `_euromNetwork()`
+       hergebruikt dezelfde geteste geometrie (`buildRiserSegments` uit `vcc-pipes.js`) en
+       dezelfde opzet/verhoudingen als het CV-schema (`_houseNetwork`) - verdiepingkoppen,
+       in-/uitklappen (eigen, onafhankelijke klap-status per schema), een kaart per Eurom-
+       apparaat met naam/ruimte/stand/vermogen%, klikbaar naar de ruimte. Eén duidelijke
+       amberkleurige elektra-leiding (`#e0a800`) in plaats van het CV-schema's rood/blauwe
+       aanvoer/retour-paar (elektriciteit heeft geen apart "retour"-stuk). De oude platte
+       `_euromOverview()`-kaartjeslijst en bijbehorende CSS zijn verwijderd.
+    3. **Gas-/elektra-aansluiting als zichtbaar ankerelement**, niet meer als klein tekstje in
+       de kopregel: bij het CV-schema staat nu, naast de bestaande ketelkaart, een eigen
+       "GAS-AANSLUITING"-kader (stippellijn, meter-icoon, "Nog geen functie - volgt later");
+       bij het Euroms-schema staat linksboven, als het échte ankerpunt van de elektra-leiding
+       (zoals de ketel dat is voor de CV-leiding), een "ELEKTRA-AANSLUITING"-kader in dezelfde
+       stijl. Beide zijn bewust inert: alleen icoon + label + "volgt later", geen getal, niets
+       verzonnen - exact zoals de eigenaar vroeg ("hier zit dan nog geen functie achter").
+    Getest: node --check, testsuite (242 passed), en live op exact de drie genoemde
+    resoluties (1530×940, 1280×800, mobiel 375px): ruimtekaartjes en "Woning (totaal)" met
+    kader op alle drie, Euroms-schema met amber-leiding/verdiepingen/apparaatkaarten zichtbaar
+    naast (breed scherm) of onder (mobiel) het CV-schema, Gas-aansluiting bij de ketel en
+    Elektra-aansluiting bovenaan het Euroms-schema beide zichtbaar als ankerkader, console
+    schoon.
   - ❌ Fase 5 (module-opsplitsing van het bestaande `vcc-panel.js`) - **losgelaten (2026-12-15,
     expliciet herbevestigd door de eigenaar)**: dat oude productiepaneel wordt niet meer
     opgesplitst of verder ontwikkeld, we ontwerpen een nieuw paneel volgens het eigen plan
     (dit dev-paneel). `vcc-panel.js` blijft puur als werkende back-up staan tot de cutover,
     zoals hierboven al stond - niet meer als een eigen vervolgfase behandelen.
-  - ✱ Volgende stap (2026-12-16): de afgesproken volgorde (Huis-pagina, NL/EN-pass) is nu
-    helemaal klaar; wacht op nieuwe instructie van de eigenaar voor de volgende stap.
+  - ✱ Volgende stap (2026-12-16): wacht op nieuwe instructie/goedkeuring van de eigenaar op de
+    hierboven beschreven zesde ronde, voordat verder gegaan wordt.
   - **Werkwijze-afspraak** (herbevestigd 2026-12-15, stond eerder al in het ontwerpdocument maar
     was hier niet terug te vinden): bij elke fase een status-checklist bijhouden (zoals hierboven),
     dit bestand na elke fase bijwerken met de status en de eerstvolgende stap, en pas een PR openen

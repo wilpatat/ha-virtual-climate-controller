@@ -150,6 +150,18 @@ class VccPanelDev extends HTMLElement {
         this._render();
         return;
       }
+      // Eigen, voorvoegsel-sleutel (niet dezelfde als data-floor-toggle hierboven) zodat
+      // het in-/uitklappen van een verdieping in het Euroms-schema los staat van hetzelfde
+      // in het CV-schema - allebei tonen dezelfde verdiepingnamen, maar zijn onafhankelijke
+      // schema's met hun eigen in-/uitgeklapt-status.
+      const euromFloorToggle = e.target.closest("[data-eurom-floor-toggle]");
+      if (euromFloorToggle) {
+        const key = `eurom-${euromFloorToggle.dataset.euromFloorToggle}`;
+        if (this._collapsedFloors.has(key)) this._collapsedFloors.delete(key);
+        else this._collapsedFloors.add(key);
+        this._render();
+        return;
+      }
       const blockToggle = e.target.closest("[data-block-toggle]");
       if (blockToggle) {
         const key = blockToggle.dataset.blockToggle;
@@ -1346,6 +1358,33 @@ class VccPanelDev extends HTMLElement {
             fill="${on ? "#c0552a" : "#55504a"}">${target === null || target === undefined ? "–" : Math.round(target)}°</text>`;
   }
 
+  // Meter-icoon voor de gas-/elektra-aansluiting-ankerkaarten (2026-12-16, vijfde ronde):
+  // een lege wijzerplaat zonder aflezing - er zit nog geen functie achter, dus geen getal,
+  // alleen het silhouet van een meter als visuele belofte dat hier straks een echte komt.
+  _meterIcon(x, topY, size, color) {
+    const cx = x + size / 2, cy = topY + size / 2, r = size / 2 - 2;
+    return `
+      <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${color}" stroke-width="2"/>
+      <line x1="${cx}" y1="${cy}" x2="${cx + r * 0.55}" y2="${cy - r * 0.35}" stroke="${color}" stroke-width="2" stroke-linecap="round"/>
+      <circle cx="${cx}" cy="${cy}" r="2" fill="${color}"/>`;
+  }
+
+  // Eurom-kaart in het Euroms-schema (_euromNetwork): geen radiator (dat is de CV), een
+  // apparaat-silhouet met een stroom-symbool en een amberkleurige vulling naar vermogen% -
+  // zelfde idee als _radiatorIcon's vulniveau, maar in de eigen Eurom-kleur.
+  _euromIcon(x, topY, w, h, pct, on) {
+    const bw = w * 0.6, bx = x + (w - bw) / 2, by = topY + 4, bh = h - 16;
+    const frac = Math.max(0, Math.min(100, pct)) / 100;
+    const fillH = bh * frac;
+    const boltColor = on ? "#e0a800" : "#aaa";
+    const scale = (Math.min(bw, bh) / 24) * 0.5;
+    const boltX = bx + bw / 2 - 12 * scale, boltY = by + bh / 2 - 12 * scale;
+    return `
+      <rect x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="6" fill="${on ? "#5b5f66" : "#6b6e73"}" stroke="#3d4147"/>
+      ${frac > 0 ? `<rect x="${bx}" y="${by + bh - fillH}" width="${bw}" height="${fillH}" rx="6" fill="#e0a800" fill-opacity=".45"/>` : ""}
+      <g transform="translate(${boltX},${boltY}) scale(${scale})"><path d="M13 2 4 14h6l-1 8 9-12h-6z" fill="${boltColor}"/></g>`;
+  }
+
   // Huis-overzicht. Twee aanpassingen op de eerdere opzet:
   //
   // 1. De CV-ketel/-regelaar (backend_kind "setpoint") staat niet meer tussen de gewone
@@ -1408,7 +1447,7 @@ class VccPanelDev extends HTMLElement {
     // komt binnen op de fractie van zijn eerste ruimte (of 0 voor de allereerste).
     const floorFraction = (group) => fractionBefore.get(group.rooms[0]?.key) ?? 0;
 
-    let width = cardsX + 190;
+    let width = 350;
     for (const group of groups) {
       const cols = Math.min(group.rooms.length, maxCols);
       width = Math.max(width, cardsX + cols * colWidth - colGap + 16);
@@ -1460,6 +1499,11 @@ class VccPanelDev extends HTMLElement {
           <text x="${riserX + 6}" y="15" fill="${supplyBase}" font-size="9" font-weight="700" letter-spacing="0.03em">${esc(t("CV-KETEL + REGELAAR"))}</text>
           <text x="${riserX + 6}" y="29" fill="var(--primary-text-color)" font-size="12" font-weight="600">${esc(kr.name ?? "–")}</text>
           ${this._ketelIcon(riserX + 6, 36, 170, 38, kr.target_temperature, on)}
+          <rect x="206" y="0" width="128" height="${ketelH - 18}" rx="10"
+                fill="var(--card-background-color, #fff)" stroke="var(--secondary-text-color, #888)" stroke-width="1.4" stroke-dasharray="4 3"/>
+          <text x="216" y="15" fill="var(--secondary-text-color)" font-size="9" font-weight="700" letter-spacing="0.03em">${esc(t("GAS-AANSLUITING"))}</text>
+          <text x="216" y="29" fill="var(--secondary-text-color)" font-size="10">${esc(t("Nog geen functie - volgt later"))}</text>
+          ${this._meterIcon(216, 38, 36, "var(--secondary-text-color, #888)")}
         </svg>`);
       if (sections.length) rows.push(pipeRow(connectorH, this._flowColor(floorFraction(groups[0]))));
     }
@@ -1552,6 +1596,150 @@ class VccPanelDev extends HTMLElement {
       } else if (seg.part === "connector") {
         const nextColor = this._flowColor(floorFraction(sections[seg.section + 1].group));
         rows.push(pipeRow(seg.height, nextColor));
+      }
+    }
+
+    return `<div class="network">${rows.join("")}</div>`;
+  }
+
+  // Euroms-schema (2026-12-16, vijfde ronde): dezelfde opzet en verhoudingen als het
+  // CV-schema hierboven (_houseNetwork), inclusief dezelfde geteste geometrie-functie
+  // (buildRiserSegments) - maar dan voor de elektrische kachels, met één amberkleurige
+  // elektra-leiding i.p.v. de rood/blauwe CV-aanvoer/retour (elektriciteit heeft geen apart
+  // "retour"-stuk zoals een radiatorkraan). Eén kaart per Eurom-apparaat (niet per ruimte -
+  // een ruimte kan er meerdere hebben), met naam, ruimte, stand en vermogen uit echte data.
+  // Linksboven staat, net als de ketel bij de CV, het ankerpunt: de elektra-aansluiting.
+  _euromNetwork() {
+    const cardW = 150;
+    const cardH = 134;
+    const colGap = 22;
+    const colWidth = cardW + colGap;
+    const maxCols = 4;
+    const riserX = 14;
+    const cardsX = riserX + 36;
+    const branchY = 20;
+    const subRowH = 160;
+    const headerH = 40;
+    const connectorH = 22;
+    const elecColor = "#e0a800";
+    const barH = 6;
+
+    const groups = this._houseGroups()
+      .map((g) => ({ ...g, items: g.rooms.flatMap((r) => (r.devices || [])
+        .filter((d) => d.backend_kind === "stage")
+        .map((d) => ({ ...d, roomName: r.name, roomKey: r.key }))) }))
+      .filter((g) => g.items.length > 0);
+
+    let width = 260;
+    for (const group of groups) {
+      const cols = Math.min(group.items.length, maxCols);
+      width = Math.max(width, cardsX + cols * colWidth - colGap + 16);
+    }
+    const displayWidth = width + 220;
+
+    const pipeRow = (height) => `
+      <svg viewBox="0 0 ${width} ${height}" width="100%" style="max-width:${displayWidth}px;display:block">
+        <line x1="${riserX}" y1="0" x2="${riserX}" y2="${height}" stroke="${elecColor}" stroke-width="4" stroke-linecap="round"/>
+      </svg>`;
+
+    const sections = groups.map((group) => {
+      const subRows = Math.ceil(group.items.length / maxCols);
+      return {
+        group,
+        open: !this._collapsedFloors.has(`eurom-${group.name}`),
+        subRows,
+        bodyHeight: branchY + subRows * subRowH + 10,
+        lastBranchY: branchY + (subRows - 1) * subRowH,
+      };
+    });
+    const segments = buildRiserSegments(
+      sections.map((s) => ({ open: s.open, bodyHeight: s.bodyHeight, lastBranchY: s.lastBranchY })),
+      { headerHeight: headerH, connectorHeight: connectorH },
+    );
+
+    const rows = [];
+    const anchorH = 96;
+    rows.push(`
+      <svg viewBox="0 0 ${width} ${anchorH}" width="100%" style="max-width:${displayWidth}px;display:block">
+        <line x1="${riserX}" y1="${anchorH - 18}" x2="${riserX}" y2="${anchorH}" stroke="${elecColor}" stroke-width="4" stroke-linecap="round"/>
+        <rect x="${riserX - 6}" y="0" width="190" height="${anchorH - 18}" rx="10"
+              fill="var(--card-background-color, #fff)" stroke="${elecColor}" stroke-width="2"/>
+        <text x="${riserX + 6}" y="15" fill="${elecColor}" font-size="9" font-weight="700" letter-spacing="0.03em">${esc(t("ELEKTRA-AANSLUITING"))}</text>
+        <text x="${riserX + 6}" y="29" fill="var(--primary-text-color)" font-size="10">${esc(t("Nog geen functie - volgt later"))}</text>
+        ${this._meterIcon(riserX + 6, 36, 36, elecColor)}
+      </svg>`);
+    if (sections.length) rows.push(pipeRow(connectorH));
+
+    if (!groups.length) {
+      rows.push(`<p class="sub">${t("Geen elektrische kachels gevonden.")}</p>`);
+      return `<div class="network">${rows.join("")}</div>`;
+    }
+
+    for (const seg of segments) {
+      const section = sections[seg.section];
+      const group = section.group;
+
+      if (seg.part === "header") {
+        const collapsed = !section.open;
+        rows.push(`<div data-eurom-floor-toggle="${esc(group.name)}" class="floor-head">
+            <svg viewBox="0 0 ${width} ${seg.height}" width="100%" style="max-width:${displayWidth}px;display:block">
+              <line x1="${riserX}" y1="0" x2="${riserX}" y2="${seg.height}" stroke="${elecColor}" stroke-width="4" stroke-linecap="round"/>
+              <g transform="translate(${cardsX - 20}, ${seg.height / 2 - 8})">${this._houseIcon(0, 0, "var(--secondary-text-color)")}</g>
+              <text x="${cardsX + 2}" y="${seg.height / 2 + 5}" fill="var(--primary-text-color)" font-size="13" font-weight="600">${esc(t(group.name))}</text>
+              <text x="${width - 18}" y="${seg.height / 2 + 5}" text-anchor="middle" fill="var(--secondary-text-color)" font-size="12">${collapsed ? "▸" : "▾"}</text>
+            </svg>
+          </div>`);
+      } else if (seg.part === "body") {
+        const n = group.items.length;
+        let cardsSvg = "";
+        let linePath = `M ${riserX} 0 L ${riserX} ${branchY}`;
+
+        group.items.forEach((d, i) => {
+          const subRow = Math.floor(i / maxCols);
+          const col = i % maxCols;
+          const rowBranchY = subRow === 0 ? branchY : branchY + subRow * subRowH;
+          const x = cardsX + col * colWidth;
+          const cardY = rowBranchY + 14;
+          const colsInRow = Math.min(n - subRow * maxCols, maxCols);
+
+          const stand = d.actual_power || "off";
+          const on = stand !== "off";
+          const pct = stand === "high" ? 100
+            : stand === "medium" ? (Number(d.power_medium) || STAGE_PCT.medium)
+            : stand === "low" ? (Number(d.power_low) || STAGE_PCT.low) : 0;
+
+          if (col === 0) {
+            const rowRightX = cardsX + colsInRow * colWidth - colGap;
+            if (subRow > 0) linePath += ` L ${riserX} ${rowBranchY}`;
+            linePath += ` L ${rowRightX} ${rowBranchY}`;
+          }
+
+          const barX = x + 11;
+          const barW = cardW - 22;
+          const barY = cardY + cardH - 16;
+
+          cardsSvg += `
+            <g data-room="${esc(d.roomKey ?? "")}" style="cursor:pointer">
+              <line x1="${x + 8}" y1="${rowBranchY}" x2="${x + 8}" y2="${cardY}" stroke="${elecColor}" stroke-width="2.5"/>
+              <rect x="${x}" y="${cardY}" width="${cardW}" height="${cardH}" rx="10"
+                    fill="var(--card-background-color, #fff)" stroke="var(--divider-color, #ccc)"/>
+              <text x="${x + cardW / 2}" y="${cardY + 18}" text-anchor="middle" fill="var(--primary-text-color)" font-size="12" font-weight="600">${esc(d.name ?? "–")}</text>
+              <text x="${x + cardW / 2}" y="${cardY + 33}" text-anchor="middle" fill="var(--secondary-text-color)" font-size="11">${esc(d.roomName ?? "")} · ${esc(t(MANUAL_POWER_LABEL[stand] ?? stand))}</text>
+              ${this._euromIcon(x + (cardW - 56) / 2, cardY + 38, 56, 58, pct, on)}
+              <text x="${x + 8}" y="${cardY + cardH - 22}" fill="${on ? elecColor : "var(--secondary-text-color)"}" font-size="11" font-weight="600">${fmt(pct, 0, "%")}</text>
+              <rect x="${barX}" y="${barY}" width="${barW}" height="${barH}" rx="3" fill="var(--divider-color, #ddd)"/>
+              <rect x="${barX}" y="${barY}" width="${barW * pct / 100}" height="${barH}" rx="3" fill="${elecColor}"/>
+            </g>`;
+        });
+
+        linePath += ` M ${riserX} ${section.lastBranchY} L ${riserX} ${seg.height}`;
+
+        rows.push(`<svg viewBox="0 0 ${width} ${section.bodyHeight}" width="100%" style="max-width:${displayWidth}px;display:block">
+            <path d="${linePath}" fill="none" stroke="${elecColor}" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+            ${cardsSvg}
+          </svg>`);
+      } else if (seg.part === "connector") {
+        rows.push(pipeRow(seg.height));
       }
     }
 
@@ -1715,9 +1903,10 @@ class VccPanelDev extends HTMLElement {
         /* SHC-geïnspireerde ruimtekaartjes in het linkermenu (2026-12-16, derde ronde) -
            ronde wijzerplaat met kamertemperatuur, naam, statusregel, vlam-badge, chevron. */
         .room-card { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px;
-          cursor: pointer; margin: 0 0 6px; }
+          cursor: pointer; margin: 0 0 8px; background: var(--card-background-color); border: 1px solid var(--divider-color, #444); }
         .room-card:hover { background: var(--secondary-background-color, #f0f0f0); }
-        .room-card.selected { background: color-mix(in srgb, var(--primary-color, #03a9f4) 16%, var(--card-background-color)); }
+        .room-card.selected { background: color-mix(in srgb, var(--primary-color, #03a9f4) 16%, var(--card-background-color));
+          border-color: var(--primary-color, #03a9f4); }
         .room-dial { width: 36px; height: 36px; border-radius: 50%; flex: none; display: flex; align-items: center;
           justify-content: center; font-size: 0.72em; font-weight: 600; border: 2px solid var(--divider-color, #555);
           color: var(--primary-text-color); }
@@ -1807,26 +1996,13 @@ class VccPanelDev extends HTMLElement {
         }
         .room-row { display: grid; grid-template-columns: 1fr auto; }
         .room-temp { color: var(--secondary-text-color); }
-        .room-total { font-weight: 600; border-top: 1px solid var(--divider-color, #ccc); margin-top: 4px; padding-top: 10px; cursor: default; padding-left: 10px; padding-right: 10px; }
+        .room-total { font-weight: 600; cursor: default; padding: 10px; border-radius: 10px;
+          background: var(--card-background-color); border: 1px solid var(--divider-color, #444); margin-top: 4px; }
         .house-ov-grid { display: flex; gap: 28px; flex-wrap: wrap; align-items: flex-start; }
         .house-ov-col { flex: 1 1 340px; min-width: 300px; max-width: 560px; }
         .house-ov-head { display: flex; align-items: center; gap: 8px; margin: 0 0 2px; }
         .house-ov-head h3 { margin: 0; font-size: 1.05em; font-weight: 600; color: var(--primary-text-color); }
         .house-ov-icon { display: flex; opacity: .8; }
-        .meter-placeholder { margin-left: auto; display: flex; align-items: center; gap: 5px; font-size: 0.78em;
-          color: var(--secondary-text-color); opacity: .75; white-space: nowrap; }
-        .meter-placeholder em { font-style: normal; }
-        .eurom-grid { display: flex; flex-wrap: wrap; gap: 8px; }
-        .eurom-card { display: flex; align-items: center; gap: 8px; width: 190px; border: 1px solid var(--divider-color, #ccc);
-          border-radius: 8px; padding: 8px 10px; cursor: pointer; }
-        .eurom-card:hover { background: var(--secondary-background-color, #f0f0f0); }
-        .eurom-card-icon { display: flex; opacity: .8; flex: none; }
-        .eurom-card.hot .eurom-card-icon { color: var(--error-color, #c62828); opacity: 1; }
-        .eurom-card-info { flex: 1; min-width: 0; }
-        .eurom-card-name { font-weight: 500; font-size: 0.85em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .eurom-card-sub { font-size: 0.72em; color: var(--secondary-text-color); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .eurom-card-pct { font-size: 0.85em; font-weight: 600; flex: none; }
-        .eurom-card.hot .eurom-card-pct { color: var(--error-color, #c62828); }
       </style>
       ${this._houseBar()}
       ${this._error
@@ -1877,7 +2053,6 @@ class VccPanelDev extends HTMLElement {
         <div class="house-ov-col">
           <div class="house-ov-head">
             <span class="house-ov-icon">${ICONS_SM.ketel}</span><h3>${t("CV Installatie")}</h3>
-            <span class="meter-placeholder" title="${t("Nog geen functie - volgt later")}">${ICONS_SM.gasMeter}<em>${t("Gas · volgt nog")}</em></span>
           </div>
           <p class="sub">${t("Warmtevraag per ruimte")}</p>
           ${this._rooms ? this._houseNetwork() : `<p class="sub">${t("Laden…")}</p>`}
@@ -1885,36 +2060,12 @@ class VccPanelDev extends HTMLElement {
         <div class="house-ov-col">
           <div class="house-ov-head">
             <span class="house-ov-icon">${ICONS_SM.eurom}</span><h3>${t("Euroms")}</h3>
-            <span class="meter-placeholder" title="${t("Nog geen functie - volgt later")}">${ICONS_SM.elecMeter}<em>${t("Elektra · volgt nog")}</em></span>
           </div>
           <p class="sub">${t("Elektrische kachels in huis")}</p>
-          ${this._rooms ? this._euromOverview() : `<p class="sub">${t("Laden…")}</p>`}
+          ${this._rooms ? this._euromNetwork() : `<p class="sub">${t("Laden…")}</p>`}
         </div>
       </div>
       ${this._fetchedAt ? `<p class="cv-footer">${T`Laatst bijgewerkt: ${esc(this._fetchedAt.toLocaleTimeString(LOC))}`}</p>` : ""}`;
-  }
-
-  _euromOverview() {
-    const rooms = this._rooms || [];
-    const devices = rooms.flatMap((r) => (r.devices || [])
-      .filter((d) => d.backend_kind === "stage")
-      .map((d) => ({ ...d, roomName: r.name, roomKey: r.key })));
-    if (!devices.length) return `<p class="sub">${t("Geen elektrische kachels gevonden.")}</p>`;
-    return `<div class="eurom-grid">${devices.map((d) => {
-      const stand = d.actual_power || "off";
-      const on = stand !== "off";
-      const pct = stand === "high" ? 100
-        : stand === "medium" ? (Number(d.power_medium) || STAGE_PCT.medium)
-        : stand === "low" ? (Number(d.power_low) || STAGE_PCT.low) : 0;
-      return `<div class="eurom-card${on ? " hot" : ""}" data-room="${esc(d.roomKey ?? "")}">
-          <span class="eurom-card-icon">${ICONS_SM.eurom}</span>
-          <div class="eurom-card-info">
-            <div class="eurom-card-name" title="${esc(d.name ?? "–")}">${esc(d.name ?? "–")}</div>
-            <div class="eurom-card-sub">${esc(d.roomName ?? "")} · ${esc(t(MANUAL_POWER_LABEL[stand] ?? stand))}</div>
-          </div>
-          <div class="eurom-card-pct">${fmt(pct, 0, "%")}</div>
-        </div>`;
-    }).join("")}</div>`;
   }
 
   // Stap F: de buitentemperatuur-bron hoort op huisniveau ingesteld te worden (panel/house
@@ -2334,6 +2485,8 @@ const EN = {
   "Huis-overzicht": "House overview",
   "Instellingen die voor het hele huis of alle kachels tegelijk gelden.": "Settings that apply to the whole house or to every heater at once.",
   "Nog geen functie - volgt later": "No function yet - coming later",
+  "GAS-AANSLUITING": "GAS CONNECTION",
+  "ELEKTRA-AANSLUITING": "ELECTRICITY CONNECTION",
   "Overzicht": "Overview",
   "Overzicht en instellingen": "Overview and settings",
   "Instellingen en geleerde data herstellen uit een backup kan alleen een beheerder.": "Only an administrator can restore settings and learned data from a backup.",
