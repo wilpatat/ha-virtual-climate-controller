@@ -393,7 +393,14 @@
        zelfde lijnstijl/grootte als de vlam, kleur `#e0a800`) naast de vlam in het Huis-
        overzicht, de linkermenu-ruimtekaarten en de ruimte-hoofdkaart, zodra een stage/
        Eurom-apparaat in die ruimte `output_percent > 0` heeft (CV-vlam en elektra-icoon
-       kunnen tegelijk aan staan). Geen tekst/badge, net als de vlam.
+       kunnen tegelijk aan staan). Geen tekst/badge, net als de vlam. De huiskop bleek al
+       een los "elektra aan"-icoon te hebben (`ICONS_SM.elecMeter`, een bliksempje) -
+       vervangen door hetzelfde radiator-icoon, zodat alle drie plekken nu consistent zijn;
+       `elecMeter` is verwijderd (niet meer gebruikt). Live geverifieerd door een Eurom in
+       de lokale test-HA echt aan te zetten (Handmatige stand High + thermostaat aan): het
+       icoon verschijnt dan naast de vlam op alle drie plekken en verdwijnt weer zodra het
+       apparaat terug uit staat - niet alleen de aanname dat de logica klopt. Testopstelling
+       na afloop teruggezet naar de oorspronkelijke stand.
     Correctie op de aanname in de feedback dat de grafieken bereikknoppen (1u/6u/24u/7d)
     zouden missen t.o.v. het oude paneel: die bestaan in `vcc-panel.js` ook niet (gecheckt
     met grep) - de zoom/pan/legenda/reset-opties waren al een letterlijke port, niets te
@@ -402,9 +409,8 @@
     met Bijkeuken (2 apparaten) en Woonkamer/Keuken: apparaatkaart-klik opent het echte
     HA-thermostaatvenster, knoppen tonen duidelijk actief/hover, Instellingen toont de
     categorieën met kaders, Grafieken-knop toont ruimte-grafiek + apparaatgrafieken naast
-    elkaar, Optimalisatie toont het gedeelde cijfer één keer. Elektra-icoon: uit-gedrag
-    geverifieerd (geen enkel Eurom-apparaat stond "aan" in de testopstelling tijdens het
-    testen), aan-gedrag niet live gezien maar dezelfde opzet als de bestaande vlam-logica.
+    elkaar, Optimalisatie toont het gedeelde cijfer één keer, elektra-icoon verschijnt en
+    verdwijnt naast de vlam met een echt aan/uit-gezet Eurom-apparaat (zie punt 8).
   - ✱ Volgende stap (2026-12-16): wacht op nieuwe instructie/goedkeuring van de eigenaar op de
     hierboven beschreven tiende ronde, voordat verder gegaan wordt.
   - **Werkwijze-afspraak** (herbevestigd 2026-12-15, stond eerder al in het ontwerpdocument maar

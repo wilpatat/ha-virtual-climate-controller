@@ -2066,7 +2066,7 @@ class VccPanelDev extends HTMLElement {
         <span class="hb-head-icon">${ICONS_SM.house}</span>
         <h2>${t("Woning")}</h2>
         <span class="hb-status-group">
-          ${stageOn.length ? `<span class="hb-status-dot hb-status-dot-elec" title="${t("Eén of meer Euroms aan")}">${ICONS_SM.elecMeter}</span>` : ""}
+          ${stageOn.length ? `<span class="hb-status-dot hb-status-dot-elec" title="${t("Eén of meer Euroms aan")}">${ICONS_SM.elecHeat}</span>` : ""}
           <span class="hb-status-dot${heating ? " hot" : ""}" title="${heating ? t("Verwarmt") : t("Rustig")}">${ICONS_SM.flame}</span>
         </span>
       </div>
@@ -2571,7 +2571,6 @@ const ICONS_SM = {
     d="M4 6h5v4H4zM15 6h5v4h-5zM9.5 8h5M12 10v4M4 14h5v4H4zM15 14h5v4h-5zM9.5 16h5"/></svg>`,
   gasMeter: `<svg viewBox="0 0 24 24" width="14" height="14"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.6"/>
     <path d="M8 13.5 10.3 9l1.7 3 2-3.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
-  elecMeter: `<svg viewBox="0 0 24 24" width="14" height="14"><path fill="currentColor" d="M13 2 4 14h6l-1 8 9-12h-6z"/></svg>`,
   chevron: `<svg viewBox="0 0 24 24" width="14" height="14"><path fill="none" stroke="currentColor" stroke-width="2"
     stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>`,
 };
