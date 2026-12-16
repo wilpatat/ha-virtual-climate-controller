@@ -84,6 +84,22 @@
     Nederlands (geen regressie) als Engels (alles rendert natuurlijk Engels, console schoon). De
     instellingen-wizard is op instructie van de eigenaar (2026-12-16) overgeslagen - niet
     gevraagd, lagere prioriteit.
+  - ✅ **Toetsronde tegen het ontwerp** (2026-12-16, op verzoek van de eigenaar nadat die het
+    paneel live bekeken had): het paneel punt voor punt getoetst aan "UI-ontwerp VCC-paneel
+    (fase 4e)" en de feedback van de eigenaar, en vier echte afwijkingen hersteld:
+    - Een huisbalk toegevoegd, altijd zichtbaar boven alle drie tabs: buitentemperatuur, totale
+      warmtevraag (de ketelrij), kamers op doel, welke ruimtes nu verwarmen - ontbrak volledig.
+      "Stookseizoen" uit het ontwerp bewust niet gebouwd: VCC kent dat begrip niet, niet
+      verzinnen - blijft een open punt.
+    - Ruimtelijst: temperatuur per ruimte toegevoegd (stond er niet, alleen vraag%), plus een
+      "Woning (totaal)"-regel onderaan.
+    - Navigatie Huis-overzicht → ruimte: een ruimte-kaart in het CV-netwerk had geen
+      `data-room` en geen tab-wissel, dus klikken deed niets. Hersteld.
+    - Instellingen per ruimte toonde alle 22 `number.SPECS`-velden per apparaat, dus ook de 11
+      velden die nu (sinds de Huis-pagina) dubbel op de Huis-tab staan. Toont nu alleen de
+      apparaat-eigen velden (HEATER_KEYS) plus room_priority.
+    Niet veranderd, met reden: `_openBlocks` (welk blok open staat - Bediening/Regelpad/...)
+    is al panel-breed en blijft dus al staan bij het wisselen van ruimte; dat klopte dus al.
   - ❌ Fase 5 (module-opsplitsing van het bestaande `vcc-panel.js`) - **losgelaten (2026-12-15,
     expliciet herbevestigd door de eigenaar)**: dat oude productiepaneel wordt niet meer
     opgesplitst of verder ontwikkeld, we ontwerpen een nieuw paneel volgens het eigen plan
