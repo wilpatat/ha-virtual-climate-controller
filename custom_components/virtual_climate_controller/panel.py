@@ -1,6 +1,7 @@
 """Sidebar page VCC: one panel for all heaters of this integration."""
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 
@@ -25,6 +26,18 @@ def _version():
         return json.loads((Path(__file__).parent / "manifest.json").read_text())["version"]
     except (OSError, ValueError, KeyError):
         return "0"
+
+
+def _dev_panel_version():
+    """Cachebuster for the dev panel: its own manifest version never changes while this
+    is being built in small steps, so a browser restart alone would keep serving the old
+    cached vcc-panel-dev.js. Hash the file(s) themselves instead, so every edit forces a
+    fresh fetch."""
+    try:
+        data = b"".join((FRONTEND_DIR / name).read_bytes() for name in ("vcc-panel-dev.js", "vcc-pipes.js"))
+        return hashlib.sha1(data).hexdigest()[:12]
+    except OSError:
+        return _version()
 
 
 async def async_setup_panel(hass):
@@ -56,13 +69,14 @@ async def async_setup_panel(hass):
     )
     if not hass.data.get(_DEV_PANEL_DONE):
         hass.data[_DEV_PANEL_DONE] = True
+        dev_version = await hass.async_add_executor_job(_dev_panel_version)
         await panel_custom.async_register_panel(
             hass,
             frontend_url_path=DEV_PANEL_URL,
             webcomponent_name="vcc-panel-dev",
             sidebar_title="VCC (nieuw)",
             sidebar_icon="mdi:tools",
-            module_url=f"{STATIC_URL}/vcc-panel-dev.js?v={version}",
+            module_url=f"{STATIC_URL}/vcc-panel-dev.js?v={dev_version}",
             require_admin=False,
             config={"domain": DOMAIN},
         )
