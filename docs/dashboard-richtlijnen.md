@@ -129,12 +129,11 @@ paneel toepast.
   Kleur naar functie:
   - **uitzetten/stoppen/pauzeren/uitschakelen** → amber (`.chip-amber`,
     `--vcc-eurom`) - bijv. Thermostaat "Uit", Doorleren "Uit, bevriezen", Handmatige
-    stand "Uit". Later ook: Pauze-achtige acties.
+    stand "Uit".
   - **aanzetten/inschakelen** → groen (`.chip-good`, `--vcc-delivered`) - bijv.
-    Doorleren "Aan". Later ook: Gasten/comfort-achtige "aan"-acties.
+    Doorleren "Aan".
   - **gewone bediening/navigatie-keuze** → blauw (standaard, `--primary-color`) - bijv.
-    Automatisch, een paneeltab, Overzicht/Instellingen. Een toekomstige "Opslaan"-knop
-    (bestaat nu nog niet in dit paneel - instellingen slaan direct op) hoort ook hier.
+    Automatisch, een paneeltab, Overzicht/Instellingen.
   - **neutraal** (geen van bovenstaande) → donker met neutrale rand, witte tekst, geen
     kleurtint.
   - **destructief** (reset/wissen) → rood (`.chip-action.danger`, `--error-color`),

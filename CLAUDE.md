@@ -510,9 +510,6 @@
        Doorleren "Uit, bevriezen", Handmatige stand "Uit"), groen voor aanzetten (Doorleren
        "Aan"), blauw voor een gewone bediening/navigatie-keuze (ongewijzigd, was al zo), rood
        voor reset/wissen (`.chip-action.danger`, nu ook zonder hover al zichtbaar getint).
-       Geen "Pauze/Gasten/Vakantie"-knoppen of een los "Opslaan"-knop bestaan nog in dit
-       paneel (instellingen slaan direct op bij wijziging) - dus dat deel van de kleurregel
-       is nog niet van toepassing, niet vergeten.
     Getest: node --check, testsuite (242 passed), live op 1530×940 en 375px mobiel.
     10. **Eigen grafiekperiode** (van/tot), naast 6u/12u/hele periode - binnen de al
         opgehaalde geschiedenis direct, anders eerst een bredere history-fetch (zelfde
@@ -531,20 +528,33 @@
         ronde 1-12, wat bewust anders is dan het oude paneel, wat openstaat, en het
         vervolg van het plan.
     14. **`docs/design/dashboard-audit.md`** (nieuw): dubbelingen/inconsistenties-audit
-        plus een toetsing van elke regel uit richtlijnen-sectie 12 tegen de huidige UI,
-        met 3 genummerde vragen voor de eigenaar (kleur voor toekomstige Pauze/
-        Opslaan-knoppen, fase 5, ontbrekende backend-cijfers) - zie dat document voor
-        de bewuste beperking van de toetsing (geen nieuwe exhaustieve herhaling van elke
-        losse controle, wel de bevindingen van deze en eerdere rondes samengelegd).
+        plus een toetsing van elke regel uit richtlijnen-sectie 12 tegen de huidige UI -
+        zie dat document voor de bewuste beperking van de toetsing (geen nieuwe
+        exhaustieve herhaling van elke losse controle, wel de bevindingen van deze en
+        eerdere rondes samengelegd). De 3 eerder gestelde vragen zijn door de eigenaar
+        beantwoord (zie punt 16 hieronder) en uit de docs gehaald.
     15. **Mergecheck met `develop`** (PR #110): één conflict (dit statusblok in
         CLAUDE.md zelf), lokaal opgelost, niet gepusht - de branch is schoon mergebaar.
+    16. **De 3 auditvragen beantwoord door de eigenaar**: (a) Pauze/Gasten/Opslaan-
+        achtige knoppen komen er nooit - dat was alleen een voorbeeld bij de kleurregel;
+        verwijderd uit richtlijnen/audit/status-docs, de rest van de kleurregel (amber/
+        groen/blauw/rood naar functie, zie sectie 12.4) blijft ongewijzigd. (b) Fase 5
+        UI (module-opsplitsing van `vcc-panel.js`) was al op 2026-12-15 losgelaten (zie
+        regel 348 hierboven) - dat is bevestigd, niet opnieuw losgelaten; de audit/
+        status-docs zijn gecorrigeerd zodat ze dat niet per ongeluk als "nog open"
+        herintroduceren. **Let op de naamsverwarring**: "fase 5" in dít (UI-)plan is de
+        module-opsplitsing (vervallen); "fase 5" in het functionele ontwikkelplan is het
+        CV-overzicht (afgerond, zie de status bovenaan dit bestand) - twee verschillende
+        tellingen, niet met elkaar verwarren. (c) Ontbrekende backend-cijfers blijven
+        een vervolgpunt, geen actie nu.
     Getest: node --check, testsuite (245 passed incl. PR #110's nieuwe tests), live op
     1530×940 en 375px mobiel.
   - **Nulpunt vastgelegd**: zie `docs/design/ui-status.md` voor de volledige stand op
     16 december 2026 (geen tag gemaakt, niets gepusht).
-  - ✱ Volgende stap: de drie genummerde vragen in `docs/design/dashboard-audit.md`
-    beantwoorden, dan verder volgens `docs/design/ui-status.md`'s vervolg-sectie
-    (pariteit afronden, Huis-energie, pas daarna fase 6/7 na akkoord).
+  - ✱ Volgende stap: PR-voorbereiding (`docs/design/pr-beschrijving-fase-4e.md`) en een
+    volledige controlerode (1280×800 overal, elke apparaatkaart op lege ruimte), dan
+    verder volgens `docs/design/ui-status.md`'s vervolg-sectie (pariteit afronden,
+    Huis-energie, pas daarna fase 6/7 na akkoord). Push pas na akkoord van de eigenaar.
   - **Werkwijze-afspraak** (herbevestigd 2026-12-15, stond eerder al in het ontwerpdocument maar
     was hier niet terug te vinden): bij elke fase een status-checklist bijhouden (zoals hierboven),
     dit bestand na elke fase bijwerken met de status en de eerstvolgende stap, en pas een PR openen

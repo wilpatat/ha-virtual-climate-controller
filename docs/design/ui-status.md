@@ -40,6 +40,35 @@ i.p.v. losse uitklapkoppen) en de apparaatkaarten per `backend_kind`
   centreren; echte data-reset (Leren/Kalibratie wissen) aangesloten op bestaande,
   tot dan toe ongebruikte backend-calls; een eigen grafiekperiode (van/tot) toegevoegd.
 
+## Ruimte bepaalt, apparaat vertaalt - gecontroleerd in de backend
+
+Gecontroleerd tegen het functionele ontwikkelplan (ruimte-model/CV-overzicht): de
+ruimte bepaalt de gedeelde 0-100%-vraag en het doel, elk apparaat vertaalt dat naar
+zijn eigen gedrag (fase 4c/4d). `house_priority` is, net als `room_priority` en
+`demand_percent`, een "één spreekt voor de ruimte"-waarde: `Room.house_priority`
+(room.py) leest altijd alleen het **eerste** apparaat van de ruimte, en
+`panel_data.py`'s `house_priority_entry_id` (de entry die de UI beschrijft) is
+diezelfde eerste controller - de dev-paneel-UI schrijft dus naar precies het apparaat
+waar de backend ook naar kijkt, geen overschrijf-risico vanuit dit paneel. Het
+dev-paneel toont bewust **één rij per ruimte** (niet één per apparaat) voor
+house_priority, wat hiermee overeenkomt.
+
+Eén genuanceerd punt, niet een bug in dit paneel maar het is de moeite waard het
+hier vast te leggen: `house_priority` bestaat ook als losse HA number-entiteit per
+apparaat (`number.py`, elke controller/entry krijgt er één). Wie zo'n entiteit van
+een *tweede* apparaat in dezelfde ruimte rechtstreeks via HA's eigen Instellingen-UI
+verandert (buiten dit paneel om), ziet geen effect - `Room.house_priority` leest
+alleen het eerste apparaat. Dat is een bestaand, bewust backend-ontwerp uit fase 4d
+("room_priority"'s eigen beschrijving noemt dezelfde regel al voor zijn eigen geval),
+geen iets dat dit UI-werk kan of moet "oplossen" - vermeld hier zodat het niet als
+verrassing geldt.
+
+Het Huis-netwerk-schema (CV/Euroms-kaart op de Huis-tab) is een **weergave** van de
+huidige stand, geen eigen logica - het leest dezelfde `panel/rooms`/`panel/house`-data
+als de rest van het paneel en berekent zelf niets; het is dus ook de juiste plek om
+straks de huislaag (fase 4d's House.allocate(), als die verder uitgebreid wordt) zonder
+UI-wijziging te blijven tonen.
+
 ## Wat bewust anders is dan het oude paneel (`vcc-panel.js`)
 
 Met uitdrukkelijk akkoord van de eigenaar (2026-12-15), **alleen voor dit dev-paneel**:
@@ -57,15 +86,22 @@ Met uitdrukkelijk akkoord van de eigenaar (2026-12-15), **alleen voor dit dev-pa
 ## Wat openstaat
 
 **Pariteit (zie dashboard-pariteit.md voor de volledige lijst) - bekend beperkt/ontbrekend:**
-- Fase 5 (module-opsplitsing van `vcc-panel.js` zelf) is niet gestart - apart, voorzichtig
-  traject, raakt 3665 regels productiecode zonder eigen rendertest.
 - Backend-cijfers die het oude paneel ook niet had en die hier dus ook ontbreken, niet
   verzonnen: "verwarmingstijd vandaag", "vraagt warmte sinds [tijdstip]",
   "stookseizoen"-achtige cumulatieve tellers. Zou een nieuw backend-veld vergen
-  (`panel_data.py`) voordat de UI het kan tonen - niet aangepakt in deze ronde.
+  (`panel_data.py`) voordat de UI het kan tonen - apart op te pakken zodra er behoefte
+  aan is (besluit van de eigenaar), niet aangepakt in deze ronde.
 
-**Audit-vragen:** zie `docs/design/dashboard-audit.md` voor de genummerde
-keuzevragen die uit de toetsing tegen de ontwerpregels zijn gekomen.
+**Let op de naamsverwarring tussen twee "fase 5"-tellingen** (uit elkaar gehaald na een
+vraag van de eigenaar): "fase 5" in dít UI-plan (fase 4e) zou de module-opsplitsing van
+`vcc-panel.js` zelf zijn geweest - die **vervalt definitief** (al op 2026-12-15 losgelaten,
+zie CLAUDE.md, opnieuw bevestigd: het oude paneel wordt straks niet meer relevant zodra de
+cutover gebeurt, dus geen aparte opsplitsing meer nodig). "Fase 5" in het *functionele*
+ontwikkelplan (ruimte-model/CV-overzicht) is iets anders en is al afgerond (zie de status
+bovenaan CLAUDE.md) - dit document gaat alleen over het eerste.
+
+De drie genummerde audit-vragen uit `docs/design/dashboard-audit.md` zijn inmiddels door
+de eigenaar beantwoord (zie dat document en CLAUDE.md's statuslog).
 
 ## Vervolg van het plan
 

@@ -34,7 +34,7 @@ herhaalt niet elke losse controle maar legt het eindresultaat en de bevindingen 
 | 12.1 Knoppenrijen die een weergave/stand kiezen krijgen een kader | Afweek eerder (Huis Overzicht/Instellingen ongekaderd) - gecorrigeerd deze ronde (`.card.blocks-frame`, zelfde klasse als de panelen-schakelrij). | UI aangepast: de regel zelf (12.1) is de bedoeling van de gebruiker (expliciet zo gevraagd, met Bediening's segment als voorbeeld); de UI is daarnaar aangepast, niet de regel. |
 | 12.2 Koptitelstijl (wit + lijn) | Voldoet overal waar een `<h3>`/kopregel voorkomt (gedeelde CSS-regel, geen per-plek uitzondering gevonden). | Geen. |
 | 12.3 Kleurregel CV=rood/elektra=amber | Voldeed niet voor de ruimte-vlam/ring (zie Deel 1 #3) - gefixt. Overige plekken (Euroms-netwerk-icoon, grafieklijn, kraankaart-demand%) voldeden al sinds ronde 11. | UI aangepast (bug), regel ongewijzigd. |
-| 12.4 Knopstijl/kleurlogica | Voldoet voor de knoppen die nu bestaan (Thermostaat Uit/Automatisch, Doorleren Aan/Uit-bevriezen, Handmatige stand, panelen-tabs, Overzicht/Instellingen, reset-knoppen) - live gecontroleerd (klik op "Uit" → amber, "Aan" → groen). | Geen bestaande knop week af. **Opmerking, geen regel-wijziging**: "Pauze/Gasten"-achtige acties en een "Opslaan"-knop bestaan nog niet in dit paneel - de regel beschrijft ze alvast voor later (zie vraag 1). |
+| 12.4 Knopstijl/kleurlogica | Voldoet voor alle bestaande knoppen (Thermostaat Uit/Automatisch, Doorleren Aan/Uit-bevriezen, Handmatige stand, panelen-tabs, Overzicht/Instellingen, reset-knoppen) - live gecontroleerd (klik op "Uit" → amber, "Aan" → groen). | Geen. (Eerdere vermelding van Pauze/Gasten/Opslaan als toekomstig voorbeeld is op verzoek van de eigenaar uit de regel gehaald - die knoppen komen er nooit; de rest van de kleurregel is ongewijzigd.) |
 | 12.5 Iconen per apparaattype | Voldoet (radiator=elektra, vlam=CV, kraankaart-demand%-balk, ronde 11). | Geen. |
 | 12.6 Label/waarde-raster, 2 kolommen | Voldeed niet (zie Deel 1 #4, #5) - gefixt deze ronde. | UI aangepast (bug), regel ongewijzigd. |
 | 12.7 Inputs passen in hun kolom | Voldeed niet voor de Buitensensor-dropdown (stak buiten het kader) - gefixt deze ronde, live bevestigd op 1530×940 en 375px. | UI aangepast (bug), regel ongewijzigd. |
@@ -54,20 +54,18 @@ even grondige doorloop van elke device-kaart op "geen lege ruimte" als bij de
 hoofdkaart-bug zelf. Dat is een bewuste afweging gezien de omvang van deze ronde, niet
 een vergeten stap - zie het eindrapport.
 
-## Genummerde vragen voor de eigenaar
+## Genummerde vragen voor de eigenaar (beantwoord)
 
-1. **Kleur voor toekomstige Pauze/Gasten/Vakantie-achtige knoppen en een
-   "Opslaan"-knop**: deze knoppen bestaan nog niet in het dev-paneel (instellingen
-   slaan nu direct op bij wijziging, er is geen apart modus-systeem met "Pauze" o.i.d.).
-   De kleurregel (12.4) legt vast wat ze *zouden* moeten krijgen als ze er komen
-   (amber voor pauzeren, blauw voor Opslaan). **Aanbeveling**: regel laten staan zoals
-   hij nu is geformuleerd (hij dekt de bedoeling al), er nu geen UI voor bouwen zonder
-   dat de functie zelf er is - anders bouwen we knoppen die niets doen.
-2. **Fase 5 (module-opsplitsing van `vcc-panel.js` zelf)**: blijft losstaand, nog niet
-   gestart, zoals al in CLAUDE.md staat. **Aanbeveling**: niet meenemen in de fase
-   4e-oplevering; eigen, voorzichtige ronde zoals eerder afgesproken.
+De drie eerder hier gestelde vragen zijn beantwoord:
+1. **Pauze/Gasten/Opslaan-achtige knoppen**: komen er nooit, dat was alleen een
+   voorbeeld bij de kleurregel - verwijderd uit richtlijnen-sectie 12.4, deze audit en
+   `ui-status.md`. De rest van de kleurregel blijft ongewijzigd.
+2. **Fase 5 (module-opsplitsing van `vcc-panel.js` zelf)**: vervalt definitief (was al
+   op 2026-12-15 losgelaten, zie CLAUDE.md) - niet opnieuw als open punt behandelen.
+   Let op de naamsverwarring: "fase 5" in het *functionele* ontwikkelplan (het
+   CV-overzicht) is iets anders en al afgerond - zie `ui-status.md`.
 3. **Ontbrekende backend-cijfers** ("verwarmingstijd vandaag", "vraagt warmte sinds",
    stookseizoen-tellers): vergen nieuwe velden in `panel_data.py` (en mogelijk een
    nieuwe opslagplek voor cumulatieve tellers) voordat de UI ze kan tonen.
-   **Aanbeveling**: apart oppakken als een kleine backend-uitbreiding zodra er behoefte
+   **Besluit van de eigenaar**: apart oppakken als een kleine backend-uitbreiding zodra er behoefte
    aan is, niet als onderdeel van deze UI-herontwerpronde.
