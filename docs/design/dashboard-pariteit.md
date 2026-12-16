@@ -112,21 +112,20 @@ dev-paneel. Zie ook [dashboard-richtlijnen.md](../dashboard-richtlijnen.md) punt
 
 | Onderdeel | Status | Toelichting |
 |---|---|---|
-| Taal (NL bron, EN-vertaling via `t()`/`T()`, controlescript op ontbrekende sleutels) | ❌ Ontbreekt | Dev-paneel heeft alle tekst hardcoded in het Nederlands, geen `t()`/`T()`-systeem, dus geen Engelse versie. Dit raakt bijna elke regel tekst in het bestand - een eigen, grote stap. |
+| Taal (NL bron, EN-vertaling via `t()`/`T()`, controlescript op ontbrekende sleutels) | ✅ Volledig (2026-12-16) | Letterlijke port van vcc-panel.js's t()/T()-systeem; alle statische tekst in het dev-paneel (incl. beide grafieken, Instellingen, de Huis-pagina) loopt erdoor, met een eigen `const EN = {...}`. Handmatig geverifieerd in de lokale test-HA met de taal op Engels. Geen apart controlescript op ontbrekende sleutels (dat heeft het oude paneel ook niet) - nog een losse, kleine vervolgstap als dat ooit gewenst is. |
 | Kleuren via CSS-variabelen, donker thema | ✅ Volledig | Na de visuele verbeterslag (2026-12-15): dezelfde `--vcc-*`-variabelen en -waarden als het oude paneel. |
 | Toegankelijkheid: aanwijzen/tikken/focus op plaatje-onderdelen, `prefers-reduced-motion`, `aria-label` per plaatje | ❌ Ontbreekt | Geldt voor het ruimteplaatje, dat zelf al "anders opgelost" is (zie boven); de apparaatkaarten van het dev-paneel hebben geen eigen focus-detail-popover. |
 
 ## Samenvatting
 
 - **Totaal geïnventariseerde items**: 40 (de aparte huisinstellingen-tabel bovenaan niet meegeteld, dat is een samenvatting, geen los pariteitsitem).
-- ✅ **Volledig**: 12 (Huis-overzicht/CV-netwerk als eigen toevoeging, de verliesgetal-tabel én -grafiek in Optimalisatie, de interactieve Regelpad-grafiek en de verwacht-en-gedaan-grafiek, kleuren/donker-thema, het Bedieningsblok, de volledige instellingenlijst, Regelpad-export, de instellingen-backup, de gedeelde "algemeen"-instellingen en de "verschilt per kachel"-melding - de laatste twee nu op de nieuwe Huis-tab).
+- ✅ **Volledig**: 13 (Huis-overzicht/CV-netwerk als eigen toevoeging, de verliesgetal-tabel én -grafiek in Optimalisatie, de interactieve Regelpad-grafiek en de verwacht-en-gedaan-grafiek, kleuren/donker-thema, het Bedieningsblok, de volledige instellingenlijst, Regelpad-export, de instellingen-backup, de gedeelde "algemeen"-instellingen en de "verschilt per kachel"-melding - de laatste twee nu op de nieuwe Huis-tab -, en nu ook de Taal (NL/EN)).
 - 🟡 **Beperkt**: 12.
-- ❌ **Ontbreekt**: 10.
+- ❌ **Ontbreekt**: 9.
 - 🔁 **Anders opgelost** (geen gat, eerdere designbeslissing): 3.
 - 🗑️ **Bewust vervallen** (besluit eigenaar 2026-12-15, zie [dashboard-richtlijnen.md](../dashboard-richtlijnen.md) punt 10): 3 - de hele SHC-koppeling-tab, en binnen Regelpad de uitklapbare "Rekenpad nu"-laagweergave en de Beslissingen-tijdlijn. Grafieken en geleerde data blijven uitdrukkelijk wel behouden.
 
 **Grootste nog openstaande stukken, op volgorde van omvang:**
-1. **Taal (NL/EN)** - raakt vrijwel elke regel tekst in het bestand; geen `t()`/`T()`-systeem, dus geen Engelse gebruikers mogelijk op dit moment.
-2. **Instellingen-wizard** - lagere prioriteit, gaat over het onboarden van een nieuwe kachel; op instructie van de eigenaar (2026-12-16) bewust overgeslagen.
+1. **Instellingen-wizard** - lagere prioriteit, gaat over het onboarden van een nieuwe kachel; op instructie van de eigenaar (2026-12-16) bewust overgeslagen.
 
-(Het Bedieningsblok, de rest van de per-apparaat-instellingen - volledige lijst, Regelpad-export, instellingen-backup -, beide interactieve grafieken - Regelpad-overzicht met zoom/pan, en verwacht-en-gedaan - en de nieuwe Huis-tab - buitenbron, house_priority-overzicht, gedeelde "algemeen"-instellingen - zijn op 2026-12-15/16 afgerond, zie hierboven.)
+(Het Bedieningsblok, de rest van de per-apparaat-instellingen - volledige lijst, Regelpad-export, instellingen-backup -, beide interactieve grafieken - Regelpad-overzicht met zoom/pan, en verwacht-en-gedaan -, de nieuwe Huis-tab - buitenbron, house_priority-overzicht, gedeelde "algemeen"-instellingen - en de Taal (NL/EN)-pass zijn op 2026-12-15/16 afgerond, zie hierboven.)

@@ -74,7 +74,14 @@
     bovenaan Ruimtes, waar die "vaag bovenin" stond), een overzichtstabel met house_priority per
     ruimte, en de gedeelde "algemeen"-instellingen (alles buiten HEATER_KEYS) die voor elke
     kachel tegelijk gelden, inclusief de "verschilt per kachel"-badge.
-  - ⬜ Nog open van de afgesproken volgorde: de NL/EN-pass over het hele dev-paneel. De
+  - ✅ NL/EN-pass over het hele dev-paneel (2026-12-16) - letterlijke port van vcc-panel.js's
+    `t()`/`T()`-systeem: LANG/LOC uit `hass.locale.language` (alleen bij de eerste render, geen
+    extra re-render per taalwijziging - zelfde gedrag als productie), alle statische tekst
+    (Bediening, Regelpad, Optimalisatie, Sensoren, Instellingen, beide interactieve grafieken, de
+    Huis-pagina, de koppen/tabs/footer) door `t()`/`T()` gehaald, met een eigen `const EN = {...}`
+    aan het eind van het bestand. Interne sleutels (data-attributen, de vloernaam-Set-sleutel)
+    blijven bewust onvertaald. Handmatig geverifieerd in de lokale test-HA met de taal op zowel
+    Nederlands (geen regressie) als Engels (alles rendert natuurlijk Engels, console schoon). De
     instellingen-wizard is op instructie van de eigenaar (2026-12-16) overgeslagen - niet
     gevraagd, lagere prioriteit.
   - ❌ Fase 5 (module-opsplitsing van het bestaande `vcc-panel.js`) - **losgelaten (2026-12-15,
@@ -82,8 +89,8 @@
     opgesplitst of verder ontwikkeld, we ontwerpen een nieuw paneel volgens het eigen plan
     (dit dev-paneel). `vcc-panel.js` blijft puur als werkende back-up staan tot de cutover,
     zoals hierboven al stond - niet meer als een eigen vervolgfase behandelen.
-  - ✱ Volgende stap (2026-12-16): de NL/EN-pass over het hele dev-paneel (een `t()`/`T()`-
-    systeem zoals in vcc-panel.js) - zie de afgesproken volgorde hierboven.
+  - ✱ Volgende stap (2026-12-16): de afgesproken volgorde (Huis-pagina, NL/EN-pass) is nu
+    helemaal klaar; wacht op nieuwe instructie van de eigenaar voor de volgende stap.
   - **Werkwijze-afspraak** (herbevestigd 2026-12-15, stond eerder al in het ontwerpdocument maar
     was hier niet terug te vinden): bij elke fase een status-checklist bijhouden (zoals hierboven),
     dit bestand na elke fase bijwerken met de status en de eerstvolgende stap, en pas een PR openen
