@@ -154,6 +154,44 @@
       licht/donker, mobiel 375px (2 kolommen, geen horizontaal scrollen), navigatie
       Huis-overzicht ↔ ruimte, House-prioriteit wijzigen op de Huis-tab en terugzien in het
       ruimtedetail, console schoon.
+  - ✅ **Vierde ronde feedback (SHC-screenshots van het huisoverzicht en de linkermenu-
+    referentie)** (2026-12-16).
+    - **Verhoudingen en CV-schema-breedte**: de segmenten in de huisstatus-balk stonden te
+      ver uitgerekt (`flex:1 1 140px` vulde de hele breedte) - nu `flex:0 1 auto` met een
+      max-breedte, zodat ze hun eigen inhoud volgen i.p.v. zich kunstmatig uit te rekken.
+      Het Huis-overzicht (CV-schema) stond "piepklein" in een rechterpaneel met veel lege
+      ruimte ernaast: `.detail` kreeg `flex:1 1 480px` (benut nu de beschikbare breedte i.p.v.
+      op zijn eigen inhoudsbreedte te blijven staan) en elke schema-SVG een ruimere
+      `max-width` (`displayWidth = width + 220`), zodat het echt meeschaalt met het paneel.
+    - **Linkermenu in SHC-stijl**: ruimtes zijn nu kaartjes (ronde "wijzerplaat" met de
+      kamertemperatuur, naam, een statusregel met doel en vraag-%, een vlam-badge als er
+      verwarmd wordt, en een chevron) i.p.v. platte rijen - gegroepeerd onder dezelfde
+      verdiepingkoppen als voorheen, "Woning (totaal)" staat nog onderaan. Alleen bestaande,
+      echte velden (`current_temperature`, `target_temperature`, `demand_percent`).
+    - **Huis uit de tabs, in het linkermenu**: de tabs "Ruimtes"/"Huis" bovenin zijn weg. Een
+      "Huis"-kaartje (zelfde stijl als de ruimtekaartjes, met huisicoon) staat bovenaan de
+      ruimtelijst; kiezen toont rechts een Huis-pagina (`_housePage()`) met een eigen
+      SHC-achtige knoppenrij (hergebruikt `.block-buttons`/`.block-btn`) naar "Overzicht"
+      (CV-schema + Euroms, zie hieronder) en "Instellingen" (wat hiervoor `_houseSettingsPage`
+      als enige inhoud toonde - ongewijzigd, nu alleen binnen deze subnavigatie). Eén
+      bewerkplek per instelling blijft gelden; navigatie van een ruimtekaart in het schema
+      naar die ruimte is ongemoeid gebleven en werkt nog.
+    - **Eurom-overzicht + meter-placeholders**: naast de CV (ketel/radiatorschema) staat nu
+      ook een Euroms-blok: een kaartje per elektrische kachel (alle `backend_kind === "stage"`
+      -apparaten, over alle ruimtes), met naam, ruimte, stand (Uit/Low/Medium/High) en
+      vermogen-% - dezelfde berekening als de huisstatus-balk's Euroms-segment
+      (`power_low`/`power_medium`, High = 100%). Bij de CV een gasmeter-icoon, bij de Euroms
+      een elektriciteitsicoon, allebei met het label "volgt nog" - de eigenaar was uitdrukkelijk
+      dat hier nog geen functie achter zit; geen getal, niets verzonnen.
+    - **Huisheader**: het tekstbadge (Rustig/Verwarmt) is weg, het ronde vlam-icoon rechts
+      blijft. Ernaast verschijnt nu een los elektrisch-icoon zodra minstens één Eurom aan
+      staat (CV en Euroms zijn twee aparte systemen die allebei onafhankelijk aan kunnen
+      staan, dus bewust niet samengevoegd in één icoon).
+    - Getest: node --check, testsuite (242 passed), en live in de lokale test-HA (die de
+      eigenaar had laten draaien bleef gewoon door tijdens het bewerken - de hash-cachebuster
+      uit de vorige ronde laadt de nieuwe JS zonder herstart): desktop breed, mobiel 375px,
+      licht/donker, Huis-kaartje → Overzicht/Instellingen-subnav, Euroms-blok, ruimte-navigatie
+      vanuit het linkermenu, console schoon.
   - ❌ Fase 5 (module-opsplitsing van het bestaande `vcc-panel.js`) - **losgelaten (2026-12-15,
     expliciet herbevestigd door de eigenaar)**: dat oude productiepaneel wordt niet meer
     opgesplitst of verder ontwikkeld, we ontwerpen een nieuw paneel volgens het eigen plan

@@ -91,6 +91,9 @@ class VccPanelDev extends HTMLElement {
     this._error = null;
     this._selected = null;
     this._view = "rooms";
+    // Huis is geen aparte tab meer naast Ruimtes (2026-12-16, derde ronde): het staat als
+    // kaartje in het linkermenu en toont rechts een eigen pagina met deze subnavigatie.
+    this._houseSubView = "overzicht";
     this._fetchedAt = null;
     // Welke verdiepingen zijn ingeklapt in het Huis-overzicht (op naam) -- los van <details>
     // bijgehouden, zodat de verticale hoofdleiding (zie _houseNetwork) nooit van een
@@ -129,7 +132,13 @@ class VccPanelDev extends HTMLElement {
       const tab = e.target.closest("[data-view]");
       if (tab) {
         this._view = tab.dataset.view;
-        if (this._view === "huis") this._ensureAllSettings();
+        this._render();
+        return;
+      }
+      const houseSub = e.target.closest("[data-house-sub]");
+      if (houseSub) {
+        this._houseSubView = houseSub.dataset.houseSub;
+        if (this._houseSubView === "instellingen") this._ensureAllSettings();
         this._render();
         return;
       }
@@ -1404,9 +1413,14 @@ class VccPanelDev extends HTMLElement {
       const cols = Math.min(group.rooms.length, maxCols);
       width = Math.max(width, cardsX + cols * colWidth - colGap + 16);
     }
+    // De viewBox zelf (width) blijft de vaste coördinatenruimte voor de kaarten; het
+    // rechterpaneel is nu breder dan vroeger (2026-12-16, derde ronde: "piepklein met veel
+    // lege ruimte ernaast"), dus displayWidth geeft de SVG's ruimte om evenredig mee te
+    // schalen met width:100% i.p.v. vast te blijven staan op hun eigen inhoudsbreedte.
+    const displayWidth = width + 220;
 
     const pipeRow = (height, color) => `
-      <svg viewBox="0 0 ${width} ${height}" width="100%" style="max-width:${width}px;display:block">
+      <svg viewBox="0 0 ${width} ${height}" width="100%" style="max-width:${displayWidth}px;display:block">
         <line x1="${riserX}" y1="0" x2="${riserX}" y2="${height}" stroke="${color}" stroke-width="4" stroke-linecap="round"/>
         <line x1="${riserX + riserGap}" y1="0" x2="${riserX + riserGap}" y2="${height}" stroke="${returnColor}" stroke-width="3" opacity="0.8" stroke-linecap="round"/>
       </svg>`;
@@ -1438,7 +1452,7 @@ class VccPanelDev extends HTMLElement {
       const on = demand > 0;
       const ketelH = 96;
       rows.push(`
-        <svg viewBox="0 0 ${width} ${ketelH}" width="100%" style="max-width:${width}px;display:block">
+        <svg viewBox="0 0 ${width} ${ketelH}" width="100%" style="max-width:${displayWidth}px;display:block">
           <line x1="${riserX}" y1="${ketelH - 18}" x2="${riserX}" y2="${ketelH}" stroke="${this._flowColor(0)}" stroke-width="4" stroke-linecap="round"/>
           <line x1="${riserX + riserGap}" y1="${ketelH - 18}" x2="${riserX + riserGap}" y2="${ketelH}" stroke="${returnColor}" stroke-width="3" opacity="0.8" stroke-linecap="round"/>
           <rect x="${riserX - 6}" y="0" width="190" height="${ketelH - 18}" rx="10"
@@ -1458,7 +1472,7 @@ class VccPanelDev extends HTMLElement {
       if (seg.part === "header") {
         const collapsed = !section.open;
         rows.push(`<div data-floor-toggle="${esc(group.name)}" class="floor-head">
-            <svg viewBox="0 0 ${width} ${seg.height}" width="100%" style="max-width:${width}px;display:block">
+            <svg viewBox="0 0 ${width} ${seg.height}" width="100%" style="max-width:${displayWidth}px;display:block">
               <line x1="${riserX}" y1="0" x2="${riserX}" y2="${seg.height}" stroke="${floorColor}" stroke-width="4" stroke-linecap="round"/>
               <line x1="${riserX + riserGap}" y1="0" x2="${riserX + riserGap}" y2="${seg.height}" stroke="${returnColor}" stroke-width="3" opacity="0.8" stroke-linecap="round"/>
               <g transform="translate(${cardsX - 20}, ${seg.height / 2 - 8})">${this._houseIcon(0, 0, "var(--secondary-text-color)")}</g>
@@ -1530,7 +1544,7 @@ class VccPanelDev extends HTMLElement {
         aanvoerPath += ` M ${riserX} ${section.lastBranchY} L ${riserX} ${seg.height}`;
         retourPath += ` M ${riserX + riserGap} ${section.lastBranchY + 8} L ${riserX + riserGap} ${seg.height}`;
 
-        rows.push(`<svg viewBox="0 0 ${width} ${section.bodyHeight}" width="100%" style="max-width:${width}px;display:block">
+        rows.push(`<svg viewBox="0 0 ${width} ${section.bodyHeight}" width="100%" style="max-width:${displayWidth}px;display:block">
             <path d="${aanvoerPath}" fill="none" stroke="${floorColor}" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
             <path d="${retourPath}" fill="none" stroke="${returnColor}" stroke-width="3" opacity="0.8" stroke-linejoin="round" stroke-linecap="round"/>
             ${cardsSvg}
@@ -1601,12 +1615,18 @@ class VccPanelDev extends HTMLElement {
         heatingNow.length ? "hot" : ""),
     ].join("");
     const heating = heatingNow.length > 0;
+    // Op verzoek van de eigenaar (2026-12-16, derde ronde) is het tekstbadge (Rustig/
+    // Verwarmt) weg -- het ronde vlam-icoon zegt dat al. Erbij: een los elektrisch-icoon
+    // dat verschijnt zodra minstens één Eurom aan staat, naast het vlam-icoon (niet erin
+    // samengevoegd, want CV en Euroms zijn twee aparte systemen die allebei aan kunnen staan).
     return `<div class="card house-bar">
       <div class="hb-head">
         <span class="hb-head-icon">${ICONS_SM.house}</span>
         <h2>${t("Woning")}</h2>
-        <span class="hb-badge${heating ? " hot" : ""}">${heating ? t("Verwarmt") : t("Rustig")}</span>
-        <span class="hb-status-dot${heating ? " hot" : ""}" title="${heating ? t("Verwarmt") : t("Rustig")}">${ICONS_SM.flame}</span>
+        <span class="hb-status-group">
+          ${stageOn.length ? `<span class="hb-status-dot hb-status-dot-elec" title="${t("Eén of meer Euroms aan")}">${ICONS_SM.elecMeter}</span>` : ""}
+          <span class="hb-status-dot${heating ? " hot" : ""}" title="${heating ? t("Verwarmt") : t("Rustig")}">${ICONS_SM.flame}</span>
+        </span>
       </div>
       <div class="hb-segs">${segments}</div>
     </div>`;
@@ -1620,25 +1640,41 @@ class VccPanelDev extends HTMLElement {
     const houseTemps = normalRooms.map((r) => r.current_temperature).filter((v) => v != null);
     const houseAvg = houseTemps.length ? houseTemps.reduce((a, b) => a + b, 0) / houseTemps.length : null;
 
-    // Huis-overzicht (het CV-schema) staat op instructie van de eigenaar (2026-12-16) niet
-    // meer als eigen tab, maar als ingang bovenaan de ruimtelijst: kiezen werkt dan precies
-    // zoals een ruimte kiezen - links een rij aanklikken, rechts verschijnt de inhoud, in
-    // dezelfde tweedelige indeling. Zie de render()-ternary verderop voor wat rechts komt.
-    const houseOverviewRow = `<div class="floor">
-        <div class="room-row house-overview-row${this._view === "house" ? " selected" : ""}" data-view="house">
-          <span class="room-name">${ICONS_SM.network} ${t("Huis-overzicht")}</span>
+    // Linkermenu in SHC-stijl (2026-12-16, derde ronde): ruimtes als kaartjes (ronde
+    // wijzerplaat met kamertemperatuur, naam, statusregel, vlam-badge als er verwarmd
+    // wordt, chevron) in plaats van platte rijen. "Huis" staat als eerste kaartje, met
+    // dezelfde navigatie als een ruimte (data-view="house", rechts verschijnt dan de
+    // Huis-pagina in dezelfde tweedelige indeling - zie _housePage() verderop).
+    const heatingAnywhere = normalRooms.some((r) => (Number(r.demand_percent) || 0) > 0);
+    const houseCard = `<div class="floor">
+        <div class="room-card house-card${this._view === "house" ? " selected" : ""}" data-view="house">
+          <span class="room-dial house-dial">${ICONS_SM.house}</span>
+          <div class="room-card-info">
+            <div class="room-card-name">${t("Huis")}</div>
+            <div class="room-card-sub">${t("Overzicht en instellingen")}</div>
+          </div>
+          ${heatingAnywhere ? `<span class="room-card-flame">${ICONS_SM.flame}</span>` : ""}
+          <span class="room-card-chevron">${ICONS_SM.chevron}</span>
         </div>
       </div>`;
 
-    const roomList = houseOverviewRow + groups.map((g) => `
+    const roomCard = (r) => {
+      const on = (Number(r.demand_percent) || 0) > 0;
+      return `<div class="room-card${this._view !== "house" && r.key === this._selected ? " selected" : ""}" data-room="${esc(r.key)}">
+          <span class="room-dial${on ? " hot" : ""}">${fmt(r.current_temperature, 0, "°")}</span>
+          <div class="room-card-info">
+            <div class="room-card-name">${esc(r.name ?? r.key ?? "–")}</div>
+            <div class="room-card-sub">${T`Doel ${fmt(r.target_temperature, 0, "°")} · ${fmt(r.demand_percent, 0, "%")} vraag`}</div>
+          </div>
+          ${on ? `<span class="room-card-flame">${ICONS_SM.flame}</span>` : ""}
+          <span class="room-card-chevron">${ICONS_SM.chevron}</span>
+        </div>`;
+    };
+
+    const roomList = houseCard + groups.map((g) => `
       <div class="floor">
         <div class="floor-name">${esc(t(g.name))}</div>
-        ${g.rooms.map((r) => `
-          <div class="room-row${this._view !== "house" && r.key === this._selected ? " selected" : ""}" data-room="${esc(r.key)}">
-            <span class="room-name">${esc(r.name ?? r.key ?? "–")}</span>
-            <span class="room-temp">${fmt(r.current_temperature, 1, "°")}</span>
-            <span class="room-demand">${fmt(r.demand_percent, 0, "%")}</span>
-          </div>`).join("")}
+        ${g.rooms.map(roomCard).join("")}
       </div>`).join("")
       + (normalRooms.length ? `<div class="floor">
           <div class="room-row room-total">
@@ -1648,16 +1684,7 @@ class VccPanelDev extends HTMLElement {
         </div>` : "");
 
     const detail = this._view === "house"
-      ? `<div class="cv-header">
-           <div class="cv-title">
-             ${ICONS_SM.flameBig}
-             <h1>${t("CV Installatie")}</h1>
-           </div>
-           <div class="cv-outdoor">${t("Buiten")}: <strong>${this._outdoorShort()}</strong></div>
-         </div>
-         <p class="sub">${t("Warmtevraag per ruimte")}</p>
-         ${this._rooms ? this._houseNetwork() : `<p class="sub">${t("Laden…")}</p>`}
-         ${this._fetchedAt ? `<p class="cv-footer">${T`Laatst bijgewerkt: ${esc(this._fetchedAt.toLocaleTimeString(LOC))}`}</p>` : ""}`
+      ? this._housePage()
       : selected
         ? `<div class="room-heading">${esc(selected.name ?? selected.key ?? "–")}</div>${this._baseInfoBlock(selected)}${this._deviceCards(selected)}${this._roomDetailBlocks(selected)}`
         : `<p class="sub">${this._rooms ? "Geen ruimte geselecteerd." : "Laden…"}</p>`;
@@ -1678,13 +1705,25 @@ class VccPanelDev extends HTMLElement {
         .list { min-width: 240px; }
         .floor { margin: 0 0 14px; }
         .floor-name { color: var(--secondary-text-color); font-size: 0.85em; text-transform: uppercase; letter-spacing: .02em; margin: 0 0 4px; }
-        .room-row { display: flex; justify-content: space-between; gap: 12px; padding: 6px 8px; border-radius: 6px; cursor: pointer; }
-        .room-row:hover { background: var(--secondary-background-color, #f0f0f0); }
-        .room-row.selected { background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); }
+        .room-row { display: flex; justify-content: space-between; gap: 12px; padding: 6px 8px; }
         .room-name { display: flex; align-items: center; gap: 6px; }
-        .house-overview-row { margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--divider-color, #444); }
-        .house-overview-row .room-name { font-weight: 500; }
-        .detail { min-width: 240px; }
+        /* SHC-geïnspireerde ruimtekaartjes in het linkermenu (2026-12-16, derde ronde) -
+           ronde wijzerplaat met kamertemperatuur, naam, statusregel, vlam-badge, chevron. */
+        .room-card { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px;
+          cursor: pointer; margin: 0 0 6px; }
+        .room-card:hover { background: var(--secondary-background-color, #f0f0f0); }
+        .room-card.selected { background: color-mix(in srgb, var(--primary-color, #03a9f4) 16%, var(--card-background-color)); }
+        .room-dial { width: 36px; height: 36px; border-radius: 50%; flex: none; display: flex; align-items: center;
+          justify-content: center; font-size: 0.72em; font-weight: 600; border: 2px solid var(--divider-color, #555);
+          color: var(--primary-text-color); }
+        .room-dial.hot { border-color: var(--error-color, #c62828); color: var(--error-color, #c62828); }
+        .room-dial.house-dial { opacity: .85; }
+        .room-card-info { flex: 1; min-width: 0; }
+        .room-card-name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .room-card-sub { font-size: 0.75em; color: var(--secondary-text-color); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .room-card-flame { color: var(--error-color, #c62828); display: flex; flex: none; }
+        .room-card-chevron { color: var(--secondary-text-color); display: flex; flex: none; opacity: .7; }
+        .detail { min-width: 240px; flex: 1 1 480px; max-width: 900px; }
         dl { margin: 0; }
         dt { color: var(--secondary-text-color); font-size: 0.85em; margin-top: 10px; }
         dt:first-child { margin-top: 0; }
@@ -1741,15 +1780,14 @@ class VccPanelDev extends HTMLElement {
           border-bottom: 1px solid var(--divider-color, #444); color: var(--secondary-text-color); }
         .hb-head h2 { margin: 0; font-size: 1.05em; font-weight: 600; color: var(--primary-text-color); }
         .hb-head-icon { display: flex; opacity: .8; }
-        .hb-badge { font-size: 0.72em; font-weight: 600; padding: 3px 10px; border-radius: 10px;
-          background: color-mix(in srgb, var(--secondary-text-color) 18%, transparent); text-transform: uppercase; letter-spacing: .02em; }
-        .hb-badge.hot { background: color-mix(in srgb, var(--error-color, #c62828) 22%, transparent); color: var(--error-color, #c62828); }
-        .hb-status-dot { margin-left: auto; display: flex; align-items: center; justify-content: center;
+        .hb-status-group { margin-left: auto; display: flex; align-items: center; gap: 6px; flex: none; }
+        .hb-status-dot { display: flex; align-items: center; justify-content: center;
           width: 30px; height: 30px; border-radius: 50%; background: color-mix(in srgb, var(--secondary-text-color) 15%, transparent);
           color: var(--disabled-text-color, #888); flex: none; }
         .hb-status-dot.hot { background: color-mix(in srgb, var(--error-color, #c62828) 18%, transparent); color: var(--error-color, #c62828); }
-        .hb-segs { display: flex; flex-wrap: wrap; }
-        .hb-seg { flex: 1 1 140px; min-width: 110px; padding: 2px 14px; border-left: 1px solid var(--divider-color, #444); }
+        .hb-status-dot-elec { background: color-mix(in srgb, #e0a800 22%, transparent); color: #e0a800; }
+        .hb-segs { display: flex; flex-wrap: wrap; gap: 0; }
+        .hb-seg { flex: 0 1 auto; min-width: 110px; max-width: 220px; padding: 2px 14px; border-left: 1px solid var(--divider-color, #444); }
         .hb-seg:first-child { border-left: none; padding-left: 0; }
         .hb-label { display: flex; align-items: center; gap: 5px; font-size: 0.72em; text-transform: uppercase;
           letter-spacing: .02em; color: var(--secondary-text-color); white-space: nowrap; }
@@ -1762,26 +1800,35 @@ class VccPanelDev extends HTMLElement {
           .hb-seg:nth-child(odd) { border-left: 1px solid var(--divider-color, #444); padding-left: 10px; }
           .hb-seg:first-child, .hb-seg:nth-child(2) { border-top: none; }
         }
-        .room-row { display: grid; grid-template-columns: 1fr auto auto; }
+        .room-row { display: grid; grid-template-columns: 1fr auto; }
         .room-temp { color: var(--secondary-text-color); }
-        .room-total { font-weight: 600; border-top: 1px solid var(--divider-color, #ccc); margin-top: 4px; padding-top: 10px; cursor: default; }
+        .room-total { font-weight: 600; border-top: 1px solid var(--divider-color, #ccc); margin-top: 4px; padding-top: 10px; cursor: default; padding-left: 10px; padding-right: 10px; }
+        .house-ov-section { margin: 0 0 24px; }
+        .house-ov-head { display: flex; align-items: center; gap: 8px; margin: 0 0 2px; }
+        .house-ov-head h3 { margin: 0; font-size: 1.05em; font-weight: 600; color: var(--primary-text-color); }
+        .house-ov-icon { display: flex; opacity: .8; }
+        .meter-placeholder { margin-left: auto; display: flex; align-items: center; gap: 5px; font-size: 0.78em;
+          color: var(--secondary-text-color); opacity: .75; white-space: nowrap; }
+        .meter-placeholder em { font-style: normal; }
+        .eurom-grid { display: flex; flex-wrap: wrap; gap: 8px; }
+        .eurom-card { display: flex; align-items: center; gap: 8px; width: 190px; border: 1px solid var(--divider-color, #ccc);
+          border-radius: 8px; padding: 8px 10px; cursor: pointer; }
+        .eurom-card:hover { background: var(--secondary-background-color, #f0f0f0); }
+        .eurom-card-icon { display: flex; opacity: .8; flex: none; }
+        .eurom-card.hot .eurom-card-icon { color: var(--error-color, #c62828); opacity: 1; }
+        .eurom-card-info { flex: 1; min-width: 0; }
+        .eurom-card-name { font-weight: 500; font-size: 0.85em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .eurom-card-sub { font-size: 0.72em; color: var(--secondary-text-color); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .eurom-card-pct { font-size: 0.85em; font-weight: 600; flex: none; }
+        .eurom-card.hot .eurom-card-pct { color: var(--error-color, #c62828); }
       </style>
       ${this._houseBar()}
-      ${this._view === "huis"
-        ? `<h1>${t("Huis")}</h1><p class="sub">${t("Instellingen die voor het hele huis of alle kachels tegelijk gelden.")}</p>`
-        : `<h1>${t("Ruimtes")}</h1>`}
-      <div class="tabs">
-        <span class="tab${this._view !== "huis" ? " active" : ""}" data-view="rooms">${t("Ruimtes")}</span>
-        <span class="tab${this._view === "huis" ? " active" : ""}" data-view="huis">${t("Huis")}</span>
-      </div>
       ${this._error
         ? `<p class="error">${T`Ophalen is mislukt: ${esc(this._error)}`}</p>`
-        : this._view === "huis"
-          ? this._houseSettingsPage()
-          : `<div class="layout">
-               <div class="list">${roomList || `<p class="sub">${this._rooms ? t("Geen ruimtes gevonden.") : t("Laden…")}</p>`}</div>
-               <div class="detail">${detail}</div>
-             </div>`}
+        : `<div class="layout">
+             <div class="list">${roomList || `<p class="sub">${this._rooms ? t("Geen ruimtes gevonden.") : t("Laden…")}</p>`}</div>
+             <div class="detail">${detail}</div>
+           </div>`}
     `;
     this._wireCharts();
   }
@@ -1793,6 +1840,73 @@ class VccPanelDev extends HTMLElement {
   _wireCharts() {
     this.shadowRoot.querySelectorAll(".nav[data-chart]").forEach((el) => this._wireNavEl(el));
     this.shadowRoot.querySelectorAll(".tchart[data-chart]").forEach((el) => this._wireChartEl(el));
+  }
+
+  // Huis-pagina (2026-12-16, derde ronde): geen aparte tab meer naast Ruimtes, maar de
+  // rechterkant die verschijnt als je het "Huis"-kaartje in het linkermenu kiest. Eigen
+  // subnavigatie (SHC-achtige knoppenrij, hergebruikt .block-buttons/.block-btn) naar
+  // "Overzicht" (CV-schema + Euroms, zie _houseOverviewBody) en "Instellingen" (wat
+  // hiervoor _houseSettingsPage als enige inhoud was).
+  _housePage() {
+    const sub = this._houseSubView === "instellingen" ? "instellingen" : "overzicht";
+    return `
+      <div class="block-buttons">
+        <span class="block-btn${sub === "overzicht" ? " active" : ""}" data-house-sub="overzicht">${t("Overzicht")}</span>
+        <span class="block-btn${sub === "instellingen" ? " active" : ""}" data-house-sub="instellingen">${t("Instellingen")}</span>
+      </div>
+      ${sub === "instellingen" ? this._houseSettingsPage() : this._houseOverviewBody()}`;
+  }
+
+  // Huis-overzicht: naast de CV (ketel) nu ook een Euroms-overzicht (alle elektrische
+  // kachels), met bij elk een placeholder voor een gas- resp. elektriciteitsmeter - de
+  // eigenaar zegt uitdrukkelijk dat daar nog geen functie achter zit (2026-12-16, derde
+  // ronde): alleen icoon + label + "volgt nog", geen getal, niets verzonnen.
+  _houseOverviewBody() {
+    return `
+      <div class="cv-header">
+        <div class="cv-title">${ICONS_SM.flameBig}<h1>${t("Huis-overzicht")}</h1></div>
+        <div class="cv-outdoor">${t("Buiten")}: <strong>${this._outdoorShort()}</strong></div>
+      </div>
+      <div class="house-ov-section">
+        <div class="house-ov-head">
+          <span class="house-ov-icon">${ICONS_SM.ketel}</span><h3>${t("CV Installatie")}</h3>
+          <span class="meter-placeholder" title="${t("Nog geen functie - volgt later")}">${ICONS_SM.gasMeter}<em>${t("Gas · volgt nog")}</em></span>
+        </div>
+        <p class="sub">${t("Warmtevraag per ruimte")}</p>
+        ${this._rooms ? this._houseNetwork() : `<p class="sub">${t("Laden…")}</p>`}
+      </div>
+      <div class="house-ov-section">
+        <div class="house-ov-head">
+          <span class="house-ov-icon">${ICONS_SM.eurom}</span><h3>${t("Euroms")}</h3>
+          <span class="meter-placeholder" title="${t("Nog geen functie - volgt later")}">${ICONS_SM.elecMeter}<em>${t("Elektra · volgt nog")}</em></span>
+        </div>
+        <p class="sub">${t("Elektrische kachels in huis")}</p>
+        ${this._rooms ? this._euromOverview() : `<p class="sub">${t("Laden…")}</p>`}
+      </div>
+      ${this._fetchedAt ? `<p class="cv-footer">${T`Laatst bijgewerkt: ${esc(this._fetchedAt.toLocaleTimeString(LOC))}`}</p>` : ""}`;
+  }
+
+  _euromOverview() {
+    const rooms = this._rooms || [];
+    const devices = rooms.flatMap((r) => (r.devices || [])
+      .filter((d) => d.backend_kind === "stage")
+      .map((d) => ({ ...d, roomName: r.name, roomKey: r.key })));
+    if (!devices.length) return `<p class="sub">${t("Geen elektrische kachels gevonden.")}</p>`;
+    return `<div class="eurom-grid">${devices.map((d) => {
+      const stand = d.actual_power || "off";
+      const on = stand !== "off";
+      const pct = stand === "high" ? 100
+        : stand === "medium" ? (Number(d.power_medium) || STAGE_PCT.medium)
+        : stand === "low" ? (Number(d.power_low) || STAGE_PCT.low) : 0;
+      return `<div class="eurom-card${on ? " hot" : ""}" data-room="${esc(d.roomKey ?? "")}">
+          <span class="eurom-card-icon">${ICONS_SM.eurom}</span>
+          <div class="eurom-card-info">
+            <div class="eurom-card-name" title="${esc(d.name ?? "–")}">${esc(d.name ?? "–")}</div>
+            <div class="eurom-card-sub">${esc(d.roomName ?? "")} · ${esc(t(MANUAL_POWER_LABEL[stand] ?? stand))}</div>
+          </div>
+          <div class="eurom-card-pct">${fmt(pct, 0, "%")}</div>
+        </div>`;
+    }).join("")}</div>`;
   }
 
   // Stap F: de buitentemperatuur-bron hoort op huisniveau ingesteld te worden (panel/house
@@ -1911,6 +2025,11 @@ const ICONS_SM = {
     d="M12 2c1 3-2 4-2 7a3 3 0 0 0 6 0c0-1-.5-2-.5-2 1 .5 2 2 2 4a5.5 5.5 0 0 1-11 0c0-3 2-4 3-6 .5-1 .5-2 .5-3z"/></svg>`,
   network: `<svg viewBox="0 0 24 24" width="14" height="14"><path fill="none" stroke="currentColor" stroke-width="1.6"
     d="M4 6h5v4H4zM15 6h5v4h-5zM9.5 8h5M12 10v4M4 14h5v4H4zM15 14h5v4h-5zM9.5 16h5"/></svg>`,
+  gasMeter: `<svg viewBox="0 0 24 24" width="14" height="14"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.6"/>
+    <path d="M8 13.5 10.3 9l1.7 3 2-3.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  elecMeter: `<svg viewBox="0 0 24 24" width="14" height="14"><path fill="currentColor" d="M13 2 4 14h6l-1 8 9-12h-6z"/></svg>`,
+  chevron: `<svg viewBox="0 0 24 24" width="14" height="14"><path fill="none" stroke="currentColor" stroke-width="2"
+    stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>`,
 };
 // Instellingen die per kachel verschillen (vermogen, te warm gemeten, ingrijpfactor, grens) -
 // de rest (medium/high/hysterese/kp/ki/.../house_priority) geldt voor alle kachels tegelijk.
@@ -2173,6 +2292,7 @@ const EN = {
     "The heater often reads far too warm: the safety net stepped in, or the correction hit its limit.",
   "De lerende regelaar zit nog niet in deze versie.": "The learning controller is not in this version yet.",
   "Doel": "Target",
+  "Doel {} · {} vraag": "Target {} · {} demand",
   "Doorleren": "Keep learning",
   "Een kamersensor is onbeschikbaar of weg. VCC rekent nu met de kachelmeting min te warm gemeten, tot de sensor terug is.":
     "A room sensor is unavailable or gone. VCC now uses the heater reading minus the overread, until the sensor is back.",
@@ -2183,6 +2303,7 @@ const EN = {
   "Geen": "None",
   "Geen apparaten in deze ruimte.": "No devices in this room.",
   "Geen boost-marge ingesteld.": "No boost margin configured.",
+  "Geen elektrische kachels gevonden.": "No electric heaters found.",
   "Geen instellingen gevonden.": "No settings found.",
   "Geen kamersensoren; VCC schat de kamer uit de kachelmeting.": "No room sensors; VCC estimates the room from the heater reading.",
   "Geen ruimtes gevonden.": "No rooms found.",
@@ -2194,11 +2315,19 @@ const EN = {
   "Herstellen vervangt de huidige instellingen en geleerde data door die uit het bestand.":
     "Restoring replaces the current settings and learned data with those from the file.",
   "Het vangnet is nu actief: de kachelmeting zit al op het doel.": "The safety net is active now: the heater reading is already at the target.",
+  "Elektra · volgt nog": "Electricity · coming later",
+  "Elektrische kachels in huis": "Electric heaters in the house",
+  "Eén of meer Euroms aan": "One or more Euroms are on",
+  "Euroms": "Euroms",
+  "Gas · volgt nog": "Gas · coming later",
   "House-prioriteit": "House priority",
   "House-prioriteit per ruimte": "House priority per room",
   "Huis": "House",
   "Huis-overzicht": "House overview",
   "Instellingen die voor het hele huis of alle kachels tegelijk gelden.": "Settings that apply to the whole house or to every heater at once.",
+  "Nog geen functie - volgt later": "No function yet - coming later",
+  "Overzicht": "Overview",
+  "Overzicht en instellingen": "Overview and settings",
   "Instellingen en geleerde data herstellen uit een backup kan alleen een beheerder.": "Only an administrator can restore settings and learned data from a backup.",
   "Instellingen-backup: de instellingen en geleerde waarden van dit apparaat in één bestand.":
     "Settings backup: this device's settings and learned values in one file.",
