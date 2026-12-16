@@ -1150,20 +1150,24 @@ class VccPanelDev extends HTMLElement {
     return `<div class="device-visual"><div class="device-visual-top">${icon}<div class="stage-label">${esc(STAGE_LABEL[st] ?? st)}</div></div><p class="sub device-note">${note}</p></div>`;
   }
 
-  // Setpoint/cv_zone-apparaat (CV-thermostaat/kraan): ronde wijzerplaat zoals vcc-panel.js's
-  // _thermostatIcon/_valveIcon, plus een boost-schaal: hoeveel van de toegestane marge
+  // Setpoint/cv_zone-apparaat (CV-thermostaat/kraan): radiator-icoon zoals de kraankaarten
+  // in het Huis-netwerk al hadden (_radiatorIcon, zelfde tekenfunctie hergebruikt i.p.v. een
+  // tweede visuele taal te verzinnen), plus een boost-schaal: hoeveel van de toegestane marge
   // boven het doel (anticipation_max) nu wordt gebruikt (zie Controller.output_percent).
   // Vraagbalk toegevoegd (2026-12-16, elfde ronde: de kraankaart miste het "warmtevraag"-
   // concept dat de Eurom-kaart al had) - zelfde opzet, vraag% + balk, CV-rood i.p.v. amber,
-  // uit room.demand_percent (al bestaand veld, niets nieuws). Blijft naast de bestaande
-  // boost-marge-regel staan (ander cijfer, geen dubbeling).
+  // uit room.demand_percent (al bestaand veld, niets nieuws). Het icoon zelf vulde toen nog
+  // niet mee met de vraag (bleef een vlak aan/uit-rondje) - bijgesteld (2026-12-16, twaalfde
+  // ronde, op verzoek van de eigenaar: "eurom geeft aan hoeveel heat vraag, dat mis ik bij de
+  // kraan"): hetzelfde vul-naar-vraagpercentage-concept dat _euromIcon al had, hier via
+  // _radiatorIcon (dezelfde functie die de Huis-netwerk-kraankaarten al gebruiken). Blijft
+  // naast de bestaande boost-marge-regel staan (ander cijfer, geen dubbeling).
   _boostCardVisual(d, room) {
     const on = (d.output_percent ?? 0) > 0;
     const demand = room?.demand_percent;
     const demandPct = demand == null ? 0 : Math.max(0, Math.min(100, Number(demand)));
-    const icon = `<svg width="40" height="40" viewBox="0 0 40 40">
-        <circle cx="20" cy="20" r="17" fill="#f4f0e8" stroke="#8a8378" stroke-width="2"/>
-        <circle cx="20" cy="20" r="13" fill="${on ? "#fde3cf" : "#ece7dc"}"/>
+    const icon = `<svg width="44" height="48" viewBox="0 0 44 48">
+        ${this._radiatorIcon(0, 0, 44, 48, demandPct, room?.target_temperature, on)}
       </svg>`;
     const demandBar = demand == null ? "" : `
         <div class="boost-scale demand-scale"><div class="t"><span style="width:${demandPct}%"></span></div></div>
