@@ -275,14 +275,46 @@
     Huis-netwerk als één kaart met gelijke schaal, navigatiekader met platte rijen, ruimte-
     overzichtspagina met hoofdkaart+grafiekkaart naast elkaar (breed) / gestapeld (mobiel),
     console schoon. `docs/design/dashboard-pariteit.md` bijgewerkt.
+  - ✅ **Achtste ronde: dialoogsysteem + altijd-zichtbare Detailkaart** (2026-12-16, nog dezelfde
+    dag - de twee punten die de zevende ronde bewust openliet, nu alsnog gebouwd op expliciete
+    instructie).
+    1. **Klein dialoogsysteem**: een modaal venster (`.dialog-backdrop`/`.dialog-panel`) met
+       titel, sluitknop, Escape (keydown-listener op shadowRoot) en klik op de backdrop zelf
+       (niet doorgebubbeld vanuit de inhoud) om te sluiten, `role="dialog"`/`aria-modal`,
+       scrollbaar (`max-height`/`overflow-y`) zodat het ook op mobiel past. De dialoog krijgt
+       na elke render focus, zodat Escape meteen werkt. Nieuwe state: `this._activeDialog`
+       (welk blok nu open staat, of null) - `_openBlocks` blijft ongewijzigd het lazy-load-
+       spoor voor apparaat-data, niet meer de fold-zichtbaarheid.
+    2. **Knoppenraster opent dialogen i.p.v. folds**: de vijf bestaande onderdelen (Bediening,
+       Regelpad, Optimalisatie, Sensoren, Instellingen) zijn naar een dialoog verplaatst met
+       dezelfde renderfuncties, letterlijk ongewijzigde inhoud (`_roomBlockBody`, uit de oude
+       `_roomDetailBlocks` getrokken) - alleen de plek is anders. De folds onder de knoppenrij
+       zijn weg.
+    3. **Altijd-zichtbare Detailkaart** (`_roomDetailkaart`): vijf vaste kopjes (icoon+kop+
+       rijen label/waarde) - Temperaturen (kamer/doel/buiten), Verwarming (vraag nu, per
+       apparaat gevraagd/stand, laatste beslissing), Leren (periodes geleerd + voortgangsbalk,
+       link naar "Resetten" in de Optimalisatie-dialoog), Sensoren (status + eventuele
+       waarschuwingen) en Apparaten (naam + type). Alles uit dezelfde `this._deviceStates`/
+       accessor-functies die de bestaande onderdelen al gebruikten - geen nieuwe databron of
+       websocket-koppeling. "Verwarmingstijd vandaag" en "vraagt warmte sinds" bestaan niet als
+       veld in panel/rooms of panel/state en zijn dus niet gebouwd (niet verzinnen); het
+       "standaard min/°C"-cijfer uit een eerdere ronde komt uit de SHC-voorbeeldkaart zelf en
+       heeft geen VCC-equivalent, dus ook terecht niet gebouwd.
+    Staat onder de hoofdkaart/grafiekkaart, boven de apparaatkaarten en de knoppenrij.
+    Getest: node --check, testsuite (242 passed), en live op 1530×940, 1280×800 en mobiel
+    375px: Detailkaart met echte data zichtbaar, elke van de vijf knoppen afzonderlijk
+    geopend en gecontroleerd (Bediening, Regelpad, Optimalisatie met de verliesgetal-grafiek,
+    Sensoren, Instellingen met "Regelpad exporteren"/backup), sluiten via de kruisknop,
+    Escape én een klik op de backdrop, scrollen binnen de dialoog op mobiel, geen folds meer
+    in het ruimtedetail, console schoon (alleen de bekende, onschuldige ServiceWorker/
+    custom-element-herregistratie-meldingen).
   - ❌ Fase 5 (module-opsplitsing van het bestaande `vcc-panel.js`) - **losgelaten (2026-12-15,
     expliciet herbevestigd door de eigenaar)**: dat oude productiepaneel wordt niet meer
     opgesplitst of verder ontwikkeld, we ontwerpen een nieuw paneel volgens het eigen plan
     (dit dev-paneel). `vcc-panel.js` blijft puur als werkende back-up staan tot de cutover,
     zoals hierboven al stond - niet meer als een eigen vervolgfase behandelen.
   - ✱ Volgende stap (2026-12-16): wacht op nieuwe instructie/goedkeuring van de eigenaar op de
-    hierboven beschreven zevende ronde (met name: of de knoppenrij als losse dialogen en een
-    aparte Detailkaart alsnog gebouwd moeten worden), voordat verder gegaan wordt.
+    hierboven beschreven achtste ronde, voordat verder gegaan wordt.
   - **Werkwijze-afspraak** (herbevestigd 2026-12-15, stond eerder al in het ontwerpdocument maar
     was hier niet terug te vinden): bij elke fase een status-checklist bijhouden (zoals hierboven),
     dit bestand na elke fase bijwerken met de status en de eerstvolgende stap, en pas een PR openen

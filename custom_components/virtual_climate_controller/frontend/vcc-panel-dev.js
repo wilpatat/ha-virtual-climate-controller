@@ -104,6 +104,11 @@ class VccPanelDev extends HTMLElement {
     // de pagina -- welke blokken open staan, per ruimte-detail, zelfde idee als de
     // in/uitklapbare verdiepingen hierboven. "Regelpad" staat standaard open.
     this._openBlocks = new Set(["bediening", "regelpad"]);
+    // Dialoogsysteem (2026-12-16, zevende ronde): welk blok nu als modaal venster open staat
+    // in de ruimte-overzichtspagina, of null. Vervangt de inklapbare panelen hierboven als
+    // UI - _openBlocks blijft puur bijhouden welke apparaat-data al eens is opgehaald (lazy
+    // loading), ongewijzigd van betekenis.
+    this._activeDialog = null;
     // Stap B/C (Regelpad-samenvatting, Sensoren): panel/state per apparaat, lazy opgehaald
     // zodra een van deze blokken openstaat -- niet vooraf voor elk apparaat in elke ruimte,
     // dat zijn onnodige websocket-calls. "Regelpad" staat standaard open, zie _openBlocks.
@@ -162,17 +167,25 @@ class VccPanelDev extends HTMLElement {
         this._render();
         return;
       }
+      // Dialoogsysteem (2026-12-16, zevende ronde): een knop opent nu een modaal venster
+      // i.p.v. een fold te openen/sluiten - _openBlocks blijft puur het lazy-load-spoor
+      // (altijd toevoegen, nooit meer verwijderen, anders verdwijnt al opgehaalde data).
       const blockToggle = e.target.closest("[data-block-toggle]");
       if (blockToggle) {
         const key = blockToggle.dataset.blockToggle;
-        if (this._openBlocks.has(key)) this._openBlocks.delete(key);
-        else this._openBlocks.add(key);
-        if (this._STATE_BLOCKS.has(key) && this._openBlocks.has(key)) this._ensureDeviceStates();
-        if (this._HISTORY_BLOCKS.has(key) && this._openBlocks.has(key)) { this._ensureDeviceHistories(); this._ensureDeviceForecasts(); }
-        if (this._SETTINGS_BLOCKS.has(key) && this._openBlocks.has(key)) this._ensureDeviceSettings();
+        this._activeDialog = key;
+        this._openBlocks.add(key);
+        if (this._STATE_BLOCKS.has(key)) this._ensureDeviceStates();
+        if (this._HISTORY_BLOCKS.has(key)) { this._ensureDeviceHistories(); this._ensureDeviceForecasts(); }
+        if (this._SETTINGS_BLOCKS.has(key)) this._ensureDeviceSettings();
         this._render();
         return;
       }
+      const dialogCloseBtn = e.target.closest("[data-dialog-close-btn]");
+      if (dialogCloseBtn) { this._activeDialog = null; this._render(); return; }
+      // Klik-buiten-om-te-sluiten: alleen als de klik zelf op de backdrop viel (niet
+      // doorgebubbeld vanuit de dialoog-inhoud, anders sluit elke klik in het venster 'm).
+      if (e.target.classList?.contains("dialog-backdrop")) { this._activeDialog = null; this._render(); return; }
       const stepper = e.target.closest("[data-room-target]");
       if (stepper) {
         this._stepRoomTarget(Number(stepper.dataset.roomTarget));
@@ -216,6 +229,12 @@ class VccPanelDev extends HTMLElement {
       if ([...this._openBlocks].some((k) => this._HISTORY_BLOCKS.has(k))) { this._ensureDeviceHistories(); this._ensureDeviceForecasts(); }
       if ([...this._openBlocks].some((k) => this._SETTINGS_BLOCKS.has(k))) this._ensureDeviceSettings();
       this._render();
+    });
+    // Escape sluit het dialoogvenster, zelfde toetsenbordtoegang als klik-buiten-om/de
+    // sluitknop. Zit op shadowRoot, niet op de dialoog zelf, zodat 'm ook werkt zodra de
+    // toetsaanslag ergens anders in de pagina binnenkomt (bv. net na een klik op de knop).
+    this.shadowRoot.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && this._activeDialog) { this._activeDialog = null; this._render(); }
     });
     this.shadowRoot.addEventListener("change", (e) => {
       const input = e.target.closest("[data-setting]");
@@ -1041,30 +1060,126 @@ class VccPanelDev extends HTMLElement {
       { key: "sensoren", label: "Sensoren" },
       { key: "instellingen", label: "Instellingen" },
     ];
+    // Knoppen openen sinds de zevende ronde een dialoog (zie _roomDialog) i.p.v. een fold
+    // - deze methode geeft dus alleen de knoppenrij terug, geen inhoud meer eronder.
     const buttons = BLOCKS.map((b) => `
-      <button type="button" class="block-btn${this._openBlocks.has(b.key) ? " active" : ""}" data-block-toggle="${b.key}">${esc(t(b.label))}</button>`).join("");
+      <button type="button" class="block-btn${this._activeDialog === b.key ? " active" : ""}" data-block-toggle="${b.key}">${esc(t(b.label))}</button>`).join("");
+    return `<div class="block-buttons">${buttons}</div>`;
+  }
 
-    const body = (key) => {
-      if (!this._openBlocks.has(key)) return "";
-      if (key === "bediening") return this._controlBlock(room);
-      if (key === "regelpad") {
-        return `<p class="sub">${t("Regelpad laat per apparaat zien wat deze ruimte nu vraagt en welke keuze het apparaat daarop maakte.")}
-          ${room.demand_percent != null ? ` ${T`Nu vraagt deze ruimte ${fmt(room.demand_percent, 0, "%")} van het vermogen.`}` : ""}
-          ${t("Aandeel is het deel van de totale CV-vraag van het huis dat deze ruimte op dit moment krijgt.")}</p>
-        <dl class="block-body">
-          <dt>${t("Vraag nu")}</dt><dd>${fmt(room.demand_percent, 0, "%")}</dd>
-          <dt>${t("Verwachte vraag")}</dt><dd>${fmt(room.expected_demand_percent, 0, "%")}</dd>
-          <dt>${t("Aandeel")}</dt><dd>${fmt(room.share_percent, 0, "%")}</dd>
-        </dl>${this._pathBlock(room)}`;
-      }
-      if (key === "optimalisatie") return this._learningBlock(room);
-      if (key === "sensoren") return this._sensorsBlock(room);
-      if (key === "instellingen") return this._settingsBlock(room);
-      if (key === "grafieken") return this._chartsBlock(room);
-      return `<p class="block-body sub">${t("Nog niet beschikbaar in dit dev-paneel (staat wel in het bestaande paneel).")}</p>`;
-    };
+  // Zelfde vijf onderdelen als voorheen (_roomDetailBlocks), nu de inhoud van een dialoog
+  // i.p.v. een fold - letterlijk dezelfde renderfuncties, alleen de plek is anders (op
+  // uitdrukkelijke instructie: "de inhoud verandert niet, alleen de plek").
+  _roomBlockBody(room, key) {
+    if (key === "bediening") return this._controlBlock(room);
+    if (key === "regelpad") {
+      return `<p class="sub">${t("Regelpad laat per apparaat zien wat deze ruimte nu vraagt en welke keuze het apparaat daarop maakte.")}
+        ${room.demand_percent != null ? ` ${T`Nu vraagt deze ruimte ${fmt(room.demand_percent, 0, "%")} van het vermogen.`}` : ""}
+        ${t("Aandeel is het deel van de totale CV-vraag van het huis dat deze ruimte op dit moment krijgt.")}</p>
+      <dl class="block-body">
+        <dt>${t("Vraag nu")}</dt><dd>${fmt(room.demand_percent, 0, "%")}</dd>
+        <dt>${t("Verwachte vraag")}</dt><dd>${fmt(room.expected_demand_percent, 0, "%")}</dd>
+        <dt>${t("Aandeel")}</dt><dd>${fmt(room.share_percent, 0, "%")}</dd>
+      </dl>${this._pathBlock(room)}`;
+    }
+    if (key === "optimalisatie") return this._learningBlock(room);
+    if (key === "sensoren") return this._sensorsBlock(room);
+    if (key === "instellingen") return this._settingsBlock(room);
+    return `<p class="block-body sub">${t("Nog niet beschikbaar in dit dev-paneel (staat wel in het bestaande paneel).")}</p>`;
+  }
 
-    return `<div class="block-buttons">${buttons}</div>${BLOCKS.map((b) => body(b.key)).join("")}`;
+  // Dialoogsysteem (2026-12-16, zevende ronde): modaal venster met titel, sluitknop,
+  // Escape en klik-buiten (zie de click-/keydown-listeners in de constructor), scrollbaar
+  // op mobiel (.dialog-panel heeft een eigen max-height+overflow). Toont letterlijk
+  // dezelfde inhoud als voorheen de folds (_roomBlockBody), alleen nu in een overlay.
+  _roomDialog(room) {
+    if (!this._activeDialog) return "";
+    const TITLES = { bediening: "Bediening", regelpad: "Regelpad", optimalisatie: "Optimalisatie", sensoren: "Sensoren", instellingen: "Instellingen" };
+    const key = this._activeDialog;
+    const title = t(TITLES[key] ?? key);
+    return `<div class="dialog-backdrop">
+        <div class="dialog-panel" role="dialog" aria-modal="true" aria-label="${esc(title)}" tabindex="-1">
+          <div class="dialog-head">
+            <h3>${esc(title)}</h3>
+            <button type="button" class="dialog-close" data-dialog-close-btn aria-label="${esc(t("Sluiten"))}">✕</button>
+          </div>
+          <div class="dialog-body">${this._roomBlockBody(room, key)}</div>
+        </div>
+      </div>`;
+  }
+
+  // Altijd-zichtbare detailkaart (2026-12-16, zevende ronde, SHC-concept): alleen-lezen
+  // samenvatting met vaste kopjes, uit dezelfde state/accessor-functies als de bestaande
+  // onderdelen hierboven - geen nieuwe databron, geen tweede websocket-koppeling.
+  // "Verwarmingstijd vandaag" en "vraagt warmte sinds" bestaan niet als veld in panel/rooms
+  // of panel/state; bewust weggelaten i.p.v. verzonnen (zie CLAUDE.md).
+  _roomDetailkaart(room) {
+    const devices = room.devices || [];
+    const firstEntry = devices.find((d) => d.entry_id)?.entry_id;
+    const firstState = firstEntry ? this._deviceStates[firstEntry] : null;
+    const byEntry = new Map();
+    for (const d of devices) {
+      if (!d.entry_id) continue;
+      if (!byEntry.has(d.entry_id)) byEntry.set(d.entry_id, []);
+      byEntry.get(d.entry_id).push(d.name);
+    }
+    const STAGE_LABEL = { off: t("Uit"), low: "Low", medium: "Medium", high: "High" };
+    const verwarmingRows = [...byEntry.entries()].map(([entryId, names]) => {
+      const state = this._deviceStates[entryId];
+      const heading = names.join(", ");
+      if (!state) return `<div class="detail-row"><span>${esc(heading)}</span><b>${t("Laden…")}</b></div>`;
+      if (state.error) return `<div class="detail-row"><span>${esc(heading)}</span><b>${T`Niet beschikbaar: ${esc(state.error)}`}</b></div>`;
+      const d = state.decision || {};
+      const stand = STAGE_LABEL[state.actual_power] ?? state.commanded ?? "–";
+      const last = state.reason || state.last_action || state.status || "–";
+      return `<div class="detail-row"><span>${esc(heading)}</span><b>${d.requested != null ? T`gevraagd ${fmt(d.requested, 0, "%")}, ` : ""}${t("stand")} ${esc(stand)}</b></div>
+        <div class="detail-row"><span>${t("Laatste beslissing")}</span><b>${esc(last)}</b></div>`;
+    }).join("");
+    const learnRows = [...byEntry.entries()].map(([entryId, names]) => {
+      const state = this._deviceStates[entryId];
+      const heading = names.join(", ");
+      if (!state || state.error || !state.learner) return "";
+      const L = state.learner;
+      const total = L.samples ?? 0;
+      const pct = Math.max(0, Math.min(100, total));
+      return `<div class="detail-row"><span>${esc(heading)}</span><b>${T`${total} periodes geleerd`}${state.learning_active ? ` · ${t("stuurt mee")}` : ` · ${t("kijkt nog alleen mee")}`}</b></div>
+        <div class="detail-progress"><span style="width:${pct}%"></span></div>`;
+    }).join("");
+    const sensorWarnings = devices.flatMap((d) => {
+      const state = d.entry_id ? this._deviceStates[d.entry_id] : null;
+      if (!state || state.error) return [];
+      const m = state.measurement || {};
+      return (Array.isArray(m.warnings) ? m.warnings : []).map((w) => (typeof w === "string" ? { code: w } : w || {})).filter((w) => w.code);
+    });
+    return `<div class="card room-detailkaart">
+        <div class="detail-section">
+          <div class="detail-heading"><span class="detail-icon">${ICONS_SM.target}</span><h4>${t("Temperaturen")}</h4></div>
+          <div class="detail-row"><span>${t("Kamer")}</span><b>${room.current_temperature == null ? "–" : fmt(room.current_temperature, 1, "°")}</b></div>
+          <div class="detail-row"><span>${t("Doel")}</span><b>${fmt(room.target_temperature, 1, "°")}</b></div>
+          <div class="detail-row"><span>${t("Buiten")}</span><b>${this._outdoorShort()}</b></div>
+        </div>
+        <div class="detail-section">
+          <div class="detail-heading"><span class="detail-icon">${ICONS_SM.flame}</span><h4>${t("Verwarming")}</h4></div>
+          <div class="detail-row"><span>${t("Vraag nu")}</span><b>${fmt(room.demand_percent, 0, "%")}</b></div>
+          ${verwarmingRows || `<p class="sub">${t("Geen apparaten in deze ruimte.")}</p>`}
+        </div>
+        <div class="detail-section">
+          <div class="detail-heading"><span class="detail-icon">${ICONS_SM.network}</span><h4>${t("Leren")}</h4></div>
+          ${learnRows || `<p class="sub">${t("Nog niets geleerd of leerstatus nog niet geladen.")}</p>`}
+          <button type="button" class="chip" data-block-toggle="optimalisatie">${t("Resetten in Optimalisatie…")}</button>
+        </div>
+        <div class="detail-section">
+          <div class="detail-heading"><span class="detail-icon">${ICONS_SM.outdoor}</span><h4>${t("Sensoren")}</h4></div>
+          ${firstState ? `<div class="detail-row"><span>${t("Status")}</span><b>${firstState.error ? t("Niet beschikbaar") : t("Beschikbaar")}</b></div>` : `<p class="sub">${t("Laden…")}</p>`}
+          ${sensorWarnings.length ? `<div class="warnbox">${sensorWarnings.map((w) => `<p>⚠ ${esc(this._warnText(w))}</p>`).join("")}</div>` : ""}
+        </div>
+        <div class="detail-section">
+          <div class="detail-heading"><span class="detail-icon">${ICONS_SM.eurom}</span><h4>${t("Apparaten")}</h4></div>
+          ${devices.length
+            ? devices.map((d) => `<div class="detail-row"><span>${esc(d.name ?? "–")}</span><b>${esc(this._deviceKindLabel(d.backend_kind))}</b></div>`).join("")
+            : `<p class="sub">${t("Geen apparaten in deze ruimte.")}</p>`}
+        </div>
+      </div>`;
   }
 
   // Stap B (bewust beperkt tot dit, in overleg met de eigenaar: de volledige live
@@ -1925,15 +2040,16 @@ class VccPanelDev extends HTMLElement {
           <span class="room-temp">${fmt(houseAvg, 1, "°")}</span>
         </div>` : "")}</div>`;
 
-    // Ruimte-overzichtspagina (2026-12-16, zesde ronde, SHC-concept): hoofdkaart + grafiek-
+    // Ruimte-overzichtspagina (2026-12-16, zevende ronde, SHC-concept): hoofdkaart + grafiek-
     // kaart naast elkaar op brede schermen (.room-top-grid, flex-wrap voor mobiel), dan de
-    // apparaatkaarten, dan de knoppenrij (Bediening/Regelpad/Optimalisatie/Sensoren/
-    // Instellingen - "Grafieken" zit nu al boven in de grafiekkaart).
+    // altijd-zichtbare detailkaart (_roomDetailkaart), dan de apparaatkaarten, dan de
+    // knoppenrij die nu een dialoog opent (_roomDetailBlocks + _roomDialog) i.p.v. een fold.
     const detail = this._view === "house"
       ? this._housePage()
       : selected
         ? `<div class="room-top-grid">${this._roomHoofdkaart(selected)}${this._roomGrafiekkaart(selected)}</div>
-           ${this._deviceCards(selected)}${this._roomDetailBlocks(selected)}`
+           ${this._roomDetailkaart(selected)}
+           ${this._deviceCards(selected)}${this._roomDetailBlocks(selected)}${this._roomDialog(selected)}`
         : `<p class="sub">${this._rooms ? "Geen ruimte geselecteerd." : "Laden…"}</p>`;
 
     this.shadowRoot.innerHTML = `
@@ -2017,6 +2133,31 @@ class VccPanelDev extends HTMLElement {
           background: var(--card-background-color, transparent); color: var(--secondary-text-color); cursor: pointer; }
         .block-btn.active { background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); border-color: var(--primary-color, #03a9f4); }
         .block-body { margin: 0 0 14px; }
+        /* Dialoogsysteem (2026-12-16, zevende ronde): modaal venster boven de hele pagina,
+           sluit via de knop, Escape of een klik op de backdrop zelf (niet doorgebubbeld). */
+        .dialog-backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55); z-index: 1000;
+          display: flex; align-items: center; justify-content: center; padding: 20px; }
+        .dialog-panel { background: var(--card-background-color); border-radius: 12px; border: 1px solid var(--divider-color, #444);
+          width: 100%; max-width: 560px; max-height: calc(100vh - 40px); overflow-y: auto; padding: 16px 20px 20px; }
+        .dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 12px;
+          margin: 0 0 12px; padding-bottom: 10px; border-bottom: 1px solid var(--divider-color, #444); }
+        .dialog-head h3 { margin: 0; font-size: 1.1em; font-weight: 600; color: var(--primary-text-color); }
+        .dialog-close { font: inherit; font-size: 1.1em; line-height: 1; border: none; background: transparent;
+          color: var(--secondary-text-color); cursor: pointer; padding: 4px 8px; border-radius: 6px; flex: none; }
+        .dialog-close:hover { background: var(--secondary-background-color, #2a2a2a); color: var(--primary-text-color); }
+        @media (max-width: 480px) { .dialog-panel { max-height: calc(100vh - 20px); } .dialog-backdrop { padding: 10px; } }
+        /* Detailkaart (2026-12-16, zevende ronde): alleen-lezen samenvatting met vaste
+           kopjes (icoon+kop+rijen label/waarde), SHC-stijl. */
+        .room-detailkaart { margin: 0 0 16px; }
+        .detail-section { margin: 0 0 16px; }
+        .detail-section:last-child { margin-bottom: 0; }
+        .detail-heading { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; }
+        .detail-heading h4 { margin: 0; font-size: 0.95em; font-weight: 600; color: var(--primary-text-color); }
+        .detail-icon { display: flex; opacity: .8; }
+        .detail-row { display: flex; justify-content: space-between; gap: 12px; font-size: 0.88em; padding: 3px 0; }
+        .detail-row span { color: var(--secondary-text-color); }
+        .detail-progress { height: 5px; border-radius: 3px; background: var(--divider-color, #444); margin: 4px 0 8px; overflow: hidden; }
+        .detail-progress span { display: block; height: 100%; background: var(--primary-color, #03a9f4); }
         .sensor-device { margin: 0 0 14px; }
         .sensor-device h5 { margin: 0 0 6px; font-size: 0.9em; }
         .sensor-table { border-collapse: collapse; font-size: 0.85em; margin-bottom: 6px; }
@@ -2102,6 +2243,10 @@ class VccPanelDev extends HTMLElement {
            </div>`}
     `;
     this._wireCharts();
+    // Toetsenbordtoegankelijkheid (2026-12-16, zevende ronde): de dialoog krijgt focus
+    // zodra hij verschijnt, zodat Escape (zie de keydown-listener in de constructor) meteen
+    // werkt zonder dat de gebruiker eerst zelf ergens in het venster hoeft te klikken.
+    if (this._activeDialog) this.shadowRoot.querySelector(".dialog-panel")?.focus();
   }
 
   // Interactieve zoom/pan-grafiek (Regelpad-overzicht): na elke render de nav-stroken en de
@@ -2595,6 +2740,15 @@ const EN = {
   "Instellingen die voor het hele huis of alle kachels tegelijk gelden.": "Settings that apply to the whole house or to every heater at once.",
   "Nog geen functie - volgt later": "No function yet - coming later",
   "Nu": "Now",
+  "Sluiten": "Close",
+  "stand": "stage",
+  "Laatste beslissing": "Last decision",
+  "Resetten in Optimalisatie…": "Reset in Optimization…",
+  "{} periodes geleerd": "{} periods learned",
+  "stuurt mee": "contributes",
+  "Niet beschikbaar": "Not available",
+  "Beschikbaar": "Available",
+  "Nog niets geleerd of leerstatus nog niet geladen.": "Nothing learned yet, or learning status not loaded yet.",
   "Verwacht komend uur": "Expected next hour",
   "Huis-netwerk": "House network",
   "Laatste 24 uur en de komende 12": "Last 24 hours and the next 12",
