@@ -67,3 +67,131 @@ Regels voor elke wijziging aan het zijpaneel (`frontend/vcc-panel.js`). Zo blijf
 ## 11. Testen en plaatjes
 - Test in de demo met nepdata: NL en EN, telefoon (390 px) en laptop (1100 px), licht en donker, zonder fouten in de console en zonder horizontaal scrollen.
 - Screenshots in `docs/images/` gebruiken **alleen demodata**: geen echte namen, ruimtes, entiteiten of metingen van een gebruiker.
+
+## 12. Dev-paneel (`vcc-panel-dev.js`, fase 4e) - aanvullende ontwerpregels
+
+Deze sectie geldt specifiek voor het nieuwe, nog niet gecutoverde dev-paneel ("VCC
+(nieuw)"). Het herontwerpt de schermindeling (kaders, kleuren, knoppen) bewust anders
+dan hierboven voor `vcc-panel.js` staat - zie sectie 10's uitzondering. Zodra fase 4e
+klaar is en vervangt, worden deze regels de nieuwe sectie 1-9 voor het enige paneel dat
+overblijft; tot die tijd staan ze apart, zodat niemand ze per ongeluk op het oude
+paneel toepast.
+
+### 12.1 Kaderstructuur (kader-in-kader)
+- Elke pagina heeft één **totaalkader** (`.detail-frame`, eigen achtergrondkleur zodat
+  geneste kaarten van dezelfde kleur niet in elkaar overlopen): de ruimtepagina (hoofd-
+  plus detailkaart, apparaten, panelenrij+panelen) en de Huis-tab (Overzicht én
+  Instellingen) delen hetzelfde totaalkader.
+- Binnen het totaalkader krijgt elk afzonderlijk onderdeel zijn eigen kader (`.card`):
+  Buitentemperatuur / House-prioriteit / Algemeen op Huis-Instellingen, elk apparaat-
+  blok, elk open paneel (Bediening/Regelpad/...), de Huis-netwerk-kaart.
+- **Knoppenrijen**: een rij die tussen *weergaven of standen* kiest (Overzicht/
+  Instellingen, Thermostaat Uit/Automatisch, Doorleren Aan/Uit, en de panelen-
+  schakelrij Bediening/Regelpad/Grafieken/...) krijgt zelf ook een kader
+  (`.card.blocks-frame` resp. een `.seg`-rij binnen een gekaderd blok) - zo'n rij ís
+  zelf al een bedienelement, geen louter decoratieve koptekst. Een rij met losse,
+  onafhankelijke acties (export/backup/reset-chips) blijft ongekaderd: dat zijn geen
+  standen om tussen te kiezen, maar knoppen die ieder hun eigen ding doen.
+- Het linkermenu (ruimtelijst) heeft zijn eigen kaart per ruimte, met dezelfde
+  kopstijl-lijn-logica als de rest.
+
+### 12.2 Koptitelstijl
+- Elke `<h3>`/kopregel (`.card h3`, `.detail-heading`, `.sensor-device h5`,
+  `.room-hoofd-sub`) krijgt een dunne scheidingslijn eronder (`border-bottom`) en staat
+  in `var(--primary-text-color)` (wit in het donkere thema) - nooit in de accentkleur
+  van het onderdeel. Een accentkleur (CV-rood, Eurom-amber, doel-blauw) is voor het
+  icoon of de lijn in een grafiek/plaatje, nooit voor koptitel-tekst zelf.
+
+### 12.3 Kleurregel (device-identiteit)
+- **CV/kraan (cv_zone, setpoint)**: rood/oranje (`--error-color` voor de vlam/ring,
+  `--vcc-room`/oranjeachtig voor de kamer-lijn in grafieken).
+- **Elektrische kachel (stage, bijv. Eurom)**: amber (`--vcc-eurom`) - vlam-icoon,
+  ring, Euroms-netwerk-schema-icoon, grafieklijn "Kachelmeting", allemaal dezelfde
+  amberkleur, nooit rood.
+- **Doel/streeftemperatuur**: blauw (`--vcc-target`).
+- Welk apparaat een ruimte verwarmt wordt bepaald door een backend-veld dat
+  daadwerkelijk "verwarmt nu" betekent (`heating_on` voor kraan/cv_zone,
+  `output_percent > 0` voor stage) - nooit door `demand_percent` (dat is de algemene
+  warmtevraag van de ruimte, onafhankelijk van welk apparaattype die invult, en zegt
+  dus niets over wélke kleur de vlam moet krijgen). Staat een CV-apparaat én een
+  elektrisch apparaat tegelijk aan, dan wint rood (CV-prioriteit).
+- Het demand-intensiteit-kleurenschaal (Low/Medium/High, `STAGE_FILL`/
+  `STAGE_LEGEND`) is een gedeelde schaal voor warmtevraag-niveau, geen
+  apparaat-identiteit, en blijft dus buiten deze regel.
+
+### 12.4 Knopstijl en kleurlogica
+- Elke knop (`.chip`, `.btn-pill`, `.block-btn`): tekst **altijd wit**
+  (`var(--primary-text-color)`), achtergrond **altijd** het vlakke kaartbeige
+  (`var(--card-background-color)`) in rust, rand in de randkleur die hieronder volgt.
+  Geen volle kleurvulling in rust.
+- **Actief/geselecteerd segment** (aria-pressed="true"/`.active`): rand én een
+  transparante kleurtint (~20%, `color-mix`) als achtergrond - niet opnieuw vlak donker.
+  Kleur naar functie:
+  - **uitzetten/stoppen/pauzeren/uitschakelen** → amber (`.chip-amber`,
+    `--vcc-eurom`) - bijv. Thermostaat "Uit", Doorleren "Uit, bevriezen", Handmatige
+    stand "Uit". Later ook: Pauze-achtige acties.
+  - **aanzetten/inschakelen** → groen (`.chip-good`, `--vcc-delivered`) - bijv.
+    Doorleren "Aan". Later ook: Gasten/comfort-achtige "aan"-acties.
+  - **gewone bediening/navigatie-keuze** → blauw (standaard, `--primary-color`) - bijv.
+    Automatisch, een paneeltab, Overzicht/Instellingen. Een toekomstige "Opslaan"-knop
+    (bestaat nu nog niet in dit paneel - instellingen slaan direct op) hoort ook hier.
+  - **neutraal** (geen van bovenstaande) → donker met neutrale rand, witte tekst, geen
+    kleurtint.
+  - **destructief** (reset/wissen) → rood (`.chip-action.danger`, `--error-color`),
+    altijd met tint zichtbaar, niet pas bij hover - dit zijn losse acties, geen
+    toggle-status.
+  - Losse, altijd-gekleurde actieknoppen (export/backup) krijgen `.chip-action` met
+    amber/rood/groen naar wat ze doen, niet afhankelijk van een aria-pressed-status.
+
+### 12.5 Iconen per apparaattype
+- CV/kraan: een vlam (`--error-color`).
+- Elektrische kachel: een radiator met hittegolven (amber) - nooit een bliksem-icoon;
+  het bliksem-icoon is gereserveerd voor de echte "ELEKTRA-AANSLUITING"-meter/anchor.
+- Kraankaart toont, net als de Eurom-kaart, een vraag%-balk (rood, `.boost-scale`) naast
+  de bestaande boost-marge-info.
+
+### 12.6 Label/waarde-rasters en 2-koloms indeling
+- Elke label/waarde-lijst (`.detail-row`: Temperaturen, Verwarming, Leren, Sensoren,
+  Regelpad, apparaatinfo) gebruikt een **vast tweekoloms-grid**
+  (`grid-template-columns: minmax(90px,1fr) auto`), nooit flex met
+  `justify-content: space-between` - dat laat de waarde op een andere x-positie
+  beginnen per labellengte. Elke waarde begint binnen zijn blok op dezelfde x-positie.
+- Een instellingenlijst met genoeg items (House-prioriteit, Algemeen-velden) gebruikt 2
+  kolommen (`.prio-grid`/`.wfields`, `auto-fit`/`repeat(2, ...)`), met een compact veld
+  vlak naast het label - nooit een volle-breedte rij met het veld aan de verre
+  rechterkant. Op smalle schermen (≤560-720px) terug naar 1 kolom.
+- Bediening/Regelpad/Sensoren per apparaat: één volle-breedte blok per apparaat
+  (`.device-stack`), zelf intern gesplitst in 2 kolommen (`.detail-cols`) - niet
+  meerdere apparaten side-by-side in aparte smalle kolommen.
+
+### 12.7 Inputs passen in hun kolom
+- Een `<select>`/`<input>` krijgt altijd `max-width: 100%` en, binnen een veldkader
+  (`.wfield`), `width: 100%` - nooit de breedte van zijn langste optietekst/inhoud, dat
+  steekt buiten het kader.
+
+### 12.8 Eén bewerkplek per instelling
+- Elke instelling heeft precies één plek om te wijzigen. House-priority alleen op de
+  Huis-tab, Room-priority alleen bij Instellingen per apparaat; een "Algemeen (geldt
+  voor alle kachels)"-blok laat room/house-priority er daarom expliciet buiten (anders
+  overschrijft een "naar elke kachel"-knop per ongeluk een per-ruimte/per-huis waarde).
+
+### 12.9 Geen verzonnen data
+- Toon alleen cijfers die de backend echt levert (`panel/rooms`, `panel/settings`, ...).
+  Ontbreekt een getal (zoals "verwarmingstijd vandaag" of "vraagt warmte sinds"), meld
+  dat dan expliciet als open/toekomstig punt in plaats van er iets bij te verzinnen of
+  een plek te vullen met dubbel getoonde data uit een ander blok.
+
+### 12.10 Compacte kaarten, geen lege ruimte
+- Een kaart past zich aan zijn inhoud aan (geen vaste `height`/`flex-basis` die als
+  hoogte wordt gelezen in een verticale flex-stack - controleer dat een oude
+  `flex-basis`-regel niet per ongeluk hoogte forceert nadat een kaart van een
+  horizontale naar een verticale ouder verhuist, zoals de hoofdkaart-bug van de
+  twaalfde ronde).
+
+### 12.11 Controle en taal
+- Controleer elke wijziging op 1530×940, 1280×800 en 375px (mobiel), licht/donker waar
+  van toepassing.
+- Nederlands is de brontekst, elke tekst via `t()`/`` T`…` ``, met een bijpassende
+  `EN`-sleutel.
+- Niets weghalen zonder akkoord van de eigenaar (zie sectie 10) - dit geldt onverkort
+  ook voor het dev-paneel.

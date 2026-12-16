@@ -514,12 +514,37 @@
        paneel (instellingen slaan direct op bij wijziging) - dus dat deel van de kleurregel
        is nog niet van toepassing, niet vergeten.
     Getest: node --check, testsuite (242 passed), live op 1530×940 en 375px mobiel.
-    **Nog niet gedaan**: een zelf te kiezen grafiekperiode (naast 6u/12u/hele periode); de
-    gevraagde volledige dubbelingen/inconsistenties-audit (`docs/design/dashboard-audit.md`).
-    Elk van deze is op zich al een eigen ronde werk - gemeld i.p.v. half gedaan doorgevoerd.
-  - ✱ Volgende stap (2026-12-16): palet/kleurregel/kopstijl vastleggen in
-    `docs/dashboard-richtlijnen.md`, dan de hierboven genoemde nog-niet-gedane punten,
-    op volgorde van de eigenaar's voorkeur.
+    10. **Eigen grafiekperiode** (van/tot), naast 6u/12u/hele periode - binnen de al
+        opgehaalde geschiedenis direct, anders eerst een bredere history-fetch (zelfde
+        websocket-call als de bestaande 24u-ophaal).
+    11. **Kader om Huis-tab Overzicht/Instellingen**: deze knoppenrij is een
+        weergave-keuze (segmentknoppen), geen paneel-schakelaar, en krijgt daarom
+        alsnog een eigen kader - zelfde klasse (`.card.blocks-frame`) als de
+        panelen-schakelrij onder de ruimtekaart. Vastgelegd als onderscheid in
+        richtlijnen-sectie 12.1.
+    12. **`docs/dashboard-richtlijnen.md` sectie 12** (nieuw): alle vastgelegde
+        ontwerpregels voor dit dev-paneel - kaderstructuur, koptitelstijl, kleurregel
+        (CV=rood/elektra=amber), knopstijl/kleurlogica naar functie, iconen, label/
+        waarde-rasters, 2-koloms indeling, inputs-in-kolom, één bewerkplek, geen
+        verzonnen data, compacte kaarten, controle-breedtes, taal.
+    13. **`docs/design/ui-status.md`** (nieuw): nulpunt-samenvatting van fase 0-4 +
+        ronde 1-12, wat bewust anders is dan het oude paneel, wat openstaat, en het
+        vervolg van het plan.
+    14. **`docs/design/dashboard-audit.md`** (nieuw): dubbelingen/inconsistenties-audit
+        plus een toetsing van elke regel uit richtlijnen-sectie 12 tegen de huidige UI,
+        met 3 genummerde vragen voor de eigenaar (kleur voor toekomstige Pauze/
+        Opslaan-knoppen, fase 5, ontbrekende backend-cijfers) - zie dat document voor
+        de bewuste beperking van de toetsing (geen nieuwe exhaustieve herhaling van elke
+        losse controle, wel de bevindingen van deze en eerdere rondes samengelegd).
+    15. **Mergecheck met `develop`** (PR #110): één conflict (dit statusblok in
+        CLAUDE.md zelf), lokaal opgelost, niet gepusht - de branch is schoon mergebaar.
+    Getest: node --check, testsuite (245 passed incl. PR #110's nieuwe tests), live op
+    1530×940 en 375px mobiel.
+  - **Nulpunt vastgelegd**: zie `docs/design/ui-status.md` voor de volledige stand op
+    16 december 2026 (geen tag gemaakt, niets gepusht).
+  - ✱ Volgende stap: de drie genummerde vragen in `docs/design/dashboard-audit.md`
+    beantwoorden, dan verder volgens `docs/design/ui-status.md`'s vervolg-sectie
+    (pariteit afronden, Huis-energie, pas daarna fase 6/7 na akkoord).
   - **Werkwijze-afspraak** (herbevestigd 2026-12-15, stond eerder al in het ontwerpdocument maar
     was hier niet terug te vinden): bij elke fase een status-checklist bijhouden (zoals hierboven),
     dit bestand na elke fase bijwerken met de status en de eerstvolgende stap, en pas een PR openen
