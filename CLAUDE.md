@@ -236,13 +236,53 @@
     naast (breed scherm) of onder (mobiel) het CV-schema, Gas-aansluiting bij de ketel en
     Elektra-aansluiting bovenaan het Euroms-schema beide zichtbaar als ankerkader, console
     schoon.
+  - ✅ **Zevende ronde ("verhouding klopt niet en het zit niet in dezelfde kaart", navigatiekader,
+    ruimte-overzichtspagina opmaken)** (2026-12-16, nog dezelfde dag). Drie onderdelen:
+    1. **Huis-overzicht in één kaart, zelfde schaal**: CV en Euroms stonden nog in twee losse
+       kolommen zonder gezamenlijk kader, en elk schema schaalde zijn eigen SVG onafhankelijk
+       naar de kolombreedte (`width:100%` t.o.v. de eigen viewBox) - met weinig ruimtes/apparaten
+       (Euroms) werd dat juist groter, met veel (CV) juist kleiner: vandaar "piepklein CV,
+       reusachtig Euroms". `_houseNetwork`/`_euromNetwork` kregen een `minWidth`-parameter;
+       `_houseOverviewBody` berekent vooraf (zonder te renderen) de natuurlijke breedte die
+       elk schema zelf nodig zou hebben en geeft het grootste van de twee als gezamenlijke
+       ondergrens aan allebei mee, zodat de zoomfactor - en dus kaartgrootte/leidingdikte/
+       lettergrootte - exact gelijk is. Beide schema's staan nu samen in één `.card`
+       ("Huis-netwerk") met één buitentemperatuur-regel.
+    2. **Navigatiekader in het linkermenu**: op verzoek van de eigenaar staat de hele
+       navigatielijst (Huis, elke ruimte per verdieping, Woning totaal) nu in ÉÉN kader
+       (`.nav-frame`, dezelfde `.card`-stijl), met platte rijen erbinnen i.p.v. een los kader
+       per knop (dat was de vorige-ronde-aanpak, nu vervangen op expliciete instructie) - met
+       een duidelijke hover-/geselecteerd-achtergrond per rij.
+    3. **Ruimte-overzichtspagina opgemaakt volgens het SHC-concept**: een hoofdkaart
+       (`_roomHoofdkaart`: naam + werkwijze-badge uit de eerste apparaat-state + vlam, een
+       grote wijzerplaat met kamertemperatuur en de bestaande ±0,5°-stepper op het doel, een
+       "Nu"-blokje (vraag%, gemiddeld Levert%, Doorleren aan/uit) en "Verwacht komend uur"
+       (`expected_demand_percent`, al bestaand veld)) en een grafiekkaart
+       (`_roomGrafiekkaart`: "Laatste 24 uur en de komende 12", de bestaande zoom/pan- en
+       verwacht-en-gedaan-grafiek, nu altijd zichtbaar i.p.v. achter een knop) staan naast
+       elkaar op brede schermen, gestapeld op smalle. Daaronder de bestaande compacte
+       apparaatkaarten, dan de knoppenrij Bediening/Regelpad/Optimalisatie/Sensoren/
+       Instellingen (nu een 3-koloms grid). **Open keuze, expliciet niet zelf ingevuld**: een
+       "standaard min/°C"-cijfer stond in de vraag maar heeft geen duidelijk bestaand veld -
+       weggelaten i.p.v. verzonnen. **Bewuste scope-keuze, gemeld i.p.v. zelf besloten**: de
+       knoppen openen (nog) geen losstaande dialogen - dit dev-paneel heeft geen dialoog-
+       systeem, dus hergebruiken ze de bestaande inklapbare panelen; een aparte, altijd-
+       zichtbare "Detailkaart" (Temperaturen/Verwarming/Leren/Sensoren/Apparaten als eigen
+       samenvatting) is niet gebouwd - de bestaande Regelpad/Sensoren/Apparaten-inhoud blijft
+       bereikbaar via die knoppenrij in plaats van verdubbeld te worden. Zie het laatste
+       voortgangsbericht naar de eigenaar voor deze twee punten.
+    Getest: node --check, testsuite (242 passed), live op 1530×940, 1280×800 en mobiel 375px:
+    Huis-netwerk als één kaart met gelijke schaal, navigatiekader met platte rijen, ruimte-
+    overzichtspagina met hoofdkaart+grafiekkaart naast elkaar (breed) / gestapeld (mobiel),
+    console schoon. `docs/design/dashboard-pariteit.md` bijgewerkt.
   - ❌ Fase 5 (module-opsplitsing van het bestaande `vcc-panel.js`) - **losgelaten (2026-12-15,
     expliciet herbevestigd door de eigenaar)**: dat oude productiepaneel wordt niet meer
     opgesplitst of verder ontwikkeld, we ontwerpen een nieuw paneel volgens het eigen plan
     (dit dev-paneel). `vcc-panel.js` blijft puur als werkende back-up staan tot de cutover,
     zoals hierboven al stond - niet meer als een eigen vervolgfase behandelen.
   - ✱ Volgende stap (2026-12-16): wacht op nieuwe instructie/goedkeuring van de eigenaar op de
-    hierboven beschreven zesde ronde, voordat verder gegaan wordt.
+    hierboven beschreven zevende ronde (met name: of de knoppenrij als losse dialogen en een
+    aparte Detailkaart alsnog gebouwd moeten worden), voordat verder gegaan wordt.
   - **Werkwijze-afspraak** (herbevestigd 2026-12-15, stond eerder al in het ontwerpdocument maar
     was hier niet terug te vinden): bij elke fase een status-checklist bijhouden (zoals hierboven),
     dit bestand na elke fase bijwerken met de status en de eerstvolgende stap, en pas een PR openen

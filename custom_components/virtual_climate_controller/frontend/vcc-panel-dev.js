@@ -872,23 +872,6 @@ class VccPanelDev extends HTMLElement {
     return t({ stage: "Kachel (standen)", setpoint: "CV-thermostaat", cv_zone: "Radiatorkraan" }[kind] ?? kind ?? "–");
   }
 
-  // Basisinfo-blok (bouwplan-afspraak 2026-12-15): kamertemperatuur, doel, vraag% en de
-  // apparaten in deze ruimte staan ALTIJD zichtbaar in de ruimte-detail, nooit achter een
-  // knop van _roomDetailBlocks hieronder -- dat is precies het punt dat de vorige keer
-  // vergeten werd.
-  _baseInfoBlock(room) {
-    const devices = room.devices || [];
-    return `<dl class="block-body base-info">
-        <dt>${t("Kamertemperatuur")}</dt><dd>${room.current_temperature == null ? "–" : fmt(room.current_temperature, 1, "°")}</dd>
-        <dt>${t("Doel")}</dt><dd>${this._roomTargetStepper(room)}</dd>
-        <dt>${t("Vraag")}</dt><dd>${fmt(room.demand_percent, 0, "%")}</dd>
-        <dt>${t("Apparaten")}</dt><dd>${devices.length
-          ? devices.map((d) => `${esc(d.name ?? "–")} (${esc(this._deviceKindLabel(d.backend_kind))})`).join(", ")
-          : "–"}</dd>
-        <dt>${t("House-prioriteit")}</dt><dd>${this._housePriorityField(room)}</dd>
-      </dl>`;
-  }
-
   // House-prioriteit heeft maar één bewerkplek (de Huis-tab, zie _houseSettingsPage) - op
   // uitdrukkelijke instructie van de eigenaar (2026-12-16): één instelling bewerk je op één
   // plek, nooit op twee (dat overschreef elkaar stilletjes). Hier dus alleen de waarde + een
@@ -985,19 +968,78 @@ class VccPanelDev extends HTMLElement {
     return `<div class="device-visual"><div class="device-visual-top">${icon}</div>${scale}</div>`;
   }
 
+  // Hoofdkaart van de ruimte-overzichtspagina (2026-12-16, zesde ronde - SHC-concept):
+  // naam + werkwijze-badge (uit de eerste apparaat-state, alleen als die al geladen is -
+  // geen placeholder-tekst verzinnen) + vlam, een grote wijzerplaat met kamertemperatuur en
+  // de bestaande ±0,5°-stepper op het gedeelde doel, en twee kleine statusblokjes: "Nu"
+  // (vraag%, gemiddeld Levert% over de apparaten, Doorleren aan/uit) en "Verwacht komend
+  // uur" (room.expected_demand_percent - al bestaand veld, zelfde als in Regelpad). Een
+  // "standaard min/°C"-cijfer stond in de vraag maar heeft geen duidelijk bestaand veld;
+  // bewust weggelaten i.p.v. verzonnen, zie het rapport terug naar de eigenaar.
+  _roomHoofdkaart(room) {
+    const demand = Number(room.demand_percent) || 0;
+    const on = demand > 0;
+    const devices = room.devices || [];
+    const firstEntry = devices.find((d) => d.entry_id)?.entry_id;
+    const firstState = firstEntry ? this._deviceStates[firstEntry] : null;
+    const modeBadge = firstState?.operating_mode
+      ? `<span class="room-mode-badge">${esc(t(MODE_NAMES[firstState.operating_mode] ?? firstState.operating_mode))}</span>`
+      : "";
+    const outputs = devices.map((d) => Number(d.output_percent)).filter((n) => !Number.isNaN(n));
+    const avgOutput = outputs.length ? outputs.reduce((a, b) => a + b, 0) / outputs.length : null;
+    const learningOn = devices.some((d) => d.entry_id && this._deviceStates[d.entry_id]?.learning_active);
+    return `<div class="card room-hoofdkaart">
+        <div class="room-hoofd-head">
+          <h2>${esc(room.name ?? room.key ?? "–")}</h2>
+          ${modeBadge}
+          ${on ? `<span class="room-card-flame room-hoofd-flame">${ICONS_SM.flame}</span>` : ""}
+        </div>
+        <p class="sub room-hoofd-sub">${t("House-prioriteit")}: ${this._housePriorityField(room)}</p>
+        <div class="room-hoofd-body">
+          <div class="room-dial-big${on ? " hot" : ""}">
+            <div class="room-dial-big-temp">${room.current_temperature == null ? "–" : fmt(room.current_temperature, 1, "°")}</div>
+            <div class="room-dial-big-target">${this._roomTargetStepper(room)}</div>
+          </div>
+          <div class="room-hoofd-stats">
+            <div class="room-stat-block">
+              <div class="room-stat-label">${t("Nu")}</div>
+              <div class="room-stat-row"><span>${t("Vraag")}</span><b>${fmt(demand, 0, "%")}</b></div>
+              <div class="room-stat-row"><span>${t("Levert")}</span><b>${avgOutput == null ? "–" : fmt(avgOutput, 0, "%")}</b></div>
+              <div class="room-stat-row"><span>${t("Doorleren")}</span><b>${devices.length ? (learningOn ? t("Aan") : t("Uit")) : "–"}</b></div>
+            </div>
+            <div class="room-stat-block">
+              <div class="room-stat-label">${t("Verwacht komend uur")}</div>
+              <div class="room-stat-row"><span>${t("Vraag")}</span><b>${fmt(room.expected_demand_percent, 0, "%")}</b></div>
+            </div>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  // Grafiekkaart: zelfde inhoud als het vroegere "Grafieken"-blok (_chartsBlock), nu altijd
+  // zichtbaar naast de hoofdkaart i.p.v. achter een knop - precies de bestaande zoom/pan-
+  // grafiek + verwacht-en-gedaan-grafiek per apparaat, niets nieuws getekend.
+  _roomGrafiekkaart(room) {
+    return `<div class="card room-grafiekkaart">
+        <h3>${t("Laatste 24 uur en de komende 12")}</h3>
+        ${this._chartsBlock(room)}
+      </div>`;
+  }
+
   // Fase 3: de vier vaste blokken van een ruimte-detail, als knoppenrij i.p.v. losse
   // klapkoppen (zie de constructor). Regelpad en Sensoren tonen de echte velden die
   // panel/rooms al meegeeft; Optimalisatie en Instellingen bestaan in de productiepaneel
   // (vcc-panel.js) maar zijn in dit dev-paneel nog niet geport -- dat wordt eerlijk gezegd
   // i.p.v. verzonnen cijfers te tonen (zie CLAUDE.md: nooit cijfers fabriceren).
   _roomDetailBlocks(room) {
+    // "Grafieken" staat sinds de zesde ronde altijd zichtbaar in een eigen Grafiekkaart
+    // (zie _roomGrafiekkaart) i.p.v. achter een knop - daarom niet meer in deze lijst.
     const BLOCKS = [
       { key: "bediening", label: "Bediening" },
       { key: "regelpad", label: "Regelpad" },
       { key: "optimalisatie", label: "Optimalisatie" },
       { key: "sensoren", label: "Sensoren" },
       { key: "instellingen", label: "Instellingen" },
-      { key: "grafieken", label: "Grafieken" },
     ];
     const buttons = BLOCKS.map((b) => `
       <button type="button" class="block-btn${this._openBlocks.has(b.key) ? " active" : ""}" data-block-toggle="${b.key}">${esc(t(b.label))}</button>`).join("");
@@ -1407,7 +1449,15 @@ class VccPanelDev extends HTMLElement {
   // Zodra fase 6 een echte aanvoer/retour-meting toevoegt, vervangt die 1-op-1 deze aanname op
   // precies dezelfde plek (dezelfde segmenten, nu met een gemeten in plaats van afgeleide kleur).
   // De retourleiding blijft bewust kalm/egaal (komt sowieso al afgekoeld terug).
-  _houseNetwork() {
+  // minWidth (2026-12-16, zesde ronde correctie): CV en Euroms staan nu in één kaart en
+  // moeten exact dezelfde schaal gebruiken (zelfde kaartgrootte/leidingdikte/lettergrootte),
+  // ook al heeft de CV meer ruimtes dan Euroms-apparaten. Zonder dit kreeg elke SVG zijn eigen
+  // viewBox-breedte en stretchte width:100% die onafhankelijk naar dezelfde kolombreedte - dan
+  // schaalt het schema met de meeste kaarten juist kleiner (meer inhoud in dezelfde breedte)
+  // en het schema met de minste kaarten juist groter. _houseOverviewBody geeft nu aan beide
+  // dezelfde minWidth (de grootste van de twee natuurlijke breedtes) zodat de viewBox-breedte
+  // - en dus de pixel-schaal na width:100% - identiek is.
+  _houseNetwork(minWidth) {
     const cardW = 150;
     const cardH = 134;
     const colGap = 22;
@@ -1447,7 +1497,7 @@ class VccPanelDev extends HTMLElement {
     // komt binnen op de fractie van zijn eerste ruimte (of 0 voor de allereerste).
     const floorFraction = (group) => fractionBefore.get(group.rooms[0]?.key) ?? 0;
 
-    let width = 350;
+    let width = Math.max(350, minWidth || 0);
     for (const group of groups) {
       const cols = Math.min(group.rooms.length, maxCols);
       width = Math.max(width, cardsX + cols * colWidth - colGap + 16);
@@ -1609,7 +1659,8 @@ class VccPanelDev extends HTMLElement {
   // "retour"-stuk zoals een radiatorkraan). Eén kaart per Eurom-apparaat (niet per ruimte -
   // een ruimte kan er meerdere hebben), met naam, ruimte, stand en vermogen uit echte data.
   // Linksboven staat, net als de ketel bij de CV, het ankerpunt: de elektra-aansluiting.
-  _euromNetwork() {
+  // minWidth: zie de toelichting bij _houseNetwork hierboven - zelfde reden, zelfde mechanisme.
+  _euromNetwork(minWidth) {
     const cardW = 150;
     const cardH = 134;
     const colGap = 22;
@@ -1630,7 +1681,7 @@ class VccPanelDev extends HTMLElement {
         .map((d) => ({ ...d, roomName: r.name, roomKey: r.key }))) }))
       .filter((g) => g.items.length > 0);
 
-    let width = 260;
+    let width = Math.max(260, minWidth || 0);
     for (const group of groups) {
       const cols = Math.min(group.items.length, maxCols);
       width = Math.max(width, cardsX + cols * colWidth - colGap + 16);
@@ -1859,22 +1910,30 @@ class VccPanelDev extends HTMLElement {
         </div>`;
     };
 
-    const roomList = houseCard + groups.map((g) => `
+    // Navigatiekader (2026-12-16, zesde ronde correctie): "plaats de knoppen die in kaarten
+    // staan in een navigatiekader" - dit vervangt het losse kader per ruimte-kaartje van de
+    // vorige ronde. Nu staat de hele navigatielijst (Huis, elke ruimte per verdieping, Woning
+    // totaal) in ÉÉN kader (.nav-frame, zelfde `.card`-stijl als de rest); de items zelf zijn
+    // platte rijen zonder eigen rand, met een duidelijke hover/geselecteerd-achtergrond.
+    const roomList = `<div class="card nav-frame">${houseCard + groups.map((g) => `
       <div class="floor">
         <div class="floor-name">${esc(t(g.name))}</div>
         ${g.rooms.map(roomCard).join("")}
       </div>`).join("")
-      + (normalRooms.length ? `<div class="floor">
-          <div class="room-row room-total">
-            <span class="room-name">${t("Woning (totaal)")}</span>
-            <span class="room-temp">${fmt(houseAvg, 1, "°")}</span>
-          </div>
-        </div>` : "");
+      + (normalRooms.length ? `<div class="room-row room-total">
+          <span class="room-name">${t("Woning (totaal)")}</span>
+          <span class="room-temp">${fmt(houseAvg, 1, "°")}</span>
+        </div>` : "")}</div>`;
 
+    // Ruimte-overzichtspagina (2026-12-16, zesde ronde, SHC-concept): hoofdkaart + grafiek-
+    // kaart naast elkaar op brede schermen (.room-top-grid, flex-wrap voor mobiel), dan de
+    // apparaatkaarten, dan de knoppenrij (Bediening/Regelpad/Optimalisatie/Sensoren/
+    // Instellingen - "Grafieken" zit nu al boven in de grafiekkaart).
     const detail = this._view === "house"
       ? this._housePage()
       : selected
-        ? `<div class="room-heading">${esc(selected.name ?? selected.key ?? "–")}</div>${this._baseInfoBlock(selected)}${this._deviceCards(selected)}${this._roomDetailBlocks(selected)}`
+        ? `<div class="room-top-grid">${this._roomHoofdkaart(selected)}${this._roomGrafiekkaart(selected)}</div>
+           ${this._deviceCards(selected)}${this._roomDetailBlocks(selected)}`
         : `<p class="sub">${this._rooms ? "Geen ruimte geselecteerd." : "Laden…"}</p>`;
 
     this.shadowRoot.innerHTML = `
@@ -1896,17 +1955,25 @@ class VccPanelDev extends HTMLElement {
         .error { color: var(--error-color, #c62828); }
         .layout { display: flex; gap: 24px; align-items: flex-start; flex-wrap: wrap; }
         .list { min-width: 240px; }
+        /* Navigatiekader (2026-12-16, zesde ronde correctie): één kader om de hele
+           navigatielijst (Huis + ruimtes per verdieping + Woning totaal), niet meer een
+           los kader per knop - de knoppen zijn nu platte rijen binnen dat ene kader. */
+        .nav-frame { padding: 10px 12px; }
         .floor { margin: 0 0 14px; }
-        .floor-name { color: var(--secondary-text-color); font-size: 0.85em; text-transform: uppercase; letter-spacing: .02em; margin: 0 0 4px; }
-        .room-row { display: flex; justify-content: space-between; gap: 12px; padding: 6px 8px; }
+        .floor:last-of-type { margin-bottom: 0; }
+        .floor-name { color: var(--secondary-text-color); font-size: 0.85em; text-transform: uppercase; letter-spacing: .02em; margin: 8px 0 4px; }
+        .floor:first-child .floor-name { margin-top: 0; }
+        .room-row { display: flex; justify-content: space-between; gap: 12px; padding: 10px 8px; border-radius: 8px;
+          margin-top: 6px; border-top: 1px solid var(--divider-color, #444); }
         .room-name { display: flex; align-items: center; gap: 6px; }
-        /* SHC-geïnspireerde ruimtekaartjes in het linkermenu (2026-12-16, derde ronde) -
-           ronde wijzerplaat met kamertemperatuur, naam, statusregel, vlam-badge, chevron. */
-        .room-card { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px;
-          cursor: pointer; margin: 0 0 8px; background: var(--card-background-color); border: 1px solid var(--divider-color, #444); }
+        /* SHC-geïnspireerde ruimteknoppen in het linkermenu (2026-12-16) - ronde wijzerplaat
+           met kamertemperatuur, naam, statusregel, vlam-badge, chevron; platte rij binnen het
+           gezamenlijke navigatiekader, met een duidelijke hover-/geselecteerd-achtergrond. */
+        .room-card { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px;
+          cursor: pointer; margin: 0 0 2px; }
         .room-card:hover { background: var(--secondary-background-color, #f0f0f0); }
-        .room-card.selected { background: color-mix(in srgb, var(--primary-color, #03a9f4) 16%, var(--card-background-color));
-          border-color: var(--primary-color, #03a9f4); }
+        .room-card.selected { background: color-mix(in srgb, var(--primary-color, #03a9f4) 16%, transparent); }
+        .room-card.selected .room-card-name { color: var(--primary-color, #03a9f4); }
         .room-dial { width: 36px; height: 36px; border-radius: 50%; flex: none; display: flex; align-items: center;
           justify-content: center; font-size: 0.72em; font-weight: 600; border: 2px solid var(--divider-color, #555);
           color: var(--primary-text-color); }
@@ -1922,8 +1989,30 @@ class VccPanelDev extends HTMLElement {
         dt { color: var(--secondary-text-color); font-size: 0.85em; margin-top: 10px; }
         dt:first-child { margin-top: 0; }
         dd { margin: 0; font-size: 1.1em; }
-        .room-heading { font-size: 1.1em; font-weight: 600; margin: 0 0 10px; }
-        .block-buttons { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 12px; }
+        /* Ruimte-overzichtspagina (2026-12-16, zesde ronde, SHC-concept): hoofdkaart
+           (naam/badge/vlam, grote wijzerplaat, Nu/Verwacht) en grafiekkaart naast elkaar op
+           brede schermen, gestapeld op smalle. */
+        .room-top-grid { display: flex; gap: 20px; flex-wrap: wrap; align-items: flex-start; margin: 0 0 16px; }
+        .room-hoofdkaart { flex: 1 1 320px; min-width: 280px; }
+        .room-grafiekkaart { flex: 1 1 380px; min-width: 300px; }
+        .room-grafiekkaart h3 { margin: 0 0 6px; font-size: 1.05em; font-weight: 600; color: var(--primary-text-color); }
+        .room-hoofd-head { display: flex; align-items: center; gap: 10px; }
+        .room-hoofd-head h2 { margin: 0; font-size: 1.2em; font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .room-mode-badge { font-size: 0.72em; padding: 3px 9px; border-radius: 10px; background: var(--secondary-background-color, #2a2a2a);
+          color: var(--secondary-text-color); white-space: nowrap; flex: none; }
+        .room-hoofd-flame { flex: none; }
+        .room-hoofd-sub { margin: 4px 0 0; }
+        .room-hoofd-body { display: flex; gap: 20px; align-items: center; flex-wrap: wrap; margin-top: 14px; }
+        .room-dial-big { width: 110px; height: 110px; border-radius: 50%; flex: none; display: flex; flex-direction: column;
+          align-items: center; justify-content: center; gap: 4px; border: 3px solid var(--divider-color, #555); }
+        .room-dial-big.hot { border-color: var(--error-color, #c62828); }
+        .room-dial-big-temp { font-size: 1.6em; font-weight: 300; }
+        .room-dial-big-target { font-size: 0.78em; }
+        .room-hoofd-stats { display: flex; gap: 24px; flex-wrap: wrap; flex: 1; min-width: 200px; }
+        .room-stat-block { min-width: 140px; }
+        .room-stat-label { font-size: 0.72em; text-transform: uppercase; letter-spacing: .02em; color: var(--secondary-text-color); margin: 0 0 4px; }
+        .room-stat-row { display: flex; justify-content: space-between; gap: 10px; font-size: 0.9em; padding: 2px 0; }
+        .block-buttons { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 0 0 12px; max-width: 420px; }
         .block-btn { font: inherit; font-size: 0.85em; padding: 5px 12px; border-radius: 14px; border: 1px solid var(--divider-color, #ccc);
           background: var(--card-background-color, transparent); color: var(--secondary-text-color); cursor: pointer; }
         .block-btn.active { background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); border-color: var(--primary-color, #03a9f4); }
@@ -1934,7 +2023,6 @@ class VccPanelDev extends HTMLElement {
         .sensor-table th, .sensor-table td { padding: 2px 10px 2px 0; text-align: left; }
         .warnbox p { color: var(--error-color, #c62828); font-size: 0.85em; margin: 2px 0; }
         .block-body.sub { color: var(--secondary-text-color); font-size: 0.9em; }
-        .base-info { margin: 0 0 14px; padding-bottom: 12px; border-bottom: 1px solid var(--divider-color, #ccc); }
         .tgt-stepper { display: inline-flex; align-items: center; gap: 8px; }
         .tgt-stepper b { font-size: 1.1em; }
         .tgt-stepper .chip { border: 1px solid var(--divider-color, #999); border-radius: 50%; width: 26px; height: 26px; line-height: 24px; text-align: center; padding: 0; background: var(--card-background-color, #222); color: inherit; cursor: pointer; font-size: 1em; }
@@ -1996,10 +2084,11 @@ class VccPanelDev extends HTMLElement {
         }
         .room-row { display: grid; grid-template-columns: 1fr auto; }
         .room-temp { color: var(--secondary-text-color); }
-        .room-total { font-weight: 600; cursor: default; padding: 10px; border-radius: 10px;
-          background: var(--card-background-color); border: 1px solid var(--divider-color, #444); margin-top: 4px; }
+        .room-total { font-weight: 600; cursor: default; margin-top: 10px; }
+        .house-ov-card { margin: 0 0 16px; }
+        .house-ov-title { font-size: 1.05em !important; font-weight: 600; color: var(--primary-text-color) !important; }
         .house-ov-grid { display: flex; gap: 28px; flex-wrap: wrap; align-items: flex-start; }
-        .house-ov-col { flex: 1 1 340px; min-width: 300px; max-width: 560px; }
+        .house-ov-col { flex: 1 1 340px; min-width: 300px; }
         .house-ov-head { display: flex; align-items: center; gap: 8px; margin: 0 0 2px; }
         .house-ov-head h3 { margin: 0; font-size: 1.05em; font-weight: 600; color: var(--primary-text-color); }
         .house-ov-icon { display: flex; opacity: .8; }
@@ -2039,33 +2128,53 @@ class VccPanelDev extends HTMLElement {
       ${sub === "instellingen" ? this._houseSettingsPage() : this._houseOverviewBody()}`;
   }
 
-  // Huis-overzicht (2026-12-16, vierde ronde - bijgesteld na "niet in verhouding"): één
-  // kopregel (geen dubbele "Huis-overzicht"/"CV Installatie"-titels meer), daarna CV en
-  // Euroms echt NAAST elkaar in een tweekoloms rij (niet onder elkaar met lege ruimte
-  // rechts) - benut zo de breedte die het rechterpaneel nu al heeft. Op smalle schermen
-  // (mobiel) wrapt de rij vanzelf onder elkaar (.house-ov-grid is flex-wrap).
+  // Huis-overzicht (2026-12-16, zesde ronde correctie - "verhouding klopt niet en het zit
+  // niet in dezelfde kaart"): CV en Euroms staan nu samen in ÉÉN kaart (was: twee losse
+  // kolommen zonder gezamenlijk kader), en allebei hun schema gebruikt exact dezelfde
+  // schaal. Beide netwerk-methoden kregen een `minWidth`-parameter (zie de toelichting bij
+  // _houseNetwork) - hier wordt vooraf, zonder iets te renderen, de breedte berekend die
+  // elk schema zelf nodig zou hebben (dezelfde kaartgrootte/kolomformule als in die
+  // methoden), en het grootste van de twee gaat als gezamenlijke ondergrens naar allebei.
+  // Zo stretcht width:100% beide SVG's met precies dezelfde zoomfactor, en zijn de kaarten,
+  // de leidingdikte en de tekst in CV en Euroms altijd even groot.
   _houseOverviewBody() {
+    const cardsX = 66, colWidth = 172, maxCols = 4;
+    let sharedWidth = 350;
+    if (this._rooms) {
+      const counts = this._houseGroups().flatMap((g) => [
+        g.rooms.filter((r) => r.backend_kind !== "setpoint").length,
+        g.rooms.flatMap((r) => (r.devices || []).filter((d) => d.backend_kind === "stage")).length,
+      ]);
+      for (const n of counts) {
+        if (!n) continue;
+        const cols = Math.min(n, maxCols);
+        sharedWidth = Math.max(sharedWidth, cardsX + cols * colWidth - 22 + 16);
+      }
+    }
     return `
-      <div class="cv-header">
-        <div class="cv-outdoor">${t("Buiten")}: <strong>${this._outdoorShort()}</strong></div>
-      </div>
-      <div class="house-ov-grid">
-        <div class="house-ov-col">
-          <div class="house-ov-head">
-            <span class="house-ov-icon">${ICONS_SM.ketel}</span><h3>${t("CV Installatie")}</h3>
-          </div>
-          <p class="sub">${t("Warmtevraag per ruimte")}</p>
-          ${this._rooms ? this._houseNetwork() : `<p class="sub">${t("Laden…")}</p>`}
+      <div class="card house-ov-card">
+        <div class="cv-header">
+          <h3 class="house-ov-title">${t("Huis-netwerk")}</h3>
+          <div class="cv-outdoor">${t("Buiten")}: <strong>${this._outdoorShort()}</strong></div>
         </div>
-        <div class="house-ov-col">
-          <div class="house-ov-head">
-            <span class="house-ov-icon">${ICONS_SM.eurom}</span><h3>${t("Euroms")}</h3>
+        <div class="house-ov-grid">
+          <div class="house-ov-col">
+            <div class="house-ov-head">
+              <span class="house-ov-icon">${ICONS_SM.ketel}</span><h3>${t("CV Installatie")}</h3>
+            </div>
+            <p class="sub">${t("Warmtevraag per ruimte")}</p>
+            ${this._rooms ? this._houseNetwork(sharedWidth) : `<p class="sub">${t("Laden…")}</p>`}
           </div>
-          <p class="sub">${t("Elektrische kachels in huis")}</p>
-          ${this._rooms ? this._euromNetwork() : `<p class="sub">${t("Laden…")}</p>`}
+          <div class="house-ov-col">
+            <div class="house-ov-head">
+              <span class="house-ov-icon">${ICONS_SM.eurom}</span><h3>${t("Euroms")}</h3>
+            </div>
+            <p class="sub">${t("Elektrische kachels in huis")}</p>
+            ${this._rooms ? this._euromNetwork(sharedWidth) : `<p class="sub">${t("Laden…")}</p>`}
+          </div>
         </div>
-      </div>
-      ${this._fetchedAt ? `<p class="cv-footer">${T`Laatst bijgewerkt: ${esc(this._fetchedAt.toLocaleTimeString(LOC))}`}</p>` : ""}`;
+        ${this._fetchedAt ? `<p class="cv-footer">${T`Laatst bijgewerkt: ${esc(this._fetchedAt.toLocaleTimeString(LOC))}`}</p>` : ""}
+      </div>`;
   }
 
   // Stap F: de buitentemperatuur-bron hoort op huisniveau ingesteld te worden (panel/house
@@ -2485,6 +2594,10 @@ const EN = {
   "Huis-overzicht": "House overview",
   "Instellingen die voor het hele huis of alle kachels tegelijk gelden.": "Settings that apply to the whole house or to every heater at once.",
   "Nog geen functie - volgt later": "No function yet - coming later",
+  "Nu": "Now",
+  "Verwacht komend uur": "Expected next hour",
+  "Huis-netwerk": "House network",
+  "Laatste 24 uur en de komende 12": "Last 24 hours and the next 12",
   "GAS-AANSLUITING": "GAS CONNECTION",
   "ELEKTRA-AANSLUITING": "ELECTRICITY CONNECTION",
   "Overzicht": "Overview",
