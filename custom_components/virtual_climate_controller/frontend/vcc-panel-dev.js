@@ -106,6 +106,11 @@ class VccPanelDev extends HTMLElement {
     this._chartView = {};
     this._hiddenSeries = new Set();
     this._chartSpecs = {};
+    // Verwacht-en-gedaan-grafiek (deel 2): forecasts/path per entry_id (controller), niet per
+    // device.key - meerdere kleppen van één cv_zone-controller delen dezelfde voorspellingen/
+    // beslissingen, dus die hoeven niet dubbel opgehaald te worden.
+    this._deviceForecasts = {};
+    this._devicePath = {};
     this.shadowRoot.addEventListener("click", (e) => {
       const tab = e.target.closest("[data-view]");
       if (tab) { this._view = tab.dataset.view; this._render(); return; }
@@ -123,7 +128,7 @@ class VccPanelDev extends HTMLElement {
         if (this._openBlocks.has(key)) this._openBlocks.delete(key);
         else this._openBlocks.add(key);
         if (this._STATE_BLOCKS.has(key) && this._openBlocks.has(key)) this._ensureDeviceStates();
-        if (this._HISTORY_BLOCKS.has(key) && this._openBlocks.has(key)) this._ensureDeviceHistories();
+        if (this._HISTORY_BLOCKS.has(key) && this._openBlocks.has(key)) { this._ensureDeviceHistories(); this._ensureDeviceForecasts(); }
         if (this._SETTINGS_BLOCKS.has(key) && this._openBlocks.has(key)) this._ensureDeviceSettings();
         this._render();
         return;
@@ -164,7 +169,7 @@ class VccPanelDev extends HTMLElement {
       if (!row) return;
       this._selected = row.dataset.room;
       if ([...this._openBlocks].some((k) => this._STATE_BLOCKS.has(k))) this._ensureDeviceStates();
-      if ([...this._openBlocks].some((k) => this._HISTORY_BLOCKS.has(k))) this._ensureDeviceHistories();
+      if ([...this._openBlocks].some((k) => this._HISTORY_BLOCKS.has(k))) { this._ensureDeviceHistories(); this._ensureDeviceForecasts(); }
       if ([...this._openBlocks].some((k) => this._SETTINGS_BLOCKS.has(k))) this._ensureDeviceSettings();
       this._render();
     });
@@ -379,6 +384,30 @@ class VccPanelDev extends HTMLElement {
     this._render();
   }
 
+  // Verwacht-en-gedaan (deel 2): panel/forecasts (7-dagen-voorspellingengeschiedenis) en
+  // panel/path (alleen voor de gevraagd-vermogen-cijferreeks, niet om de bewust vervallen
+  // Regelpad-historie zelf opnieuw te tonen) - per entry_id, één keer per sessie.
+  async _ensureDeviceForecasts() {
+    const room = (this._rooms || []).find((r) => r.key === this._selected);
+    const entryIds = [...new Set((room?.devices || []).map((d) => d.entry_id).filter(Boolean))];
+    const missing = entryIds.filter((id) => !this._deviceForecasts[id]);
+    if (!missing.length) return;
+    await Promise.all(missing.map(async (entryId) => {
+      try {
+        const [fc, path] = await Promise.all([
+          this._hass.callWS({ type: `${DOMAIN}/panel/forecasts`, entry_id: entryId }),
+          this._hass.callWS({ type: `${DOMAIN}/panel/path`, entry_id: entryId, limit: 1000 }),
+        ]);
+        this._deviceForecasts[entryId] = fc.records || [];
+        this._devicePath[entryId] = path.records || [];
+      } catch (err) {
+        this._deviceForecasts[entryId] = { error: err?.message || String(err) };
+        this._devicePath[entryId] = [];
+      }
+    }));
+    this._render();
+  }
+
   // Zoom/pan: letterlijke port van vcc-panel.js's _setView/_zoom/_zoomBar/_wireNav/_wireChart,
   // op _chartView[deviceKey] i.p.v. één gedeeld this._view (elk apparaat zoomt onafhankelijk).
   _setChartView(deviceKey, t0, t1, f0, f1) {
@@ -577,7 +606,44 @@ class VccPanelDev extends HTMLElement {
       ],
     };
     this._chartSpecs[device.key] = spec;
-    return `<div class="sensor-device"><h5>${esc(device.name ?? "–")}</h5>${this._zoomBar(spec)}${renderTimeChart(spec, this._hiddenSeries, renderNav(spec, ser.room))}</div>`;
+    return `<div class="sensor-device"><h5>${esc(device.name ?? "–")}</h5>${this._zoomBar(spec)}${renderTimeChart(spec, this._hiddenSeries, renderNav(spec, ser.room))}
+        ${this._expectedChartForDevice(device, ser, full0, full1)}</div>`;
+  }
+
+  // Verwacht-en-gedaan-grafiek (deel 2): kamer (echt) vs. de laatste voorspelling vs. "zonder
+  // ingreep", plus gevraagd vermogen (uit panel/path, alleen de cijferreeks - niet de bewust
+  // vervallen Regelpad-historie-weergave zelf) vs. geleverde stand (uit dezelfde heating-
+  // reeks als de eerste grafiek). Letterlijke port van vcc-panel.js's _expectedChart, met een
+  // eigen zoom/view (device.key + "-verwacht") zodat de twee grafieken onafhankelijk zoomen.
+  _expectedChartForDevice(device, ser, full0, full1) {
+    const fc = this._deviceForecasts[device.entry_id];
+    const path = this._devicePath[device.entry_id];
+    if (!fc) return `<p class="sub">Verwachting laden…</p>`;
+    if (fc.error) return `<p class="sub">Verwachting niet beschikbaar: ${esc(fc.error)}</p>`;
+    const id = `${device.key}-verwacht`;
+    const view = this._chartView[id];
+    let [t0, t1] = view ? viewBounds(view, full0, full1) : [full0, full1];
+    const line = (r, key) => (r[key] || []).map(([m, v]) => [Date.parse(r.time) + m * 60000, v]).map(([t, v]) => ({ t, v }));
+    const latest = fc[fc.length - 1];
+    const requested = (path || []).filter((r) => r.state?.decision?.requested != null)
+      .map((r) => ({ t: Date.parse(r.time), v: Number(r.state.decision.requested) }));
+    const delivered = ser.heating.map((p) => ({ t: p.t, v: p.on ? (STAGE_PCT[p.fan] ?? 0) : 0 }));
+    const spec = {
+      id, t0, t1, full0, full1, heating: ser.heating, cw: 320,
+      panels: [
+        { height: 140, unit: "°C", label: "Kamer en verwachting", series: [
+          { key: "room2", label: "Kamer (echt)", color: "var(--vcc-room)", points: ser.room, width: 2, unit: " °C" },
+          { key: "forecast", label: "Verwachting nu", color: "var(--vcc-forecast, #9c6bd6)", points: latest ? line(latest, "forecast") : [], width: 1.6, unit: " °C", future: true },
+          { key: "without", label: "Zonder ingreep", color: "var(--vcc-without, #888)", points: latest ? line(latest, "forecast_without") : [], dash: "2 4", width: 1.4, unit: " °C", future: true },
+        ] },
+        { height: 70, min: 0, max: 100, unit: "%", label: "Vermogen", series: [
+          { key: "requested", label: "Gevraagd vermogen", color: "var(--vcc-requested, #c9803e)", points: requested, step: true, dash: "5 3", width: 1.4, unit: "%", digits: 0 },
+          { key: "delivered", label: "Geleverde stand", color: "var(--vcc-delivered, #4caf50)", points: delivered, step: true, width: 1.8, unit: "%", digits: 0 },
+        ] },
+      ],
+    };
+    this._chartSpecs[id] = spec;
+    return `<p class="sub" style="margin-top:10px">Verwacht vs. gedaan</p>${this._zoomBar(spec)}${renderTimeChart(spec, this._hiddenSeries, renderNav(spec, ser.room))}`;
   }
 
   set hass(hass) {
@@ -1574,6 +1640,7 @@ function chartSeries(data, heater) {
 const STAGE_FILL = { low: "var(--vcc-low, #7fa8c9)", medium: "var(--vcc-medium, #d9a441)", high: "var(--vcc-high, #c0392b)" };
 
 const STAGE_LEGEND = ["low", "medium", "high"].map((k) => ({ color: STAGE_FILL[k], label: MANUAL_POWER_LABEL[k] }));
+const STAGE_PCT = { off: 0, low: 40, medium: 60, high: 100 };
 const CL = 36, CR = 8;
 
 function viewBounds(view, f0, f1) {
