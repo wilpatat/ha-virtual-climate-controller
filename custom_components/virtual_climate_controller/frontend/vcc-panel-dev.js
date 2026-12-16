@@ -113,7 +113,12 @@ class VccPanelDev extends HTMLElement {
     this._devicePath = {};
     this.shadowRoot.addEventListener("click", (e) => {
       const tab = e.target.closest("[data-view]");
-      if (tab) { this._view = tab.dataset.view; this._render(); return; }
+      if (tab) {
+        this._view = tab.dataset.view;
+        if (this._view === "huis") this._ensureAllSettings();
+        this._render();
+        return;
+      }
       const floorToggle = e.target.closest("[data-floor-toggle]");
       if (floorToggle) {
         const key = floorToggle.dataset.floorToggle;
@@ -182,6 +187,8 @@ class VccPanelDev extends HTMLElement {
       }
       const outdoor = e.target.closest("[data-house-outdoor]");
       if (outdoor) this._setHouse(outdoor.dataset.houseOutdoor, outdoor.value);
+      const general = e.target.closest("[data-general-setting]");
+      if (general) this._setGeneralValue(general.dataset.generalSetting, Number(general.value));
       const backupFile = e.target.closest("[data-backup-file]");
       if (backupFile && backupFile.files?.[0]) this._importBackup(backupFile.dataset.backupFile, backupFile.files[0]);
     });
@@ -210,6 +217,39 @@ class VccPanelDev extends HTMLElement {
       delete this._deviceStates[entryId];
       delete this._deviceSettings[entryId];
       await Promise.all([this._refetchRooms(), this._ensureDeviceStates(), this._ensureDeviceSettings()]);
+    } catch (err) {
+      this._error = err?.message || String(err);
+      this._render();
+    }
+  }
+
+  // Huis-pagina: alle entry_ids over alle ruimtes heen (niet alleen de geselecteerde
+  // ruimte), voor de gedeelde "algemeen"-instellingen hieronder.
+  _allEntryIds() {
+    return [...new Set((this._rooms || []).flatMap((r) => (r.devices || []).map((d) => d.entry_id)).filter(Boolean))];
+  }
+
+  async _ensureAllSettings() {
+    const missing = this._allEntryIds().filter((id) => !this._deviceSettings[id]);
+    if (!missing.length) return;
+    await Promise.all(missing.map(async (entryId) => {
+      try {
+        this._deviceSettings[entryId] = await this._hass.callWS({ type: `${DOMAIN}/panel/settings`, entry_id: entryId });
+      } catch (err) {
+        this._deviceSettings[entryId] = { error: err?.message || String(err) };
+      }
+    }));
+    this._render();
+  }
+
+  // Een "algemene" instelling (niet HEATER_KEYS) geldt voor alle kachels tegelijk - zelfde
+  // keuze als vcc-panel.js's _saveGeneral: schrijf hem naar elke entry_id, één voor één.
+  async _setGeneralValue(key, value) {
+    const entryIds = this._allEntryIds();
+    try {
+      await Promise.all(entryIds.map((id) => this._hass.callWS({ type: `${DOMAIN}/panel/set_value`, entry_id: id, key, value })));
+      entryIds.forEach((id) => { delete this._deviceStates[id]; delete this._deviceSettings[id]; });
+      await Promise.all([this._refetchRooms(), this._ensureAllSettings()]);
     } catch (err) {
       this._error = err?.message || String(err);
       this._render();
@@ -1565,18 +1605,22 @@ class VccPanelDev extends HTMLElement {
              <div class="cv-outdoor">Buiten: <strong>${this._outdoorShort()}</strong></div>
            </div>
            <p class="sub">Warmtevraag per ruimte</p>`
-        : `<h1>Ruimtes</h1>`}
+        : this._view === "huis"
+          ? `<h1>Huis</h1><p class="sub">Instellingen die voor het hele huis of alle kachels tegelijk gelden.</p>`
+          : `<h1>Ruimtes</h1>`}
       <div class="tabs">
         <span class="tab${this._view === "rooms" ? " active" : ""}" data-view="rooms">Ruimtes</span>
         <span class="tab${this._view === "house" ? " active" : ""}" data-view="house">Huis-overzicht</span>
+        <span class="tab${this._view === "huis" ? " active" : ""}" data-view="huis">Huis</span>
       </div>
       ${this._error
         ? `<p class="error">Ophalen is mislukt: ${esc(this._error)}</p>`
         : this._view === "house"
           ? `${this._rooms ? this._houseNetwork() : "<p class=\"sub\">Laden…</p>"}
              ${this._fetchedAt ? `<p class="cv-footer">Laatst bijgewerkt: ${esc(this._fetchedAt.toLocaleTimeString("nl-NL"))}</p>` : ""}`
-          : `<p class="house">Buitentemperatuur huis: <strong>${this._outdoorLine()}</strong></p>
-             ${this._houseOutdoorPicker()}
+          : this._view === "huis"
+            ? this._houseSettingsPage()
+            : `<p class="house">Buitentemperatuur huis: <strong>${this._outdoorLine()}</strong></p>
              <div class="layout">
                <div class="list">${roomList || `<p class="sub">${this._rooms ? "Geen ruimtes gevonden." : "Laden…"}</p>`}</div>
                <div class="detail">${detail}</div>
@@ -1599,6 +1643,54 @@ class VccPanelDev extends HTMLElement {
   // hier (Sensoren, Stap C, toont hem per apparaat alleen ter info, read-only), dus van
   // dubbel instellen was al geen sprake; dit voegt het ontbrekende stuk toe: ze ook kunnen
   // kiezen. Admin-only, dezelfde weg als vcc-panel.js's _houseOutdoorBlock.
+  // Huis-pagina: wat eerder vaag bovenin "Ruimtes" stond (de buitenbron-keuze) en wat per
+  // ruimte verspreid stond (house_priority) samen op één plek, plus de instellingen die
+  // vcc-panel.js's wizard "Algemeen" noemt (alles buiten HEATER_KEYS) - geschreven naar
+  // elke kachel tegelijk via _setGeneralValue, zelfde weg als die wizard's _saveGeneral.
+  _houseSettingsPage() {
+    const admin = this._hass?.user?.is_admin;
+    const rooms = (this._rooms || []).filter((r) => r.house_priority_entry_id != null);
+    const priorityRows = rooms.length
+      ? `<table class="form"><tbody>${rooms.map((r) => `<tr><td>${esc(r.name)}</td><td style="white-space:nowrap">
+          ${admin
+            ? `<input type="number" min="0" max="9" step="1" value="${esc(r.house_priority ?? 0)}" data-setting="${esc(r.house_priority_entry_id)}|house_priority">`
+            : `<b>${fmt(r.house_priority, 0)}</b>`}</td></tr>`).join("")}</tbody></table>`
+      : `<p class="sub">${this._rooms ? "Geen ruimtes gevonden." : "Laden…"}</p>`;
+
+    const entryIds = this._allEntryIds();
+    const first = entryIds.map((id) => this._deviceSettings[id]).find((s) => s && s.specs);
+    const general = (first?.specs || []).filter((x) => !HEATER_KEYS.includes(x.key));
+    const differs = (key) => {
+      if (entryIds.length < 2) return "";
+      const vals = entryIds.map((id) => this._deviceSettings[id]?.specs?.find((x) => x.key === key)?.value);
+      if (new Set(vals).size < 2) return "";
+      return `<span class="badge">verschilt per kachel</span>`;
+    };
+    const field = (x) => `<div class="card wfield"><div class="wlabel"><b>${esc(NAME_NL[x.key] ?? x.name)}</b> ${differs(x.key)}</div>
+        <p class="sub">${esc(DESC_NL[x.key] ?? x.description ?? "")}</p>
+        ${admin
+          ? `<input type="number" data-general-setting="${esc(x.key)}" min="${x.min}" max="${x.max}" step="${x.step}" value="${esc(num(x.value) ?? x.value)}"> <span class="muted">${esc(x.unit)}</span>`
+          : `<b>${fmt(x.value, String(x.step).includes(".") ? 1 : 0)}</b> <span class="muted">${esc(x.unit)}</span>`}</div>`;
+    const generalBlock = !entryIds.length
+      ? ""
+      : !first
+        ? `<p class="sub">Laden…</p>`
+        : general.length
+          ? `<div class="grid wfields">${general.map(field).join("")}</div>`
+          : `<p class="sub">Geen instellingen gevonden.</p>`;
+
+    return `
+      <h3>Buitentemperatuur</h3>
+      <p class="sub">Welke sensor of weerstation VCC voor het hele huis als buitentemperatuur gebruikt.</p>
+      ${this._houseOutdoorPicker()}
+      <h3>House-prioriteit per ruimte</h3>
+      <p class="sub">Bij een tekort op de CV-ketel krijgt de ruimte met de hoogste prioriteit voorrang.</p>
+      ${priorityRows}
+      <h3>Algemeen (geldt voor ${entryIds.length > 1 ? "alle kachels" : "deze kachel"})</h3>
+      <p class="sub">${entryIds.length > 1 ? "Een wijziging hier wordt naar elke kachel geschreven." : ""}</p>
+      ${generalBlock}`;
+  }
+
   _houseOutdoorPicker() {
     const admin = this._hass?.user?.is_admin;
     if (!admin) return "";
@@ -1641,6 +1733,10 @@ const STAGE_FILL = { low: "var(--vcc-low, #7fa8c9)", medium: "var(--vcc-medium, 
 
 const STAGE_LEGEND = ["low", "medium", "high"].map((k) => ({ color: STAGE_FILL[k], label: MANUAL_POWER_LABEL[k] }));
 const STAGE_PCT = { off: 0, low: 40, medium: 60, high: 100 };
+// Instellingen die per kachel verschillen (vermogen, te warm gemeten, ingrijpfactor, grens) -
+// de rest (medium/high/hysterese/kp/ki/.../house_priority) geldt voor alle kachels tegelijk.
+// Letterlijke kopie van vcc-panel.js's HEATER_KEYS.
+const HEATER_KEYS = ["intervention", "power_low", "power_medium", "lead_low", "lead_medium", "lead_high", "lead_cap", "lead_fade_after", "lag_minutes", "heater_limit"];
 const CL = 36, CR = 8;
 
 function viewBounds(view, f0, f1) {
