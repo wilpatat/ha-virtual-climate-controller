@@ -350,8 +350,63 @@
     opgesplitst of verder ontwikkeld, we ontwerpen een nieuw paneel volgens het eigen plan
     (dit dev-paneel). `vcc-panel.js` blijft puur als werkende back-up staan tot de cutover,
     zoals hierboven al stond - niet meer als een eigen vervolgfase behandelen.
+  - ✅ **Tiende ronde: apparaatkaarten openen hun eigen thermostaat, knopstijl geünificeerd,
+    instellingen per categorie, kaders om apparaat-elementen, grafieken terug achter een knop
+    + ruimte-grafiek, Optimalisatie gedeeld per ruimte, elektra-icoon naast de vlam**
+    (2026-12-16, correctie/uitbreiding op de negende ronde).
+    1. **Apparaatkaarten klikbaar**: elke apparaatkaart (kraan/Eurom) onder de hoofdkaart
+       dispatcht nu ook `hass-more-info` voor zijn eigen climate-entiteit (hergebruikt de
+       bestaande generieke `[data-thermostat-pick]`-afhandeling) - voorheen deed alleen de
+       grote wijzerplaat dat.
+    2. **Eén knopstijl overal**: `.chip` had buiten de ronde stepper-variant geen enkele
+       CSS-regel - de meeste knoppen (bereik/zoom, export/backup/reset, incl. de door de
+       eigenaar genoemde "Resetten in Optimalisatie…") waren dus ongestylede browserknoppen.
+       Nu één basisregel (`.chip, .btn-pill`: pil-vorm, hover/actief/disabled-status).
+    3. **Instellingen per apparaat in categorieën**: `_settingsForDevice` toont de velden niet
+       langer als platte tabel maar gegroepeerd (Regeling/Vermogen/Overmeting/Timing/Overig),
+       elke categorie een eigen kader binnen de apparaatkaart, met de bestaande 2-koloms
+       `.wfields`-opmaak van de Huis-tab.
+    4. **Kaders om apparaat-elementen**: `.sensor-device` (alle per-apparaat-blokken in elk
+       paneel) en `.device-card` hebben nu zelf ook een kader/achtergrond, net als de rest.
+    5. **Grafieken weer achter een knop**: de Grafiekkaart (negende ronde: altijd zichtbaar)
+       is verwijderd; "Grafieken" staat weer in de knoppenrij. Apparaatgrafieken staan nu
+       naast elkaar in `.device-cols` (net als Optimalisatie), met daarboven een nieuwe
+       ruimte-brede grafiek (kamertemperatuur + doel). Er bestaat geen eigen tijdreeks voor
+       "ruimte" los van een apparaat, dus die hergebruikt de kamer-/doelreeks van het eerste
+       apparaat met historie (zelfde gedeelde kamersensor/doel) - geen nieuwe databron. De
+       onvoorwaardelijke historie-ophaal-aanroepen van de negende ronde (nodig toen de
+       grafiek altijd zichtbaar was) zijn weer voorwaardelijk op "grafieken staat open".
+    6. **Optimalisatie: één Learner per ruimte, niet per apparaat**: `room.py` geeft elk
+       apparaat in dezelfde ruimte letterlijk hetzelfde Learner-object - de periodes/
+       verliesgetal-tabel/kp/ki stonden dus verdubbeld in de UI terwijl het inhoudelijk
+       altijd hetzelfde cijfer was. Nu één gedeeld ruimteblok bovenaan (uit het eerste
+       apparaat met geldige state), en per apparaat alleen nog of doorleren vóór dat ene
+       apparaat aan staat (dat kan wél verschillen, want dat is een controller-instelling).
+    7. **Kleurstelling**: geen losse kleuren verzonnen - de bestaande `--vcc-*`-variabelen/
+       `--error-color`/`--primary-color` en de al bestaande amber `#e0a800` (elektra-
+       aansluiting in het Huis-netwerk) volgen al de bedoelde logica (rood=CV, amber=
+       elektrisch, oranje=kamertemperatuur, blauw=doel, cyaan=UI-accent); de eerder gemelde
+       "zwart/grijs/wit"-indruk kwam vooral van de ongestylede knoppen (punt 2), niet van
+       ontbrekende kleuren. Gedocumenteerd in `docs/design/dashboard-pariteit.md`.
+    8. **Elektra-icoon naast de vlam** (eigen toevoeging, niet in het oude paneel): een
+       nieuwe SVG (`ICONS_SM.elecHeat`, vereenvoudigd paneelradiatortje met warmtegolfjes,
+       zelfde lijnstijl/grootte als de vlam, kleur `#e0a800`) naast de vlam in het Huis-
+       overzicht, de linkermenu-ruimtekaarten en de ruimte-hoofdkaart, zodra een stage/
+       Eurom-apparaat in die ruimte `output_percent > 0` heeft (CV-vlam en elektra-icoon
+       kunnen tegelijk aan staan). Geen tekst/badge, net als de vlam.
+    Correctie op de aanname in de feedback dat de grafieken bereikknoppen (1u/6u/24u/7d)
+    zouden missen t.o.v. het oude paneel: die bestaan in `vcc-panel.js` ook niet (gecheckt
+    met grep) - de zoom/pan/legenda/reset-opties waren al een letterlijke port, niets te
+    porten hier.
+    Getest: node --check, testsuite (242 passed), live op 1530×940, 1280×800 en mobiel 375px
+    met Bijkeuken (2 apparaten) en Woonkamer/Keuken: apparaatkaart-klik opent het echte
+    HA-thermostaatvenster, knoppen tonen duidelijk actief/hover, Instellingen toont de
+    categorieën met kaders, Grafieken-knop toont ruimte-grafiek + apparaatgrafieken naast
+    elkaar, Optimalisatie toont het gedeelde cijfer één keer. Elektra-icoon: uit-gedrag
+    geverifieerd (geen enkel Eurom-apparaat stond "aan" in de testopstelling tijdens het
+    testen), aan-gedrag niet live gezien maar dezelfde opzet als de bestaande vlam-logica.
   - ✱ Volgende stap (2026-12-16): wacht op nieuwe instructie/goedkeuring van de eigenaar op de
-    hierboven beschreven negende ronde, voordat verder gegaan wordt.
+    hierboven beschreven tiende ronde, voordat verder gegaan wordt.
   - **Werkwijze-afspraak** (herbevestigd 2026-12-15, stond eerder al in het ontwerpdocument maar
     was hier niet terug te vinden): bij elke fase een status-checklist bijhouden (zoals hierboven),
     dit bestand na elke fase bijwerken met de status en de eerstvolgende stap, en pas een PR openen
