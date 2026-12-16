@@ -248,6 +248,23 @@ class VccPanelDev extends HTMLElement {
       if (zoomBtn) { this._zoomChart(zoomBtn.dataset.zoom, zoomBtn.closest("[data-chart]")?.dataset.chart); return; }
       const rangeBtn = e.target.closest("[data-range]");
       if (rangeBtn) { const [id, hours] = rangeBtn.dataset.range.split("|"); this._setChartRange(id, Number(hours)); return; }
+      const customToggle = e.target.closest("[data-custom-range-toggle]");
+      if (customToggle) {
+        const id = customToggle.dataset.customRangeToggle;
+        this._customRangeOpen = this._customRangeOpen === id ? null : id;
+        this._render();
+        return;
+      }
+      const customApply = e.target.closest("[data-custom-apply]");
+      if (customApply) {
+        const id = customApply.dataset.customApply;
+        const fromEl = this.shadowRoot.querySelector(`[data-custom-from="${CSS.escape(id)}"]`);
+        const toEl = this.shadowRoot.querySelector(`[data-custom-to="${CSS.escape(id)}"]`);
+        const fromMs = fromEl?.value ? new Date(fromEl.value).getTime() : NaN;
+        const toMs = toEl?.value ? new Date(toEl.value).getTime() : NaN;
+        if (Number.isFinite(fromMs) && Number.isFinite(toMs)) this._setCustomRange(id, fromMs, toMs);
+        return;
+      }
       const seriesBtn = e.target.closest("[data-series]");
       if (seriesBtn) {
         const key = seriesBtn.dataset.series;
@@ -627,10 +644,17 @@ class VccPanelDev extends HTMLElement {
     const options = [6, 12, totalH].filter((h, i, a) => h > 0 && h <= totalH && a.indexOf(h) === i);
     const curH = Math.round((spec.t1 - spec.t0) / 3600000);
     const isAll = spec.t0 <= spec.full0 + 1000 && spec.t1 >= spec.full1 - 1000;
+    const customOpen = this._customRangeOpen === spec.id;
+    const custom = `<button type="button" class="chip" data-custom-range-toggle="${esc(spec.id)}" aria-pressed="${customOpen}">${t("Eigen periode…")}</button>`;
+    const form = customOpen ? `<div class="custom-range-form">
+        <label>${t("Van")} <input type="datetime-local" data-custom-from="${esc(spec.id)}" value="${isoLocal(spec.t0)}"></label>
+        <label>${t("Tot")} <input type="datetime-local" data-custom-to="${esc(spec.id)}" value="${isoLocal(spec.t1)}"></label>
+        <button type="button" class="chip" data-custom-apply="${esc(spec.id)}">${t("Toepassen")}</button>
+      </div>` : "";
     return `<div class="seg range-presets">${options.map((h) => {
       const active = h === totalH ? isAll : !isAll && h === curH;
       return `<button type="button" class="chip" data-range="${esc(spec.id)}|${h}" aria-pressed="${active}">${h === totalH ? t("Hele periode") : T`${h} uur`}</button>`;
-    }).join("")}</div>`;
+    }).join("")}${custom}</div>${form}`;
   }
 
   _setChartRange(deviceKey, hours) {
@@ -639,6 +663,32 @@ class VccPanelDev extends HTMLElement {
     const totalH = Math.round((spec.full1 - spec.full0) / 3600000);
     if (hours >= totalH) { delete this._chartView[deviceKey]; this._render(); return; }
     this._chartView[deviceKey] = { t0: spec.full1 - hours * 3600000, t1: spec.full1 };
+    this._render();
+  }
+
+  // Eigen periode (twaalfde ronde): binnen de al opgehaalde geschiedenis gewoon een
+  // view instellen zoals de vaste knoppen hierboven; ligt "van" vóór wat al is opgehaald,
+  // dan eerst een bredere history/history_during_period-fetch (zelfde call als
+  // _ensureDeviceHistories, nu met een expliciet start_time) voordat de view wordt gezet -
+  // geen aparte route, dezelfde databron, alleen een groter venster als dat echt nodig is.
+  async _setCustomRange(id, fromMs, toMs) {
+    const spec = this._chartSpecs[id];
+    if (!spec || !(fromMs < toMs)) return;
+    const key = spec.historyKey;
+    const existing = this._deviceHistory[key];
+    if (existing && !existing.error && fromMs < existing.t0 - 1000) {
+      const t0 = fromMs, t1 = Math.max(toMs, existing.t1);
+      try {
+        const data = await this._hass.callWS({
+          type: "history/history_during_period", start_time: new Date(t0).toISOString(),
+          end_time: new Date(t1).toISOString(), entity_ids: [existing.source, existing.climate].filter(Boolean),
+          minimal_response: false, no_attributes: false, significant_changes_only: false,
+        });
+        this._deviceHistory[key] = { data, source: existing.source, climate: existing.climate, t0, t1 };
+      } catch (err) { this._error = err?.message || String(err); this._render(); return; }
+    }
+    this._chartView[id] = { t0: fromMs, t1: toMs };
+    this._customRangeOpen = null;
     this._render();
   }
 
@@ -805,7 +855,7 @@ class VccPanelDev extends HTMLElement {
     const view = this._chartView[id];
     const [t0, t1] = view ? viewBounds(view, h.t0, h.t1) : [h.t0, h.t1];
     const spec = {
-      id, t0, t1, full0: h.t0, full1: h.t1, heating: ser.heating, cw: 320,
+      id, t0, t1, full0: h.t0, full1: h.t1, heating: ser.heating, cw: 320, historyKey: withHistory.key,
       panels: [
         { height: 170, unit: "°C", label: t("Kamertemperatuur en doel"), series: [
           { key: "room", label: t("Kamer"), color: "var(--vcc-room)", points: ser.room, width: 2, unit: " °C" },
@@ -834,7 +884,7 @@ class VccPanelDev extends HTMLElement {
     const view = this._chartView[device.key];
     const [t0, t1] = view ? viewBounds(view, full0, full1) : [full0, full1];
     const spec = {
-      id: device.key, t0, t1, full0, full1, heating: ser.heating, cw: 320,
+      id: device.key, t0, t1, full0, full1, heating: ser.heating, cw: 320, historyKey: device.key,
       panels: [
         { height: 170, unit: "°C", label: t("Temperatuur"), series: [
           { key: "room", label: t("Kamer"), color: "var(--vcc-room)", points: ser.room, width: 2, unit: " °C" },
@@ -2459,6 +2509,9 @@ class VccPanelDev extends HTMLElement {
         .chip-action.good { border-color: var(--vcc-delivered, #4caf50); background: color-mix(in srgb, var(--vcc-delivered, #4caf50) 18%, transparent); }
         .chip-action.good:hover { background: color-mix(in srgb, var(--vcc-delivered, #4caf50) 28%, transparent); }
         .reset-row { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--divider-color, #444); }
+        .custom-range-form { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 4px 0 8px; font-size: 0.85em; }
+        .custom-range-form label { display: flex; align-items: center; gap: 6px; color: var(--secondary-text-color); }
+        .custom-range-form input { max-width: 100%; }
         .block-body { margin: 0 0 14px; }
         .block-body.two-col { display: grid; grid-template-columns: repeat(2, auto); column-gap: 24px; row-gap: 0; }
         /* Panelen in vaste volgorde (2026-12-16, achtste ronde - vervangt het modale
@@ -2638,15 +2691,23 @@ class VccPanelDev extends HTMLElement {
   // "Overzicht" (CV-schema + Euroms, zie _houseOverviewBody) en "Instellingen" (wat
   // hiervoor _houseSettingsPage als enige inhoud was).
   // Zelfde totaalkader als de ruimtepagina (twaalfde ronde: "de hele Huis-tab mist dit,
-  // niet alleen Instellingen") - de Overzicht/Instellingen-knoppenrij blijft zelf
-  // ongekaderd, elk onderdeel eronder krijgt zijn eigen kader.
+  // niet alleen Instellingen"). De Overzicht/Instellingen-knoppenrij is een
+  // weergave-keuze (segmentknoppen), geen paneel-schakelaar - die krijgt daarom wel een
+  // eigen kader, zoals Bediening's Thermostaat Uit/Automatisch-segment er ook een heeft
+  // via .card.blocks-frame (dezelfde klasse als de panelen-knoppenrij onder de ruimtekaart
+  // gebruikt - zie _render()'s regel 1297). De panelen-schakelrij zelf (Bediening/Regelpad/
+  // ...) blijft z'n eigen kader houden en dit onderscheid is bewust: een
+  // weergave/stand-keuze krijgt een kader, een paneel-tab-strook ook (beide via
+  // .blocks-frame) - alleen losse acties/export-chips blijven ongekaderd.
   _housePage() {
     const sub = this._houseSubView === "instellingen" ? "instellingen" : "overzicht";
     return `
       <div class="card detail-frame">
-        <div class="block-buttons">
-          <span class="block-btn${sub === "overzicht" ? " active" : ""}" data-house-sub="overzicht">${t("Overzicht")}</span>
-          <span class="block-btn${sub === "instellingen" ? " active" : ""}" data-house-sub="instellingen">${t("Instellingen")}</span>
+        <div class="card blocks-frame">
+          <div class="block-buttons">
+            <span class="block-btn${sub === "overzicht" ? " active" : ""}" data-house-sub="overzicht">${t("Overzicht")}</span>
+            <span class="block-btn${sub === "instellingen" ? " active" : ""}" data-house-sub="instellingen">${t("Instellingen")}</span>
+          </div>
         </div>
         ${sub === "instellingen" ? this._houseSettingsPage() : this._houseOverviewBody()}
       </div>`;
@@ -2854,6 +2915,13 @@ function timeLabel(t, span) {
   const d = new Date(t);
   if (span > 36 * 3600 * 1000) return d.toLocaleDateString(LOC, { weekday: "short", day: "numeric" }) + " " + d.toLocaleTimeString(LOC, { hour: "2-digit", minute: "2-digit" });
   return d.toLocaleTimeString(LOC, { hour: "2-digit", minute: "2-digit" });
+}
+
+// Voor <input type="datetime-local">: lokale tijd zonder tijdzone-suffix, precisie op de minuut.
+function isoLocal(ms) {
+  const d = new Date(ms);
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
 function periodLabel(t0, t1) {
@@ -3129,6 +3197,7 @@ const EN = {
     "Resets the loss number, kp/ki and all collected periods for this whole room (not the calibration of individual devices). Cannot be undone - consider downloading a settings backup first (see Settings).",
   "Geleerde waarden wissen": "Reset learned values",
   "Zeker weten? Klik nogmaals om te wissen": "Sure? Click again to reset",
+  "Eigen periode…": "Custom period…", "Van": "From", "Tot": "To", "Toepassen": "Apply",
   "Herstellen vervangt de huidige instellingen en geleerde data door die uit het bestand.":
     "Restoring replaces the current settings and learned data with those from the file.",
   "Het vangnet is nu actief: de kachelmeting zit al op het doel.": "The safety net is active now: the heater reading is already at the target.",
