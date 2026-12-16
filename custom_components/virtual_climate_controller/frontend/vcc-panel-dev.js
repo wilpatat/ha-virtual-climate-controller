@@ -187,6 +187,10 @@ class VccPanelDev extends HTMLElement {
       const row = e.target.closest("[data-room]");
       if (!row) return;
       this._selected = row.dataset.room;
+      // Een ruimte-kaart aanklikken, ook vanuit Huis-overzicht of de huisbalk, springt naar
+      // de ruimte in Ruimtes - zelfde patroon als de oude ruimtebalk al had (navigatie naar
+      // componenten werkte hier nog niet, op instructie van de eigenaar 2026-12-16 hersteld).
+      this._view = "rooms";
       if ([...this._openBlocks].some((k) => this._STATE_BLOCKS.has(k))) this._ensureDeviceStates();
       if ([...this._openBlocks].some((k) => this._HISTORY_BLOCKS.has(k))) { this._ensureDeviceHistories(); this._ensureDeviceForecasts(); }
       if ([...this._openBlocks].some((k) => this._SETTINGS_BLOCKS.has(k))) this._ensureDeviceSettings();
@@ -1062,9 +1066,15 @@ class VccPanelDev extends HTMLElement {
             ? `<input type="number" min="${x.min}" max="${x.max}" step="${x.step}" value="${esc(x.value ?? "")}" data-setting="${esc(entryId)}|${x.key}">`
             : esc(x.value == null ? "–" : `${x.value}${x.unit}`)}</td></tr>`;
     };
+    // Op instructie van de eigenaar (2026-12-16): hier alleen tonen wat per apparaat
+    // verschilt (HEATER_KEYS) en room_priority (geldt binnen deze ruimte tussen de
+    // apparaten hier) - alles wat voor alle kachels tegelijk geldt staat alleen nog
+    // op de Huis-tab (_houseSettingsPage), niet meer dubbel hier.
+    const specs = (st.specs || []).filter((x) => HEATER_KEYS.includes(x.key) || x.key === "room_priority");
     return `<div class="sensor-device">
         <h5>${esc(heading)}</h5>
-        <table class="sensor-table">${(st.specs || []).map(row).join("")}</table>
+        <p class="sub">${t("Instellingen die voor alle kachels gelden staan op de Huis-tab.")}</p>
+        <table class="sensor-table">${specs.map(row).join("")}</table>
         <p class="sub">${t("Regelpad-export: de huidige stand en beslissing van dit apparaat, als bestand voor diagnose.")}</p>
         <button type="button" class="chip" data-export-regelpad="${esc(entryId)}">${t("Regelpad exporteren")}</button>
         ${admin ? `
@@ -1484,7 +1494,7 @@ class VccPanelDev extends HTMLElement {
           const barY = cardY + cardH - 16;
 
           cardsSvg += `
-            <g opacity="${waiting ? 0.65 : 1}">
+            <g opacity="${waiting ? 0.65 : 1}" data-room="${esc(r.key)}" style="cursor:pointer">
               <line x1="${x + 8}" y1="${rowBranchY}" x2="${x + 8}" y2="${cardY}" stroke="${incoming}" stroke-width="2.5" ${dash}/>
               <line x1="${x + 8 + riserGap / 2}" y1="${rowBranchY + 8}" x2="${x + 8 + riserGap / 2}" y2="${cardY}" stroke="${returnColor}" stroke-width="2" opacity="0.7"/>
               <rect x="${x}" y="${cardY}" width="${cardW}" height="${cardH}" rx="10"
@@ -1519,10 +1529,38 @@ class VccPanelDev extends HTMLElement {
     return `<div class="network">${rows.join("")}</div>`;
   }
 
+  // Huis-regel (op instructie van de eigenaar 2026-12-16): altijd zichtbaar, ongeacht welke
+  // tab/ruimte is gekozen - buitengemiddelde, de totale CV-vraag (hergebruikt uit het
+  // Huis-overzicht: de ketelrij, of bij ontbreken daarvan het gemiddelde over de ruimtes) en
+  // dezelfde algemene status/bediening als vcc-panel.js's eigen _houseBar (kamers op doel,
+  // welke ruimtes nu verwarmen). "Stookseizoen" uit het ontwerpdocument is bewust weggelaten:
+  // VCC kent dat begrip niet, dus niet verzinnen - zie het rapport aan de eigenaar.
+  _houseBar() {
+    const rooms = this._rooms || [];
+    if (!rooms.length) return "";
+    const normal = rooms.filter((r) => r.backend_kind !== "setpoint");
+    const ketel = rooms.find((r) => r.backend_kind === "setpoint");
+    const totalDemand = ketel ? ketel.demand_percent
+      : (normal.length ? normal.reduce((s, r) => s + (Number(r.demand_percent) || 0), 0) / normal.length : null);
+    const onTarget = normal.filter((r) => r.current_temperature != null && r.target_temperature != null
+      && Math.abs(r.current_temperature - r.target_temperature) <= 0.3);
+    const heatingNow = normal.filter((r) => (Number(r.demand_percent) || 0) > 0);
+    return `<div class="house-bar">
+      <div class="hb-item"><div class="hb-v">${this._outdoorShort()}</div><div class="hb-l">${t("Buiten")}</div></div>
+      <div class="hb-item"><div class="hb-v">${totalDemand == null ? "–" : fmt(totalDemand, 0, "%")}</div><div class="hb-l">${t("Warmtevraag")}</div></div>
+      <div class="hb-item"><div class="hb-v">${onTarget.length} / ${normal.length}</div><div class="hb-l">${t("kamers op doel")}</div></div>
+      <div class="hb-item"><div class="hb-v${heatingNow.length ? " hot" : ""}">${heatingNow.length ? esc(heatingNow.map((r) => r.name).join(", ")) : t("Geen")}</div>
+        <div class="hb-l">${t("verwarmt nu")}</div></div>
+    </div>`;
+  }
+
   _render() {
     const rooms = this._rooms || [];
     const selected = rooms.find((r) => r.key === this._selected) || null;
     const groups = this._rooms ? this._grouped() : [];
+    const normalRooms = rooms.filter((r) => r.backend_kind !== "setpoint");
+    const houseTemps = normalRooms.map((r) => r.current_temperature).filter((v) => v != null);
+    const houseAvg = houseTemps.length ? houseTemps.reduce((a, b) => a + b, 0) / houseTemps.length : null;
 
     const roomList = groups.map((g) => `
       <div class="floor">
@@ -1530,9 +1568,16 @@ class VccPanelDev extends HTMLElement {
         ${g.rooms.map((r) => `
           <div class="room-row${r.key === this._selected ? " selected" : ""}" data-room="${esc(r.key)}">
             <span class="room-name">${esc(r.name ?? r.key ?? "–")}</span>
+            <span class="room-temp">${fmt(r.current_temperature, 1, "°")}</span>
             <span class="room-demand">${fmt(r.demand_percent, 0, "%")}</span>
           </div>`).join("")}
-      </div>`).join("");
+      </div>`).join("")
+      + (normalRooms.length ? `<div class="floor">
+          <div class="room-row room-total">
+            <span class="room-name">${t("Woning (totaal)")}</span>
+            <span class="room-temp">${fmt(houseAvg, 1, "°")}</span>
+          </div>
+        </div>` : "");
 
     const detail = selected
       ? `<div class="room-heading">${esc(selected.name ?? selected.key ?? "–")}</div>${this._baseInfoBlock(selected)}${this._deviceCards(selected)}${this._roomDetailBlocks(selected)}`
@@ -1606,7 +1651,17 @@ class VccPanelDev extends HTMLElement {
         .cv-footer { color: var(--secondary-text-color); font-size: 0.8em; margin-top: 14px; }
         .network { display: flex; flex-direction: column; }
         .floor-head { cursor: pointer; }
+        .house-bar { display: flex; gap: 20px; flex-wrap: wrap; align-items: center; padding: 8px 0 14px;
+          margin: 0 0 14px; border-bottom: 1px solid var(--divider-color, #ccc); }
+        .hb-item { display: flex; flex-direction: column; }
+        .hb-v { font-size: 1.1em; font-weight: 600; }
+        .hb-v.hot { color: var(--error-color, #c62828); }
+        .hb-l { color: var(--secondary-text-color); font-size: 0.75em; text-transform: uppercase; letter-spacing: .02em; }
+        .room-row { display: grid; grid-template-columns: 1fr auto auto; }
+        .room-temp { color: var(--secondary-text-color); }
+        .room-total { font-weight: 600; border-top: 1px solid var(--divider-color, #ccc); margin-top: 4px; padding-top: 10px; cursor: default; }
       </style>
+      ${this._houseBar()}
       ${this._view === "house"
         ? `<div class="cv-header">
              <div class="cv-title">
@@ -1632,8 +1687,7 @@ class VccPanelDev extends HTMLElement {
              ${this._fetchedAt ? `<p class="cv-footer">${T`Laatst bijgewerkt: ${esc(this._fetchedAt.toLocaleTimeString(LOC))}`}</p>` : ""}`
           : this._view === "huis"
             ? this._houseSettingsPage()
-            : `<p class="house">${t("Buitentemperatuur huis")}: <strong>${this._outdoorLine()}</strong></p>
-             <div class="layout">
+            : `<div class="layout">
                <div class="list">${roomList || `<p class="sub">${this._rooms ? t("Geen ruimtes gevonden.") : t("Laden…")}</p>`}</div>
                <div class="detail">${detail}</div>
              </div>`}
@@ -1954,6 +2008,11 @@ const EN = {
   // Namen van de blokknoppen (_roomDetailBlocks) en backend_kind (_deviceKindLabel)
   "Bediening": "Control", "Regelpad": "Control path", "Optimalisatie": "Optimization", "Sensoren": "Sensors", "Grafieken": "Charts", "Instellingen": "Settings",
   "Kachel (standen)": "Heater (stages)", "CV-thermostaat": "Heating thermostat", "Radiatorkraan": "Radiator valve",
+  "Instellingen die voor alle kachels gelden staan op de Huis-tab.": "Settings that apply to every heater are on the House tab.",
+  "Warmtevraag": "Heat demand",
+  "kamers op doel": "rooms on target",
+  "verwarmt nu": "heating now",
+  "Woning (totaal)": "House (total)",
   "(geen huisinstelling)": "(no house setting)",
   "Aan": "On",
   "Aandeel": "Share",
