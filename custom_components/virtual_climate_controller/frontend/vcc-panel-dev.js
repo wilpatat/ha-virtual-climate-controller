@@ -207,6 +207,8 @@ class VccPanelDev extends HTMLElement {
       if (outdoor) this._setHouse(outdoor.dataset.houseOutdoor, outdoor.value);
       const general = e.target.closest("[data-general-setting]");
       if (general) this._setGeneralValue(general.dataset.generalSetting, Number(general.value));
+      const housePrio = e.target.closest("[data-house-priority]");
+      if (housePrio) this._setHousePriority(housePrio.dataset.housePriority, Number(housePrio.value));
       const backupFile = e.target.closest("[data-backup-file]");
       if (backupFile && backupFile.files?.[0]) this._importBackup(backupFile.dataset.backupFile, backupFile.files[0]);
     });
@@ -258,6 +260,25 @@ class VccPanelDev extends HTMLElement {
       }
     }));
     this._render();
+  }
+
+  // House-prioriteit: één bewerkplek (de Huis-tab), maar wel één waarde per RUIMTE, niet
+  // per huis - dus naar elk apparaat van die ene ruimte, nooit naar _allEntryIds() (dat zou
+  // de hele huislijst overschrijven, precies de dubbele-bewerkplek-fout die hiermee wordt
+  // opgelost). Room.house_priority leest zelf alleen het eerste lid, maar alle apparaten
+  // van de ruimte gelijk houden voorkomt dat een stille tweede waarde ooit weer opduikt.
+  async _setHousePriority(roomKey, value) {
+    const room = (this._rooms || []).find((r) => r.key === roomKey);
+    const entryIds = [...new Set((room?.devices || []).map((d) => d.entry_id).filter(Boolean))];
+    if (!entryIds.length) return;
+    try {
+      await Promise.all(entryIds.map((id) => this._hass.callWS({ type: `${DOMAIN}/panel/set_value`, entry_id: id, key: "house_priority", value })));
+      entryIds.forEach((id) => { delete this._deviceStates[id]; delete this._deviceSettings[id]; });
+      await this._refetchRooms();
+    } catch (err) {
+      this._error = err?.message || String(err);
+      this._render();
+    }
   }
 
   // Een "algemene" instelling (niet HEATER_KEYS) geldt voor alle kachels tegelijk - zelfde
@@ -847,19 +868,13 @@ class VccPanelDev extends HTMLElement {
       </dl>`;
   }
 
-  // Stap F: house_priority zichtbaar/instelbaar per ruimte - in het basisinfo-blok, niet
-  // in de SVG van het Huis-overzicht/CV-netwerk (_houseNetwork): die kaarten zijn getekend
-  // in pure SVG <text>, zonder foreignObject, en daar een bewerkbaar veld in zetten raakt de
-  // leiding-tekenlogica die al eerder brozer bleek dan gedacht (zie de eerdere gat-bugs in
-  // de hoofdleiding) - dit is dus een bewuste afwijking van "in het CV-overzicht", gemeld
-  // i.p.v. stilzwijgend gekozen. De SVG-kaart zelf toont de waarde al niet, dus niets gaat
-  // dubbel. Zelfde schrijfweg als room_priority in Stap D (panel/set_value).
+  // House-prioriteit heeft maar één bewerkplek (de Huis-tab, zie _houseSettingsPage) - op
+  // uitdrukkelijke instructie van de eigenaar (2026-12-16): één instelling bewerk je op één
+  // plek, nooit op twee (dat overschreef elkaar stilletjes). Hier dus alleen de waarde + een
+  // verwijzing, geen tweede invoerveld.
   _housePriorityField(room) {
-    if (room.house_priority_entry_id == null) return fmt(room.house_priority, 0);
-    const admin = this._hass?.user?.is_admin;
-    if (!admin) return fmt(room.house_priority, 0);
-    return `<input type="number" min="0" max="9" step="1" value="${esc(room.house_priority ?? 0)}"
-      data-setting="${esc(room.house_priority_entry_id)}|house_priority">`;
+    if (room.house_priority_entry_id == null) return "–";
+    return `${fmt(room.house_priority, 0)} <span class="sub" style="display:inline">(${t("ingesteld op de Huis-tab")})</span>`;
   }
 
   // De ruimte-brede regelaar (het gedeelde doel, fase 2 - niet een losse regelaar per
@@ -1585,8 +1600,14 @@ class VccPanelDev extends HTMLElement {
         heatingNow.length || t("Geen"), heatingNow.length ? esc(heatingNow.map((r) => r.name).join(", ")) : t("nergens"),
         heatingNow.length ? "hot" : ""),
     ].join("");
+    const heating = heatingNow.length > 0;
     return `<div class="card house-bar">
-      <div class="hb-head"><span class="hb-head-icon">${ICONS_SM.house}</span><h2>${t("Woning")}</h2></div>
+      <div class="hb-head">
+        <span class="hb-head-icon">${ICONS_SM.house}</span>
+        <h2>${t("Woning")}</h2>
+        <span class="hb-badge${heating ? " hot" : ""}">${heating ? t("Verwarmt") : t("Rustig")}</span>
+        <span class="hb-status-dot${heating ? " hot" : ""}" title="${heating ? t("Verwarmt") : t("Rustig")}">${ICONS_SM.flame}</span>
+      </div>
       <div class="hb-segs">${segments}</div>
     </div>`;
   }
@@ -1599,11 +1620,21 @@ class VccPanelDev extends HTMLElement {
     const houseTemps = normalRooms.map((r) => r.current_temperature).filter((v) => v != null);
     const houseAvg = houseTemps.length ? houseTemps.reduce((a, b) => a + b, 0) / houseTemps.length : null;
 
-    const roomList = groups.map((g) => `
+    // Huis-overzicht (het CV-schema) staat op instructie van de eigenaar (2026-12-16) niet
+    // meer als eigen tab, maar als ingang bovenaan de ruimtelijst: kiezen werkt dan precies
+    // zoals een ruimte kiezen - links een rij aanklikken, rechts verschijnt de inhoud, in
+    // dezelfde tweedelige indeling. Zie de render()-ternary verderop voor wat rechts komt.
+    const houseOverviewRow = `<div class="floor">
+        <div class="room-row house-overview-row${this._view === "house" ? " selected" : ""}" data-view="house">
+          <span class="room-name">${ICONS_SM.network} ${t("Huis-overzicht")}</span>
+        </div>
+      </div>`;
+
+    const roomList = houseOverviewRow + groups.map((g) => `
       <div class="floor">
         <div class="floor-name">${esc(t(g.name))}</div>
         ${g.rooms.map((r) => `
-          <div class="room-row${r.key === this._selected ? " selected" : ""}" data-room="${esc(r.key)}">
+          <div class="room-row${this._view !== "house" && r.key === this._selected ? " selected" : ""}" data-room="${esc(r.key)}">
             <span class="room-name">${esc(r.name ?? r.key ?? "–")}</span>
             <span class="room-temp">${fmt(r.current_temperature, 1, "°")}</span>
             <span class="room-demand">${fmt(r.demand_percent, 0, "%")}</span>
@@ -1616,9 +1647,20 @@ class VccPanelDev extends HTMLElement {
           </div>
         </div>` : "");
 
-    const detail = selected
-      ? `<div class="room-heading">${esc(selected.name ?? selected.key ?? "–")}</div>${this._baseInfoBlock(selected)}${this._deviceCards(selected)}${this._roomDetailBlocks(selected)}`
-      : `<p class="sub">${this._rooms ? "Geen ruimte geselecteerd." : "Laden…"}</p>`;
+    const detail = this._view === "house"
+      ? `<div class="cv-header">
+           <div class="cv-title">
+             ${ICONS_SM.flameBig}
+             <h1>${t("CV Installatie")}</h1>
+           </div>
+           <div class="cv-outdoor">${t("Buiten")}: <strong>${this._outdoorShort()}</strong></div>
+         </div>
+         <p class="sub">${t("Warmtevraag per ruimte")}</p>
+         ${this._rooms ? this._houseNetwork() : `<p class="sub">${t("Laden…")}</p>`}
+         ${this._fetchedAt ? `<p class="cv-footer">${T`Laatst bijgewerkt: ${esc(this._fetchedAt.toLocaleTimeString(LOC))}`}</p>` : ""}`
+      : selected
+        ? `<div class="room-heading">${esc(selected.name ?? selected.key ?? "–")}</div>${this._baseInfoBlock(selected)}${this._deviceCards(selected)}${this._roomDetailBlocks(selected)}`
+        : `<p class="sub">${this._rooms ? "Geen ruimte geselecteerd." : "Laden…"}</p>`;
 
     this.shadowRoot.innerHTML = `
       <style>
@@ -1639,6 +1681,9 @@ class VccPanelDev extends HTMLElement {
         .room-row { display: flex; justify-content: space-between; gap: 12px; padding: 6px 8px; border-radius: 6px; cursor: pointer; }
         .room-row:hover { background: var(--secondary-background-color, #f0f0f0); }
         .room-row.selected { background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); }
+        .room-name { display: flex; align-items: center; gap: 6px; }
+        .house-overview-row { margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--divider-color, #444); }
+        .house-overview-row .room-name { font-weight: 500; }
         .detail { min-width: 240px; }
         dl { margin: 0; }
         dt { color: var(--secondary-text-color); font-size: 0.85em; margin-top: 10px; }
@@ -1692,9 +1737,17 @@ class VccPanelDev extends HTMLElement {
           border: 1px solid var(--divider-color, #444); }
         .card h3 { margin: 0 0 6px; font-size: 13px; font-weight: 500; color: var(--secondary-text-color); }
         .house-bar { margin: 0 0 16px; padding: 12px 16px 14px; }
-        .hb-head { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; color: var(--secondary-text-color); }
-        .hb-head h2 { margin: 0; font-size: 1em; font-weight: 600; color: var(--primary-text-color); }
+        .hb-head { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; padding-bottom: 12px;
+          border-bottom: 1px solid var(--divider-color, #444); color: var(--secondary-text-color); }
+        .hb-head h2 { margin: 0; font-size: 1.05em; font-weight: 600; color: var(--primary-text-color); }
         .hb-head-icon { display: flex; opacity: .8; }
+        .hb-badge { font-size: 0.72em; font-weight: 600; padding: 3px 10px; border-radius: 10px;
+          background: color-mix(in srgb, var(--secondary-text-color) 18%, transparent); text-transform: uppercase; letter-spacing: .02em; }
+        .hb-badge.hot { background: color-mix(in srgb, var(--error-color, #c62828) 22%, transparent); color: var(--error-color, #c62828); }
+        .hb-status-dot { margin-left: auto; display: flex; align-items: center; justify-content: center;
+          width: 30px; height: 30px; border-radius: 50%; background: color-mix(in srgb, var(--secondary-text-color) 15%, transparent);
+          color: var(--disabled-text-color, #888); flex: none; }
+        .hb-status-dot.hot { background: color-mix(in srgb, var(--error-color, #c62828) 18%, transparent); color: var(--error-color, #c62828); }
         .hb-segs { display: flex; flex-wrap: wrap; }
         .hb-seg { flex: 1 1 140px; min-width: 110px; padding: 2px 14px; border-left: 1px solid var(--divider-color, #444); }
         .hb-seg:first-child { border-left: none; padding-left: 0; }
@@ -1714,32 +1767,18 @@ class VccPanelDev extends HTMLElement {
         .room-total { font-weight: 600; border-top: 1px solid var(--divider-color, #ccc); margin-top: 4px; padding-top: 10px; cursor: default; }
       </style>
       ${this._houseBar()}
-      ${this._view === "house"
-        ? `<div class="cv-header">
-             <div class="cv-title">
-               <svg width="22" height="22" viewBox="0 0 24 24"><path fill="var(--error-color, #c62828)"
-                 d="M12 2c1 3-2 4-2 7a3 3 0 0 0 6 0c0-1-.5-2-.5-2 1 .5 2 2 2 4a5.5 5.5 0 0 1-11 0c0-3 2-4 3-6 .5-1 .5-2 .5-3z"/></svg>
-               <h1>${t("CV Installatie")}</h1>
-             </div>
-             <div class="cv-outdoor">${t("Buiten")}: <strong>${this._outdoorShort()}</strong></div>
-           </div>
-           <p class="sub">${t("Warmtevraag per ruimte")}</p>`
-        : this._view === "huis"
-          ? `<h1>${t("Huis")}</h1><p class="sub">${t("Instellingen die voor het hele huis of alle kachels tegelijk gelden.")}</p>`
-          : `<h1>${t("Ruimtes")}</h1>`}
+      ${this._view === "huis"
+        ? `<h1>${t("Huis")}</h1><p class="sub">${t("Instellingen die voor het hele huis of alle kachels tegelijk gelden.")}</p>`
+        : `<h1>${t("Ruimtes")}</h1>`}
       <div class="tabs">
-        <span class="tab${this._view === "rooms" ? " active" : ""}" data-view="rooms">${t("Ruimtes")}</span>
-        <span class="tab${this._view === "house" ? " active" : ""}" data-view="house">${t("Huis-overzicht")}</span>
+        <span class="tab${this._view !== "huis" ? " active" : ""}" data-view="rooms">${t("Ruimtes")}</span>
         <span class="tab${this._view === "huis" ? " active" : ""}" data-view="huis">${t("Huis")}</span>
       </div>
       ${this._error
         ? `<p class="error">${T`Ophalen is mislukt: ${esc(this._error)}`}</p>`
-        : this._view === "house"
-          ? `${this._rooms ? this._houseNetwork() : `<p class="sub">${t("Laden…")}</p>`}
-             ${this._fetchedAt ? `<p class="cv-footer">${T`Laatst bijgewerkt: ${esc(this._fetchedAt.toLocaleTimeString(LOC))}`}</p>` : ""}`
-          : this._view === "huis"
-            ? this._houseSettingsPage()
-            : `<div class="layout">
+        : this._view === "huis"
+          ? this._houseSettingsPage()
+          : `<div class="layout">
                <div class="list">${roomList || `<p class="sub">${this._rooms ? t("Geen ruimtes gevonden.") : t("Laden…")}</p>`}</div>
                <div class="detail">${detail}</div>
              </div>`}
@@ -1771,13 +1810,19 @@ class VccPanelDev extends HTMLElement {
     const priorityRows = rooms.length
       ? `<table class="form"><tbody>${rooms.map((r) => `<tr><td>${esc(r.name)}</td><td style="white-space:nowrap">
           ${admin
-            ? `<input type="number" min="0" max="9" step="1" value="${esc(r.house_priority ?? 0)}" data-setting="${esc(r.house_priority_entry_id)}|house_priority">`
+            ? `<input type="number" min="0" max="9" step="1" value="${esc(r.house_priority ?? 0)}" data-house-priority="${esc(r.key)}">`
             : `<b>${fmt(r.house_priority, 0)}</b>`}</td></tr>`).join("")}</tbody></table>`
       : `<p class="sub">${this._rooms ? t("Geen ruimtes gevonden.") : t("Laden…")}</p>`;
 
     const entryIds = this._allEntryIds();
     const first = entryIds.map((id) => this._deviceSettings[id]).find((s) => s && s.specs);
-    const general = (first?.specs || []).filter((x) => !HEATER_KEYS.includes(x.key));
+    // room_priority en house_priority horen hier niet: die hebben al hun eigen, enige
+    // bewerkplek (room_priority per apparaat in Instellingen, house_priority in de tabel
+    // hierboven) - stonden ze hier ook, dan overschrijft deze "naar elke kachel"-knop ze
+    // allemaal tegelijk, precies de dubbele-bewerkplek-fout die de eigenaar meldde
+    // (2026-12-16). Eén instelling, één bewerkplek.
+    const general = (first?.specs || []).filter((x) => !HEATER_KEYS.includes(x.key)
+      && x.key !== "room_priority" && x.key !== "house_priority");
     const differs = (key) => {
       if (entryIds.length < 2) return "";
       const vals = entryIds.map((id) => this._deviceSettings[id]?.specs?.find((x) => x.key === key)?.value);
@@ -1802,7 +1847,8 @@ class VccPanelDev extends HTMLElement {
       <p class="sub">${t("Welke sensor of weerstation VCC voor het hele huis als buitentemperatuur gebruikt.")}</p>
       ${this._houseOutdoorPicker()}
       <h3>${t("House-prioriteit per ruimte")}</h3>
-      <p class="sub">${t("Bij een tekort op de CV-ketel krijgt de ruimte met de hoogste prioriteit voorrang.")}</p>
+      <p class="sub">${t("Bij een tekort op de CV-ketel krijgt de ruimte met de hoogste prioriteit voorrang.")} ${t("Dit is de enige plek om dit te wijzigen.")}</p>
+      <p class="sub">${t("Anders dan Room-prioriteit (bij Instellingen per apparaat): dat bepaalt de volgorde tussen apparaten binnen één ruimte, dit bepaalt de volgorde tussen ruimtes.")}</p>
       ${priorityRows}
       <h3>${entryIds.length > 1 ? t("Algemeen (geldt voor alle kachels)") : t("Algemeen (geldt voor deze kachel)")}</h3>
       <p class="sub">${entryIds.length > 1 ? t("Een wijziging hier wordt naar elke kachel geschreven.") : ""}</p>
@@ -1861,6 +1907,10 @@ const ICONS_SM = {
   outdoor: `<svg viewBox="0 0 24 24" width="14" height="14"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" stroke="currentColor" stroke-width="1.6"/></svg>`,
   target: `<svg viewBox="0 0 24 24" width="14" height="14"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="12" r="2.5" fill="currentColor"/></svg>`,
   flame: `<svg viewBox="0 0 24 24" width="14" height="14"><path fill="currentColor" d="M12 2c1.2 2.6-1.6 4-1.9 6.6-.2 1.7 1 2.9 2.4 2.5 1-.3 1.4-1.3 1.1-2.3 1.7 1 2.9 3 2.9 5.2a5 5 0 0 1-10 0c0-4.8 3.6-7.3 5.5-12Z"/></svg>`,
+  flameBig: `<svg width="22" height="22" viewBox="0 0 24 24"><path fill="var(--error-color, #c62828)"
+    d="M12 2c1 3-2 4-2 7a3 3 0 0 0 6 0c0-1-.5-2-.5-2 1 .5 2 2 2 4a5.5 5.5 0 0 1-11 0c0-3 2-4 3-6 .5-1 .5-2 .5-3z"/></svg>`,
+  network: `<svg viewBox="0 0 24 24" width="14" height="14"><path fill="none" stroke="currentColor" stroke-width="1.6"
+    d="M4 6h5v4H4zM15 6h5v4h-5zM9.5 8h5M12 10v4M4 14h5v4H4zM15 14h5v4h-5zM9.5 16h5"/></svg>`,
 };
 // Instellingen die per kachel verschillen (vermogen, te warm gemeten, ingrijpfactor, grens) -
 // de rest (medium/high/hysterese/kp/ki/.../house_priority) geldt voor alle kachels tegelijk.
@@ -2073,6 +2123,8 @@ const EN = {
   "Kachel (standen)": "Heater (stages)", "CV-thermostaat": "Heating thermostat", "Radiatorkraan": "Radiator valve",
   "Instellingen die voor alle kachels gelden staan op de Huis-tab.": "Settings that apply to every heater are on the House tab.",
   "Woning": "House",
+  "Verwarmt": "Heating",
+  "Rustig": "Idle",
   "CV": "Boiler",
   "Euroms totaal": "Heaters total",
   "Kamers op doel": "Rooms on target",
@@ -2104,6 +2156,10 @@ const EN = {
     "Control determines, per device, whether the thermostat is on, who picks the stage (VCC automatic, learning, or the heater itself), whether VCC keeps learning, and any manual stage.",
   "Bij een tekort op de CV-ketel krijgt de ruimte met de hoogste prioriteit voorrang.":
     "When the boiler is short, the room with the highest priority goes first.",
+  "Dit is de enige plek om dit te wijzigen.": "This is the only place to change this.",
+  "Anders dan Room-prioriteit (bij Instellingen per apparaat): dat bepaalt de volgorde tussen apparaten binnen één ruimte, dit bepaalt de volgorde tussen ruimtes.":
+    "Different from Room priority (under Settings per device): that decides the order between devices within one room, this decides the order between rooms.",
+  "ingesteld op de Huis-tab": "set on the House tab",
   "Buiten": "Outside",
   "Buitensensor (anders)": "Outdoor sensor (otherwise)",
   "Buitentemperatuur": "Outdoor temperature",

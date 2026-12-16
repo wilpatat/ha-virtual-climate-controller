@@ -127,6 +127,33 @@
     test-HA omdat de eigenaar daar net in zat (paneelregistratie heeft een herstart nodig, zelfde
     cachebuster-fix als hierboven zorgt dat de browser 'm dan ook echt ophaalt) - visuele
     controle met een screenshot volgt zodra de eigenaar herstart.
+  - ✅ **Huisstatus afgemaakt + Huis-overzicht verplaatst + één bewerkplek per instelling**
+    (2026-12-16, derde ronde feedback op dezelfde kaart).
+    - **Kop afgemaakt**: huisicoon + "Woning" + een statusbadge (Verwarmt/Rustig) + een rond
+      statusicoon rechts (vlam, rood als er iets verwarmt) - dezelfde SHC-hiërarchie als de
+      segmenten zelf, nu ook in de kop. Dunne scheidingslijn onder de kop.
+    - **Huis-overzicht is geen aparte tab meer**: staat nu als eerste ingang bovenaan de
+      ruimtelijst (`data-view="house"`, zelfde generieke tab-klikafhandeling als voorheen). Het
+      CV-schema verschijnt dan rechts, in dezelfde tweedelige indeling als een ruimte - precies
+      wat de eigenaar vroeg ("of je klikt een ruimte aan... of je opent Huis-overzicht... beide
+      rechts"). De techniek bleek niet lastig, dus de terugvaloptie (knop bovenaan het menu) was
+      niet nodig. De Huis-tab (algemene instellingen) blijft een eigen tab.
+    - **House-prioriteit: één bewerkplek, teruggedraaid naar de oorspronkelijke keuze.** Eerst
+      per abuis naar de ruimte-instellingen verplaatst op basis van een eerdere, onjuiste lezing
+      van de feedback - de eigenaar corrigeerde dat: hij wil 'm juist op de Huis-tab houden, maar
+      dan maar op ÉÉN plek. Eindstand: de per-ruimte-tabel op de Huis-tab is de enige bewerkplek
+      (`_setHousePriority()`, schrijft naar alle apparaten van die ruimte tegelijk, niet naar het
+      hele huis); het ruimtedetail toont de waarde alleen nog read-only met een verwijzing
+      ("ingesteld op de Huis-tab"). **Tweede, zelf gevonden bug van dezelfde soort**: Room-
+      prioriteit stond óók nog in de "Algemeen (geldt voor alle kachels)"-lijst op de Huis-tab
+      (naast zijn juiste, enige bewerkplek per apparaat in Instellingen) - dat zou room_priority
+      bij een wijziging daar identiek naar elk apparaat in het hele huis hebben geschreven, i.p.v.
+      per ruimte te verschillen. Beide nu uitgesloten uit die gedeelde lijst (`_houseSettingsPage`
+      se `general`-filter); elke instelling heeft weer precies één bewerkplek.
+    - Getest: node --check, testsuite (242 passed), en live in de lokale test-HA: desktop
+      licht/donker, mobiel 375px (2 kolommen, geen horizontaal scrollen), navigatie
+      Huis-overzicht ↔ ruimte, House-prioriteit wijzigen op de Huis-tab en terugzien in het
+      ruimtedetail, console schoon.
   - ❌ Fase 5 (module-opsplitsing van het bestaande `vcc-panel.js`) - **losgelaten (2026-12-15,
     expliciet herbevestigd door de eigenaar)**: dat oude productiepaneel wordt niet meer
     opgesplitst of verder ontwikkeld, we ontwerpen een nieuw paneel volgens het eigen plan
