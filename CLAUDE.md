@@ -301,20 +301,57 @@
        "standaard min/°C"-cijfer uit een eerdere ronde komt uit de SHC-voorbeeldkaart zelf en
        heeft geen VCC-equivalent, dus ook terecht niet gebouwd.
     Staat onder de hoofdkaart/grafiekkaart, boven de apparaatkaarten en de knoppenrij.
-    Getest: node --check, testsuite (242 passed), en live op 1530×940, 1280×800 en mobiel
-    375px: Detailkaart met echte data zichtbaar, elke van de vijf knoppen afzonderlijk
-    geopend en gecontroleerd (Bediening, Regelpad, Optimalisatie met de verliesgetal-grafiek,
-    Sensoren, Instellingen met "Regelpad exporteren"/backup), sluiten via de kruisknop,
-    Escape én een klik op de backdrop, scrollen binnen de dialoog op mobiel, geen folds meer
-    in het ruimtedetail, console schoon (alleen de bekende, onschuldige ServiceWorker/
-    custom-element-herregistratie-meldingen).
+  - ✅ **Negende ronde: dialoogsysteem teruggedraaid naar panelen, kaders per ruimte, dial
+    opent echte thermostaat, 2 kolommen overal, grafieken-bug opgelost** (2026-12-16, nog
+    dezelfde dag - directe correctie van de eigenaar op de achtste ronde hierboven).
+    1. **Geen modale dialogen meer**: op uitdrukkelijke instructie ("de popups moeten geen
+       popups zijn maar vensters die eronder worden weergegeven of niet, vaste volgorde")
+       is het modale dialoogsysteem van de achtste ronde volledig teruggedraaid. De vijf
+       knoppen (Bediening, Regelpad, Optimalisatie, Sensoren, Instellingen) zetten weer een
+       paneel aan/uit (`_openBlocks`, nu weer zowel zichtbaarheid als lazy-load-spoor), de
+       panelen staan onder de kaarten in de vaste volgorde van de `BLOCKS`-array, meerdere
+       tegelijk open mag. `_roomDialog`, `.dialog-*`-CSS en de Escape/backdrop-afhandeling
+       zijn verwijderd; `_roomBlockBody` bleef staan (ongewijzigde renderfuncties, nu weer
+       inline getoond i.p.v. in een overlay).
+    2. **Kaders per ruimte binnen het navigatiekader**: elk ruimte-kaartje (`.room-card`,
+       ook "Huis") en de "Woning (totaal)"-rij krijgen weer een eigen rand, genest in het
+       ene buitenste navigatiekader (`.nav-frame`) - beide niveaus nu samen, in plaats van
+       het ene kader dat de zesde ronde daarvoor in de plaats zette.
+    3. **Temperatuurwijzerplaat opent de echte thermostaat**: een klik op de grote dial
+       dispatcht Home Assistant's eigen `hass-more-info`-event met de climate-entiteit van
+       het apparaat in die ruimte - bij één apparaat direct, bij meerdere eerst een kleine
+       keuzelijst (apparaatnamen) die er zelf ook een opent. Geen eigen thermostaat-UI: het
+       echte HA-venster (met modus, ventilator, +/-) opent, getest voor zowel één als twee
+       apparaten.
+    4. **Twee kolommen doorgevoerd**: de Detailkaart (Temperaturen+Verwarming links, Leren+
+       Sensoren+Apparaten rechts), elk paneel bij meerdere apparaten (Bediening, Regelpad,
+       Optimalisatie, Sensoren, Instellingen - één kolom per apparaat, `.device-cols`), en
+       de Instellingen-pagina van de Huis-tab (house-prioriteit per ruimte, de "Algemeen"-
+       velden, `.wfields`) - overal met een enkele kolom op smalle schermen (≤720px).
+    5. **"Laden…"-bug bij de grafieken gevonden en opgelost**: sinds de Grafiekkaart altijd
+       zichtbaar werd (zesde ronde) was er geen knop meer die `_openBlocks` met "grafieken"
+       vulde, en dus riep niets `_ensureDeviceHistories()`/`_ensureDeviceForecasts()` nog aan
+       - de historie werd dus nooit meer opgehaald. Opgelost door die twee aanroepen
+       onvoorwaardelijk te maken (bij de eerste ruimte in `_init()` en bij elke ruimtewissel),
+       net als al gold voor Bediening/Regelpad. De grafieken zelf (zoom/pan, stand-kleurstrip,
+       legenda, verwacht-en-gedaan) bleken al een letterlijke port van het oude paneel te zijn
+       (zelfde databron, `chartSeries()`/`renderTimeChart()`), met de kleuren van het nieuwe
+       ontwerp (`--vcc-room`/`--vcc-eurom`/`--vcc-target`) - geen verdere herbouw nodig, alleen
+       deze aanroep-bug.
+    Getest: node --check, testsuite (242 passed), live op 1530×940, 1280×800 en mobiel 375px
+    met een ruimte met twee apparaten (Bijkeuken): dial opent de keuzelijst en daarna het
+    echte HA-thermostaatvenster, een ruimte met één apparaat (Keuken) opent dat venster
+    direct, drie panelen tegelijk aan in vaste volgorde, twee kolommen in Detailkaart/panelen/
+    Instellingen (één kolom op mobiel), grafieken laden en tonen data op alle drie formaten,
+    menu met kaders per ruimte én om het geheel, console schoon (alleen de bekende, onschuldige
+    ServiceWorker/custom-element-herregistratie-meldingen).
   - ❌ Fase 5 (module-opsplitsing van het bestaande `vcc-panel.js`) - **losgelaten (2026-12-15,
     expliciet herbevestigd door de eigenaar)**: dat oude productiepaneel wordt niet meer
     opgesplitst of verder ontwikkeld, we ontwerpen een nieuw paneel volgens het eigen plan
     (dit dev-paneel). `vcc-panel.js` blijft puur als werkende back-up staan tot de cutover,
     zoals hierboven al stond - niet meer als een eigen vervolgfase behandelen.
   - ✱ Volgende stap (2026-12-16): wacht op nieuwe instructie/goedkeuring van de eigenaar op de
-    hierboven beschreven achtste ronde, voordat verder gegaan wordt.
+    hierboven beschreven negende ronde, voordat verder gegaan wordt.
   - **Werkwijze-afspraak** (herbevestigd 2026-12-15, stond eerder al in het ontwerpdocument maar
     was hier niet terug te vinden): bij elke fase een status-checklist bijhouden (zoals hierboven),
     dit bestand na elke fase bijwerken met de status en de eerstvolgende stap, en pas een PR openen
