@@ -57,7 +57,7 @@ punt 10.**
 |---|---|---|
 | "In gewone taal"-verhaal | 🟡 Beperkt | Toegevoegd, geen in/uitklap. |
 | Rekenpad nu (`_calcView`, expandeerbare laag-blokken meten/beslissen/mengen/uitvoeren/effect, formule-popovers) | 🗑️ Bewust vervallen (besluit eigenaar 2026-12-15) | De Stap B-samenvatting (gevraagd%/stand) blijft de Regelpad-weergave in plaats van de laag-voor-laag uitklapbare weergave met formules. |
-| Verwacht-en-gedaan-grafiek (`_expectedChart`) | ❌ Ontbreekt | Blijft een te porten grafiek (grafieken blijven behouden, zie besluit hierboven) - geen equivalent nu. |
+| Verwacht-en-gedaan-grafiek (`_expectedChart`) | ✅ Volledig | Toegevoegd (2026-12-16): per apparaat onder de Regelpad-overzichtgrafiek, eigen zoom/pan, kamer vs. voorspelling/zonder-ingreep (`panel/forecasts`) en gevraagd vs. geleverd vermogen (`panel/path`, alleen de cijferreeks). |
 | Beslissingen-tijdlijn: filters (chips per soort), "meer tonen"-paginering, per-beslissing uitklap met `_calcView`, vastzetten | 🗑️ Bewust vervallen (besluit eigenaar 2026-12-15) | Alleen "laatste keuze" als één regel blijft; geen tijdlijn, filters of geschiedenis van eerdere beslissingen. |
 | Regelpad van de hele ruimte (`_roomPathRow`, bij >1 kachel) | ❌ Ontbreekt | - |
 | Regelpad-export (JSON-download voor diagnose) | ❌ Ontbreekt | - |
@@ -117,16 +117,15 @@ dev-paneel. Zie ook [dashboard-richtlijnen.md](../dashboard-richtlijnen.md) punt
 ## Samenvatting
 
 - **Totaal geïnventariseerde items**: 40 (de aparte huisinstellingen-tabel bovenaan niet meegeteld, dat is een samenvatting, geen los pariteitsitem).
-- ✅ **Volledig**: 9 (Huis-overzicht/CV-netwerk als eigen toevoeging, de verliesgetal-tabel én -grafiek in Optimalisatie, de interactieve Regelpad-grafiek, kleuren/donker-thema, het Bedieningsblok, de volledige instellingenlijst, Regelpad-export en de instellingen-backup).
+- ✅ **Volledig**: 10 (Huis-overzicht/CV-netwerk als eigen toevoeging, de verliesgetal-tabel én -grafiek in Optimalisatie, de interactieve Regelpad-grafiek en de verwacht-en-gedaan-grafiek, kleuren/donker-thema, het Bedieningsblok, de volledige instellingenlijst, Regelpad-export en de instellingen-backup).
 - 🟡 **Beperkt**: 12.
-- ❌ **Ontbreekt**: 13.
+- ❌ **Ontbreekt**: 12.
 - 🔁 **Anders opgelost** (geen gat, eerdere designbeslissing): 3.
 - 🗑️ **Bewust vervallen** (besluit eigenaar 2026-12-15, zie [dashboard-richtlijnen.md](../dashboard-richtlijnen.md) punt 10): 3 - de hele SHC-koppeling-tab, en binnen Regelpad de uitklapbare "Rekenpad nu"-laagweergave en de Beslissingen-tijdlijn. Grafieken en geleerde data blijven uitdrukkelijk wel behouden.
 
 **Grootste nog openstaande stukken, op volgorde van omvang:**
 1. **Taal (NL/EN)** - raakt vrijwel elke regel tekst in het bestand; geen `t()`/`T()`-systeem, dus geen Engelse gebruikers mogelijk op dit moment.
-2. **Verwacht-en-gedaan-grafiek** (`_expectedChart`) - de tweede interactieve grafiek, met voorspellingen (`panel/forecasts`) en gevraagd/geleverd vermogen (`panel/path`); blijft behouden (zie besluit hierboven). De Regelpad-overzichtgrafiek met zoom/pan en de verliesgetal-grafiek in Optimalisatie zijn op 2026-12-15 wel geport en zijn nu Volledig.
-3. **Algemene instellingen (gedeeld over alle kachels)** - de "g"-scope uit het oude paneel ontbreekt nog, net als de bijbehorende "verschilt per kachel"-melding.
-4. **Instellingen-wizard** - lagere prioriteit, gaat over het onboarden van een nieuwe kachel.
+2. **Algemene instellingen (gedeeld over alle kachels)** - de "g"-scope uit het oude paneel ontbreekt nog, net als de bijbehorende "verschilt per kachel"-melding.
+3. **Instellingen-wizard** - lagere prioriteit, gaat over het onboarden van een nieuwe kachel.
 
-(Het Bedieningsblok en de rest van de per-apparaat-instellingen - volledige lijst, Regelpad-export, instellingen-backup - zijn op 2026-12-15 afgerond, zie hierboven.)
+(Het Bedieningsblok, de rest van de per-apparaat-instellingen - volledige lijst, Regelpad-export, instellingen-backup - en beide interactieve grafieken - Regelpad-overzicht met zoom/pan, en verwacht-en-gedaan - zijn op 2026-12-15/16 afgerond, zie hierboven.)
