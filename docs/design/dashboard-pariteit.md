@@ -8,16 +8,18 @@ voor de cutover. Geen persoonlijke data of namen; alles hieronder is code-struct
 
 ## Huisbrede instellingen: waar ze nu staan
 
-Verspreid over twee plekken, geen van beide een echte "Huis"-pagina:
+**Opgelost (2026-12-16): een eigen "Huis"-tab** (naast Ruimtes en Huis-overzicht) brengt deze
+drie samen - `_houseSettingsPage()` in `vcc-panel-dev.js`:
 
 | Instelling | Nu in oud paneel | Nu in dev-paneel |
 |---|---|---|
-| Buitentemperatuur-bron (weerstation + sensor, huisniveau) | `panel/house` / `panel/set_house`, getoond onderaan de **Sensoren**-tab van elke kachel (`_houseOutdoorBlock`), als fallback naast elke kachel zijn eigen bron | Bovenaan de **Ruimtes**-tab (`_houseOutdoorPicker`), los van een ruimte of apparaat - "vaag bovenin", geen eigen pagina |
-| `house_priority` (prioriteit tussen ruimtes voor de CV-ketel) | Per kachel instelbaar bij **Instellingen** (algemene instellingen-sectie, `g`-scope) | Per ruimte instelbaar in het basisinfo-blok (Stap F), niet in het Huis-overzicht/CV-netwerk zelf |
-| Gedeelde instellingen die voor alle kachels gelden (`_scope("g")`: o.a. harde grens, manual_expiry) | **Instellingen**-tab, sectie "Algemeen: geldt voor alle kachels" | Nog nergens in het dev-paneel |
+| Buitentemperatuur-bron (weerstation + sensor, huisniveau) | `panel/house` / `panel/set_house`, getoond onderaan de **Sensoren**-tab van elke kachel (`_houseOutdoorBlock`), als fallback naast elke kachel zijn eigen bron | Op de **Huis**-tab (verplaatst van bovenaan Ruimtes, waar die los van een ruimte of apparaat stond) |
+| `house_priority` (prioriteit tussen ruimtes voor de CV-ketel) | Per kachel instelbaar bij **Instellingen** (algemene instellingen-sectie, `g`-scope) | Overzichtstabel op de **Huis**-tab (één rij per ruimte); blijft ook instelbaar per ruimte in het basisinfo-blok |
+| Gedeelde instellingen die voor alle kachels gelden (`_scope("g")`: o.a. harde grens, manual_expiry) | **Instellingen**-tab, sectie "Algemeen: geldt voor alle kachels" | Op de **Huis**-tab, inclusief de "verschilt per kachel"-badge |
 
-Voor een echte Huis-pagina horen minstens deze drie bij elkaar, plus het CV-netwerk-overzicht
-(al in het dev-paneel, Huis-overzicht-tab) en de ketel-kaart die daar al staat.
+Dit staat naast het CV-netwerk-overzicht (Huis-overzicht-tab) en de ketel-kaart die daar al
+stond - bewust een aparte tab, niet samengevoegd, omdat die ene over het CV-netwerk/de
+warmtevraag gaat en deze over instellingen.
 
 ## Legenda
 - ✅ **Volledig** - zelfde functionaliteit, met echte data.
@@ -82,7 +84,7 @@ punt 10.**
 | "In gewone taal"-verhaal | 🟡 Beperkt | Toegevoegd, geen in/uitklap. |
 | Kamersensoren-tabel (waarde, correctie, gecorrigeerd, telt mee, gewicht, aandeel, status) | 🟡 Beperkt | Dev-paneel toont waarde/correctie/telt mee/status (Stap C), geen gewicht-kolom, geen "aandeel"-percentage. |
 | Sensor toevoegen/verwijderen, gewicht en correctie bewerken | ❌ Ontbreekt | Stap C is bewust alleen-lezen; bewerken was al als latere stap genoemd (niet in A-G). |
-| Buitentemperatuur-bron (weerbron/buitensensor) per kachel + huisinstelling-fallback | 🟡 Beperkt | Nu op huisniveau in plaats van per kachel (Stap F) - dat is juist de gewenste richting (zie boven), maar betekent dat dit niet meer per-kachel instelbaar is zoals het oude paneel dat toestaat. |
+| Buitentemperatuur-bron (weerbron/buitensensor) per kachel + huisinstelling-fallback | 🟡 Beperkt | Nu op huisniveau op de **Huis**-tab in plaats van per kachel (Stap F, verplaatst 2026-12-16) - dat is juist de gewenste richting (zie boven), maar betekent dat dit niet meer per-kachel instelbaar is zoals het oude paneel dat toestaat. |
 | Waarschuwingen (`_warnText`, 6 soorten) | 🟡 Beperkt | 4 van de 6 teksten geport (Stap C): `room_sensor_unavailable`, `sensor_shared`, `reads_too_warm_often`, `safety_net_active`. Ontbrekend: de 2 overige codes uit `warnText()`/`_warnText()` in het oude paneel (zie vcc-panel.js regel ~1064-1077, 2923-2925 - niet opnieuw opgezocht deze ronde, dit is een letterlijk punt om na te lopen). |
 | "Integratie-instellingen openen"-knop | ❌ Ontbreekt | - |
 
@@ -90,10 +92,10 @@ punt 10.**
 
 | Onderdeel | Status | Toelichting |
 |---|---|---|
-| Algemene instellingen (gedeeld over alle kachels, `_scope("g")`) | ❌ Ontbreekt | Nergens in het dev-paneel; zie ook de huisinstellingen-tabel bovenaan. |
+| Algemene instellingen (gedeeld over alle kachels, `_scope("g")`) | ✅ Volledig | Toegevoegd (2026-12-16): op de **Huis**-tab, schrijft naar elke kachel tegelijk (`_setGeneralValue`, letterlijke port van `_saveGeneral`). |
 | Per-kachel instellingen: volledige lijst (`SETTING_GROUPS`, gegroepeerd, met omschrijving en min/max/eenheid per veld) | ✅ Volledig | Toegevoegd (2026-12-15): elk veld uit `panel/settings` (number.SPECS), met Nederlandse naam/omschrijving (NAME_NL/DESC_NL, letterlijke port van vcc-panel.js's SPEC_NAMES/SPEC_DESC_NL) en min/max/eenheid. Niet gegroepeerd per `SETTING_GROUPS`-indeling (dat is cosmetisch, geen gat in de gegevens). |
 | Instellingen-wizard (`_wizard`, eerste-configuratiestap) | ❌ Ontbreekt | Lagere prioriteit (gaat over het onboarden van een nieuwe kachel, niet het dagelijks bijstellen). |
-| "Verschilt per kachel"-melding bij gedeelde instellingen | ❌ Ontbreekt | Hoort bij de "g"-scope (algemene instellingen gedeeld over alle kachels), die zelf ook nog ontbreekt - zie de rij hierboven. |
+| "Verschilt per kachel"-melding bij gedeelde instellingen | ✅ Volledig | Toegevoegd (2026-12-16) samen met de "g"-scope hierboven, op de **Huis**-tab. |
 | Export: Regelpad-export (JSON) | ✅ Volledig | Toegevoegd (2026-12-15): per apparaat, zonder de bewust vervallen beslissingen-tijdlijn (zie Regelpad-tab hierboven). |
 | Export/import: instellingen-backup (`panel/export_settings`/`import_settings`) | ✅ Volledig | Toegevoegd (2026-12-15): "Backup downloaden"/"Backup herstellen" per apparaat, dezelfde websocket-commando's als het oude paneel. |
 
@@ -117,15 +119,14 @@ dev-paneel. Zie ook [dashboard-richtlijnen.md](../dashboard-richtlijnen.md) punt
 ## Samenvatting
 
 - **Totaal geïnventariseerde items**: 40 (de aparte huisinstellingen-tabel bovenaan niet meegeteld, dat is een samenvatting, geen los pariteitsitem).
-- ✅ **Volledig**: 10 (Huis-overzicht/CV-netwerk als eigen toevoeging, de verliesgetal-tabel én -grafiek in Optimalisatie, de interactieve Regelpad-grafiek en de verwacht-en-gedaan-grafiek, kleuren/donker-thema, het Bedieningsblok, de volledige instellingenlijst, Regelpad-export en de instellingen-backup).
+- ✅ **Volledig**: 12 (Huis-overzicht/CV-netwerk als eigen toevoeging, de verliesgetal-tabel én -grafiek in Optimalisatie, de interactieve Regelpad-grafiek en de verwacht-en-gedaan-grafiek, kleuren/donker-thema, het Bedieningsblok, de volledige instellingenlijst, Regelpad-export, de instellingen-backup, de gedeelde "algemeen"-instellingen en de "verschilt per kachel"-melding - de laatste twee nu op de nieuwe Huis-tab).
 - 🟡 **Beperkt**: 12.
-- ❌ **Ontbreekt**: 12.
+- ❌ **Ontbreekt**: 10.
 - 🔁 **Anders opgelost** (geen gat, eerdere designbeslissing): 3.
 - 🗑️ **Bewust vervallen** (besluit eigenaar 2026-12-15, zie [dashboard-richtlijnen.md](../dashboard-richtlijnen.md) punt 10): 3 - de hele SHC-koppeling-tab, en binnen Regelpad de uitklapbare "Rekenpad nu"-laagweergave en de Beslissingen-tijdlijn. Grafieken en geleerde data blijven uitdrukkelijk wel behouden.
 
 **Grootste nog openstaande stukken, op volgorde van omvang:**
 1. **Taal (NL/EN)** - raakt vrijwel elke regel tekst in het bestand; geen `t()`/`T()`-systeem, dus geen Engelse gebruikers mogelijk op dit moment.
-2. **Algemene instellingen (gedeeld over alle kachels)** - de "g"-scope uit het oude paneel ontbreekt nog, net als de bijbehorende "verschilt per kachel"-melding.
-3. **Instellingen-wizard** - lagere prioriteit, gaat over het onboarden van een nieuwe kachel.
+2. **Instellingen-wizard** - lagere prioriteit, gaat over het onboarden van een nieuwe kachel; op instructie van de eigenaar (2026-12-16) bewust overgeslagen.
 
-(Het Bedieningsblok, de rest van de per-apparaat-instellingen - volledige lijst, Regelpad-export, instellingen-backup - en beide interactieve grafieken - Regelpad-overzicht met zoom/pan, en verwacht-en-gedaan - zijn op 2026-12-15/16 afgerond, zie hierboven.)
+(Het Bedieningsblok, de rest van de per-apparaat-instellingen - volledige lijst, Regelpad-export, instellingen-backup -, beide interactieve grafieken - Regelpad-overzicht met zoom/pan, en verwacht-en-gedaan - en de nieuwe Huis-tab - buitenbron, house_priority-overzicht, gedeelde "algemeen"-instellingen - zijn op 2026-12-15/16 afgerond, zie hierboven.)

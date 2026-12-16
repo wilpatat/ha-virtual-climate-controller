@@ -69,15 +69,21 @@
     (`panel/forecasts`) en gevraagd vs. geleverd vermogen (`panel/path`, alleen de cijferreeks,
     niet de Regelpad-historie-weergave zelf). Hiermee is de interactieve-grafiek-stap (deel 1 +
     deel 2) volledig.
-  - ⬜ Nog open van de afgesproken volgorde: de wizard voor een eerste-keer-instellen (lagere
-    prioriteit), daarna NL/EN in één doorlopende pass.
+  - ✅ Huis-pagina (2026-12-16, op instructie van de eigenaar in plaats van de wizard) - een
+    nieuwe derde tab "Huis" naast Ruimtes/Huis-overzicht: de buitenbron-keuze (verplaatst van
+    bovenaan Ruimtes, waar die "vaag bovenin" stond), een overzichtstabel met house_priority per
+    ruimte, en de gedeelde "algemeen"-instellingen (alles buiten HEATER_KEYS) die voor elke
+    kachel tegelijk gelden, inclusief de "verschilt per kachel"-badge.
+  - ⬜ Nog open van de afgesproken volgorde: de NL/EN-pass over het hele dev-paneel. De
+    instellingen-wizard is op instructie van de eigenaar (2026-12-16) overgeslagen - niet
+    gevraagd, lagere prioriteit.
   - ❌ Fase 5 (module-opsplitsing van het bestaande `vcc-panel.js`) - **losgelaten (2026-12-15,
     expliciet herbevestigd door de eigenaar)**: dat oude productiepaneel wordt niet meer
     opgesplitst of verder ontwikkeld, we ontwerpen een nieuw paneel volgens het eigen plan
     (dit dev-paneel). `vcc-panel.js` blijft puur als werkende back-up staan tot de cutover,
     zoals hierboven al stond - niet meer als een eigen vervolgfase behandelen.
-  - ✱ Volgende stap (2026-12-16): de instellingen-wizard (lagere prioriteit), daarna NL/EN in
-    één doorlopende pass - zie de afgesproken volgorde hierboven.
+  - ✱ Volgende stap (2026-12-16): de NL/EN-pass over het hele dev-paneel (een `t()`/`T()`-
+    systeem zoals in vcc-panel.js) - zie de afgesproken volgorde hierboven.
   - **Werkwijze-afspraak** (herbevestigd 2026-12-15, stond eerder al in het ontwerpdocument maar
     was hier niet terug te vinden): bij elke fase een status-checklist bijhouden (zoals hierboven),
     dit bestand na elke fase bijwerken met de status en de eerstvolgende stap, en pas een PR openen
