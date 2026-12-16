@@ -459,9 +459,42 @@
     rest van de Huis-pagina) mist nog dezelfde totaalkader-structuur; de kopstijl-lijn is nog
     niet expliciet op de Huis-pagina/linkermenu gecontroleerd; de livelier-kleuren/knoppenstijl
     en de CV/elektra-kleurregel zijn nog niet vastgelegd in `docs/dashboard-richtlijnen.md`.
-  - ✱ Volgende stap (2026-12-16): Huis-Instellingen-kaders (Buitentemperatuur/House-prioriteit/
-    Algemeen, elk een eigen kader met 2-koloms velden) + het palet/de kleurregel/kopstijl
-    vastleggen in `docs/dashboard-richtlijnen.md`, dan wachten op akkoord van de eigenaar.
+  - ✅ **Twaalfde ronde (2026-12-16)**, n.a.v. een directe vraag van de eigenaar over rode
+    Eurom-iconen plus een reeks coördinator-relays:
+    1. **Echte bug**: de rode CV-vlam/ring verscheen bij elke ruimte met warmtevraag
+       (`room.demand_percent`), ook als alleen een Eurom (geen kraan/cv_zone) die vraag
+       invulde. Nieuw `heating_on`-veld per kraan/cv_zone-apparaat in `panel_data.py`
+       (bestond al voor het ruimteplaatje via `_heating_on(ctrl)`, nu ook naar het
+       dev-paneel) en een nieuwe `_roomCvOn(room)` die dat echte veld gebruikt (niet
+       `output_percent`, dat is voor setpoint/cv_zone de boost-marge-benutting, niet
+       "verwarmt nu"). Amber ring als alleen de Eurom aan staat. Doorgevoerd in de
+       hoofdkaart, de linkermenu-kaartjes en de huiskop-teller "Verwarmt nu".
+    2. **Knopstijl** overgenomen van het SHC-header-voorbeeld: donker vlak blijft altijd
+       donker vlak, actief/geselecteerd wordt een dunne gekleurde rand + gekleurde tekst,
+       geen volle cyaan vulling meer ("die rare blauwe knoppen"). Nieuwe `.chip-action`-
+       varianten (amber/rood/groen) klaargezet voor latere actieknoppen (export/backup/
+       reset), nog niet overal toegepast.
+    3. **Huis-tab totaalkader**: Overzicht én Instellingen zitten nu in hetzelfde
+       totaalkader/kader-in-kader als de ruimtepagina - Buitentemperatuur, House-
+       prioriteit per ruimte (2 kolommen) en Algemeen elk een eigen kader met kopstijl-
+       lijn; de Overzicht/Instellingen-knoppenrij blijft zelf ongekaderd.
+    4. **Bijgevonden lege-ruimte-bug**: de hoofdkaart had een vaste hoogte van 320px met
+       veel lege ruimte eronder - leftover `flex: 1 1 320px` uit een oudere naast-elkaar-
+       indeling (`.room-top-grid`, zesde ronde), die sinds de elfde ronde in de verticale
+       `.detail-frame`-stack als vaste hóógte werd gelezen. Verwijderd, samen met de
+       inmiddels ongebruikte `.room-top-grid`/`.room-grafiekkaart`-klassen.
+    Getest: node --check, testsuite (242 passed), live op 1530×940 en 375px mobiel na een
+    herstart van de lokale test-HA (backend-wijziging).
+    **Nog niet gedaan uit de laatste relay-reeks** (grote losse punten, nog niet
+    opgepakt): een zelf te kiezen grafiekperiode (naast 6u/12u/hele periode); echte
+    data-reset in Optimalisatie (backend-call nog niet uitgezocht); koptitel-kleur-
+    consistentie en tekstuitlijning van statuswaarden systematisch nalopen; en de
+    gevraagde volledige dubbelingen/inconsistenties-audit (`docs/design/dashboard-
+    audit.md`). Elk hiervan is op zich al een eigen ronde werk - gemeld i.p.v. half
+    gedaan doorgevoerd.
+  - ✱ Volgende stap (2026-12-16): palet/kleurregel/kopstijl vastleggen in
+    `docs/dashboard-richtlijnen.md`, dan de hierboven genoemde nog-niet-gedane punten,
+    op volgorde van de eigenaar's voorkeur.
   - **Werkwijze-afspraak** (herbevestigd 2026-12-15, stond eerder al in het ontwerpdocument maar
     was hier niet terug te vinden): bij elke fase een status-checklist bijhouden (zoals hierboven),
     dit bestand na elke fase bijwerken met de status en de eerstvolgende stap, en pas een PR openen

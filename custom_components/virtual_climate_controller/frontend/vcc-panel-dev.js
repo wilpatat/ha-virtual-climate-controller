@@ -2331,13 +2331,10 @@ class VccPanelDev extends HTMLElement {
         dt { color: var(--secondary-text-color); font-size: 0.85em; margin-top: 10px; }
         dt:first-child { margin-top: 0; }
         dd { margin: 0; font-size: 1.1em; }
-        /* Ruimte-overzichtspagina (2026-12-16, zesde ronde, SHC-concept): hoofdkaart
-           (naam/badge/vlam, grote wijzerplaat, Nu/Verwacht) en grafiekkaart naast elkaar op
-           brede schermen, gestapeld op smalle. */
-        .room-top-grid { display: flex; gap: 20px; flex-wrap: wrap; align-items: flex-start; margin: 0 0 16px; }
-        .room-hoofdkaart { flex: 1 1 320px; min-width: 280px; }
-        .room-grafiekkaart { flex: 1 1 380px; min-width: 300px; }
-        .room-grafiekkaart h3 { margin: 0 0 6px; font-size: 1.05em; font-weight: 600; color: var(--primary-text-color); }
+        /* .room-top-grid/.room-grafiekkaart (zesde ronde, "naast elkaar op brede schermen")
+           werden al in de tiende ronde niet meer gebruikt toen Grafieken achter een knop
+           kwam; nu pas opgeruimd (twaalfde ronde, bij het ontdekken van de lege-ruimte-bug
+           hieronder) - geen template verwijst er nog naar. */
         .room-hoofd-head { display: flex; align-items: center; gap: 10px; }
         .room-hoofd-head h2 { margin: 0; font-size: 1.2em; font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .room-mode-badge { font-size: 0.72em; padding: 3px 9px; border-radius: 10px; background: var(--secondary-background-color, #2a2a2a);
@@ -2363,23 +2360,39 @@ class VccPanelDev extends HTMLElement {
         .room-stat-row { display: flex; justify-content: space-between; gap: 10px; font-size: 0.9em; padding: 2px 0; }
         .block-buttons { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 0 0 12px; max-width: 420px; }
         .block-btn { font: inherit; font-size: 0.85em; font-weight: 500; padding: 6px 14px; border-radius: 16px;
-          border: 1.5px solid color-mix(in srgb, var(--primary-color, #03a9f4) 40%, var(--divider-color, #666) 60%);
-          background: var(--card-background-color, transparent); color: var(--primary-color, #03a9f4); cursor: pointer; }
-        .block-btn:hover { background: color-mix(in srgb, var(--primary-color, #03a9f4) 12%, transparent); }
-        .block-btn.active { background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); border-color: var(--primary-color, #03a9f4);
-          box-shadow: 0 1px 5px color-mix(in srgb, var(--primary-color, #03a9f4) 50%, transparent); }
-        /* Eén knopstijl overal (tiende ronde), levendiger gemaakt (elfde ronde: "de huidige
-           grijze/zwarte pillen vinden ze nog te flets") - gekleurde rand i.p.v. grijs,
-           duidelijke gevulde actieve stand met schaduw. .chip is de algemene pil-knop
-           (bediening, bereik/zoom, legenda, export/backup/reset), aria-pressed="true" is de
-           actieve stand. .tgt-stepper .chip hieronder blijft de ronde +/- variant. */
+          border: 1.5px solid var(--divider-color, #555);
+          background: var(--card-background-color, transparent); color: var(--secondary-text-color); cursor: pointer; }
+        .block-btn:hover { border-color: var(--primary-color, #03a9f4); color: var(--primary-text-color); }
+        .block-btn.active { background: var(--card-background-color, transparent); color: var(--primary-color, #03a9f4);
+          border-color: var(--primary-color, #03a9f4); }
+        /* Eén knopstijl overal (twaalfde ronde, op voorbeeld van de SHC-header): donker vlak
+           blijft altijd donker vlak - actief/geselecteerd wordt een dunne gekleurde rand +
+           gekleurde tekst, GEEN volle kleurvulling meer ("die rare blauwe knoppen moeten
+           weg"). Eerdere, levendiger gemaakte versie (elfde ronde: "de huidige grijze/zwarte
+           pillen vinden ze nog te flets") liet de rand al kleur geven; nu ook de actieve
+           staat zelf consequent zo, i.p.v. een volle cyaan vulling met gloed. .chip is de
+           algemene pil-knop (bediening, bereik/zoom, legenda, export/backup/reset),
+           aria-pressed="true" is de actieve stand. .tgt-stepper .chip hieronder blijft de
+           ronde +/- variant. Actieknoppen (export/backup/reset, bevestigen) krijgen
+           daarnaast .chip-action met een eigen kleur (amber/rood/groen) voor rand+tint+
+           icoon - zie die klasse hieronder. */
         .chip, .btn-pill { font: inherit; font-size: 0.85em; font-weight: 500; padding: 6px 14px; border-radius: 16px;
-          border: 1.5px solid color-mix(in srgb, var(--primary-color, #03a9f4) 35%, var(--divider-color, #666) 65%);
+          border: 1.5px solid var(--divider-color, #555);
           background: var(--card-background-color, transparent); color: var(--secondary-text-color); cursor: pointer; margin: 2px 4px 2px 0; }
-        .chip:hover, .btn-pill:hover { border-color: var(--primary-color, #03a9f4); background: color-mix(in srgb, var(--primary-color, #03a9f4) 10%, transparent); }
-        .chip[aria-pressed="true"] { background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); border-color: var(--primary-color, #03a9f4);
-          box-shadow: 0 1px 5px color-mix(in srgb, var(--primary-color, #03a9f4) 45%, transparent); }
+        .chip:hover, .btn-pill:hover { border-color: var(--primary-color, #03a9f4); color: var(--primary-text-color); }
+        .chip[aria-pressed="true"] { background: var(--card-background-color, transparent); color: var(--primary-color, #03a9f4);
+          border-color: var(--primary-color, #03a9f4); }
         .chip:disabled, .btn-pill:disabled { opacity: 0.4; cursor: default; border-color: var(--divider-color, #666); background: transparent; box-shadow: none; }
+        /* Actieknoppen (eigen kleur i.p.v. de neutrale/cyaan toggle-stijl): rand + lichte
+           kleurtint, geen volle vulling - amber voor een voorzichtige/pauzerende actie,
+           rood voor iets onomkeerbaars (reset), groen/teal voor een gewenste bevestiging. */
+        .chip-action { border-width: 1.5px; }
+        .chip-action.amber { border-color: var(--vcc-eurom, #e0a800); color: var(--vcc-eurom, #e0a800); }
+        .chip-action.amber:hover { background: color-mix(in srgb, var(--vcc-eurom, #e0a800) 14%, transparent); }
+        .chip-action.danger { border-color: var(--error-color, #c62828); color: var(--error-color, #c62828); }
+        .chip-action.danger:hover { background: color-mix(in srgb, var(--error-color, #c62828) 14%, transparent); }
+        .chip-action.good { border-color: var(--vcc-delivered, #4caf50); color: var(--vcc-delivered, #4caf50); }
+        .chip-action.good:hover { background: color-mix(in srgb, var(--vcc-delivered, #4caf50) 14%, transparent); }
         .block-body { margin: 0 0 14px; }
         .block-body.two-col { display: grid; grid-template-columns: repeat(2, auto); column-gap: 24px; row-gap: 0; }
         /* Panelen in vaste volgorde (2026-12-16, achtste ronde - vervangt het modale
@@ -2539,14 +2552,19 @@ class VccPanelDev extends HTMLElement {
   // subnavigatie (SHC-achtige knoppenrij, hergebruikt .block-buttons/.block-btn) naar
   // "Overzicht" (CV-schema + Euroms, zie _houseOverviewBody) en "Instellingen" (wat
   // hiervoor _houseSettingsPage als enige inhoud was).
+  // Zelfde totaalkader als de ruimtepagina (twaalfde ronde: "de hele Huis-tab mist dit,
+  // niet alleen Instellingen") - de Overzicht/Instellingen-knoppenrij blijft zelf
+  // ongekaderd, elk onderdeel eronder krijgt zijn eigen kader.
   _housePage() {
     const sub = this._houseSubView === "instellingen" ? "instellingen" : "overzicht";
     return `
-      <div class="block-buttons">
-        <span class="block-btn${sub === "overzicht" ? " active" : ""}" data-house-sub="overzicht">${t("Overzicht")}</span>
-        <span class="block-btn${sub === "instellingen" ? " active" : ""}" data-house-sub="instellingen">${t("Instellingen")}</span>
-      </div>
-      ${sub === "instellingen" ? this._houseSettingsPage() : this._houseOverviewBody()}`;
+      <div class="card detail-frame">
+        <div class="block-buttons">
+          <span class="block-btn${sub === "overzicht" ? " active" : ""}" data-house-sub="overzicht">${t("Overzicht")}</span>
+          <span class="block-btn${sub === "instellingen" ? " active" : ""}" data-house-sub="instellingen">${t("Instellingen")}</span>
+        </div>
+        ${sub === "instellingen" ? this._houseSettingsPage() : this._houseOverviewBody()}
+      </div>`;
   }
 
   // Huis-overzicht (2026-12-16, zesde ronde correctie - "verhouding klopt niet en het zit
@@ -2647,17 +2665,25 @@ class VccPanelDev extends HTMLElement {
           ? `<div class="grid wfields">${general.map(field).join("")}</div>`
           : `<p class="sub">${t("Geen instellingen gevonden.")}</p>`;
 
+    // Eigen kader per onderdeel (twaalfde ronde: "het bovenste deel staat nog los zonder
+    // vakken"), zelfde opmaak als de ruimtepagina (.card h3 heeft al de kopstijl-lijn).
     return `
-      <h3>${t("Buitentemperatuur")}</h3>
-      <p class="sub">${t("Welke sensor of weerstation VCC voor het hele huis als buitentemperatuur gebruikt.")}</p>
-      ${this._houseOutdoorPicker()}
-      <h3>${t("House-prioriteit per ruimte")}</h3>
-      <p class="sub">${t("Bij een tekort op de CV-ketel krijgt de ruimte met de hoogste prioriteit voorrang.")} ${t("Dit is de enige plek om dit te wijzigen.")}</p>
-      <p class="sub">${t("Anders dan Room-prioriteit (bij Instellingen per apparaat): dat bepaalt de volgorde tussen apparaten binnen één ruimte, dit bepaalt de volgorde tussen ruimtes.")}</p>
-      ${priorityRows}
-      <h3>${entryIds.length > 1 ? t("Algemeen (geldt voor alle kachels)") : t("Algemeen (geldt voor deze kachel)")}</h3>
-      <p class="sub">${entryIds.length > 1 ? t("Een wijziging hier wordt naar elke kachel geschreven.") : ""}</p>
-      ${generalBlock}`;
+      <div class="card">
+        <h3>${t("Buitentemperatuur")}</h3>
+        <p class="sub">${t("Welke sensor of weerstation VCC voor het hele huis als buitentemperatuur gebruikt.")}</p>
+        ${this._houseOutdoorPicker()}
+      </div>
+      <div class="card">
+        <h3>${t("House-prioriteit per ruimte")}</h3>
+        <p class="sub">${t("Bij een tekort op de CV-ketel krijgt de ruimte met de hoogste prioriteit voorrang.")} ${t("Dit is de enige plek om dit te wijzigen.")}</p>
+        <p class="sub">${t("Anders dan Room-prioriteit (bij Instellingen per apparaat): dat bepaalt de volgorde tussen apparaten binnen één ruimte, dit bepaalt de volgorde tussen ruimtes.")}</p>
+        ${priorityRows}
+      </div>
+      <div class="card">
+        <h3>${entryIds.length > 1 ? t("Algemeen (geldt voor alle kachels)") : t("Algemeen (geldt voor deze kachel)")}</h3>
+        <p class="sub">${entryIds.length > 1 ? t("Een wijziging hier wordt naar elke kachel geschreven.") : ""}</p>
+        ${generalBlock}
+      </div>`;
   }
 
   _houseOutdoorPicker() {
@@ -2669,10 +2695,10 @@ class VccPanelDev extends HTMLElement {
       && (states[id].attributes?.device_class === "temperature" || ["°C", "°F"].includes(states[id].attributes?.unit_of_measurement)));
     const sel = (id, list, current) => `<select data-house-outdoor="${id}"><option value="">${t("Geen")}</option>${list.map((e) =>
       `<option value="${esc(e)}" ${e === current ? "selected" : ""}>${esc(states[e]?.attributes?.friendly_name || e)}</option>`).join("")}</select>`;
-    return `<p class="sub">
-        ${t("Weerbron (eerst)")}: ${sel("outdoor_weather", weathers, this._house?.outdoor_weather)}
-        ${t("Buitensensor (anders)")}: ${sel("outdoor_sensor", temps, this._house?.outdoor_sensor)}
-      </p>`;
+    return `<div class="wfields">
+        <div class="card wfield"><div class="wlabel"><b>${t("Weerbron (eerst)")}</b></div>${sel("outdoor_weather", weathers, this._house?.outdoor_weather)}</div>
+        <div class="card wfield"><div class="wlabel"><b>${t("Buitensensor (anders)")}</b></div>${sel("outdoor_sensor", temps, this._house?.outdoor_sensor)}</div>
+      </div>`;
   }
 }
 
