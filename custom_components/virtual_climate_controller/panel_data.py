@@ -176,6 +176,14 @@ def _device_rows(hass, ctrl):
         # Setpoint/cv_zone only: the boost ceiling the target may be raised by, for the
         # boost-schaal (see Controller.output_percent and ._anticipation_boost).
         "anticipation_max": json_safe(values.get("anticipation_max")) if backend_kind != "stage" else None,
+        # Setpoint/cv_zone only: is this device actually calling for heat right now
+        # (ctrl.physical.state == "heat") - output_percent is boost-margin usage, not
+        # this, so the dev UI's per-room CV flame/ring needs its own, correct signal
+        # (twelfth round: a room with only an Eurom was wrongly shown with the red CV
+        # flame because it reused room.demand_percent, which exists regardless of
+        # backend_kind). Already computed for the room-scene via _heating_on(ctrl);
+        # just exposed here too.
+        "heating_on": _heating_on(ctrl),
     }
     zone_entities = list(ctrl.zone_entities) if backend_kind == "cv_zone" and getattr(ctrl, "zone_entities", None) else None
     # So the dev UI can fetch this device's full panel/state (sensors, warnings, Regelpad)

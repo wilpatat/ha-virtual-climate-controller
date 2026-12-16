@@ -1098,6 +1098,18 @@ class VccPanelDev extends HTMLElement {
     return (room.devices || []).some((d) => d.backend_kind === "stage" && (Number(d.output_percent) || 0) > 0);
   }
 
+  // CV-specifiek (2026-12-16, twaalfde ronde correctie): room.demand_percent is de
+  // ruimte's warmtevraag in het algemeen, ongeacht welk apparaattype die invult. De rode
+  // vlam/ring betekende tot nu toe "er is vraag", dus een ruimte met ALLEEN een Eurom
+  // (geen kraan/cv_zone) kreeg ook de rode CV-vlam met tekst "CV verwarmt" - niet waar.
+  // d.output_percent is voor setpoint/cv_zone de boost-marge-benutting, niet "verwarmt
+  // nu" (zie Controller.output_percent) - dat zou bij gewone vraag zonder boost ten
+  // onrechte 0 geven. d.heating_on (panel_data.py's _heating_on, al in elk apparaat
+  // dat geen stage is) is wel precies "ctrl.physical.state == heat" - de juiste bron.
+  _roomCvOn(room) {
+    return (room.devices || []).some((d) => (d.backend_kind === "setpoint" || d.backend_kind === "cv_zone") && d.heating_on === true);
+  }
+
   // Kleine keuzelijst onder de wijzerplaat als een ruimte meer dan één apparaat met een
   // climate-entiteit heeft (2026-12-16, achtste ronde) - bij precies één apparaat opent de
   // dial direct, dit wordt dan niet getoond (zie de click-listener in de constructor).
@@ -1111,7 +1123,8 @@ class VccPanelDev extends HTMLElement {
 
   _roomHoofdkaart(room) {
     const demand = Number(room.demand_percent) || 0;
-    const on = demand > 0;
+    const cvOn = this._roomCvOn(room);
+    const elecOn = this._roomElecOn(room);
     const devices = room.devices || [];
     const firstEntry = devices.find((d) => d.entry_id)?.entry_id;
     const firstState = firstEntry ? this._deviceStates[firstEntry] : null;
@@ -1121,17 +1134,21 @@ class VccPanelDev extends HTMLElement {
     const outputs = devices.map((d) => Number(d.output_percent)).filter((n) => !Number.isNaN(n));
     const avgOutput = outputs.length ? outputs.reduce((a, b) => a + b, 0) / outputs.length : null;
     const learningOn = devices.some((d) => d.entry_id && this._deviceStates[d.entry_id]?.learning_active);
+    // Ring/vlam-kleur volgt wie er écht verwarmt (twaalfde ronde): CV-rood heeft
+    // voorrang (zelfde kleur als de vlam), anders amber als alleen de Eurom aan staat -
+    // niet meer simpelweg "er is vraag" (room.demand_percent), dat gold voor elk type.
+    const dialClass = cvOn ? " hot" : elecOn ? " elec-hot" : "";
     return `<div class="card room-hoofdkaart">
         <div class="room-hoofd-head">
           <h2>${esc(room.name ?? room.key ?? "–")}</h2>
           ${modeBadge}
-          ${on ? `<span class="room-card-flame room-hoofd-flame" title="${esc(t("CV verwarmt"))}">${ICONS_SM.flame}</span>` : ""}
-          ${this._roomElecOn(room) ? `<span class="room-card-elec room-hoofd-flame" title="${esc(t("Elektrische kachel verwarmt"))}">${ICONS_SM.elecHeat}</span>` : ""}
+          ${cvOn ? `<span class="room-card-flame room-hoofd-flame" title="${esc(t("CV verwarmt"))}">${ICONS_SM.flame}</span>` : ""}
+          ${elecOn ? `<span class="room-card-elec room-hoofd-flame" title="${esc(t("Elektrische kachel verwarmt"))}">${ICONS_SM.elecHeat}</span>` : ""}
         </div>
         <p class="sub room-hoofd-sub">${t("House-prioriteit")}: ${this._housePriorityField(room)}</p>
         <div class="room-hoofd-body">
           <div class="room-dial-wrap">
-            <div class="room-dial-big${on ? " hot" : ""}" data-dial-thermostat="${esc(room.key)}" title="${esc(t("Open de thermostaat"))}">
+            <div class="room-dial-big${dialClass}" data-dial-thermostat="${esc(room.key)}" title="${esc(t("Open de thermostaat"))}">
               <div class="room-dial-big-temp">${room.current_temperature == null ? "–" : fmt(room.current_temperature, 1, "°")}</div>
               <div class="room-dial-big-target">${this._roomTargetStepper(room)}</div>
             </div>
@@ -2126,7 +2143,7 @@ class VccPanelDev extends HTMLElement {
     const ketel = rooms.find((r) => r.backend_kind === "setpoint");
     const onTarget = normal.filter((r) => r.current_temperature != null && r.target_temperature != null
       && Math.abs(r.current_temperature - r.target_temperature) <= 0.3);
-    const heatingNow = normal.filter((r) => (Number(r.demand_percent) || 0) > 0);
+    const heatingNow = normal.filter((r) => this._roomCvOn(r));
     const outdoorEntity = this._house?.outdoor_weather || this._house?.outdoor_sensor || null;
     const outdoorSource = outdoorEntity ? (this._hass?.states?.[outdoorEntity]?.attributes?.friendly_name || outdoorEntity) : null;
 
@@ -2185,7 +2202,7 @@ class VccPanelDev extends HTMLElement {
     // wordt, chevron) in plaats van platte rijen. "Huis" staat als eerste kaartje, met
     // dezelfde navigatie als een ruimte (data-view="house", rechts verschijnt dan de
     // Huis-pagina in dezelfde tweedelige indeling - zie _housePage() verderop).
-    const heatingAnywhere = normalRooms.some((r) => (Number(r.demand_percent) || 0) > 0);
+    const heatingAnywhere = normalRooms.some((r) => this._roomCvOn(r));
     const elecAnywhere = normalRooms.some((r) => this._roomElecOn(r));
     const houseCard = `<div class="floor">
         <div class="room-card house-card${this._view === "house" ? " selected" : ""}" data-view="house">
@@ -2201,10 +2218,11 @@ class VccPanelDev extends HTMLElement {
       </div>`;
 
     const roomCard = (r) => {
-      const on = (Number(r.demand_percent) || 0) > 0;
+      const on = this._roomCvOn(r);
       const elecOn = this._roomElecOn(r);
+      const dialClass = on ? " hot" : elecOn ? " elec-hot" : "";
       return `<div class="room-card${this._view !== "house" && r.key === this._selected ? " selected" : ""}" data-room="${esc(r.key)}">
-          <span class="room-dial${on ? " hot" : ""}">${fmt(r.current_temperature, 0, "°")}</span>
+          <span class="room-dial${dialClass}">${fmt(r.current_temperature, 0, "°")}</span>
           <div class="room-card-info">
             <div class="room-card-name">${esc(r.name ?? r.key ?? "–")}</div>
             <div class="room-card-sub">${T`Doel ${fmt(r.target_temperature, 0, "°")} · ${fmt(r.demand_percent, 0, "%")} vraag`}</div>
@@ -2298,6 +2316,9 @@ class VccPanelDev extends HTMLElement {
           justify-content: center; font-size: 0.72em; font-weight: 600; border: 2px solid var(--divider-color, #555);
           color: var(--primary-text-color); }
         .room-dial.hot { border-color: var(--error-color, #c62828); color: var(--error-color, #c62828); }
+        /* Amber ring als alleen een Eurom (geen CV) de ruimte verwarmt (twaalfde ronde) -
+           CV-rood blijft voorrang houden wanneer beide spelen. */
+        .room-dial.elec-hot { border-color: var(--vcc-eurom); color: var(--vcc-eurom); }
         .room-dial.house-dial { opacity: .85; }
         .room-card-info { flex: 1; min-width: 0; }
         .room-card-name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -2333,6 +2354,7 @@ class VccPanelDev extends HTMLElement {
         .room-dial-big { cursor: pointer; width: 110px; height: 110px; border-radius: 50%; flex: none; display: flex; flex-direction: column;
           align-items: center; justify-content: center; gap: 4px; border: 3px solid var(--divider-color, #555); }
         .room-dial-big.hot { border-color: var(--error-color, #c62828); }
+        .room-dial-big.elec-hot { border-color: var(--vcc-eurom); }
         .room-dial-big-temp { font-size: 1.6em; font-weight: 300; }
         .room-dial-big-target { font-size: 0.78em; }
         .room-hoofd-stats { display: flex; gap: 24px; flex-wrap: wrap; flex: 1; min-width: 200px; }
