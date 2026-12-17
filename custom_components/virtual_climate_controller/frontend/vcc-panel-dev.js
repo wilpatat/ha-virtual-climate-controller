@@ -2469,10 +2469,11 @@ class VccPanelDev extends HTMLElement {
         .room-dial-big.elec-hot { border-color: var(--vcc-eurom); }
         .room-dial-big-temp { font-size: 1.6em; font-weight: 300; }
         .room-dial-big-target { font-size: 0.78em; }
-        .room-hoofd-stats { display: flex; gap: 24px; flex-wrap: wrap; flex: 1; min-width: 200px; }
+        .room-hoofd-stats { display: flex; gap: 24px; flex-wrap: wrap; flex: 1; min-width: 200px;
+          justify-content: center; text-align: center; }
         .room-stat-block { min-width: 140px; }
-        .room-stat-label { font-size: 0.72em; text-transform: uppercase; letter-spacing: .02em; color: var(--secondary-text-color); margin: 0 0 4px; }
-        .room-stat-row { display: flex; justify-content: space-between; gap: 10px; font-size: 0.9em; padding: 2px 0; }
+        .room-stat-label { font-size: 0.72em; text-transform: uppercase; letter-spacing: .02em; color: var(--secondary-text-color); margin: 0 0 4px; text-align: center; }
+        .room-stat-row { display: flex; justify-content: center; gap: 6px; font-size: 0.9em; padding: 2px 0; }
         .block-buttons { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 0 0 12px; max-width: 420px; }
         .block-btn { font: inherit; font-size: 0.85em; font-weight: 500; padding: 6px 14px; border-radius: 16px;
           border: 1.5px solid var(--divider-color, #555);
@@ -2631,8 +2632,8 @@ class VccPanelDev extends HTMLElement {
         .detail-frame { background: var(--secondary-background-color, #1a1a1a); display: flex;
           flex-direction: column; gap: 14px; }
         .detail-frame > .card { margin: 0; }
-        .card h3 { margin: 0 0 10px; padding-bottom: 8px; font-size: 13px; font-weight: 500;
-          color: var(--secondary-text-color); border-bottom: 1px solid var(--divider-color, #444); }
+        .card h3 { margin: 0 0 10px; padding-bottom: 8px; font-size: 0.95em; font-weight: 600;
+          color: var(--primary-text-color); border-bottom: 1px solid var(--divider-color, #444); }
         .house-bar { margin: 0 0 16px; padding: 12px 16px 14px; }
         .hb-head { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; padding-bottom: 12px;
           border-bottom: 1px solid var(--divider-color, #444); color: var(--secondary-text-color); }
