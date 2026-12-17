@@ -61,7 +61,7 @@ punt 10.**
 | Rekenpad nu (`_calcView`, expandeerbare laag-blokken meten/beslissen/mengen/uitvoeren/effect, formule-popovers) | 🗑️ Bewust vervallen (besluit eigenaar 2026-12-15) | De Stap B-samenvatting (gevraagd%/stand) blijft de Regelpad-weergave in plaats van de laag-voor-laag uitklapbare weergave met formules. |
 | Verwacht-en-gedaan-grafiek (`_expectedChart`) | ✅ Volledig | Toegevoegd (2026-12-16): per apparaat onder de Regelpad-overzichtgrafiek, eigen zoom/pan, kamer vs. voorspelling/zonder-ingreep (`panel/forecasts`) en gevraagd vs. geleverd vermogen (`panel/path`, alleen de cijferreeks). |
 | Beslissingen-tijdlijn: filters (chips per soort), "meer tonen"-paginering, per-beslissing uitklap met `_calcView`, vastzetten | 🗑️ Bewust vervallen (besluit eigenaar 2026-12-15) | Alleen "laatste keuze" als één regel blijft; geen tijdlijn, filters of geschiedenis van eerdere beslissingen. |
-| Regelpad van de hele ruimte (`_roomPathRow`, bij >1 kachel) | ❌ Ontbreekt | - |
+| Regelpad van de hele ruimte (`_roomPathRow`, bij >1 kachel) | ✅ Volledig | Toegevoegd (2026-12-17): `_ensureRoomPath()`/`_roomPathRow()`, zelfde idee als vcc-panel.js - per apparaat de laatste 20 panel/path-records opgehaald, samengevoegd en op tijd gesorteerd, boven de bestaande per-apparaat Regelpad-samenvatting. Live getest (Bijkeuken: 2 apparaten). |
 | Regelpad-export (JSON-download voor diagnose) | ✅ Volledig (al aanwezig, tabel was niet bijgewerkt) | Knop "Regelpad exporteren" + `_exportRegelpad()` (`vcc-panel-dev.js`, toegevoegd 2026-12-15, zelfde functie als de rij hieronder bij Instellingen-tab); deze rij liep nog op de oude ❌-status. |
 
 ## Optimalisatie-tab (Leren)
@@ -74,7 +74,7 @@ punt 10.**
 | Verliesgetal-tabel per buitentemperatuurband | ✅ Volledig | Geport met echte learner-data (Stap E). |
 | "Wat zou ingrijpfactor X doen"-tabel | ❌ Ontbreekt | Met akkoord bewust uitgesteld (Stap E). |
 | Kachelmodel: leadcards, cijfers-per-stand-tabel (vermogen, te warm gemeten ingesteld/nagemeten/gebruikt) | 🟡 Beperkt | Kp/ki staan er (niet in het oude paneel als zodanig - dat zijn onze eigen regelparameters, niet 1-op-1 dezelfde cijfers als "te warm gemeten per stand"); de cijfers-per-stand-tabel zelf (vermogen/lead ingesteld/nagemeten/gebruikt) ontbreekt. |
-| Overgeslagen periodes-tabel | ❌ Ontbreekt | - |
+| Overgeslagen periodes-tabel | ✅ Volledig | Toegevoegd (2026-12-17): `_skippedTable()`, per reden waarom een periode niet meetelde, aflopend op aantal - inclusief de 2 REASONS-vertalingen die nog ontbraken. Live getest (Bijkeuken: "VCC kiest de stand niet - 4x"). |
 | Geleerde waarden wissen (knop + bevestiging) | ✅ Volledig (al aanwezig, tabel was niet bijgewerkt) | "Geleerde waarden wissen"/"Kalibratie wissen" met klik-nogmaals-bevestiging, aangesloten op `panel/reset_learning`/`panel/reset_calibration` (ronde 12, zie `ui-status.md`); deze rij liep nog op de oude ❌-status. |
 
 ## Sensoren-tab
@@ -86,7 +86,7 @@ punt 10.**
 | Sensor toevoegen/verwijderen, gewicht en correctie bewerken | ❌ Ontbreekt | Stap C is bewust alleen-lezen; bewerken was al als latere stap genoemd (niet in A-G). |
 | Buitentemperatuur-bron (weerbron/buitensensor) per kachel + huisinstelling-fallback | 🟡 Beperkt | Nu op huisniveau op de **Huis**-tab in plaats van per kachel (Stap F, verplaatst 2026-12-16) - dat is juist de gewenste richting (zie boven), maar betekent dat dit niet meer per-kachel instelbaar is zoals het oude paneel dat toestaat. |
 | Waarschuwingen (`_warnText`, 6 soorten) | 🟡 Beperkt | 4 van de 6 teksten geport (Stap C): `room_sensor_unavailable`, `sensor_shared`, `reads_too_warm_often`, `safety_net_active`. Ontbrekend: de 2 overige codes uit `warnText()`/`_warnText()` in het oude paneel (zie vcc-panel.js regel ~1064-1077, 2923-2925 - niet opnieuw opgezocht deze ronde, dit is een letterlijk punt om na te lopen). |
-| "Integratie-instellingen openen"-knop | ❌ Ontbreekt | - |
+| "Integratie-instellingen openen"-knop | ✅ Volledig | Toegevoegd (2026-12-17) aan de Sensoren-tab, admin-only - zelfde SPA-navigatie (`history.pushState` + `location-changed`) als vcc-panel.js, één knop per ruimte i.p.v. per apparaat (de URL is niet entry-specifiek). Live getest: landt op de integratiepagina. |
 
 ## Instellingen-tab (oud: "Meer")
 
@@ -120,13 +120,16 @@ dev-paneel. Zie ook [dashboard-richtlijnen.md](../dashboard-richtlijnen.md) punt
 ## Samenvatting
 
 - **Totaal geïnventariseerde items**: 40 (de aparte huisinstellingen-tabel bovenaan niet meegeteld, dat is een samenvatting, geen los pariteitsitem).
-- ✅ **Volledig**: 15 (Huis-overzicht/CV-netwerk als eigen toevoeging, de verliesgetal-tabel én -grafiek in Optimalisatie, de interactieve Regelpad-grafiek en de verwacht-en-gedaan-grafiek, kleuren/donker-thema, het Bedieningsblok, de volledige instellingenlijst, Regelpad-export (bij Instellingen én Regelpad-tab - beide rijen bleken al gebouwd), de instellingen-backup, de gedeelde "algemeen"-instellingen en de "verschilt per kachel"-melding - de laatste twee nu op de nieuwe Huis-tab -, de Taal (NL/EN), en "Geleerde waarden wissen" (al aangesloten sinds ronde 12, de tabelrij liep nog achter).
+- ✅ **Volledig**: 18 (Huis-overzicht/CV-netwerk als eigen toevoeging, de verliesgetal-tabel én -grafiek in Optimalisatie, de interactieve Regelpad-grafiek en de verwacht-en-gedaan-grafiek, kleuren/donker-thema, het Bedieningsblok, de volledige instellingenlijst, Regelpad-export (bij Instellingen én Regelpad-tab - beide rijen bleken al gebouwd), de instellingen-backup, de gedeelde "algemeen"-instellingen en de "verschilt per kachel"-melding - de laatste twee nu op de nieuwe Huis-tab -, de Taal (NL/EN), "Geleerde waarden wissen" (al aangesloten sinds ronde 12, de tabelrij liep nog achter), en sinds de cutover-ronde (2026-12-17): Regelpad van de hele ruimte bij >1 kachel, de Overgeslagen-periodes-tabel, en de "Integratie-instellingen openen"-knop.
 - 🟡 **Beperkt**: 12.
-- ❌ **Ontbreekt**: 7.
+- ❌ **Ontbreekt**: 4.
 - 🔁 **Anders opgelost** (geen gat, eerdere designbeslissing): 3.
 - 🗑️ **Bewust vervallen** (besluit eigenaar 2026-12-15, zie [dashboard-richtlijnen.md](../dashboard-richtlijnen.md) punt 10): 3 - de hele SHC-koppeling-tab, en binnen Regelpad de uitklapbare "Rekenpad nu"-laagweergave en de Beslissingen-tijdlijn. Grafieken en geleerde data blijven uitdrukkelijk wel behouden.
 
-**Grootste nog openstaande stukken, op volgorde van omvang:**
+**Resterende 4 ❌-items, alle bewust uitgesteld of lage prioriteit (geen van alle blokkeert de cutover):**
 1. **Instellingen-wizard** - lagere prioriteit, gaat over het onboarden van een nieuwe kachel; op instructie van de eigenaar (2026-12-16) bewust overgeslagen.
+2. **"Wat zou ingrijpfactor X doen"-tabel** - bewust uitgesteld (Stap E-besluit).
+3. **Sensor toevoegen/verwijderen, gewicht en correctie bewerken** - Stap C was bewust alleen-lezen; latere stap.
+4. **Toegankelijkheid van het ruimteplaatje** (aanwijzen/tikken/focus, `prefers-reduced-motion`, `aria-label`) - het ruimteplaatje zelf is al "anders opgelost" (zie boven).
 
-(Het Bedieningsblok, de rest van de per-apparaat-instellingen - volledige lijst, Regelpad-export, instellingen-backup -, beide interactieve grafieken - Regelpad-overzicht met zoom/pan, en verwacht-en-gedaan -, de nieuwe Huis-tab - buitenbron, house_priority-overzicht, gedeelde "algemeen"-instellingen - en de Taal (NL/EN)-pass zijn op 2026-12-15/16 afgerond, zie hierboven.)
+(Het Bedieningsblok, de rest van de per-apparaat-instellingen - volledige lijst, Regelpad-export, instellingen-backup -, beide interactieve grafieken - Regelpad-overzicht met zoom/pan, en verwacht-en-gedaan -, de nieuwe Huis-tab - buitenbron, house_priority-overzicht, gedeelde "algemeen"-instellingen -, de Taal (NL/EN)-pass, "Geleerde waarden wissen", Regelpad van de hele ruimte, de Overgeslagen-periodes-tabel en de "Integratie-instellingen openen"-knop zijn op 2026-12-15/16/17 afgerond, zie hierboven.)
