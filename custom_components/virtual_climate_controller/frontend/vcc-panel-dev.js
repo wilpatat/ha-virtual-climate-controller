@@ -1680,7 +1680,8 @@ class VccPanelDev extends HTMLElement {
     const REASONS = { learned: t("geleerd"), collecting: t("verzamelt een rustige periode"), starting: t("start"),
       "other heat source": t("andere warmtebron"), "room not steady": t("kamer niet stabiel"), "too warm outside": t("te warm buiten"),
       "thermostat off": t("thermostaat uit"), "manual stage": t("handmatige stand"), "heater unavailable": t("kachel onbereikbaar"),
-      "learning paused": t("doorleren staat uit") };
+      "learning paused": t("doorleren staat uit"), "VCC does not choose the stage": t("VCC kiest de stand niet"),
+      "hand control on the heater": t("handbediening op de kachel") };
     // Eén gedeelde Learner per ruimte (2026-12-16, tiende ronde correctie): room.py geeft
     // elk apparaat in dezelfde ruimte letterlijk hetzelfde Learner-object (zie Room.learner),
     // dus state.learner (periodes/verliesgetal/kp/ki) was tot nu toe per apparaat verdubbeld
@@ -1739,9 +1740,19 @@ class VccPanelDev extends HTMLElement {
         <p class="sub">${t("kp (ingrijpfactor per °C tekort)")}: ${fmt(v.kp, 1, "%/°C")} · ${t("ki (trage correctie)")}: ${fmt(v.ki, 1, "%/°C/h")}</p>
         ${bandRows ? `<table class="sensor-table"><tr><th>${t("Buitentemperatuur")}</th><th>${t("Verliesgetal")}</th><th>${t("Periodes")}</th></tr>${bandRows}</table>`
           : `<p class="sub">${t("Nog niets geleerd; VCC gebruikt het startgetal.")}</p>`}
+        ${this._skippedTable(L, REASONS)}
         ${this._lossChart(state)}
         ${resetBlock}
       </div>`;
+  }
+
+  // Overgeslagen periodes: poort van vcc-panel.js's eigen tabel - waarom een periode niet
+  // meetelde voor het leren, aflopend op aantal. Alleen getoond als er iets te tonen is.
+  _skippedTable(L, REASONS) {
+    const rows = Object.entries(L.skipped || {}).sort((a, b) => b[1] - a[1])
+      .map(([r, n]) => `<tr><td>${esc(REASONS[r] ?? r)}</td><td>${n}×</td></tr>`).join("");
+    if (!rows) return "";
+    return `<table class="sensor-table"><tr><th colspan="2">${t("Overgeslagen periodes")}</th></tr>${rows}</table>`;
   }
 
   // De verliesgetal-grafiek: letterlijke port van vcc-panel.js's eigen _lossChart - zelfde
@@ -3363,6 +3374,10 @@ const EN = {
   "geleerd": "learned",
   "ja": "yes",
   "kachel onbereikbaar": "heater unavailable",
+  "handmatige stand": "manual stage",
+  "VCC kiest de stand niet": "VCC does not choose the stage",
+  "handbediening op de kachel": "hand control on the heater",
+  "Overgeslagen periodes": "Skipped periods",
   "kamer niet stabiel": "room not steady",
   "ki (trage correctie)": "ki (slow correction)",
   "kijkt nog alleen mee": "watching only so far",
