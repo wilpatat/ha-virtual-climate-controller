@@ -112,6 +112,11 @@ class VccPanelDev extends HTMLElement {
     // dat zijn onnodige websocket-calls. "Regelpad" staat standaard open, zie _openBlocks.
     this._deviceStates = {};
     this._STATE_BLOCKS = new Set(["regelpad", "sensoren", "optimalisatie", "bediening"]);
+    // Regelpad-rollup voor een ruimte met >1 apparaat (poort van vcc-panel.js's
+    // _loadRoomPath/_roomPathRow): laatste 20 beslissingen van alle apparaten in de
+    // ruimte samen, nieuwste eerst. Alleen opgehaald als "regelpad" openstaat, zelfde
+    // lazy-aanpak als _deviceStates. Per room.key gecached (null = aan het laden).
+    this._roomPath = {};
     // Stap G: history/history_during_period per apparaat, zelfde lazy-aanpak als
     // _deviceStates hierboven - alleen opgehaald zodra "grafieken" openstaat.
     this._deviceHistory = {};
@@ -177,6 +182,7 @@ class VccPanelDev extends HTMLElement {
         if (this._openBlocks.has(key)) this._openBlocks.delete(key);
         else this._openBlocks.add(key);
         if (this._STATE_BLOCKS.has(key) && this._openBlocks.has(key)) this._ensureDeviceStates();
+        if (key === "regelpad" && this._openBlocks.has(key)) this._ensureRoomPath();
         if (this._HISTORY_BLOCKS.has(key) && this._openBlocks.has(key)) { this._ensureDeviceHistories(); this._ensureDeviceForecasts(); }
         if (this._SETTINGS_BLOCKS.has(key) && this._openBlocks.has(key)) this._ensureDeviceSettings();
         this._render();
@@ -280,6 +286,7 @@ class VccPanelDev extends HTMLElement {
       // componenten werkte hier nog niet, op instructie van de eigenaar 2026-12-16 hersteld).
       this._view = "rooms";
       if ([...this._openBlocks].some((k) => this._STATE_BLOCKS.has(k))) this._ensureDeviceStates();
+      if (this._openBlocks.has("regelpad")) this._ensureRoomPath();
       // Grafieken staat sinds de tiende ronde weer achter een knop (zie _roomDetailBlocks) -
       // de historie wordt dus weer pas opgehaald zodra dat paneel voor het eerst open gaat
       // (data-block-toggle-handler hierboven), niet meer onvoorwaardelijk bij elke ruimtewissel.
@@ -555,6 +562,45 @@ class VccPanelDev extends HTMLElement {
       }
     }));
     this._render();
+  }
+
+  // Regelpad-rollup van een ruimte met >1 apparaat (poort van vcc-panel.js's
+  // _loadRoomPath): per apparaat de laatste 20 panel/path-records ophalen, samenvoegen
+  // en op tijd sorteren, nieuwste eerst, afgekapt op 20. Geen gevolg voor de per-
+  // apparaat Regelpad-staat (_deviceStates) hierboven, dit is een los, alleen-lezen
+  // extraatje erboven.
+  async _ensureRoomPath() {
+    const room = (this._rooms || []).find((r) => r.key === this._selected);
+    if (!room) return;
+    const devices = room.devices || [];
+    const entryIds = [...new Set(devices.map((d) => d.entry_id).filter(Boolean))];
+    if (entryIds.length < 2 || this._roomPath[room.key] !== undefined) return;
+    this._roomPath[room.key] = null;
+    try {
+      const lists = await Promise.all(entryIds.map((entryId) => {
+        const name = devices.find((d) => d.entry_id === entryId)?.name || entryId;
+        return this._hass.callWS({ type: `${DOMAIN}/panel/path`, entry_id: entryId, limit: 20 })
+          .then((res) => (res.records || []).map((rec) => ({ ...rec, _heater: name })))
+          .catch(() => []);
+      }));
+      this._roomPath[room.key] = lists.flat().sort((a, b) => new Date(b.time) - new Date(a.time)).slice(0, 20);
+    } catch {
+      this._roomPath[room.key] = [];
+    }
+    this._render();
+  }
+
+  // Eén regel van de rollup hierboven: tijd, welk apparaat, en zijn notitie of stand ·
+  // status - geen uitklap naar het rekenpad (dat blijft bij het apparaat zelf eronder).
+  _roomPathRow(r) {
+    const st = r.state || {};
+    const STAGE_LABEL = { off: t("Uit"), low: "Low", medium: "Medium", high: "High" };
+    const when = new Date(r.time).toLocaleTimeString(LOC, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    const stand = STAGE_LABEL[st.pending ?? st.commanded] ?? (st.pending ?? st.commanded) ?? "–";
+    const what = r.note
+      ? `<b>${esc(r.note)}</b>${r.user ? ` <span class="muted">${esc(T`door ${r.user}`)}</span>` : ""}`
+      : `<b>${esc(stand)}</b>${st.status ? ` · ${esc(st.status)}` : ""}`;
+    return `<p class="sub">${esc(when)} - <b>${esc(r._heater)}</b>: ${what}</p>`;
   }
 
   // Stap G: history/history_during_period op heater.source + heater.climate, exact de
@@ -963,6 +1009,7 @@ class VccPanelDev extends HTMLElement {
       this._selected = this._rooms[0]?.key ?? null;
       this._fetchedAt = new Date();
       if ([...this._openBlocks].some((k) => this._STATE_BLOCKS.has(k))) this._ensureDeviceStates();
+      if (this._openBlocks.has("regelpad")) this._ensureRoomPath();
     } catch (err) {
       this._error = err?.message || String(err);
     }
@@ -1306,6 +1353,15 @@ class VccPanelDev extends HTMLElement {
   _roomBlockBody(room, key) {
     if (key === "bediening") return this._controlBlock(room);
     if (key === "regelpad") {
+      const entryIds = [...new Set((room.devices || []).map((d) => d.entry_id).filter(Boolean))];
+      const path = entryIds.length > 1 ? this._roomPath[room.key] : undefined;
+      const roomPathSec = entryIds.length > 1 ? `<div class="card roompath">
+          <h4>${esc(T`Regelpad van ${room.name}`)}</h4>
+          <p class="sub">${t("Laatste keuzes van alle apparaten in deze ruimte, nieuwste eerst.")}</p>
+          ${path === undefined || path === null ? `<p class="sub">${t("Laden…")}</p>`
+            : path.length ? path.map((r) => this._roomPathRow(r)).join("")
+            : `<p class="sub">${t("Nog geen beslissingen van de apparaten in deze ruimte.")}</p>`}
+        </div>` : "";
       return `<p class="sub">${t("Regelpad laat per apparaat zien wat deze ruimte nu vraagt en welke keuze het apparaat daarop maakte.")}
         ${room.demand_percent != null ? ` ${T`Nu vraagt deze ruimte ${fmt(room.demand_percent, 0, "%")} van het vermogen.`}` : ""}
         ${t("Aandeel is het deel van de totale CV-vraag van het huis dat deze ruimte op dit moment krijgt.")}</p>
@@ -1313,7 +1369,7 @@ class VccPanelDev extends HTMLElement {
         <dt>${t("Vraag nu")}</dt><dd>${fmt(room.demand_percent, 0, "%")}</dd>
         <dt>${t("Verwachte vraag")}</dt><dd>${fmt(room.expected_demand_percent, 0, "%")}</dd>
         <dt>${t("Aandeel")}</dt><dd>${fmt(room.share_percent, 0, "%")}</dd>
-      </dl>${this._pathBlock(room)}`;
+      </dl>${roomPathSec}${this._pathBlock(room)}`;
     }
     if (key === "grafieken") return this._chartsBlock(room);
     if (key === "optimalisatie") return this._learningBlock(room);
@@ -3142,6 +3198,12 @@ const EN = {
   "Aandeel": "Share",
   "Aandeel is het deel van de totale CV-vraag van het huis dat deze ruimte op dit moment krijgt.":
     "Share is the part of the house's total heating demand that this room currently gets.",
+  "Regelpad van {}": "Control path of {}",
+  "Laatste keuzes van alle apparaten in deze ruimte, nieuwste eerst.":
+    "Latest choices of every device in this room, newest first.",
+  "Nog geen beslissingen van de apparaten in deze ruimte.":
+    "No decisions yet from the devices in this room.",
+  "door {}": "by {}",
   "Algemeen (geldt voor alle kachels)": "General (applies to all heaters)",
   "Algemeen (geldt voor deze kachel)": "General (applies to this heater)",
   "Alleen een beheerder kan dit wijzigen.": "Only an administrator can change this.",
