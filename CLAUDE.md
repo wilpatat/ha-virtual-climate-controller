@@ -549,12 +549,25 @@
         een vervolgpunt, geen actie nu.
     Getest: node --check, testsuite (245 passed incl. PR #110's nieuwe tests), live op
     1530×940 en 375px mobiel.
+  - **Ronde 5-7 (17 december 2026)**: na een lokale test-HA-herstart bleken enkele
+    gemelde punten (Resetten in Optimalisatie, eigen grafiekperiode, Overzicht/
+    Instellingen-kader, kraan-icoon, House-prioriteit-lege-ruimte) al opgelost maar nog
+    gecachet in de browser - vastgelegd als workflow-regel (zie hieronder, "ook een
+    HA-herstart vergen"). Echt nieuw gefixt: kraan-apparaatkaart vult nu mee met de
+    warmtevraag (zelfde concept als de Eurom-kaart); alle koptitels consistent wit
+    (`.card h3` was nog grijs); de Nu/Verwacht-komend-uur-statusblokken gecentreerd.
+    De drie eerdere auditvragen zijn door de eigenaar beantwoord (zie hierboven, punt
+    16 van ronde 4).
   - **Nulpunt vastgelegd**: zie `docs/design/ui-status.md` voor de volledige stand op
-    16 december 2026 (geen tag gemaakt, niets gepusht).
-  - ✱ Volgende stap: PR-voorbereiding (`docs/design/pr-beschrijving-fase-4e.md`) en een
-    volledige controlerode (1280×800 overal, elke apparaatkaart op lege ruimte), dan
-    verder volgens `docs/design/ui-status.md`'s vervolg-sectie (pariteit afronden,
-    Huis-energie, pas daarna fase 6/7 na akkoord). Push pas na akkoord van de eigenaar.
+    16-17 december 2026 (geen tag gemaakt, niets gepusht).
+  - **PR-beschrijving klaar**: `docs/design/pr-beschrijving-fase-4e.md` (nieuw, 17
+    december 2026) - per onderdeel, met testplan en een expliciete "wat deze PR niet
+    doet"-sectie (geen cutover, geen release/tag, fase 5 losgelaten). Alleen gebruiken
+    zodra de eigenaar akkoord geeft om te pushen/een PR te openen.
+  - ✱ Volgende stap: wacht op het akkoord van de eigenaar om te pushen en een PR te
+    openen (branch is schoon mergebaar met `develop`, zie de mergecheck hierboven).
+    Daarna verder volgens `docs/design/ui-status.md`'s vervolg-sectie (pariteit
+    afronden, Huis-energie, pas daarna fase 6/7 na akkoord).
   - **Werkwijze-afspraak** (herbevestigd 2026-12-15, stond eerder al in het ontwerpdocument maar
     was hier niet terug te vinden): bij elke fase een status-checklist bijhouden (zoals hierboven),
     dit bestand na elke fase bijwerken met de status en de eerstvolgende stap, en pas een PR openen
