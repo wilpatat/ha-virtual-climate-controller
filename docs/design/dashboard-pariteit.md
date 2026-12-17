@@ -62,7 +62,7 @@ punt 10.**
 | Verwacht-en-gedaan-grafiek (`_expectedChart`) | ✅ Volledig | Toegevoegd (2026-12-16): per apparaat onder de Regelpad-overzichtgrafiek, eigen zoom/pan, kamer vs. voorspelling/zonder-ingreep (`panel/forecasts`) en gevraagd vs. geleverd vermogen (`panel/path`, alleen de cijferreeks). |
 | Beslissingen-tijdlijn: filters (chips per soort), "meer tonen"-paginering, per-beslissing uitklap met `_calcView`, vastzetten | 🗑️ Bewust vervallen (besluit eigenaar 2026-12-15) | Alleen "laatste keuze" als één regel blijft; geen tijdlijn, filters of geschiedenis van eerdere beslissingen. |
 | Regelpad van de hele ruimte (`_roomPathRow`, bij >1 kachel) | ❌ Ontbreekt | - |
-| Regelpad-export (JSON-download voor diagnose) | ❌ Ontbreekt | - |
+| Regelpad-export (JSON-download voor diagnose) | ✅ Volledig (al aanwezig, tabel was niet bijgewerkt) | Knop "Regelpad exporteren" + `_exportRegelpad()` (`vcc-panel-dev.js`, toegevoegd 2026-12-15, zelfde functie als de rij hieronder bij Instellingen-tab); deze rij liep nog op de oude ❌-status. |
 
 ## Optimalisatie-tab (Leren)
 
@@ -75,7 +75,7 @@ punt 10.**
 | "Wat zou ingrijpfactor X doen"-tabel | ❌ Ontbreekt | Met akkoord bewust uitgesteld (Stap E). |
 | Kachelmodel: leadcards, cijfers-per-stand-tabel (vermogen, te warm gemeten ingesteld/nagemeten/gebruikt) | 🟡 Beperkt | Kp/ki staan er (niet in het oude paneel als zodanig - dat zijn onze eigen regelparameters, niet 1-op-1 dezelfde cijfers als "te warm gemeten per stand"); de cijfers-per-stand-tabel zelf (vermogen/lead ingesteld/nagemeten/gebruikt) ontbreekt. |
 | Overgeslagen periodes-tabel | ❌ Ontbreekt | - |
-| Geleerde waarden wissen (knop + bevestiging) | ❌ Ontbreekt | - |
+| Geleerde waarden wissen (knop + bevestiging) | ✅ Volledig (al aanwezig, tabel was niet bijgewerkt) | "Geleerde waarden wissen"/"Kalibratie wissen" met klik-nogmaals-bevestiging, aangesloten op `panel/reset_learning`/`panel/reset_calibration` (ronde 12, zie `ui-status.md`); deze rij liep nog op de oude ❌-status. |
 
 ## Sensoren-tab
 
@@ -120,9 +120,9 @@ dev-paneel. Zie ook [dashboard-richtlijnen.md](../dashboard-richtlijnen.md) punt
 ## Samenvatting
 
 - **Totaal geïnventariseerde items**: 40 (de aparte huisinstellingen-tabel bovenaan niet meegeteld, dat is een samenvatting, geen los pariteitsitem).
-- ✅ **Volledig**: 13 (Huis-overzicht/CV-netwerk als eigen toevoeging, de verliesgetal-tabel én -grafiek in Optimalisatie, de interactieve Regelpad-grafiek en de verwacht-en-gedaan-grafiek, kleuren/donker-thema, het Bedieningsblok, de volledige instellingenlijst, Regelpad-export, de instellingen-backup, de gedeelde "algemeen"-instellingen en de "verschilt per kachel"-melding - de laatste twee nu op de nieuwe Huis-tab -, en nu ook de Taal (NL/EN)).
+- ✅ **Volledig**: 15 (Huis-overzicht/CV-netwerk als eigen toevoeging, de verliesgetal-tabel én -grafiek in Optimalisatie, de interactieve Regelpad-grafiek en de verwacht-en-gedaan-grafiek, kleuren/donker-thema, het Bedieningsblok, de volledige instellingenlijst, Regelpad-export (bij Instellingen én Regelpad-tab - beide rijen bleken al gebouwd), de instellingen-backup, de gedeelde "algemeen"-instellingen en de "verschilt per kachel"-melding - de laatste twee nu op de nieuwe Huis-tab -, de Taal (NL/EN), en "Geleerde waarden wissen" (al aangesloten sinds ronde 12, de tabelrij liep nog achter).
 - 🟡 **Beperkt**: 12.
-- ❌ **Ontbreekt**: 9.
+- ❌ **Ontbreekt**: 7.
 - 🔁 **Anders opgelost** (geen gat, eerdere designbeslissing): 3.
 - 🗑️ **Bewust vervallen** (besluit eigenaar 2026-12-15, zie [dashboard-richtlijnen.md](../dashboard-richtlijnen.md) punt 10): 3 - de hele SHC-koppeling-tab, en binnen Regelpad de uitklapbare "Rekenpad nu"-laagweergave en de Beslissingen-tijdlijn. Grafieken en geleerde data blijven uitdrukkelijk wel behouden.
 
