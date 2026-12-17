@@ -1776,8 +1776,7 @@ class VccPanelDev extends HTMLElement {
       ${warnings.length ? `<div class="warnbox">${warnings.map((w) => `<p>⚠ ${esc(this._warnText(w))}</p>`).join("")}</div>` : ""}`;
   }
 
-  // Alleen de twee gevallen die de eigenaar noemde (sensor weg/gedeeld); de overige vier
-  // codes uit vcc-panel.js's _warnText volgen in de volledige Regelpad/Instellingen-ronde.
+  // Alle 6 codes uit vcc-panel.js's _warnText zijn hier geport (fase 4e, pariteitsronde).
   _warnText(w) {
     const ent = w.entity_id ? (this._hass?.states?.[w.entity_id]?.attributes?.friendly_name || w.entity_id) : null;
     switch (w.code) {
@@ -1787,7 +1786,9 @@ class VccPanelDev extends HTMLElement {
       case "sensor_shared": return ent
         ? T`De kamersensor "${ent}" zit ook bij een andere kachel in een andere ruimte. Een sensor hoort bij één ruimte; haal hem bij een van beide weg.`
         : t("Een kamersensor zit ook bij een andere kachel in een andere ruimte. Een sensor hoort bij één ruimte; haal hem bij een van beide weg.");
+      case "room_sensor_missing": return T`De kamersensor "${ent}" geeft nu geen waarde. VCC rekent met de andere sensoren, of met de kachelmeting als er geen andere is.`;
       case "reads_too_warm_often": return t("De kachel meet vaak veel te warm: het vangnet greep in of de correctie zat aan de grens.");
+      case "learned_reads_too_warm": return T`VCC heeft geleerd dat de kachel op ${w.stage} ${fmt(w.learned, 1, " °C")} te warm meet, meer dan het maximum van ${fmt(w.maximum, 1, " °C")}. VCC trekt hooguit het maximum af, dus de kamer kan kouder blijven dan het doel. Een vaste tweede sensor lost dat op.`;
       case "safety_net_active": return t("Het vangnet is nu actief: de kachelmeting zit al op het doel.");
       default: return T`Melding: ${w.code}`;
     }
@@ -3337,6 +3338,10 @@ const EN = {
   "De kamersensor \"{}\" zit ook bij een andere kachel in een andere ruimte. Een sensor hoort bij één ruimte; haal hem bij een van beide weg.":
     "The room sensor \"{}\" is also assigned to another heater in another room. A sensor belongs to one room; remove it from one of the two.",
   "Melding: {}": "Notice: {}",
+  "De kamersensor \"{}\" geeft nu geen waarde. VCC rekent met de andere sensoren, of met de kachelmeting als er geen andere is.":
+    "The room sensor \"{}\" has no value right now. VCC uses the other sensors, or the heater reading if there is none.",
+  "VCC heeft geleerd dat de kachel op {} {} te warm meet, meer dan het maximum van {}. VCC trekt hooguit het maximum af, dus de kamer kan kouder blijven dan het doel. Een vaste tweede sensor lost dat op.":
+    "VCC has learned the heater overreads by {1} on {0}, more than the maximum of {2}. VCC subtracts at most the maximum, so the room may stay colder than the target. A fixed second sensor fixes this.",
   "{} verwacht": "{} expected",
   "Ophalen is mislukt: {}": "Fetching failed: {}",
   "Laatst bijgewerkt: {}": "Last updated: {}",
