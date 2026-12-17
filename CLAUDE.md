@@ -7,7 +7,7 @@
   open, non-blocking points (two worth watching as the integration grows: `House.allocate()`
   recomputes fresh every tick with no caching, and `vcc-panel.js` keeps growing - see the plan for
   the full performance note). Fase 6 (OpenTherm/SAT on real hardware) is the one after fase 4e.
-- **Fase 4e (definitive UI design, in progress)**: a new, separate dev panel ("VCC (nieuw)",
+- **Fase 4e (definitive UI design) + fase 7 (cutover): done (2026-12-17)**. Was a new, separate dev panel ("VCC (nieuw)",
   `vcc-panel-dev.js` + `vcc-pipes.js`), built step by step on branch
   `claude/vcc-ui-phase0-dev-panel` entirely in the local test Home Assistant - the owner's own HA
   and the existing `vcc-panel.js` are left untouched for now (that panel disappears once the
@@ -564,10 +564,25 @@
     december 2026) - per onderdeel, met testplan en een expliciete "wat deze PR niet
     doet"-sectie (geen cutover, geen release/tag, fase 5 losgelaten). Alleen gebruiken
     zodra de eigenaar akkoord geeft om te pushen/een PR te openen.
-  - ✱ Volgende stap: wacht op het akkoord van de eigenaar om te pushen en een PR te
-    openen (branch is schoon mergebaar met `develop`, zie de mergecheck hierboven).
-    Daarna verder volgens `docs/design/ui-status.md`'s vervolg-sectie (pariteit
-    afronden, Huis-energie, pas daarna fase 6/7 na akkoord).
+  - ✅ **Pariteit afgerond** (2026-12-17): de laatste 3 echte gaten gebouwd en live getest
+    (Regelpad van de hele ruimte bij >1 kachel, de Overgeslagen-periodes-tabel, de
+    "Integratie-instellingen openen"-knop) plus 2 tabelrijen gecorrigeerd die al gebouwd
+    bleken (Regelpad-export, Geleerde waarden wissen) - zie `docs/design/dashboard-pariteit.md`.
+    Nog 4 ❌-items over, alle al eerder bewust uitgesteld/lage prioriteit (instellingen-wizard,
+    de ingrijpfactor-tabel, sensor toevoegen/verwijderen, toegankelijkheid van het
+    ruimteplaatje) - geen daarvan blokkeert de cutover.
+  - ✅ **Fase 7, de cutover** (2026-12-17): `panel.py` registreert nu alleen nog
+    `vcc-panel-dev.js`, op de gewone "vcc"-sidebar-URL met titel "VCC" - geen aparte
+    "VCC (nieuw)"-ingang meer. Het oude `vcc-panel.js` blijft in de repo als
+    referentie/backup maar wordt niet meer geregistreerd/geladen. Volledige testsuite
+    groen (245 passed); live getest in de lokale test-HA: één "VCC"-ingang in de sidebar,
+    opent het herontworpen paneel op `/vcc`, geen JS-fouten.
+  - ✱ Volgende stap: alles staat lokaal gecommit op `claude/vcc-ui-phase0-dev-panel`, nog
+    niets gepusht. Wacht op het akkoord van de eigenaar om te pushen en een PR naar
+    `develop` te openen, na dat de eigenaar het zelf in de echte HA heeft getest (niet
+    alleen de test-HA). Daarna, na akkoord: Huis-energie (gas/elektra, wacht op
+    backend-data), en pas daarna fase 6 (OpenTherm/SAT op echte hardware) na een eigen
+    akkoord.
   - **Werkwijze-afspraak** (herbevestigd 2026-12-15, stond eerder al in het ontwerpdocument maar
     was hier niet terug te vinden): bij elke fase een status-checklist bijhouden (zoals hierboven),
     dit bestand na elke fase bijwerken met de status en de eerstvolgende stap, en pas een PR openen

@@ -103,16 +103,26 @@ bovenaan CLAUDE.md) - dit document gaat alleen over het eerste.
 De drie genummerde audit-vragen uit `docs/design/dashboard-audit.md` zijn inmiddels door
 de eigenaar beantwoord (zie dat document en CLAUDE.md's statuslog).
 
-## Vervolg van het plan
+## Vervolg van het plan (bijgewerkt 2026-12-17)
 
-1. Pariteit met `vcc-panel.js` afronden (fase 4e zelf), inclusief de hierboven genoemde
-   bewust-ontbrekende stukken expliciet afvinken of bewust laten vervallen.
-2. De Huis-pagina uitbreiden met energie (gas/elektra), zodra daar backend-data voor
-   is - nu nog niet gebouwd.
-3. Pas na expliciet akkoord van de eigenaar: fase 6 (OpenTherm/SAT op echte hardware,
-   zie `docs/design/cv-ketelsturing-opentherm.md`) en pas daarna fase 7, de cutover
-   (dev-paneel vervangt `vcc-panel.js` als het enige paneel) - niet eerder, en niet
-   zonder dat dit document en de pariteitsinventaris eerst "klaar" zeggen.
+1. ~~Pariteit met `vcc-panel.js` afronden~~ - **afgerond (2026-12-17)**: de laatste 3 echte
+   gaten gebouwd en live getest (Regelpad van de hele ruimte bij >1 kachel, de
+   Overgeslagen-periodes-tabel, de "Integratie-instellingen openen"-knop), plus 2
+   tabelrijen gecorrigeerd die al gebouwd bleken (Regelpad-export, Geleerde waarden
+   wissen). Nog 4 ❌-items over, alle al eerder bewust uitgesteld/lage prioriteit - zie
+   `docs/design/dashboard-pariteit.md`.
+2. ~~Pas na expliciet akkoord van de eigenaar: fase 6 ... en pas daarna fase 7, de
+   cutover~~ - **op expliciet akkoord van de eigenaar (2026-12-17) vervroegd**: de
+   cutover (fase 7) is nu al gedaan, vooruitlopend op fase 6 (OpenTherm/SAT op echte
+   hardware blijft een apart, nog niet opgepakt ontwerpspoor - zie
+   `docs/design/cv-ketelsturing-opentherm.md`). `panel.py` registreert alleen nog
+   `vcc-panel-dev.js` op de "vcc"-URL; het oude `vcc-panel.js` blijft in de repo als
+   referentie/backup. Volledige testsuite groen (245 passed), live getest in de lokale
+   test-HA.
+3. Volgende stap: Huis-energie (gas/elektra), zodra daar backend-data voor is - nu nog
+   niet gebouwd. Daarna pas fase 6 (OpenTherm/SAT op echte hardware), na een eigen
+   akkoord van de eigenaar.
 
-Geen git-tag gemaakt voor dit nulpunt, niets gepusht - dit document markeert alleen de
-stand op 16 december 2026 voor intern gebruik.
+Alles staat lokaal gecommit op `claude/vcc-ui-phase0-dev-panel`; geen git-tag, niets
+gepusht. Dit document markeerde oorspronkelijk de stand op 16 december 2026, en is op
+17 december bijgewerkt na de cutover-ronde.
