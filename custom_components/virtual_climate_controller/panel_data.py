@@ -111,18 +111,91 @@ def rooms_overview(hass):
         else:
             standalone.append(ctrl)
     area_names = {a.id: a.name for a in ar.async_get(hass).async_list_areas()}
-    rows = [_room_row(area_id, area_names.get(area_id, area_id), ctrls) for area_id, ctrls in grouped.items()]
-    rows += [_room_row(ctrl.entry.entry_id, ctrl.name, [ctrl]) for ctrl in standalone]
+    rows = [_room_row(hass, area_id, area_names.get(area_id, area_id), ctrls) for area_id, ctrls in grouped.items()]
+    rows += [_room_row(hass, ctrl.entry.entry_id, ctrl.name, [ctrl]) for ctrl in standalone]
     total = sum(r["demand_percent"] or 0 for r in rows)
     for r in rows:
         r["share_percent"] = round((r["demand_percent"] or 0) / total * 100, 1) if total else 0.0
     return sorted(rows, key=lambda r: str(r["name"]).lower())
 
 
-def _room_row(key, name, ctrls):
+def _room_row(hass, key, name, ctrls):
     demand = next((c.demand_percent for c in ctrls if c.demand_percent is not None), None)
     expected = next((c.expected_demand_percent for c in ctrls if c.expected_demand_percent is not None), None)
-    return {"key": key, "name": name, "demand_percent": demand, "expected_demand_percent": expected}
+    # Same already-computed values the card/climate entity uses (Controller.room_temperature,
+    # .target), not a new measurement - see Controller.delta for the same pairing.
+    current_temperature = next((c.room_temperature for c in ctrls if getattr(c, "room_temperature", None) is not None), None)
+    target_temperature = next((c.target for c in ctrls if getattr(c, "target", None) is not None), None)
+    # So the dev UI's Huis-overzicht can draw the CV-ketel/regelaar (backend_kind "setpoint",
+    # e.g. the mock CV-thermostaat) as the boiler card instead of guessing from its name.
+    backend_kind = next((c.backend_kind for c in ctrls if getattr(c, "backend_kind", None) is not None), None)
+    devices = [row for c in ctrls for row in _device_rows(hass, c)]
+    # The room-wide thermostat (fase 2's shared target, Room.broadcast_target): any one
+    # member's virtual climate entity works to set it, since setting it there broadcasts
+    # to the rest of the room - same entity vcc-panel.js's own "doel" stepper calls.
+    climate_entity_id = next((eid for c in ctrls if (eid := virtual_entity_id(hass, c))), None)
+    # Fase 4d/Stap F: house_priority is one number per house-wide allocation round, but
+    # room.py's own Room.house_priority already treats it as a room-level setting - the
+    # first member's value speaks for the whole room (see room.py, same reasoning). Mirror
+    # that here: one value and one entry_id (to write it) per room, not one per device.
+    house_priority = next((json_safe(c.values.get("house_priority")) for c in ctrls if getattr(c, "values", None)), None)
+    house_priority_entry_id = ctrls[0].entry.entry_id if ctrls else None
+    return {"key": key, "name": name, "demand_percent": demand, "expected_demand_percent": expected,
+            "current_temperature": current_temperature, "target_temperature": target_temperature,
+            "backend_kind": backend_kind, "devices": devices, "climate_entity_id": climate_entity_id,
+            "house_priority": house_priority, "house_priority_entry_id": house_priority_entry_id}
+
+
+def _device_rows(hass, ctrl):
+    """The device(s) of one controller, for fase 4's per-apparaat kaart (dev-paneel).
+
+    A cv_zone controller is one Controller but can cover several physical valves
+    (ctrl.zone_entities, e.g. two thermostat valves in one room) - vcc-panel.js's
+    _sceneSvg already draws one radiator icon per valve for exactly this reason
+    (see valveName there). Yield one row per valve instead of one row for the whole
+    zone, so each valve gets its own card instead of being silently collapsed into
+    one; every other backend_kind yields exactly its own single row, as before.
+    """
+    backend_kind = getattr(ctrl, "backend_kind", "stage")
+    values = getattr(ctrl, "values", None) or {}
+    base = {
+        "backend_kind": backend_kind,
+        "output_percent": json_safe(getattr(ctrl, "output_percent", None)),
+        # Stap G: the same two entities vcc-panel.js's own chartSeries(data, heater) reads
+        # out of history/history_during_period (heater.source, heater.climate) - so the
+        # dev-paneel's history fetch and the later full zoom/pan chart can share one data
+        # path instead of each growing their own.
+        "source": getattr(ctrl, "source", None),
+        "climate_entity_id": virtual_entity_id(hass, ctrl),
+        "room_priority": json_safe(values.get("room_priority")),
+        # Stage only (Eurom-achtig): the fan stage it is actually running, and the
+        # configured power of each stage (same numbers _powerBars draws in vcc-panel.js).
+        "actual_power": getattr(ctrl, "actual_power", None) if backend_kind == "stage" else None,
+        "power_low": json_safe(values.get("power_low")) if backend_kind == "stage" else None,
+        "power_medium": json_safe(values.get("power_medium")) if backend_kind == "stage" else None,
+        # Setpoint/cv_zone only: the boost ceiling the target may be raised by, for the
+        # boost-schaal (see Controller.output_percent and ._anticipation_boost).
+        "anticipation_max": json_safe(values.get("anticipation_max")) if backend_kind != "stage" else None,
+        # Setpoint/cv_zone only: is this device actually calling for heat right now
+        # (ctrl.physical.state == "heat") - output_percent is boost-margin usage, not
+        # this, so the dev UI's per-room CV flame/ring needs its own, correct signal
+        # (twelfth round: a room with only an Eurom was wrongly shown with the red CV
+        # flame because it reused room.demand_percent, which exists regardless of
+        # backend_kind). Already computed for the room-scene via _heating_on(ctrl);
+        # just exposed here too.
+        "heating_on": _heating_on(ctrl),
+    }
+    zone_entities = list(ctrl.zone_entities) if backend_kind == "cv_zone" and getattr(ctrl, "zone_entities", None) else None
+    # So the dev UI can fetch this device's full panel/state (sensors, warnings, Regelpad)
+    # - several device rows can share one entry_id when a cv_zone has multiple valves.
+    if not zone_entities:
+        return [{"key": ctrl.entry.entry_id, "entry_id": ctrl.entry.entry_id, "name": ctrl.name, "zone_count": None, **base}]
+    return [
+        {"key": f"{ctrl.entry.entry_id}:{entity_id}", "entry_id": ctrl.entry.entry_id,
+         "name": friendly_name(hass, entity_id) or ctrl.name,
+         "zone_count": len(zone_entities), **base}
+        for entity_id in zone_entities
+    ]
 
 
 def friendly_name(hass, entity_id):

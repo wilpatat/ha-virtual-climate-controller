@@ -6,9 +6,572 @@
   no correctness or safety issues - see the development plan artifact for the write-up and the
   open, non-blocking points (two worth watching as the integration grows: `House.allocate()`
   recomputes fresh every tick with no caching, and `vcc-panel.js` keeps growing - see the plan for
-  the full performance note). **Next up: fase 4e, the definitive UI design** - the owner has a new
-  idea for the CV panel specifically; wait for it rather than polishing the current panel further.
-  Fase 6 (OpenTherm/SAT on real hardware) is the one after that.
+  the full performance note). Fase 6 (OpenTherm/SAT on real hardware) is the one after fase 4e.
+- **Fase 4e (definitive UI design, in progress)**: a new, separate dev panel ("VCC (nieuw)",
+  `vcc-panel-dev.js` + `vcc-pipes.js`), built step by step on branch
+  `claude/vcc-ui-phase0-dev-panel` entirely in the local test Home Assistant - the owner's own HA
+  and the existing `vcc-panel.js` are left untouched for now (that panel disappears once the
+  cutover happens; it stays as a working backup until then). Nothing on this branch is pushed yet;
+  no PR until the owner explicitly says to push. See the Claude Doc "UI-ontwerp VCC-paneel (fase
+  4e)" for the full design and the step-by-step plan. Status per step, so this stays current
+  instead of needing to be re-derived from git log:
+  - ✅ Fase 0 (lege shell) - ✅ Fase 1 (ruimtelijst per verdieping + ruimte-detail)
+  - ✅ Fase 2 (Huis-overzicht/CV-netwerk: ketel-kaart, aanvoer/retour-hoofdleiding, inklapbare
+    verdiepingen; de leiding-logica zit in een pure, geteste functie, `vcc-pipes.js`)
+  - ✅ Fase 3 (ruimte-detail: basisinfo-blok altijd zichtbaar + knoppenrij i.p.v. losse folds)
+  - ✅ Fase 4 (apparaatkaarten per backend_kind - stage/setpoint/cv_zone - compact en vierkant,
+    hergebruikt de bestaande beeldtaal uit `vcc-panel.js`)
+  - ✅ Dashboard-inhoud, Stap A t/m G (2026-12-15): ruimte-brede regelaar (A); Regelpad- en
+    Optimalisatie-samenvatting i.p.v. de volledige interactieve tijdlijn/grafiek, met akkoord
+    bewust kleiner gehouden (B, E); Sensoren (C); Instellingen per apparaattype (D); huisniveau
+    - buitenbron + house_priority per ruimte (F); een kleine, statische grafiek per apparaat (G),
+    opgezet op dezelfde databron (`history/history_during_period` op heater.source/.climate,
+    `chartSeries()` letterlijk geport) als de latere volledige zoom/pan-versie, zodat die er
+    zonder ombouw bovenop kan - zelfde controle gedaan voor B/E: die gebruiken ook al
+    `panel/state`, dezelfde route als de volledige tabs, dus geen ombouw-risico daar. Daarna een
+    visuele verbeterslag tegen `docs/dashboard-richtlijnen.md`: ontbrekende `--vcc-*`
+    kleurvariabelen alsnog gedefinieerd (ze bestonden alleen in vcc-panel.js's eigen shadow
+    root), mobiel/desktop/licht/donker gecontroleerd.
+  - ✅ Richtlijn 3 "Uitleg in gewone taal" bovenaan elk tabblad (2026-12-15): toegevoegd aan
+    Regelpad/Optimalisatie/Sensoren/Instellingen/Grafieken.
+  - ✅ Pariteitsinventaris (2026-12-15, alleen-lezen): `docs/design/dashboard-pariteit.md` - elk
+    onderdeel van `vcc-panel.js` naast de status in het dev-paneel, plus waar de huisbrede
+    instellingen nu staan (basis voor een Huis-pagina).
+  - **Besluit (2026-12-15, de eigenaar)**: de SHC-koppeling-tab vervalt (geen meerwaarde); binnen
+    Regelpad vervallen de uitklapbare "Rekenpad nu"-laagweergave en de Beslissingen-tijdlijn - de
+    Stap B-samenvatting blijft dé Regelpad-weergave. Grafieken en geleerde data blijven wel
+    behouden en moeten volledig worden overgezet. Vastgelegd als uitzondering op richtlijn 10 in
+    `docs/dashboard-richtlijnen.md` en in de pariteitstabel (🗑️ bewust vervallen).
+  - ✅ Bedieningsblok (2026-12-15): thermostaat uit/automatisch, werkwijze (Lerende regeling/
+    Bandregeling/Eco van de kachel/1-op-1 doorgeven, met uitleg), Doorleren aan/uit en de
+    handmatige stand (Automatisch/Uit/Low/Medium/High), per apparaat - tekst en opties
+    letterlijk geport uit vcc-panel.js's MODE_NAMES/MODE_WHO/MODE_HELP/MANUAL_POWERS. Geen
+    nieuw backend-veld nodig (panel/state had alles al); hvac/handmatige stand via
+    climate.set_hvac_mode/set_fan_mode, werkwijze/Doorleren via de bestaande
+    panel/set_operating_mode/panel/set_keep_learning.
+  - ✅ Instellingen, volledige lijst + export/import/backup (2026-12-15): de oude handgekozen
+    subset (Stap D) vervangen door elk veld dat `panel/settings` zelf teruggeeft
+    (number.SPECS) - dus automatisch compleet, nooit meer uit de pas met number.py. NAME_NL/
+    DESC_NL zijn een letterlijke port van vcc-panel.js's SPEC_NAMES/SPEC_DESC_NL. Per apparaat
+    ook: "Regelpad exporteren" (huidige stand/beslissing, zonder de bewust vervallen
+    beslissingen-tijdlijn) en, voor beheerders, "Backup downloaden"/"Backup herstellen"
+    (instellingen + geleerde waarden, via de bestaande panel/export_settings/
+    panel/import_settings).
+  - ✅ Optimalisatie: de verliesgetal-grafiek (`_lossChart`, 2026-12-15) - letterlijke port,
+    zelfde assen/stippen/"nu"-lijn, vaste breedte i.p.v. de volle-tab-breedte van het oude
+    paneel.
+  - ✅ Grafieken: interactieve zoom/pan-grafiek, deel 1 (2026-12-15) - letterlijke port van
+    renderTimeChart/renderNav/_zoomBar/_wireNav/_wireChart, per apparaat zelfstandig te zoomen,
+    legenda-aan/uit, hover-tooltip. Vervangt Stap G's statische grafiek (verwijderd, was dode
+    code). Zonder de "Rekenpad openen"-knop (hoort bij de bewust vervallen Regelpad-historie).
+  - ✅ Grafieken: verwacht-en-gedaan-grafiek, deel 2 (2026-12-16) - per apparaat onder de eerste
+    grafiek, eigen onafhankelijke zoom/pan, kamer vs. voorspelling/zonder-ingreep
+    (`panel/forecasts`) en gevraagd vs. geleverd vermogen (`panel/path`, alleen de cijferreeks,
+    niet de Regelpad-historie-weergave zelf). Hiermee is de interactieve-grafiek-stap (deel 1 +
+    deel 2) volledig.
+  - ✅ Huis-pagina (2026-12-16, op instructie van de eigenaar in plaats van de wizard) - een
+    nieuwe derde tab "Huis" naast Ruimtes/Huis-overzicht: de buitenbron-keuze (verplaatst van
+    bovenaan Ruimtes, waar die "vaag bovenin" stond), een overzichtstabel met house_priority per
+    ruimte, en de gedeelde "algemeen"-instellingen (alles buiten HEATER_KEYS) die voor elke
+    kachel tegelijk gelden, inclusief de "verschilt per kachel"-badge.
+  - ✅ NL/EN-pass over het hele dev-paneel (2026-12-16) - letterlijke port van vcc-panel.js's
+    `t()`/`T()`-systeem: LANG/LOC uit `hass.locale.language` (alleen bij de eerste render, geen
+    extra re-render per taalwijziging - zelfde gedrag als productie), alle statische tekst
+    (Bediening, Regelpad, Optimalisatie, Sensoren, Instellingen, beide interactieve grafieken, de
+    Huis-pagina, de koppen/tabs/footer) door `t()`/`T()` gehaald, met een eigen `const EN = {...}`
+    aan het eind van het bestand. Interne sleutels (data-attributen, de vloernaam-Set-sleutel)
+    blijven bewust onvertaald. Handmatig geverifieerd in de lokale test-HA met de taal op zowel
+    Nederlands (geen regressie) als Engels (alles rendert natuurlijk Engels, console schoon). De
+    instellingen-wizard is op instructie van de eigenaar (2026-12-16) overgeslagen - niet
+    gevraagd, lagere prioriteit.
+  - ✅ **Toetsronde tegen het ontwerp** (2026-12-16, op verzoek van de eigenaar nadat die het
+    paneel live bekeken had): het paneel punt voor punt getoetst aan "UI-ontwerp VCC-paneel
+    (fase 4e)" en de feedback van de eigenaar, en vier echte afwijkingen hersteld:
+    - Een huisbalk toegevoegd, altijd zichtbaar boven alle drie tabs: buitentemperatuur, totale
+      warmtevraag (de ketelrij), kamers op doel, welke ruimtes nu verwarmen - ontbrak volledig.
+      "Stookseizoen" uit het ontwerp bewust niet gebouwd: VCC kent dat begrip niet, niet
+      verzinnen - blijft een open punt.
+    - Ruimtelijst: temperatuur per ruimte toegevoegd (stond er niet, alleen vraag%), plus een
+      "Woning (totaal)"-regel onderaan.
+    - Navigatie Huis-overzicht → ruimte: een ruimte-kaart in het CV-netwerk had geen
+      `data-room` en geen tab-wissel, dus klikken deed niets. Hersteld.
+    - Instellingen per ruimte toonde alle 22 `number.SPECS`-velden per apparaat, dus ook de 11
+      velden die nu (sinds de Huis-pagina) dubbel op de Huis-tab staan. Toont nu alleen de
+      apparaat-eigen velden (HEATER_KEYS) plus room_priority.
+    Niet veranderd, met reden: `_openBlocks` (welk blok open staat - Bediening/Regelpad/...)
+    is al panel-breed en blijft dus al staan bij het wisselen van ruimte; dat klopte dus al.
+  - ✅ **Huisstatus-kaart, SHC-geïnspireerd** (2026-12-16, eerste stap van een gefaseerde
+    visuele verbeterslag - de eigenaar wil dit stap voor stap, niet in één keer). Van de platte
+    huisbalk (losse tekstregels) naar vier echte kaarten (zelfde `.card`/`h3`/`.big`/`.sub`-
+    patroon als de rest van het paneel, richtlijn §2: titel klein/grijs, groot getal, uitlegregel
+    eronder, max. 4 naast elkaar / 2 op telefoon): Buiten (+ bron), Warmtevraag (+ bron: ketel of
+    gemiddelde), Kamers op doel, Verwarmt nu. Geverifieerd: desktop licht/donker, mobiel (375px,
+    2 kolommen, geen horizontaal scrollen), console schoon. SHC-presets/niveaus en een
+    tijdlijnbalkje zijn bewust niet overgenomen - VCC kent geen vaste niveaus of schema's, dat
+    zou een functie tonen die niet bestaat. De ronde wijzerplaat-stijl is nog niet gebouwd: puur
+    visueel, geen functie, hoort bij een latere stap als de eigenaar dat wil.
+  - ✅ **Huisstatus-kaart, tweede bijstelling** (2026-12-16, de eigenaar stuurde een SHC-
+    huiskaart-screenshot: één kader met een kop en daaronder informatiesegmenten gescheiden door
+    een fijn lijntje - niet losse kaarten naast elkaar). Herbouwd als één `.card` met een kop
+    (huisicoon + "Woning") en een `.hb-segs`-rij van segmenten (`_houseSegment()`: klein
+    icoon+label, groot getal, korte uitleg), elk gescheiden door `border-left`. Op huisniveau nu
+    vooral basisaflezing i.p.v. de losse kaarten: **CV** (de ketel/regelaar-vraag) en **Euroms
+    totaal** (hoeveel van alle stage-apparaten nu verwarmen + hun gemiddelde vermogen, uit de al
+    bestaande `power_low`/`power_medium`-instellingen - geen verzonnen getal) zijn de twee nieuwe
+    segmenten, naast Buiten/Kamers op doel/Verwarmt nu die er al stonden ("Warmtevraag" als
+    los segment is vervallen, zit nu in het CV-segment). `_houseSegment()` is een los stukje
+    juist zodat een **energiesegment** (gasverbruik CV, elektrisch verbruik Euroms - expliciete
+    toekomstwens van de eigenaar) er later zo naast kan zonder de kaart te herbouwen; nu nog niet
+    gevuld, VCC meet geen verbruik en dat wordt niet verzonnen. Mobiel (375px) wrapt naar 2
+    kolommen. Getest: node --check, testsuite (242 passed); niet live herladen in de lokale
+    test-HA omdat de eigenaar daar net in zat (paneelregistratie heeft een herstart nodig, zelfde
+    cachebuster-fix als hierboven zorgt dat de browser 'm dan ook echt ophaalt) - visuele
+    controle met een screenshot volgt zodra de eigenaar herstart.
+  - ✅ **Huisstatus afgemaakt + Huis-overzicht verplaatst + één bewerkplek per instelling**
+    (2026-12-16, derde ronde feedback op dezelfde kaart).
+    - **Kop afgemaakt**: huisicoon + "Woning" + een statusbadge (Verwarmt/Rustig) + een rond
+      statusicoon rechts (vlam, rood als er iets verwarmt) - dezelfde SHC-hiërarchie als de
+      segmenten zelf, nu ook in de kop. Dunne scheidingslijn onder de kop.
+    - **Huis-overzicht is geen aparte tab meer**: staat nu als eerste ingang bovenaan de
+      ruimtelijst (`data-view="house"`, zelfde generieke tab-klikafhandeling als voorheen). Het
+      CV-schema verschijnt dan rechts, in dezelfde tweedelige indeling als een ruimte - precies
+      wat de eigenaar vroeg ("of je klikt een ruimte aan... of je opent Huis-overzicht... beide
+      rechts"). De techniek bleek niet lastig, dus de terugvaloptie (knop bovenaan het menu) was
+      niet nodig. De Huis-tab (algemene instellingen) blijft een eigen tab.
+    - **House-prioriteit: één bewerkplek, teruggedraaid naar de oorspronkelijke keuze.** Eerst
+      per abuis naar de ruimte-instellingen verplaatst op basis van een eerdere, onjuiste lezing
+      van de feedback - de eigenaar corrigeerde dat: hij wil 'm juist op de Huis-tab houden, maar
+      dan maar op ÉÉN plek. Eindstand: de per-ruimte-tabel op de Huis-tab is de enige bewerkplek
+      (`_setHousePriority()`, schrijft naar alle apparaten van die ruimte tegelijk, niet naar het
+      hele huis); het ruimtedetail toont de waarde alleen nog read-only met een verwijzing
+      ("ingesteld op de Huis-tab"). **Tweede, zelf gevonden bug van dezelfde soort**: Room-
+      prioriteit stond óók nog in de "Algemeen (geldt voor alle kachels)"-lijst op de Huis-tab
+      (naast zijn juiste, enige bewerkplek per apparaat in Instellingen) - dat zou room_priority
+      bij een wijziging daar identiek naar elk apparaat in het hele huis hebben geschreven, i.p.v.
+      per ruimte te verschillen. Beide nu uitgesloten uit die gedeelde lijst (`_houseSettingsPage`
+      se `general`-filter); elke instelling heeft weer precies één bewerkplek.
+    - Getest: node --check, testsuite (242 passed), en live in de lokale test-HA: desktop
+      licht/donker, mobiel 375px (2 kolommen, geen horizontaal scrollen), navigatie
+      Huis-overzicht ↔ ruimte, House-prioriteit wijzigen op de Huis-tab en terugzien in het
+      ruimtedetail, console schoon.
+  - ✅ **Vierde ronde feedback (SHC-screenshots van het huisoverzicht en de linkermenu-
+    referentie)** (2026-12-16).
+    - **Verhoudingen en CV-schema-breedte**: de segmenten in de huisstatus-balk stonden te
+      ver uitgerekt (`flex:1 1 140px` vulde de hele breedte) - nu `flex:0 1 auto` met een
+      max-breedte, zodat ze hun eigen inhoud volgen i.p.v. zich kunstmatig uit te rekken.
+      Het Huis-overzicht (CV-schema) stond "piepklein" in een rechterpaneel met veel lege
+      ruimte ernaast: `.detail` kreeg `flex:1 1 480px` (benut nu de beschikbare breedte i.p.v.
+      op zijn eigen inhoudsbreedte te blijven staan) en elke schema-SVG een ruimere
+      `max-width` (`displayWidth = width + 220`), zodat het echt meeschaalt met het paneel.
+    - **Linkermenu in SHC-stijl**: ruimtes zijn nu kaartjes (ronde "wijzerplaat" met de
+      kamertemperatuur, naam, een statusregel met doel en vraag-%, een vlam-badge als er
+      verwarmd wordt, en een chevron) i.p.v. platte rijen - gegroepeerd onder dezelfde
+      verdiepingkoppen als voorheen, "Woning (totaal)" staat nog onderaan. Alleen bestaande,
+      echte velden (`current_temperature`, `target_temperature`, `demand_percent`).
+    - **Huis uit de tabs, in het linkermenu**: de tabs "Ruimtes"/"Huis" bovenin zijn weg. Een
+      "Huis"-kaartje (zelfde stijl als de ruimtekaartjes, met huisicoon) staat bovenaan de
+      ruimtelijst; kiezen toont rechts een Huis-pagina (`_housePage()`) met een eigen
+      SHC-achtige knoppenrij (hergebruikt `.block-buttons`/`.block-btn`) naar "Overzicht"
+      (CV-schema + Euroms, zie hieronder) en "Instellingen" (wat hiervoor `_houseSettingsPage`
+      als enige inhoud toonde - ongewijzigd, nu alleen binnen deze subnavigatie). Eén
+      bewerkplek per instelling blijft gelden; navigatie van een ruimtekaart in het schema
+      naar die ruimte is ongemoeid gebleven en werkt nog.
+    - **Eurom-overzicht + meter-placeholders**: naast de CV (ketel/radiatorschema) staat nu
+      ook een Euroms-blok: een kaartje per elektrische kachel (alle `backend_kind === "stage"`
+      -apparaten, over alle ruimtes), met naam, ruimte, stand (Uit/Low/Medium/High) en
+      vermogen-% - dezelfde berekening als de huisstatus-balk's Euroms-segment
+      (`power_low`/`power_medium`, High = 100%). Bij de CV een gasmeter-icoon, bij de Euroms
+      een elektriciteitsicoon, allebei met het label "volgt nog" - de eigenaar was uitdrukkelijk
+      dat hier nog geen functie achter zit; geen getal, niets verzonnen.
+    - **Huisheader**: het tekstbadge (Rustig/Verwarmt) is weg, het ronde vlam-icoon rechts
+      blijft. Ernaast verschijnt nu een los elektrisch-icoon zodra minstens één Eurom aan
+      staat (CV en Euroms zijn twee aparte systemen die allebei onafhankelijk aan kunnen
+      staan, dus bewust niet samengevoegd in één icoon).
+    - Getest: node --check, testsuite (242 passed), en live in de lokale test-HA (die de
+      eigenaar had laten draaien bleef gewoon door tijdens het bewerken - de hash-cachebuster
+      uit de vorige ronde laadt de nieuwe JS zonder herstart): desktop breed, mobiel 375px,
+      licht/donker, Huis-kaartje → Overzicht/Instellingen-subnav, Euroms-blok, ruimte-navigatie
+      vanuit het linkermenu, console schoon.
+  - ✅ **Correctie op de vierde ronde ("nog steeds niet in verhouding")** (2026-12-16, nog
+    dezelfde dag): de eigenaar stuurde een screenshot terug - de segmenten in de huisstatus-
+    balk hadden nog steeds vreemde gaten (oorzaak: `.hb-seg` had een `min-width:110px` die
+    korte content kunstmatig breed maakte, nu weg - een segment is nu precies zo breed als
+    zijn eigen inhoud). Het Huis-overzicht had bovendien dubbele koppen ("Huis-overzicht" +
+    "CV Installatie" + "Buiten" op twee plekken) en CV/Euroms stonden nog onder elkaar met
+    veel lege ruimte rechts, niet echt naast elkaar zoals gevraagd: nu één kopregel (alleen
+    "Buiten: X°"), en CV Installatie / Euroms in een echte tweekoloms rij
+    (`.house-ov-grid`/`.house-ov-col`, flex-wrap voor mobiel). Als extra zekerheid tegen de
+    gemelde afkapping aan de linkerrand van het linkermenu (zelf niet kunnen reproduceren)
+    is `box-sizing: border-box` nu overal gezet. Getest: node --check, testsuite
+    (242 passed), en live op exact de resoluties die de eigenaar noemde (1530×940, 1280×800)
+    plus mobiel 375px: geen afkapping, geen lege ruimte rechts, CV en Euroms zichtbaar naast
+    elkaar (of gestapeld op smallere breedte), Gas-/Elektra-placeholders bij allebei
+    zichtbaar, console schoon.
+  - ✅ **Correctie op de vijfde ronde ("linker menu... nog steeds niet in style", Euroms/CV
+    niet in dezelfde verhouding/opzet, gas-/elektra-aansluiting nog niet getoond)** (2026-12-16,
+    nog dezelfde dag). Drie punten, één voor één:
+    1. **Linkermenu-kaartjes hadden nog geen kader**: alleen de "Huis"-kaart had een
+       achtergrond+rand, de gewone ruimtekaartjes en "Woning (totaal)" nog niet (`.room-card`
+       had alleen hover/selected-achtergrond, geen rust-achtergrond/rand). Nu heeft elke
+       ruimtekaart én de totaalregel dezelfde `background`/`border`/`border-radius` als de
+       Woning-kop.
+    2. **Euroms is nu een echt schema, geen losse kaartjes meer**: een nieuwe `_euromNetwork()`
+       hergebruikt dezelfde geteste geometrie (`buildRiserSegments` uit `vcc-pipes.js`) en
+       dezelfde opzet/verhoudingen als het CV-schema (`_houseNetwork`) - verdiepingkoppen,
+       in-/uitklappen (eigen, onafhankelijke klap-status per schema), een kaart per Eurom-
+       apparaat met naam/ruimte/stand/vermogen%, klikbaar naar de ruimte. Eén duidelijke
+       amberkleurige elektra-leiding (`#e0a800`) in plaats van het CV-schema's rood/blauwe
+       aanvoer/retour-paar (elektriciteit heeft geen apart "retour"-stuk). De oude platte
+       `_euromOverview()`-kaartjeslijst en bijbehorende CSS zijn verwijderd.
+    3. **Gas-/elektra-aansluiting als zichtbaar ankerelement**, niet meer als klein tekstje in
+       de kopregel: bij het CV-schema staat nu, naast de bestaande ketelkaart, een eigen
+       "GAS-AANSLUITING"-kader (stippellijn, meter-icoon, "Nog geen functie - volgt later");
+       bij het Euroms-schema staat linksboven, als het échte ankerpunt van de elektra-leiding
+       (zoals de ketel dat is voor de CV-leiding), een "ELEKTRA-AANSLUITING"-kader in dezelfde
+       stijl. Beide zijn bewust inert: alleen icoon + label + "volgt later", geen getal, niets
+       verzonnen - exact zoals de eigenaar vroeg ("hier zit dan nog geen functie achter").
+    Getest: node --check, testsuite (242 passed), en live op exact de drie genoemde
+    resoluties (1530×940, 1280×800, mobiel 375px): ruimtekaartjes en "Woning (totaal)" met
+    kader op alle drie, Euroms-schema met amber-leiding/verdiepingen/apparaatkaarten zichtbaar
+    naast (breed scherm) of onder (mobiel) het CV-schema, Gas-aansluiting bij de ketel en
+    Elektra-aansluiting bovenaan het Euroms-schema beide zichtbaar als ankerkader, console
+    schoon.
+  - ✅ **Zevende ronde ("verhouding klopt niet en het zit niet in dezelfde kaart", navigatiekader,
+    ruimte-overzichtspagina opmaken)** (2026-12-16, nog dezelfde dag). Drie onderdelen:
+    1. **Huis-overzicht in één kaart, zelfde schaal**: CV en Euroms stonden nog in twee losse
+       kolommen zonder gezamenlijk kader, en elk schema schaalde zijn eigen SVG onafhankelijk
+       naar de kolombreedte (`width:100%` t.o.v. de eigen viewBox) - met weinig ruimtes/apparaten
+       (Euroms) werd dat juist groter, met veel (CV) juist kleiner: vandaar "piepklein CV,
+       reusachtig Euroms". `_houseNetwork`/`_euromNetwork` kregen een `minWidth`-parameter;
+       `_houseOverviewBody` berekent vooraf (zonder te renderen) de natuurlijke breedte die
+       elk schema zelf nodig zou hebben en geeft het grootste van de twee als gezamenlijke
+       ondergrens aan allebei mee, zodat de zoomfactor - en dus kaartgrootte/leidingdikte/
+       lettergrootte - exact gelijk is. Beide schema's staan nu samen in één `.card`
+       ("Huis-netwerk") met één buitentemperatuur-regel.
+    2. **Navigatiekader in het linkermenu**: op verzoek van de eigenaar staat de hele
+       navigatielijst (Huis, elke ruimte per verdieping, Woning totaal) nu in ÉÉN kader
+       (`.nav-frame`, dezelfde `.card`-stijl), met platte rijen erbinnen i.p.v. een los kader
+       per knop (dat was de vorige-ronde-aanpak, nu vervangen op expliciete instructie) - met
+       een duidelijke hover-/geselecteerd-achtergrond per rij.
+    3. **Ruimte-overzichtspagina opgemaakt volgens het SHC-concept**: een hoofdkaart
+       (`_roomHoofdkaart`: naam + werkwijze-badge uit de eerste apparaat-state + vlam, een
+       grote wijzerplaat met kamertemperatuur en de bestaande ±0,5°-stepper op het doel, een
+       "Nu"-blokje (vraag%, gemiddeld Levert%, Doorleren aan/uit) en "Verwacht komend uur"
+       (`expected_demand_percent`, al bestaand veld)) en een grafiekkaart
+       (`_roomGrafiekkaart`: "Laatste 24 uur en de komende 12", de bestaande zoom/pan- en
+       verwacht-en-gedaan-grafiek, nu altijd zichtbaar i.p.v. achter een knop) staan naast
+       elkaar op brede schermen, gestapeld op smalle. Daaronder de bestaande compacte
+       apparaatkaarten, dan de knoppenrij Bediening/Regelpad/Optimalisatie/Sensoren/
+       Instellingen (nu een 3-koloms grid). **Open keuze, expliciet niet zelf ingevuld**: een
+       "standaard min/°C"-cijfer stond in de vraag maar heeft geen duidelijk bestaand veld -
+       weggelaten i.p.v. verzonnen. **Bewuste scope-keuze, gemeld i.p.v. zelf besloten**: de
+       knoppen openen (nog) geen losstaande dialogen - dit dev-paneel heeft geen dialoog-
+       systeem, dus hergebruiken ze de bestaande inklapbare panelen; een aparte, altijd-
+       zichtbare "Detailkaart" (Temperaturen/Verwarming/Leren/Sensoren/Apparaten als eigen
+       samenvatting) is niet gebouwd - de bestaande Regelpad/Sensoren/Apparaten-inhoud blijft
+       bereikbaar via die knoppenrij in plaats van verdubbeld te worden. Zie het laatste
+       voortgangsbericht naar de eigenaar voor deze twee punten.
+    Getest: node --check, testsuite (242 passed), live op 1530×940, 1280×800 en mobiel 375px:
+    Huis-netwerk als één kaart met gelijke schaal, navigatiekader met platte rijen, ruimte-
+    overzichtspagina met hoofdkaart+grafiekkaart naast elkaar (breed) / gestapeld (mobiel),
+    console schoon. `docs/design/dashboard-pariteit.md` bijgewerkt.
+  - ✅ **Achtste ronde: dialoogsysteem + altijd-zichtbare Detailkaart** (2026-12-16, nog dezelfde
+    dag - de twee punten die de zevende ronde bewust openliet, nu alsnog gebouwd op expliciete
+    instructie).
+    1. **Klein dialoogsysteem**: een modaal venster (`.dialog-backdrop`/`.dialog-panel`) met
+       titel, sluitknop, Escape (keydown-listener op shadowRoot) en klik op de backdrop zelf
+       (niet doorgebubbeld vanuit de inhoud) om te sluiten, `role="dialog"`/`aria-modal`,
+       scrollbaar (`max-height`/`overflow-y`) zodat het ook op mobiel past. De dialoog krijgt
+       na elke render focus, zodat Escape meteen werkt. Nieuwe state: `this._activeDialog`
+       (welk blok nu open staat, of null) - `_openBlocks` blijft ongewijzigd het lazy-load-
+       spoor voor apparaat-data, niet meer de fold-zichtbaarheid.
+    2. **Knoppenraster opent dialogen i.p.v. folds**: de vijf bestaande onderdelen (Bediening,
+       Regelpad, Optimalisatie, Sensoren, Instellingen) zijn naar een dialoog verplaatst met
+       dezelfde renderfuncties, letterlijk ongewijzigde inhoud (`_roomBlockBody`, uit de oude
+       `_roomDetailBlocks` getrokken) - alleen de plek is anders. De folds onder de knoppenrij
+       zijn weg.
+    3. **Altijd-zichtbare Detailkaart** (`_roomDetailkaart`): vijf vaste kopjes (icoon+kop+
+       rijen label/waarde) - Temperaturen (kamer/doel/buiten), Verwarming (vraag nu, per
+       apparaat gevraagd/stand, laatste beslissing), Leren (periodes geleerd + voortgangsbalk,
+       link naar "Resetten" in de Optimalisatie-dialoog), Sensoren (status + eventuele
+       waarschuwingen) en Apparaten (naam + type). Alles uit dezelfde `this._deviceStates`/
+       accessor-functies die de bestaande onderdelen al gebruikten - geen nieuwe databron of
+       websocket-koppeling. "Verwarmingstijd vandaag" en "vraagt warmte sinds" bestaan niet als
+       veld in panel/rooms of panel/state en zijn dus niet gebouwd (niet verzinnen); het
+       "standaard min/°C"-cijfer uit een eerdere ronde komt uit de SHC-voorbeeldkaart zelf en
+       heeft geen VCC-equivalent, dus ook terecht niet gebouwd.
+    Staat onder de hoofdkaart/grafiekkaart, boven de apparaatkaarten en de knoppenrij.
+  - ✅ **Negende ronde: dialoogsysteem teruggedraaid naar panelen, kaders per ruimte, dial
+    opent echte thermostaat, 2 kolommen overal, grafieken-bug opgelost** (2026-12-16, nog
+    dezelfde dag - directe correctie van de eigenaar op de achtste ronde hierboven).
+    1. **Geen modale dialogen meer**: op uitdrukkelijke instructie ("de popups moeten geen
+       popups zijn maar vensters die eronder worden weergegeven of niet, vaste volgorde")
+       is het modale dialoogsysteem van de achtste ronde volledig teruggedraaid. De vijf
+       knoppen (Bediening, Regelpad, Optimalisatie, Sensoren, Instellingen) zetten weer een
+       paneel aan/uit (`_openBlocks`, nu weer zowel zichtbaarheid als lazy-load-spoor), de
+       panelen staan onder de kaarten in de vaste volgorde van de `BLOCKS`-array, meerdere
+       tegelijk open mag. `_roomDialog`, `.dialog-*`-CSS en de Escape/backdrop-afhandeling
+       zijn verwijderd; `_roomBlockBody` bleef staan (ongewijzigde renderfuncties, nu weer
+       inline getoond i.p.v. in een overlay).
+    2. **Kaders per ruimte binnen het navigatiekader**: elk ruimte-kaartje (`.room-card`,
+       ook "Huis") en de "Woning (totaal)"-rij krijgen weer een eigen rand, genest in het
+       ene buitenste navigatiekader (`.nav-frame`) - beide niveaus nu samen, in plaats van
+       het ene kader dat de zesde ronde daarvoor in de plaats zette.
+    3. **Temperatuurwijzerplaat opent de echte thermostaat**: een klik op de grote dial
+       dispatcht Home Assistant's eigen `hass-more-info`-event met de climate-entiteit van
+       het apparaat in die ruimte - bij één apparaat direct, bij meerdere eerst een kleine
+       keuzelijst (apparaatnamen) die er zelf ook een opent. Geen eigen thermostaat-UI: het
+       echte HA-venster (met modus, ventilator, +/-) opent, getest voor zowel één als twee
+       apparaten.
+    4. **Twee kolommen doorgevoerd**: de Detailkaart (Temperaturen+Verwarming links, Leren+
+       Sensoren+Apparaten rechts), elk paneel bij meerdere apparaten (Bediening, Regelpad,
+       Optimalisatie, Sensoren, Instellingen - één kolom per apparaat, `.device-cols`), en
+       de Instellingen-pagina van de Huis-tab (house-prioriteit per ruimte, de "Algemeen"-
+       velden, `.wfields`) - overal met een enkele kolom op smalle schermen (≤720px).
+    5. **"Laden…"-bug bij de grafieken gevonden en opgelost**: sinds de Grafiekkaart altijd
+       zichtbaar werd (zesde ronde) was er geen knop meer die `_openBlocks` met "grafieken"
+       vulde, en dus riep niets `_ensureDeviceHistories()`/`_ensureDeviceForecasts()` nog aan
+       - de historie werd dus nooit meer opgehaald. Opgelost door die twee aanroepen
+       onvoorwaardelijk te maken (bij de eerste ruimte in `_init()` en bij elke ruimtewissel),
+       net als al gold voor Bediening/Regelpad. De grafieken zelf (zoom/pan, stand-kleurstrip,
+       legenda, verwacht-en-gedaan) bleken al een letterlijke port van het oude paneel te zijn
+       (zelfde databron, `chartSeries()`/`renderTimeChart()`), met de kleuren van het nieuwe
+       ontwerp (`--vcc-room`/`--vcc-eurom`/`--vcc-target`) - geen verdere herbouw nodig, alleen
+       deze aanroep-bug.
+    Getest: node --check, testsuite (242 passed), live op 1530×940, 1280×800 en mobiel 375px
+    met een ruimte met twee apparaten (Bijkeuken): dial opent de keuzelijst en daarna het
+    echte HA-thermostaatvenster, een ruimte met één apparaat (Keuken) opent dat venster
+    direct, drie panelen tegelijk aan in vaste volgorde, twee kolommen in Detailkaart/panelen/
+    Instellingen (één kolom op mobiel), grafieken laden en tonen data op alle drie formaten,
+    menu met kaders per ruimte én om het geheel, console schoon (alleen de bekende, onschuldige
+    ServiceWorker/custom-element-herregistratie-meldingen).
+  - ❌ Fase 5 (module-opsplitsing van het bestaande `vcc-panel.js`) - **losgelaten (2026-12-15,
+    expliciet herbevestigd door de eigenaar)**: dat oude productiepaneel wordt niet meer
+    opgesplitst of verder ontwikkeld, we ontwerpen een nieuw paneel volgens het eigen plan
+    (dit dev-paneel). `vcc-panel.js` blijft puur als werkende back-up staan tot de cutover,
+    zoals hierboven al stond - niet meer als een eigen vervolgfase behandelen.
+  - ✅ **Tiende ronde: apparaatkaarten openen hun eigen thermostaat, knopstijl geünificeerd,
+    instellingen per categorie, kaders om apparaat-elementen, grafieken terug achter een knop
+    + ruimte-grafiek, Optimalisatie gedeeld per ruimte, elektra-icoon naast de vlam**
+    (2026-12-16, correctie/uitbreiding op de negende ronde).
+    1. **Apparaatkaarten klikbaar**: elke apparaatkaart (kraan/Eurom) onder de hoofdkaart
+       dispatcht nu ook `hass-more-info` voor zijn eigen climate-entiteit (hergebruikt de
+       bestaande generieke `[data-thermostat-pick]`-afhandeling) - voorheen deed alleen de
+       grote wijzerplaat dat.
+    2. **Eén knopstijl overal**: `.chip` had buiten de ronde stepper-variant geen enkele
+       CSS-regel - de meeste knoppen (bereik/zoom, export/backup/reset, incl. de door de
+       eigenaar genoemde "Resetten in Optimalisatie…") waren dus ongestylede browserknoppen.
+       Nu één basisregel (`.chip, .btn-pill`: pil-vorm, hover/actief/disabled-status).
+    3. **Instellingen per apparaat in categorieën**: `_settingsForDevice` toont de velden niet
+       langer als platte tabel maar gegroepeerd (Regeling/Vermogen/Overmeting/Timing/Overig),
+       elke categorie een eigen kader binnen de apparaatkaart, met de bestaande 2-koloms
+       `.wfields`-opmaak van de Huis-tab.
+    4. **Kaders om apparaat-elementen**: `.sensor-device` (alle per-apparaat-blokken in elk
+       paneel) en `.device-card` hebben nu zelf ook een kader/achtergrond, net als de rest.
+    5. **Grafieken weer achter een knop**: de Grafiekkaart (negende ronde: altijd zichtbaar)
+       is verwijderd; "Grafieken" staat weer in de knoppenrij. Apparaatgrafieken staan nu
+       naast elkaar in `.device-cols` (net als Optimalisatie), met daarboven een nieuwe
+       ruimte-brede grafiek (kamertemperatuur + doel). Er bestaat geen eigen tijdreeks voor
+       "ruimte" los van een apparaat, dus die hergebruikt de kamer-/doelreeks van het eerste
+       apparaat met historie (zelfde gedeelde kamersensor/doel) - geen nieuwe databron. De
+       onvoorwaardelijke historie-ophaal-aanroepen van de negende ronde (nodig toen de
+       grafiek altijd zichtbaar was) zijn weer voorwaardelijk op "grafieken staat open".
+    6. **Optimalisatie: één Learner per ruimte, niet per apparaat**: `room.py` geeft elk
+       apparaat in dezelfde ruimte letterlijk hetzelfde Learner-object - de periodes/
+       verliesgetal-tabel/kp/ki stonden dus verdubbeld in de UI terwijl het inhoudelijk
+       altijd hetzelfde cijfer was. Nu één gedeeld ruimteblok bovenaan (uit het eerste
+       apparaat met geldige state), en per apparaat alleen nog of doorleren vóór dat ene
+       apparaat aan staat (dat kan wél verschillen, want dat is een controller-instelling).
+    7. **Kleurstelling**: geen losse kleuren verzonnen - de bestaande `--vcc-*`-variabelen/
+       `--error-color`/`--primary-color` en de al bestaande amber `#e0a800` (elektra-
+       aansluiting in het Huis-netwerk) volgen al de bedoelde logica (rood=CV, amber=
+       elektrisch, oranje=kamertemperatuur, blauw=doel, cyaan=UI-accent); de eerder gemelde
+       "zwart/grijs/wit"-indruk kwam vooral van de ongestylede knoppen (punt 2), niet van
+       ontbrekende kleuren. Gedocumenteerd in `docs/design/dashboard-pariteit.md`.
+    8. **Elektra-icoon naast de vlam** (eigen toevoeging, niet in het oude paneel): een
+       nieuwe SVG (`ICONS_SM.elecHeat`, vereenvoudigd paneelradiatortje met warmtegolfjes,
+       zelfde lijnstijl/grootte als de vlam, kleur `#e0a800`) naast de vlam in het Huis-
+       overzicht, de linkermenu-ruimtekaarten en de ruimte-hoofdkaart, zodra een stage/
+       Eurom-apparaat in die ruimte `output_percent > 0` heeft (CV-vlam en elektra-icoon
+       kunnen tegelijk aan staan). Geen tekst/badge, net als de vlam. De huiskop bleek al
+       een los "elektra aan"-icoon te hebben (`ICONS_SM.elecMeter`, een bliksempje) -
+       vervangen door hetzelfde radiator-icoon, zodat alle drie plekken nu consistent zijn;
+       `elecMeter` is verwijderd (niet meer gebruikt). Live geverifieerd door een Eurom in
+       de lokale test-HA echt aan te zetten (Handmatige stand High + thermostaat aan): het
+       icoon verschijnt dan naast de vlam op alle drie plekken en verdwijnt weer zodra het
+       apparaat terug uit staat - niet alleen de aanname dat de logica klopt. Testopstelling
+       na afloop teruggezet naar de oorspronkelijke stand.
+    Correctie op de aanname in de feedback dat de grafieken bereikknoppen (1u/6u/24u/7d)
+    zouden missen t.o.v. het oude paneel: die bestaan in `vcc-panel.js` ook niet (gecheckt
+    met grep) - de zoom/pan/legenda/reset-opties waren al een letterlijke port, niets te
+    porten hier.
+    Getest: node --check, testsuite (242 passed), live op 1530×940, 1280×800 en mobiel 375px
+    met Bijkeuken (2 apparaten) en Woonkamer/Keuken: apparaatkaart-klik opent het echte
+    HA-thermostaatvenster, knoppen tonen duidelijk actief/hover, Instellingen toont de
+    categorieën met kaders, Grafieken-knop toont ruimte-grafiek + apparaatgrafieken naast
+    elkaar, Optimalisatie toont het gedeelde cijfer één keer, elektra-icoon verschijnt en
+    verdwijnt naast de vlam met een echt aan/uit-gezet Eurom-apparaat (zie punt 8).
+  - ✅ **Elfde ronde (2026-12-16)**, kaders/kleuren/compactheid/echte sensordata - uit een enkel
+    bericht van de eigenaar (met 3 screenshots) plus een reeks losse coördinator-relays, elk
+    apart afgevinkt:
+    1. Periode-knoppen bij alle grafieken (ruimte- en apparaatgrafieken): "6 uur"/"12 uur"/"Hele
+       periode", zoomt binnen de al opgehaalde 24u-historie (geen grotere backend-fetch) -
+       `_rangePresets`/`_setChartRange`, eigen nieuwe feature (ook `vcc-panel.js` heeft dit niet,
+       dus geen port). Live getest: knop zoomt het juiste grafiek-paar naar het juiste venster.
+    2. Eén totaalkader (`.detail-frame`, eigen achtergrondkleur i.p.v. dezelfde kaartkleur als
+       de onderdelen erin - anders vielen kader-in-kader-lagen tegen elkaar weg) om hoofdkaart +
+       detailkaart + apparaten + knoppenrij/panelen, net als `.nav-frame` om de ruimtekaartjes.
+       Apparaten hebben nu ook een eigen "Apparaten"-kader (`.device-cards-frame`).
+    3. Bediening/Regelpad/Sensoren: per apparaat nu een volle-breedte kader (`.device-stack`)
+       i.p.v. naast elkaar, met de inhoud intern in 2 kolommen (`.detail-cols`) - "kader-in-kader
+       zoals bij Instellingen". Optimalisatie had dit patroon (ruimte-blok eerst, dan compact
+       per-apparaat) al uit de tiende ronde.
+    4. Grid-gat gedicht: `.device-cols`/`.wfields` gebruikten `1fr 1fr`, dus één losse
+       config-entry-groep (bv. Woonkamers 2 kranen delen er één) of een oneven aantal velden
+       liet een zichtbare lege tweede kolom staan - nu `repeat(auto-fit, minmax(Npx, 1fr))`.
+    5. Kleuren levendiger: `--vcc-room`/`--vcc-eurom`/`--vcc-target` kregen nieuwe, fellere
+       waarden (bewust losgelaten van richtlijn-6-pariteit met `vcc-panel.js`'s eigen kleuren
+       voor dit nieuwe ontwerp); knoppen (`.chip`/`.btn-pill`/`.block-btn`) kregen een
+       kleur-getinte rand, hover-tint en een gloed op de actieve staat i.p.v. plat grijs/cyaan.
+    6. Kleurregel CV=rood/elektra=amber doorgevoerd waar nog rood stond voor elektra: de
+       golfjes/stip in de Eurom-apparaatkaart (`_stageCardVisual`) en het bliksem-icoon in het
+       Huis-netwerk-schema (`_euromIcon`, nu hetzelfde radiator-icoon als `ICONS_SM.elecHeat`,
+       alleen de echte elektra-aansluiting/-leiding houdt de bliksem). Chart-kleuren
+       (Kachelmeting al amber via `--vcc-eurom`) en de STAGE_FILL/STAGE_LEGEND-standkleuren
+       (blauw/amber/rood als gedeelde vraag-intensiteitsschaal, geen apparaat-identiteit) waren
+       al goed en zijn bewust ongewijzigd gelaten.
+    7. Kraankaart kreeg hetzelfde warmtevraag-concept als de Eurom-kaart: een vraag% + rode balk
+       uit `room.demand_percent` (bestaand veld), naast de bestaande boost-marge-info (geen
+       dubbele cijfers, ander cijfer).
+    8. Kopstijl: een dunne scheidingslijn onder elke kop/subkop (kamerkop, detailkaart-
+       subkoppen `.detail-heading`, paneelkaders `.card h3`, `.sensor-device h5`) - geen
+       kleur-markering, puur structuur, zelfde patroon als het bestaande `.hb-head`.
+    9. Detailkaart: het dubbele "Apparaten"-blokje (alleen naam+type, verderop staan de echte
+       apparaatkaarten al) verwijderd. "Sensoren" toonde alleen "Beschikbaar/Niet beschikbaar" -
+       toont nu de echte per-sensor tabel (naam, meetwaarde, correctie, telt mee, status) plus
+       de (gewogen) kamertemperatuur, via een nieuwe gedeelde `_sensorRows`/
+       `_detailSensorSummary` - zelfde databron als het Sensoren-paneel, geen aparte
+       gewicht-per-sensor of afwijkings-waarde beschikbaar in `panel/state`, dus niet verzonnen.
+    Getest: node --check, testsuite (242 passed, ongewijzigd), live op 1530×940 en 375px mobiel
+    op Bijkeuken (2 apparaten) en Woonkamer (2 kranen, 1 entry - bevestigd: rendert als één
+    volle-breedte 2-koloms blok, geen bug).
+    **Nog niet gedaan uit deze ronde** (volgende stap): de Huis-tab Instellingen-pagina (en de
+    rest van de Huis-pagina) mist nog dezelfde totaalkader-structuur; de kopstijl-lijn is nog
+    niet expliciet op de Huis-pagina/linkermenu gecontroleerd; de livelier-kleuren/knoppenstijl
+    en de CV/elektra-kleurregel zijn nog niet vastgelegd in `docs/dashboard-richtlijnen.md`.
+  - ✅ **Twaalfde ronde (2026-12-16)**, n.a.v. een directe vraag van de eigenaar over rode
+    Eurom-iconen plus een reeks coördinator-relays:
+    1. **Echte bug**: de rode CV-vlam/ring verscheen bij elke ruimte met warmtevraag
+       (`room.demand_percent`), ook als alleen een Eurom (geen kraan/cv_zone) die vraag
+       invulde. Nieuw `heating_on`-veld per kraan/cv_zone-apparaat in `panel_data.py`
+       (bestond al voor het ruimteplaatje via `_heating_on(ctrl)`, nu ook naar het
+       dev-paneel) en een nieuwe `_roomCvOn(room)` die dat echte veld gebruikt (niet
+       `output_percent`, dat is voor setpoint/cv_zone de boost-marge-benutting, niet
+       "verwarmt nu"). Amber ring als alleen de Eurom aan staat. Doorgevoerd in de
+       hoofdkaart, de linkermenu-kaartjes en de huiskop-teller "Verwarmt nu".
+    2. **Knopstijl** overgenomen van het SHC-header-voorbeeld: donker vlak blijft altijd
+       donker vlak, actief/geselecteerd wordt een dunne gekleurde rand + gekleurde tekst,
+       geen volle cyaan vulling meer ("die rare blauwe knoppen"). Nieuwe `.chip-action`-
+       varianten (amber/rood/groen) klaargezet voor latere actieknoppen (export/backup/
+       reset), nog niet overal toegepast.
+    3. **Huis-tab totaalkader**: Overzicht én Instellingen zitten nu in hetzelfde
+       totaalkader/kader-in-kader als de ruimtepagina - Buitentemperatuur, House-
+       prioriteit per ruimte (2 kolommen) en Algemeen elk een eigen kader met kopstijl-
+       lijn; de Overzicht/Instellingen-knoppenrij blijft zelf ongekaderd.
+    4. **Bijgevonden lege-ruimte-bug**: de hoofdkaart had een vaste hoogte van 320px met
+       veel lege ruimte eronder - leftover `flex: 1 1 320px` uit een oudere naast-elkaar-
+       indeling (`.room-top-grid`, zesde ronde), die sinds de elfde ronde in de verticale
+       `.detail-frame`-stack als vaste hóógte werd gelezen. Verwijderd, samen met de
+       inmiddels ongebruikte `.room-top-grid`/`.room-grafiekkaart`-klassen.
+    Getest: node --check, testsuite (242 passed), live op 1530×940 en 375px mobiel na een
+    herstart van de lokale test-HA (backend-wijziging).
+    5. **Data-reset in Optimalisatie**: "Resetten in Optimalisatie…" leidde nergens naartoe
+       - bestaande admin-only backend-calls (`panel/reset_learning`, `panel/reset_calibration`,
+       beide al in `panel_settings.py`, letterlijke port van vcc-panel.js's eigen "Leerdata/
+       Kalibratie wissen") nu aangesloten vanuit dit paneel: een "Geleerde waarden wissen"-knop
+       bij het gedeelde ruimteblok (reset_learning wist `self.learner.reset()` - en room.py geeft
+       elk apparaat in een ruimte hetzelfde Learner-object, dus één entry_id volstaat voor de
+       hele ruimte) en een "Kalibratie wissen"-knop per apparaat (reset_calibration is wél per
+       apparaat, wist alleen `measurement.lead_learner`). Bevestiging in het paneel zelf
+       (tweede klik), geen browserdialoog; vooraf een backup van de test-HA-opslag gemaakt.
+    6. **Dropdown/invoervelden die buiten hun kader staken**: een `<select>` zonder breedte
+       sizet naar zijn langste optietekst - nu `width:100%`/`max-width:100%` op elk veld in
+       zijn kolom.
+    7. **House-prioriteit per ruimte**: stond als 1 brede kolom met het invoerveld aan de
+       verre rechterrand (een flex-space-between-rij die de volle kolombreedte kreeg) - nu een
+       eigen `.prio-grid` met 2 kolommen en een compact veld vlak naast het label.
+    8. **Statuswaarden-uitlijning**: alle label/waarde-rijen (Temperaturen/Verwarming/Leren/
+       Sensoren/Regelpad/apparaatinfo) gebruikten flex+space-between, dus de waarde begon op
+       een andere x-positie per regel afhankelijk van de labeltekstlengte - nu een vast
+       tweekoloms-grid (`.detail-row`), elke waarde begint op dezelfde x-positie.
+    9. **Knopkleuren naar functie**: tekst altijd wit, rand ongewijzigd, en het actieve
+       segment krijgt nu een transparante kleurtint als achtergrond i.p.v. een vlakke
+       donkere achtergrond - amber voor stoppen/pauzeren/uitschakelen (Thermostaat "Uit",
+       Doorleren "Uit, bevriezen", Handmatige stand "Uit"), groen voor aanzetten (Doorleren
+       "Aan"), blauw voor een gewone bediening/navigatie-keuze (ongewijzigd, was al zo), rood
+       voor reset/wissen (`.chip-action.danger`, nu ook zonder hover al zichtbaar getint).
+    Getest: node --check, testsuite (242 passed), live op 1530×940 en 375px mobiel.
+    10. **Eigen grafiekperiode** (van/tot), naast 6u/12u/hele periode - binnen de al
+        opgehaalde geschiedenis direct, anders eerst een bredere history-fetch (zelfde
+        websocket-call als de bestaande 24u-ophaal).
+    11. **Kader om Huis-tab Overzicht/Instellingen**: deze knoppenrij is een
+        weergave-keuze (segmentknoppen), geen paneel-schakelaar, en krijgt daarom
+        alsnog een eigen kader - zelfde klasse (`.card.blocks-frame`) als de
+        panelen-schakelrij onder de ruimtekaart. Vastgelegd als onderscheid in
+        richtlijnen-sectie 12.1.
+    12. **`docs/dashboard-richtlijnen.md` sectie 12** (nieuw): alle vastgelegde
+        ontwerpregels voor dit dev-paneel - kaderstructuur, koptitelstijl, kleurregel
+        (CV=rood/elektra=amber), knopstijl/kleurlogica naar functie, iconen, label/
+        waarde-rasters, 2-koloms indeling, inputs-in-kolom, één bewerkplek, geen
+        verzonnen data, compacte kaarten, controle-breedtes, taal.
+    13. **`docs/design/ui-status.md`** (nieuw): nulpunt-samenvatting van fase 0-4 +
+        ronde 1-12, wat bewust anders is dan het oude paneel, wat openstaat, en het
+        vervolg van het plan.
+    14. **`docs/design/dashboard-audit.md`** (nieuw): dubbelingen/inconsistenties-audit
+        plus een toetsing van elke regel uit richtlijnen-sectie 12 tegen de huidige UI -
+        zie dat document voor de bewuste beperking van de toetsing (geen nieuwe
+        exhaustieve herhaling van elke losse controle, wel de bevindingen van deze en
+        eerdere rondes samengelegd). De 3 eerder gestelde vragen zijn door de eigenaar
+        beantwoord (zie punt 16 hieronder) en uit de docs gehaald.
+    15. **Mergecheck met `develop`** (PR #110): één conflict (dit statusblok in
+        CLAUDE.md zelf), lokaal opgelost, niet gepusht - de branch is schoon mergebaar.
+    16. **De 3 auditvragen beantwoord door de eigenaar**: (a) Pauze/Gasten/Opslaan-
+        achtige knoppen komen er nooit - dat was alleen een voorbeeld bij de kleurregel;
+        verwijderd uit richtlijnen/audit/status-docs, de rest van de kleurregel (amber/
+        groen/blauw/rood naar functie, zie sectie 12.4) blijft ongewijzigd. (b) Fase 5
+        UI (module-opsplitsing van `vcc-panel.js`) was al op 2026-12-15 losgelaten (zie
+        regel 348 hierboven) - dat is bevestigd, niet opnieuw losgelaten; de audit/
+        status-docs zijn gecorrigeerd zodat ze dat niet per ongeluk als "nog open"
+        herintroduceren. **Let op de naamsverwarring**: "fase 5" in dít (UI-)plan is de
+        module-opsplitsing (vervallen); "fase 5" in het functionele ontwikkelplan is het
+        CV-overzicht (afgerond, zie de status bovenaan dit bestand) - twee verschillende
+        tellingen, niet met elkaar verwarren. (c) Ontbrekende backend-cijfers blijven
+        een vervolgpunt, geen actie nu.
+    Getest: node --check, testsuite (245 passed incl. PR #110's nieuwe tests), live op
+    1530×940 en 375px mobiel.
+  - **Ronde 5-7 (17 december 2026)**: na een lokale test-HA-herstart bleken enkele
+    gemelde punten (Resetten in Optimalisatie, eigen grafiekperiode, Overzicht/
+    Instellingen-kader, kraan-icoon, House-prioriteit-lege-ruimte) al opgelost maar nog
+    gecachet in de browser - vastgelegd als workflow-regel (zie hieronder, "ook een
+    HA-herstart vergen"). Echt nieuw gefixt: kraan-apparaatkaart vult nu mee met de
+    warmtevraag (zelfde concept als de Eurom-kaart); alle koptitels consistent wit
+    (`.card h3` was nog grijs); de Nu/Verwacht-komend-uur-statusblokken gecentreerd.
+    De drie eerdere auditvragen zijn door de eigenaar beantwoord (zie hierboven, punt
+    16 van ronde 4).
+  - **Nulpunt vastgelegd**: zie `docs/design/ui-status.md` voor de volledige stand op
+    16-17 december 2026 (geen tag gemaakt, niets gepusht).
+  - **PR-beschrijving klaar**: `docs/design/pr-beschrijving-fase-4e.md` (nieuw, 17
+    december 2026) - per onderdeel, met testplan en een expliciete "wat deze PR niet
+    doet"-sectie (geen cutover, geen release/tag, fase 5 losgelaten). Alleen gebruiken
+    zodra de eigenaar akkoord geeft om te pushen/een PR te openen.
+  - ✱ Volgende stap: wacht op het akkoord van de eigenaar om te pushen en een PR te
+    openen (branch is schoon mergebaar met `develop`, zie de mergecheck hierboven).
+    Daarna verder volgens `docs/design/ui-status.md`'s vervolg-sectie (pariteit
+    afronden, Huis-energie, pas daarna fase 6/7 na akkoord).
+  - **Werkwijze-afspraak** (herbevestigd 2026-12-15, stond eerder al in het ontwerpdocument maar
+    was hier niet terug te vinden): bij elke fase een status-checklist bijhouden (zoals hierboven),
+    dit bestand na elke fase bijwerken met de status en de eerstvolgende stap, en pas een PR openen
+    zodra er na een goedgekeurde fase ook echt gepusht mag worden van de owner.
 - Home Assistant integration `virtual_climate_controller` (VCC). Pull requests go to `develop`.
 - **Tests need Python ≥3.14.2** (`pytest-homeassistant`'s requirement). If the sandbox's own
   `python3` is older, run `scripts/setup-tests.sh` once (uses `uv` to install Python 3.14 and a
@@ -44,6 +607,13 @@
     right after changing inputs can still show the previous state. Forcing a valve's reading with a big
     jump gets dampened by VCC's lead-corrected estimate (`heater_minus_lead`) - expected noise rejection,
     not a bug.
+  - **Dev-panel JS/CSS edits also need a restart, not just Python ones** (found 2026-12-16): the
+    dev panel's module URL (`vcc-panel-dev.js?v=<hash>`) is registered once when the integration
+    sets up, and the browser caches by that exact URL - editing the JS file changes what's on disk
+    immediately, but the running HA keeps serving the *old* URL (same hash) until it restarts, so a
+    plain browser hard refresh (Ctrl+Shift+R) is not enough and can look like the fix "didn't take".
+    Restart `scripts/local_ha/start_local_ha.sh` after any `vcc-panel-dev.js` edit before judging it
+    live, the same as for a `panel_data.py` change.
   - Workflow: build and test everything here first; push only after the owner says so. Release policy:
     `develop` → beta pre-releases → a release tag, never a direct push to `main`.
 - **Sidebar panel** (`custom_components/virtual_climate_controller/frontend/vcc-panel.js`): follow [docs/dashboard-richtlijnen.md](docs/dashboard-richtlijnen.md) for every change to the panel (navigation, cards, plain-language explanation, charts, colours, wording, per-heater data, NL/EN, never removing existing features).
