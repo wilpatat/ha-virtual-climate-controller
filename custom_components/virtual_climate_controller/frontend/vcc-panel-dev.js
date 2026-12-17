@@ -242,6 +242,12 @@ class VccPanelDev extends HTMLElement {
       }
       const expRegelpad = e.target.closest("[data-export-regelpad]");
       if (expRegelpad) { this._exportRegelpad(expRegelpad.dataset.exportRegelpad); return; }
+      const openIntegration = e.target.closest("[data-open-integration]");
+      if (openIntegration) {
+        history.pushState(null, "", `/config/integrations/integration/${DOMAIN}`);
+        window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+        return;
+      }
       const expBackup = e.target.closest("[data-export-backup]");
       if (expBackup) { this._exportBackup(expBackup.dataset.exportBackup); return; }
       const impBackup = e.target.closest("[data-import-backup]");
@@ -1802,9 +1808,14 @@ class VccPanelDev extends HTMLElement {
       if (!byEntry.has(d.entry_id)) byEntry.set(d.entry_id, []);
       byEntry.get(d.entry_id).push(d.name);
     }
+    const admin = this._hass?.user?.is_admin;
     return `<div class="block-body sensors-block">
         <p class="sub">${t("Sensoren laat zien welke kamer- en buitensensor VCC nu per apparaat gebruikt, en of er een waarschuwing is. Zonder kamersensor schat VCC de kamer uit de kachelmeting, min hoeveel de kachel zelf te warm meet.")}</p>
         <div class="device-stack">${[...byEntry.entries()].map(([entryId, names]) => this._sensorsForDevice(entryId, names.join(", "))).join("")}</div>
+        ${admin ? `<div class="card settings-cat">
+          <p class="sub">${t("Elke wijziging hier wordt meteen opgeslagen in de integratie-instellingen (dezelfde als via Configureren) en blijft bewaard na een herstart. De kachel herlaadt kort.")}</p>
+          <button type="button" class="btn-pill" data-open-integration>${t("Integratie-instellingen openen")}</button>
+        </div>` : ""}
       </div>`;
   }
 
@@ -3378,6 +3389,9 @@ const EN = {
   "VCC kiest de stand niet": "VCC does not choose the stage",
   "handbediening op de kachel": "hand control on the heater",
   "Overgeslagen periodes": "Skipped periods",
+  "Elke wijziging hier wordt meteen opgeslagen in de integratie-instellingen (dezelfde als via Configureren) en blijft bewaard na een herstart. De kachel herlaadt kort.":
+    "Any change here is saved straight to the integration settings (the same as via Configure) and kept after a restart. The heater reloads briefly.",
+  "Integratie-instellingen openen": "Open integration settings",
   "kamer niet stabiel": "room not steady",
   "ki (trage correctie)": "ki (slow correction)",
   "kijkt nog alleen mee": "watching only so far",
