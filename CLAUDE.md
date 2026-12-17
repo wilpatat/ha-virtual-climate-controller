@@ -594,6 +594,13 @@
     right after changing inputs can still show the previous state. Forcing a valve's reading with a big
     jump gets dampened by VCC's lead-corrected estimate (`heater_minus_lead`) - expected noise rejection,
     not a bug.
+  - **Dev-panel JS/CSS edits also need a restart, not just Python ones** (found 2026-12-16): the
+    dev panel's module URL (`vcc-panel-dev.js?v=<hash>`) is registered once when the integration
+    sets up, and the browser caches by that exact URL - editing the JS file changes what's on disk
+    immediately, but the running HA keeps serving the *old* URL (same hash) until it restarts, so a
+    plain browser hard refresh (Ctrl+Shift+R) is not enough and can look like the fix "didn't take".
+    Restart `scripts/local_ha/start_local_ha.sh` after any `vcc-panel-dev.js` edit before judging it
+    live, the same as for a `panel_data.py` change.
   - Workflow: build and test everything here first; push only after the owner says so. Release policy:
     `develop` → beta pre-releases → a release tag, never a direct push to `main`.
 - **Sidebar panel** (`custom_components/virtual_climate_controller/frontend/vcc-panel.js`): follow [docs/dashboard-richtlijnen.md](docs/dashboard-richtlijnen.md) for every change to the panel (navigation, cards, plain-language explanation, charts, colours, wording, per-heater data, NL/EN, never removing existing features).
