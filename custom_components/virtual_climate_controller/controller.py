@@ -23,6 +23,18 @@ OPERATING_MODES = ("learning", "band", "eco", "passthrough")
 MANUAL_POWERS = ("auto", "off", "low", "medium", "high")
 
 
+def manual_power_options(backend_kind):
+    """Which Manual power stages make sense for a backend_kind - 2026-12-21, the owner
+    pointed out a thermostatic valve (cv_zone) has no Low/Medium/High (those only exist
+    for backend_kind "stage", see output_percent/_power_capped_stage below). Off still
+    works for every backend_kind (self.fan == "off" is checked unconditionally in
+    _evaluate), so it - and Auto - stay available everywhere.
+    """
+    if backend_kind == BACKEND_STAGE:
+        return MANUAL_POWERS
+    return ("auto", "off")
+
+
 def public_mode(value):
     """The thermostat's modes (0.8.0b8): Off and Auto.
 
