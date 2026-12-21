@@ -45,13 +45,14 @@ Bevestigd beschikbaar:
 - Actueel vermogen (W), totaal en per fase - dit is de bron voor `House.p1_power_sensor`.
 - Cumulatieve energie import/export (kWh, ook per tarief).
 
-**Geen gasmeter-sensor aanwezig in deze integratie/lijst** - gas wordt kennelijk niet via deze
-P1-koppeling uitgelezen. Nog navragen bij de eigenaar waar het gasdebiet dan wel vandaan moet
-komen; zonder die bron blijft `House.gas_sensor`/de gasmeter-opsplitsing onvolledig.
+Geen gassensor in deze integratie zelf - die zit op een apart apparaat ("Gas Meter"), niet
+onder de P1-meter-integratie. **Bevestigd aanwezig (2026-12-21)**: een los gasmeter-apparaat met
+een m3-debiet/verbruik-sensor - dit is de bron voor `House.gas_sensor`. Beide bronnen (P1-vermogen
+en gasmeter) zijn dus nu bevestigd en werkend; de eigenaar koppelt ze zelf aan de nieuwe velden
+zodra daar een UI/WS-commando voor is (nog niet gebouwd).
 
 ## Nog ontbrekend/open (voor de Huis-energie stap 3, terugschakelvolgorde)
 
-- Een gasmeter-entiteit (zie hierboven).
 - Een vermogensmeting per Eurom/kachel (vandaag kent de code alleen een percentage-verhouding
   `power_low`/`power_medium` t.o.v. Hoog, geen Watt-waarde - zie
   `cv-ketelsturing-opentherm.md`'s "Nog openstaand").
