@@ -318,6 +318,8 @@ class VccPanelDev extends HTMLElement {
       if (general) this._setGeneralValue(general.dataset.generalSetting, Number(general.value));
       const housePrio = e.target.closest("[data-house-priority]");
       if (housePrio) this._setHousePriority(housePrio.dataset.housePriority, Number(housePrio.value));
+      const roomMaxPower = e.target.closest("[data-room-max-power]");
+      if (roomMaxPower) this._setRoomMaxPower(roomMaxPower.dataset.roomMaxPower, Number(roomMaxPower.value));
       const backupFile = e.target.closest("[data-backup-file]");
       if (backupFile && backupFile.files?.[0]) this._importBackup(backupFile.dataset.backupFile, backupFile.files[0]);
     });
@@ -384,6 +386,22 @@ class VccPanelDev extends HTMLElement {
       await Promise.all(entryIds.map((id) => this._hass.callWS({ type: `${DOMAIN}/panel/set_value`, entry_id: id, key: "house_priority", value })));
       entryIds.forEach((id) => { delete this._deviceStates[id]; delete this._deviceSettings[id]; });
       await this._refetchRooms();
+    } catch (err) {
+      this._error = err?.message || String(err);
+      this._render();
+    }
+  }
+
+  // Ruimte-maximum vermogen: zelfde "schrijf naar elk apparaat"-patroon als hierboven,
+  // maar alleen naar de elektrische (stage) apparaten van de ruimte - zie _roomMaxPowerCard.
+  async _setRoomMaxPower(roomKey, value) {
+    const room = (this._rooms || []).find((r) => r.key === roomKey);
+    const entryIds = [...new Set((room?.devices || []).filter((d) => d.backend_kind === "stage").map((d) => d.entry_id).filter(Boolean))];
+    if (!entryIds.length) return;
+    try {
+      await Promise.all(entryIds.map((id) => this._hass.callWS({ type: `${DOMAIN}/panel/set_value`, entry_id: id, key: "room_max_power_watts", value })));
+      entryIds.forEach((id) => { delete this._deviceStates[id]; delete this._deviceSettings[id]; });
+      await Promise.all([this._refetchRooms(), this._ensureDeviceSettings()]);
     } catch (err) {
       this._error = err?.message || String(err);
       this._render();
@@ -1560,7 +1578,33 @@ class VccPanelDev extends HTMLElement {
     }
     return `<div class="block-body">
         ${admin ? "" : `<p class="sub">${t("Alleen een beheerder kan dit wijzigen.")}</p>`}
+        ${this._roomMaxPowerCard(room, admin)}
         <div class="device-cols">${[...byEntry.entries()].map(([entryId, names]) => this._settingsForDevice(entryId, names.join(", "))).join("")}</div>
+      </div>`;
+  }
+
+  // Ruimte-maximum vermogen (groep/zekering): hoort bij de ruimte, niet bij één kachel
+  // (de eigenaar, 2026-12-21: "je het een onderscheid tussen vermogen eurom kachel en
+  // ruimte... de ruimte setting bij ruimte hoort"). Eén bewerkplek, geschreven naar elk
+  // elektrisch apparaat (backend_kind "stage") in de ruimte tegelijk - zelfde patroon als
+  // _setHousePriority hierboven, zodat Room.max_power_watts (dat nog altijd het eerste lid
+  // leest) nooit een stil tweede, ongelijke waarde tegenkomt. Alleen zichtbaar met een
+  // elektrische kachel in de ruimte: een thermostaatkraan/CV-zone heeft geen vermogen.
+  _roomMaxPowerCard(room, admin) {
+    const stageEntryIds = [...new Set((room.devices || [])
+      .filter((d) => d.backend_kind === "stage" && d.entry_id).map((d) => d.entry_id))];
+    if (!stageEntryIds.length) return "";
+    const spec = stageEntryIds.map((id) => this._deviceSettings[id]?.specs?.find((x) => x.key === "room_max_power_watts")).find(Boolean);
+    if (!spec) return "";
+    return `<div class="card settings-cat">
+        <h4>${t("Stroom")}</h4>
+        <div class="wfields">
+          <div class="card wfield"><div class="wlabel"><b>${esc(t(NAME_NL.room_max_power_watts))}</b></div>
+            <p class="sub">${esc(t(DESC_NL.room_max_power_watts))} (${esc(spec.min)}-${esc(spec.max)} ${esc(spec.unit)})</p>
+            ${admin
+              ? `<input type="number" min="${spec.min}" max="${spec.max}" step="${spec.step}" value="${esc(spec.value ?? "")}" data-room-max-power="${esc(room.key)}">`
+              : `<b>${esc(spec.value == null ? "–" : `${spec.value}${spec.unit}`)}</b>`}</div>
+        </div>
       </div>`;
   }
 
@@ -1603,7 +1647,7 @@ class VccPanelDev extends HTMLElement {
       // Huis-energie stap 3 (zie docs/design/cv-ketelsturing-opentherm.md): eigen
       // kader, los van “Vermogen” (Low/Medium als percentage) - dit zijn Watt-grenzen,
       // 0 = niet ingesteld/geen grens, niet actief totdat de eigenaar een getal zet.
-      { label: "Stroom", keys: ["power_high_watts", "room_max_power_watts"] },
+      { label: "Stroom", keys: ["power_high_watts"] },
     ];
     const grouped = CATS.map((c) => ({ label: c.label, specs: specs.filter((x) => c.keys.includes(x.key)) }))
       .filter((c) => c.specs.length);
@@ -3019,7 +3063,7 @@ const ICONS_SM = {
 // Instellingen die per kachel verschillen (vermogen, te warm gemeten, ingrijpfactor, grens) -
 // de rest (medium/high/hysterese/kp/ki/.../house_priority) geldt voor alle kachels tegelijk.
 // Letterlijke kopie van vcc-panel.js's HEATER_KEYS.
-const HEATER_KEYS = ["intervention", "power_low", "power_medium", "lead_low", "lead_medium", "lead_high", "lead_cap", "lead_fade_after", "lag_minutes", "heater_limit", "power_high_watts", "room_max_power_watts"];
+const HEATER_KEYS = ["intervention", "power_low", "power_medium", "lead_low", "lead_medium", "lead_high", "lead_cap", "lead_fade_after", "lag_minutes", "heater_limit", "power_high_watts"];
 const CL = 36, CR = 8;
 
 function viewBounds(view, f0, f1) {
