@@ -1688,16 +1688,22 @@ class VccPanelDev extends HTMLElement {
       if (!byEntry.has(d.entry_id)) byEntry.set(d.entry_id, []);
       byEntry.get(d.entry_id).push(d.name);
     }
+    const backendByEntry = new Map(devices.filter((d) => d.entry_id).map((d) => [d.entry_id, d.backend_kind]));
     return `<div class="block-body">
         <p class="sub">${t("Bediening bepaalt per apparaat of de thermostaat aan staat, wie de stand kiest (VCC automatisch, lerend, of de kachel zelf), of VCC blijft doorleren, en een eventuele handmatige stand.")}</p>
-        <div class="device-stack">${[...byEntry.entries()].map(([entryId, names]) => this._controlForDevice(entryId, names.join(", "))).join("")}</div>
+        <div class="device-stack">${[...byEntry.entries()].map(([entryId, names]) => this._controlForDevice(entryId, names.join(", "), backendByEntry.get(entryId))).join("")}</div>
       </div>`;
   }
 
   // Volle breedte per apparaat, 2 kolommen intern (2026-12-16, elfde ronde: "elk apparaat
   // gebruikt 2 kolommen over de hele breedte, maakt het compacter" i.p.v. apparaten naast
   // elkaar) - links Thermostaat+Regeling, rechts Doorleren+Handmatige stand.
-  _controlForDevice(entryId, heading) {
+  // backendKind, 2026-12-21: de eigenaar merkte terecht op dat een thermostaatkraan (CV,
+  // backend_kind "cv_zone") geen Laag/Midden/Hoog-vermogen heeft (dat bestaat alleen voor
+  // backend_kind "stage", zie controller.py's output_percent/_power_capped_stage) - alleen
+  // Uit/Automatisch blijven zinvol voor niet-stage apparaten (Uit werkt overal echt, zie
+  // Controller._apply_off via self.fan == "off").
+  _controlForDevice(entryId, heading, backendKind) {
     const state = this._deviceStates[entryId];
     if (!state) return `<div class="sensor-device"><h5>${esc(heading)}</h5><p class="sub">${t("Laden…")}</p></div>`;
     if (state.error) return `<div class="sensor-device"><h5>${esc(heading)}</h5><p class="sub">${T`Niet beschikbaar: ${esc(state.error)}`}</p></div>`;
@@ -1726,7 +1732,7 @@ class VccPanelDev extends HTMLElement {
               <button type="button" class="chip chip-amber" data-keep="${esc(entryId)}|0" aria-pressed="${state.keep_learning === false}" ${dis}>${t("Uit, bevriezen")}</button>
             </div>
             <p class="sub">${t("Handmatige stand")}</p>
-            <div class="seg">${MANUAL_POWERS.map((p) => `<button type="button" class="chip${p === "off" ? " chip-amber" : ""}" data-manual-power="${esc(entryId)}|${p}"
+            <div class="seg">${(backendKind === "stage" ? MANUAL_POWERS : ["auto", "off"]).map((p) => `<button type="button" class="chip${p === "off" ? " chip-amber" : ""}" data-manual-power="${esc(entryId)}|${p}"
               aria-pressed="${(state.manual_power || "auto") === p}" ${dis}>${esc(t(MANUAL_POWER_LABEL[p]))}</button>`).join("")}</div>
             <p class="sub">${t("Automatisch laat VCC kiezen. Een vaste stand loopt na de ingestelde tijd af.")}</p>
           </div>
