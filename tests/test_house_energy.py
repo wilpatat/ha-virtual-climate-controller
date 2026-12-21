@@ -63,3 +63,27 @@ async def test_house_energy_settings_persist_and_reload(hass):
     assert reloaded.p1_power_sensor == "sensor.p1_vermogen"
     assert reloaded.gas_sensor == "sensor.gasdebiet"
     assert reloaded.gas_per_liter_hot_water == 0.0021
+
+
+async def test_allocate_power_with_no_max_grants_every_request(hass):
+    house = await async_get_house(hass)
+    result = house.allocate_power([("eurom_1", 0, 2000.0), ("eurom_2", 0, 1200.0)])
+    assert result == {"eurom_1": 2000.0, "eurom_2": 1200.0}
+
+
+async def test_allocate_power_respects_configured_max(hass):
+    house = await async_get_house(hass)
+    house.max_power_watts = 2500.0
+    result = house.allocate_power([("eurom_1", 0, 2000.0), ("eurom_2", 1, 2000.0)])
+    assert result == {"eurom_1": 2000.0, "eurom_2": 500.0}
+
+
+async def test_max_power_watts_persists_and_reloads(hass):
+    saved = House()
+    await saved.ensure_loaded(hass)
+    saved.max_power_watts = 5750.0
+    await saved.save(hass)
+
+    reloaded = House()
+    await reloaded.ensure_loaded(hass)
+    assert reloaded.max_power_watts == 5750.0

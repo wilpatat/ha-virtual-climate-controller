@@ -34,6 +34,11 @@ class House:
         # dit gemeten/ingesteld is - zonder deze factor levert energy_snapshot() geen
         # gas-opsplitsing (zie core/gas_split.py).
         self.gas_per_liter_hot_water = None
+        # Stap 3 (terugschakelvolgorde, zie Beslissing 10): het huis-brede maximum
+        # vermogen (Watt) van de hoofdaansluiting. None (de default) betekent geen
+        # begrenzing - een geraden ampèragewaarde is hier riskanter dan gewoon niets
+        # doen totdat de eigenaar het echte getal instelt.
+        self.max_power_watts = None
         self._store = None
 
     async def ensure_loaded(self, hass):
@@ -50,6 +55,7 @@ class House:
             self.supply_temp_sensor = data.get("supply_temp_sensor")
             self.return_temp_sensor = data.get("return_temp_sensor")
             self.gas_per_liter_hot_water = data.get("gas_per_liter_hot_water")
+            self.max_power_watts = data.get("max_power_watts")
 
     async def save(self, hass):
         if self._store is None:
@@ -63,6 +69,7 @@ class House:
             "supply_temp_sensor": self.supply_temp_sensor,
             "return_temp_sensor": self.return_temp_sensor,
             "gas_per_liter_hot_water": self.gas_per_liter_hot_water,
+            "max_power_watts": self.max_power_watts,
         })
 
     def _read(self, hass, entity_id):
@@ -98,6 +105,15 @@ class House:
             "return_temp": return_temp,
             "gas_split": split_gas_for_hot_water(gas_rate, hot_water_flow, self.gas_per_liter_hot_water),
         }
+
+    def allocate_power(self, requests):
+        """Stap 3: wraps core/power_allocation.py's pure allocate_house_power()
+        with this House's own configured max_power_watts (None = geen begrenzing).
+        requests: iterable of (key, priority, requested_watts).
+        """
+        from .core.power_allocation import allocate_house_power
+
+        return allocate_house_power(requests, self.max_power_watts)
 
     def allocate(self, hass, controller, demand):
         """Fase 4d: the same idea as Room.allocate() (fase 4c), one level up -
