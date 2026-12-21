@@ -2054,6 +2054,9 @@ class VccPanelDev extends HTMLElement {
     // Geel/amber voor gas (vrijgekomen nu de stroomleiding paars is, zie
     // _euromNetwork) - bevestigd kleurenschema van de eigenaar, 2026-12-21.
     const gasColor = "#e0a800";
+    // Lichtblauw voor de tapwater-aftakking (bevestigd kleurenschema, "Waterverbruik:
+    // Blauw" uit de tabel van de eigenaar, 2026-12-21).
+    const tapColor = "#3B82F6";
     const barH = 6;
 
     // De ketel/regelaar eruit halen -- zie punt 1 hierboven. Een verdieping die daardoor
@@ -2145,12 +2148,15 @@ class VccPanelDev extends HTMLElement {
           ${stat(riserX + 6, 118, t("Aanvoer"), "–")}
           ${stat(riserX + 56, 118, t("Retour"), "–")}
           ${stat(riserX + 106, 118, t("Tapwater"), "–")}
-          <line x1="196" y1="${(ketelH - 18) / 2}" x2="206" y2="${(ketelH - 18) / 2}" stroke="${gasColor}" stroke-width="4" stroke-linecap="round"/>
           <rect x="206" y="0" width="128" height="${ketelH - 18}" rx="10"
                 fill="var(--card-background-color, #fff)" stroke="${gasColor}" stroke-width="2"/>
           <text x="216" y="15" fill="${gasColor}" font-size="9" font-weight="700" letter-spacing="0.03em">${esc(t("GAS-AANSLUITING"))}</text>
           <text x="216" y="29" fill="var(--secondary-text-color)" font-size="10">${esc(t("Nog geen functie - volgt later"))}</text>
           ${this._meterIcon(216, 38, 36, gasColor)}
+          <path d="M 206 ${ketelH - 30} L ${riserX + 85} ${ketelH - 30} L ${riserX + 85} ${ketelH - 18}"
+                fill="none" stroke="${gasColor}" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+          <path d="M 106 ${ketelH - 18} L 106 ${ketelH}"
+                fill="none" stroke="${tapColor}" stroke-width="3" stroke-linecap="round"/>
         </svg>`);
       if (sections.length) rows.push(pipeRow(connectorH, this._flowColor(floorFraction(groups[0]))));
     }
