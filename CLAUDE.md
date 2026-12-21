@@ -633,10 +633,24 @@
     Euroms-schema toont het echte P1-vermogen, en de CV-aanvoer/retourleidingen kleuren
     overal in het Huis-netwerk op de echte temperatuur - grijs zolang er geen
     sensor/meting is, niet de vaste rood/blauwe placeholderkleur. Geometrie ongewijzigd.
-    Nog open, niet gebouwd (alleen in een niet-geverifieerde samenvatting van de
-    coordinator-sessie genoemd, niet rechtstreeks door de eigenaar bevestigd): een
-    cumulatieve m³-gasmeter (`state_class: total_increasing`) omrekenen naar een
-    afgeleid m³/h-debiet. Wacht op een rechtstreeks verzoek van de eigenaar.
+  - ✅ **Gasdebiet uit een cumulatieve meterstand afgeleid** (2026-12-21, door de
+    eigenaar zelf rechtstreeks bevestigd - zijn testgasmeter bleek `state_class:
+    total_increasing` met eenheid m³ te zijn, geen m³/h): `House._gas_rate()` leest
+    `gas_sensor`'s eigen `state_class`; is die `total`/`total_increasing`, dan wordt het
+    debiet afgeleid uit twee opeenvolgende metingen (nieuwe pure `core/gas_rate.py`,
+    `derive_gas_rate_m3_per_hour`, met een ondergrens van 30s tussen metingen en afwijzing
+    bij een meterreset/-wissel) - anders wordt de meting zoals voorheen direct vertrouwd.
+    Eigen tests: `tests/test_gas_rate.py` + twee gevallen in `tests/test_house_energy.py`.
+    Live geverifieerd in de test-HA (eerste call na herstart: geen meting, een latere
+    `callWS` levert een echt afgeleid debiet).
+  - ✅ **Gaskaart links van de ketelkaart + een echte kraan** (2026-12-21, op herhaald en
+    expliciet verzoek van de eigenaar): de gasaansluiting-kaart staat nu echt links van de
+    ketelkaart (niet alleen eronder verbonden). De CV-aanvoer/retourleiding zelf
+    (`buildRiserSegments`, elke floor-rij, elke ruimtekaart) is daarbij niet aangeraakt -
+    binnen de ketelrij zelf lopen de twee leidingen een kort schuin stuk terug naar
+    dezelfde `riserX` als elke andere rij, dus de rest van het Huis-netwerk tekent exact
+    zoals voorheen. De tapwater-aftakking eindigt nu in een getekende kraan (nieuwe
+    `_tapIcon()`, zelfde simpele lijnstijl als `_meterIcon`) i.p.v. een kale lijn.
   - ✱ Volgende stap: alles staat lokaal gecommit op `claude/vcc-ui-phase0-dev-panel`, nog
     niets gepusht. Wacht op het akkoord van de eigenaar om te pushen en een PR naar
     `develop` te openen, na dat de eigenaar het zelf in de echte HA heeft getest (niet
