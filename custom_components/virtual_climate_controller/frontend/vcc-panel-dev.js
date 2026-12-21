@@ -2121,7 +2121,15 @@ class VccPanelDev extends HTMLElement {
       const kr = ketelRooms[0];
       const demand = Math.max(0, Math.min(100, Number(kr.demand_percent) || 0));
       const on = demand > 0;
-      const ketelH = 96;
+      // Infoblok (2026-12-21, naar het voorbeeld van de eigenaar: een OpenTherm Gateway-
+      // dashboard, maar in VCC's eigen kaartstijl, geen letterlijke kopie). Alleen Status
+      // en Doel zijn vandaag echte data (kr.target_temperature/demand_percent); modulatie,
+      // aanvoer/retour-temperatuur en tapwater bestaan nog niet in panel/rooms - "–" i.p.v.
+      // verzonnen, zie CLAUDE.md en docs/design/cv-ketelsturing-opentherm.md.
+      const stat = (x, y, label, value) => `
+          <text x="${x}" y="${y}" fill="var(--secondary-text-color)" font-size="8" letter-spacing="0.02em">${esc(label)}</text>
+          <text x="${x}" y="${y + 13}" fill="var(--primary-text-color)" font-size="12" font-weight="600">${esc(value)}</text>`;
+      const ketelH = 160;
       rows.push(`
         <svg viewBox="0 0 ${width} ${ketelH}" width="100%" style="max-width:${displayWidth}px;display:block">
           <line x1="${riserX}" y1="${ketelH - 18}" x2="${riserX}" y2="${ketelH}" stroke="${this._flowColor(0)}" stroke-width="4" stroke-linecap="round"/>
@@ -2131,6 +2139,12 @@ class VccPanelDev extends HTMLElement {
           <text x="${riserX + 6}" y="15" fill="${supplyBase}" font-size="9" font-weight="700" letter-spacing="0.03em">${esc(t("CV-KETEL + REGELAAR"))}</text>
           <text x="${riserX + 6}" y="29" fill="var(--primary-text-color)" font-size="12" font-weight="600">${esc(kr.name ?? "–")}</text>
           ${this._ketelIcon(riserX + 6, 36, 170, 38, kr.target_temperature, on)}
+          ${stat(riserX + 6, 92, t("Status"), on ? t("Aan") : t("Uit"))}
+          ${stat(riserX + 56, 92, t("Doel"), kr.target_temperature == null ? "–" : `${Math.round(kr.target_temperature)}°`)}
+          ${stat(riserX + 106, 92, t("Modulatie"), "–")}
+          ${stat(riserX + 6, 118, t("Aanvoer"), "–")}
+          ${stat(riserX + 56, 118, t("Retour"), "–")}
+          ${stat(riserX + 106, 118, t("Tapwater"), "–")}
           <line x1="196" y1="${(ketelH - 18) / 2}" x2="206" y2="${(ketelH - 18) / 2}" stroke="${gasColor}" stroke-width="4" stroke-linecap="round"/>
           <rect x="206" y="0" width="128" height="${ketelH - 18}" rx="10"
                 fill="var(--card-background-color, #fff)" stroke="${gasColor}" stroke-width="2"/>
@@ -3453,6 +3467,10 @@ const EN = {
   "Stand": "Stage",
   "Stand kachel": "Heater stage",
   "Status": "Status",
+  "Modulatie": "Modulation",
+  "Aanvoer": "Flow",
+  "Retour": "Return",
+  "Tapwater": "Hot water",
   "Stippellijn = startaanname, volle lijn = wat VCC eruit afleidt, gele streep = Low.": "Dotted line = starting assumption, solid line = what VCC derives from it, yellow dash = Low.",
   "Telt mee": "Counts",
   "Temperatuur": "Temperature",
