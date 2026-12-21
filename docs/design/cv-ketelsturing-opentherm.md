@@ -266,3 +266,54 @@ Nog niet gebouwd, alleen vastgelegd als richting voor de volgende stappen:
 Zie [`docs/ROADMAP.md`](../ROADMAP.md) voor waar dit als toekomstige richting staat. Dit document
 beschrijft een future request: er wordt pas op een eigen implementatie-branch gebouwd zodra dit
 expliciet wordt opgepakt.
+
+## Ketelsturing via SAT op huisniveau: wat VCC doorgeeft (ontwerp, nog niet gebouwd)
+
+Uitwerking van punt 9 hierboven (geen verzonnen hoofdruimte, elke échte ruimte zijn eigen
+SAT-Area/climate-entiteit), aangevuld met de gasmeter-opsplitsing uit de "Huis-energie"-sectie.
+Dit is alleen ontwerp: geen code die iets aanstuurt, geen configurable velden, geen UI.
+
+### Wat VCC per ruimte aan SAT doorgeeft
+
+- Per ruimte precies één waarde: de door VCC bepaalde ruimte-target (dezelfde target die de
+  bestaande kachel-/klep-backends al krijgen), gezet via `climate.set_temperature` op die
+  ruimte's eigen SAT-zone-climate-entiteit - 1:1 doorgezet, geen anticipatie/leren in deze
+  eerste stap (zelfde principe als punt 5 hierboven, nu toegepast op de CV-zone-backend in
+  plaats van de kachel).
+- VCC bepaalt dat doel zelf, met de bestaande ruimte-logica (`room.py`: geleerd gedrag,
+  prioriteit, `Room.allocate()`) - SAT ziet alleen het resultaat per ruimte, niet hoe VCC
+  daaraan komt. VCC telt geen gas/stroom/tapwater mee in die per-ruimte-target: de
+  gasmeter-opsplitsing en de P1-gebaseerde stroomverdeling (zie "Huis-energie" hierboven)
+  blijven huis-brede/informatieve lagen, niet een input voor de ruimte-target zelf.
+- Het samenvoegen van alle ruimte-targets tot één ketelsetpoint blijft, zoals al vastgelegd in
+  punt 9, volledig aan SAT zelf - VCC stuurt geen ketel-setpoint rechtstreeks aan en leest geen
+  "hoeveel procent vraagt de ketel" terug om zijn eigen target bij te stellen.
+
+### Bij sensoruitval
+
+- **Ruimte-sensor (de thermostaatsensor waar VCC zijn target op baseert) valt uit**: geen nieuw
+  gedrag nodig - dit is al de bestaande sensor-dropout-afhandeling van `Learner`/`Controller`
+  voor elke backend, de CV-zone-backend volgt gewoon dezelfde regels als kachel/klep vandaag.
+- **De SAT-zone-climate-entiteit zelf wordt `unavailable`**: nog een open punt (zie hieronder) -
+  waarschijnlijk dezelfde vorm als de bestaande heater-unavailable-afhandeling (loggen, niet
+  crashen, geen setpoint sturen zolang de entiteit weg is, hervatten zodra hij terugkomt), maar
+  dit moet nog echt uitgewerkt en getest worden tegen hoe SAT zich in de praktijk gedraagt bij
+  een tijdelijk weggevallen zone.
+- **De OTGW-gateway zelf valt uit** (geen gateway = geen enkele zone meer aanstuurbaar): dit
+  staat al als risico hierboven ("Hardwarelaag (OTGW) is een los, fysiek punt van falen") en
+  hoort in de hardware-checklist (`docs/TESTING.md`), niet opnieuw per-ruimte opgelost.
+
+### Nog openstaande vragen voor de eigenaar
+
+- Welk gedrag is gewenst als een SAT-zone tijdelijk `unavailable` is: ruimte op de laatst bekende
+  target laten staan, of een veilige terugvalwaarde versturen zodra de zone terugkomt?
+- Heeft SAT's eigen regellogica (PID/weersafhankelijke curve, voor zover aanwezig) invloed op hoe
+  snel een door VCC gezette target echt effect heeft op de ruimte - en moet VCC daar in een
+  latere fase rekening mee houden (vergelijkbaar met de bestaande `lag_minutes`/lead-correctie
+  voor de kachel)?
+- Blijft de gasmeter-opsplitsing (tapwater vs. verwarmen) een puur informatieve/CV-overzicht-laag,
+  of moet die later ook meewegen in een ruimte-target (bijvoorbeeld: minder ruimte geven tijdens
+  een actieve tapwatervraag)? Vandaag aangenomen: puur informatief, geen invloed op targets.
+- Elke-ruimte-eigen-zone (punt 9) is bevestigd, maar de exacte SAT-configuratie per zone (Comfort
+  vs. Eco, welke modus VCC moet zetten) staat nog open - zie "Nog openstaand" hierboven, dit
+  wordt pas bij de implementatie met de eigenaar uitgezocht, niet hier al verondersteld.
