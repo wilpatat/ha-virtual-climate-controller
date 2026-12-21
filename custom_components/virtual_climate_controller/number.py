@@ -1,6 +1,6 @@
 from homeassistant.components.number import NumberEntity
 from homeassistant.core import callback
-from .const import DOMAIN, TUNING
+from .const import BACKEND_STAGE, DOMAIN, TUNING
 
 SPECS = {
     "medium": ("Medium threshold", 0.5, 10, 0.5, "°C"),
@@ -55,9 +55,19 @@ DESCRIPTIONS = {
     "room_max_power_watts": "Maximum combined power, in Watt, this room’s own group or fuse may draw (see house.py’s allocate_power()). 0 means no limit. Only matters once a heater in this room also has its own power on High set.",
 }
 
+# power_high_watts/room_max_power_watts are a Watt-based power limit for an
+# electrical stage heater (see controller.py's _power_capped_stage, only called
+# for BACKEND_STAGE) - a thermostatic valve/CV-zone has no wattage of its own, so it
+# gets no power-limit entities at all (a pure function so this is unit-testable
+# without a full config-entry setup).
+def applicable_keys(backend_kind):
+    if backend_kind == BACKEND_STAGE:
+        return list(SPECS)
+    return [k for k in SPECS if k not in ("power_high_watts", "room_max_power_watts")]
+
 async def async_setup_entry(hass, entry, async_add_entities):
     ctrl = hass.data[DOMAIN][entry.entry_id]
-    async_add_entities([Setting(ctrl, key) for key in SPECS])
+    async_add_entities([Setting(ctrl, key) for key in applicable_keys(ctrl.backend_kind)])
 
 class Setting(NumberEntity):
     _attr_should_poll = False
