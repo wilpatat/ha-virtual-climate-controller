@@ -2,6 +2,10 @@
 tapwater-sensoren en levert de gas-opsplitsing - puur meten/berekenen, geen
 sturing. Zie docs/design/cv-ketelsturing-opentherm.md's "Huis-energie"-sectie.
 """
+from datetime import timedelta
+
+from homeassistant.util import dt as dt_util
+
 from custom_components.virtual_climate_controller.house import House, async_get_house
 
 
@@ -63,6 +67,32 @@ async def test_house_energy_settings_persist_and_reload(hass):
     assert reloaded.p1_power_sensor == "sensor.p1_vermogen"
     assert reloaded.gas_sensor == "sensor.gasdebiet"
     assert reloaded.gas_per_liter_hot_water == 0.0021
+
+
+async def test_cumulative_gas_meter_derives_rate_from_two_readings(hass):
+    """The owner's own test gas meter is a cumulative m3-teller (state_class
+    total_increasing), not a m3/h flow sensor - energy_snapshot() must read that from
+    the sensor's own properties, not assume, and derive a rate instead of reporting
+    the raw meter stand as if it were already m3/h (2026-12-21)."""
+    house = await async_get_house(hass)
+    house.gas_sensor = "sensor.gasmeter_stand"
+    hass.states.async_set("sensor.gasmeter_stand", "1000.0",
+                           {"state_class": "total_increasing", "unit_of_measurement": "m³"})
+    assert house.energy_snapshot(hass)["gas_rate"] is None  # no previous reading yet
+
+    house._gas_prev_time = dt_util.utcnow() - timedelta(hours=1)
+    hass.states.async_set("sensor.gasmeter_stand", "1002.0",
+                           {"state_class": "total_increasing", "unit_of_measurement": "m³"})
+    assert house.energy_snapshot(hass)["gas_rate"] == 2.0
+
+
+async def test_gas_rate_sensor_without_total_state_class_is_read_directly(hass):
+    """A sensor that already reports a flow rate (no state_class, or "measurement")
+    is trusted as-is, same behaviour as before this change."""
+    house = await async_get_house(hass)
+    house.gas_sensor = "sensor.gasdebiet_rate"
+    hass.states.async_set("sensor.gasdebiet_rate", "1.5", {"unit_of_measurement": "m³/h"})
+    assert house.energy_snapshot(hass)["gas_rate"] == 1.5
 
 
 async def test_allocate_power_with_no_max_grants_every_request(hass):

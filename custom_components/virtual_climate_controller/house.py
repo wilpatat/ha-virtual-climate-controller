@@ -11,6 +11,7 @@ can still override" shape Room already uses for its shared Learner.
 from __future__ import annotations
 
 from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
 
@@ -26,7 +27,7 @@ class House:
         # entity_id of None - niet geconfigureerd betekent gewoon geen waarde, net als
         # outdoor_weather/outdoor_sensor hierboven.
         self.p1_power_sensor = None  # sensor.* in W, huidig vermogen op de hoofdaansluiting
-        self.gas_sensor = None  # sensor.* in m3/h, huidig gasdebiet (voedt alleen de CV)
+        self.gas_sensor = None  # sensor.* gasdebiet (m3/h) of cumulatieve meterstand (m3, state_class total/total_increasing - zie _gas_rate); voedt alleen de CV
         self.hot_water_flow_sensor = None  # sensor.* in l/min, huidig warmwaterdebiet
         self.supply_temp_sensor = None  # sensor.* in °C, aanvoertemperatuur CV-hoofdleiding
         self.return_temp_sensor = None  # sensor.* in °C, retourtemperatuur CV-hoofdleiding
@@ -40,6 +41,12 @@ class House:
         # doen totdat de eigenaar het echte getal instelt.
         self.max_power_watts = None
         self._store = None
+        # 2026-12-21, op verzoek van de eigenaar: gas_sensor kan een echte m3/h-
+        # debietsensor zijn, of een cumulatieve m3-teller (zijn eigen testmeter is dat
+        # laatste) - niet persistent, een korte onderbreking (HA-herstart) levert
+        # gewoon weer een eerste, nog onbekende meting op, geen verzonnen rate.
+        self._gas_prev_reading = None
+        self._gas_prev_time = None
 
     async def ensure_loaded(self, hass):
         if self._store is not None:
@@ -93,7 +100,7 @@ class House:
         from .core.gas_split import split_gas_for_hot_water
 
         p1_power = self._read(hass, self.p1_power_sensor)
-        gas_rate = self._read(hass, self.gas_sensor)
+        gas_rate = self._gas_rate(hass)
         hot_water_flow = self._read(hass, self.hot_water_flow_sensor)
         supply_temp = self._read(hass, self.supply_temp_sensor)
         return_temp = self._read(hass, self.return_temp_sensor)
@@ -105,6 +112,28 @@ class House:
             "return_temp": return_temp,
             "gas_split": split_gas_for_hot_water(gas_rate, hot_water_flow, self.gas_per_liter_hot_water),
         }
+
+    def _gas_rate(self, hass):
+        """gas_sensor's own reading, read like any other sensor here, unless its own
+        unit_of_measurement/state_class says it is a cumulative meter stand (m3,
+        total/total_increasing) rather than a flow rate - then derive m3/h from two
+        consecutive readings (core/gas_rate.py), 2026-12-21 on the owner's own request
+        ("dit omrekenen aan de hand wat je vind in eigenschappen"): never assume the
+        sensor's unit, read it from its own properties.
+        """
+        reading = self._read(hass, self.gas_sensor)
+        if reading is None:
+            return None
+        state = hass.states.get(self.gas_sensor)
+        state_class = state.attributes.get("state_class") if state else None
+        if state_class not in ("total", "total_increasing"):
+            return reading
+        from .core.gas_rate import derive_gas_rate_m3_per_hour
+
+        now = dt_util.utcnow()
+        rate = derive_gas_rate_m3_per_hour(self._gas_prev_reading, self._gas_prev_time, reading, now)
+        self._gas_prev_reading, self._gas_prev_time = reading, now
+        return rate
 
     def allocate_power(self, requests):
         """Stap 3: wraps core/power_allocation.py's pure allocate_house_power()
