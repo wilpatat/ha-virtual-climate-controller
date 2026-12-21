@@ -2251,7 +2251,10 @@ class VccPanelDev extends HTMLElement {
     const subRowH = 160;
     const headerH = 40;
     const connectorH = 22;
-    const elecColor = "#e0a800";
+    // Paars i.p.v. geel (bevestigd door de eigenaar 2026-12-21): onderscheidt zich van
+    // zowel de rode CV-aanvoer als de toekomstige gele gasleiding (zie
+    // docs/design/cv-ketelsturing-opentherm.md, "Huis-overzicht-tekening").
+    const elecColor = "#8B5CF6";
     const barH = 6;
 
     const groups = this._houseGroups()
