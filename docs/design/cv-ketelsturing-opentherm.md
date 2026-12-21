@@ -254,6 +254,32 @@ Nog niet gebouwd, alleen vastgelegd als richting voor de volgende stappen:
    "eigen waarde wint, anders de gedeelde fallback"-vorm als `House`'s buitentemperatuur
    vandaag al heeft).
 
+## Huis-overzicht-tekening: gas/tapwater + stroom (UI-input van de eigenaar, 2026-12-21)
+
+Nog niet gebouwd. Vastgelegd zodat dit niet verloren gaat voordat de uitwerking klaar is:
+
+- **Gas**: de gasmeter staat in het echt links van het huis, dus de CV-"Huis-netwerk"-kaart
+  (`vcc-pipes.js`/`_houseOverviewBody`) krijgt daar een gasmeter-aansluiting, met een
+  leiding naar de ketelkaart - spiegelbeeld van hoe de CV-aanvoer/retour er nu in staat, niet
+  een letterlijke kopie van het meegestuurde voorbeeldplaatje (dat was alleen een idee, geen
+  pixel-voor-pixel sjabloon).
+- **Ketelkaart**: uitgebreid met een infoblok zoals het meegestuurde OpenTherm Gateway-
+  voorbeeld (stand-by/modulatie/aanvoer/retour/druk, tapwater-temperatuur), maar in VCC's
+  eigen beeldtaal (dezelfde kaart-/kleurstijl als de bestaande CV- en Eurom-kaarten), niet
+  het voorbeeldplaatje zijn eigen vormgeving.
+- **Stroom (Euroms)**: zelfde soort aansluiting als gas, maar zonder tapwater-aftakking (een
+  Eurom heeft geen warmwaterkant). De huidige gele leidingkleur wordt een andere kleur die
+  bij stroom past, niet dezelfde gele kleur als de CV-aanvoerleiding. De eigenaar leverde een
+  kleurentabel als richtlijn (nog te kiezen welke exact, zie open vraag hieronder):
+  - Stroomverbruik (afname): paars `#8B5CF6` of amber/oranje `#F59E0B`
+  - Teruglevering/zon: groen `#10B981`
+  - Gasverbruik: rood/roze `#EF4444`
+  - Waterverbruik (indien ooit relevant): blauw `#3B82F6`
+
+**Open vraag naar de eigenaar**: amber/oranje of paars voor de stroomleiding? Zodra dat
+vaststaat, kan de leiding-logica (`vcc-pipes.js`, pure/geteste functie net als de bestaande
+CV-leidingen) en de kaartopmaak gebouwd en eerst in de test-HA getoond worden.
+
 ## Niet in scope van dit voorstel
 
 - Er wordt in deze fase nog niets gebouwd: config flow, entiteiten en sidebar blijven ongewijzigd
