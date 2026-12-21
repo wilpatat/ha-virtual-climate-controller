@@ -7,6 +7,17 @@
   open, non-blocking points (two worth watching as the integration grows: `House.allocate()`
   recomputes fresh every tick with no caching, and `vcc-panel.js` keeps growing - see the plan for
   the full performance note). Fase 6 (OpenTherm/SAT on real hardware) is the one after fase 4e.
+- **OpenTherm/SAT-ontwerp, twee beslissingen bevestigd (2026-12-21)**, vastgelegd in
+  [docs/design/cv-ketelsturing-opentherm.md](docs/design/cv-ketelsturing-opentherm.md)
+  (Beslissingen 9-10 en "Nog openstaand"): (1) geen verzonnen hoofdruimte - elke echte ruimte
+  krijgt straks zijn eigen SAT-Area, VCC bepaalt per ruimte het doel, SAT voegt ze samen tot een
+  ketelsetpoint; (2) `house_priority`/`House.allocate()` betekent niet meer "welke ruimte krijgt
+  de Eurom" (Euroms staan vast per ruimte), maar wordt de terugschakelvolgorde van Euroms bij
+  P1-stroomoverbelasting - nog te bouwen, en vermogensmeting per kachel ontbreekt daar nog voor
+  (alleen een percentage-verhouding power_low/power_medium t.o.v. High, geen Watt-veld). Zelfde
+  document, nieuwe sectie "Huis-energie": bouwvolgorde-voorkeur van de eigenaar (eerst SAT op
+  buisniveau + Eurom-max-vermogen via P1, dan het CV-overzicht uitbreiden met aanvoer/retour +
+  tapwater + gasmeter-opsplitsing, dan pas de stroomverdeling). Nog niets van gebouwd.
 - **Fase 4e (definitive UI design) + fase 7 (cutover): done (2026-12-17)**. Was a new, separate dev panel ("VCC (nieuw)",
   `vcc-panel-dev.js` + `vcc-pipes.js`), built step by step on branch
   `claude/vcc-ui-phase0-dev-panel` entirely in the local test Home Assistant - the owner's own HA

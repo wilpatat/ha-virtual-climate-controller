@@ -204,6 +204,18 @@ adapterbordje + herflash) en viel om die reden ook af.
 7. Ingebouwde SAT (OTGW-firmware) valt af wegens te weinig zone-slots; Alexwijn/SAT (HACS) voegt
    de zones samen tot één ketelsetpoint.
 8. Regeltype is setpoint-temperatuuraansturing, niet percentage/klepstand-aansturing.
+9. **SAT-zone-model, bevestigd (2026-12-21)**: geen verzonnen hoofdruimte. Elke échte ruimte
+   krijgt zijn eigen SAT-Area/climate-entiteit. VCC bepaalt nog steeds zelf per ruimte het doel
+   (eigen leren/prioriteit via `room.py`); het samenvoegen van alle ruimte-vragen tot één
+   ketelsetpoint laat je aan SAT over (geen harde limiet op aantal ruimtes in SAT's eigen code).
+10. **`house_priority` krijgt een nieuwe betekenis (bevestigd 2026-12-21)**: niet langer "welke
+    ruimte krijgt de Eurom" - die aanname is vervallen, elke Eurom staat fysiek vast in zijn
+    eigen ruimte en verwarmt alleen die ruimte, geen gedeeld/verplaatsbaar apparaat. De nieuwe
+    betekenis: de rangorde waarin Euroms terugschakelen zodra de totale huisaansluiting (gemeten
+    via de P1-meter) richting zijn maximale stroom/vermogen gaat. `House.allocate()` (house.py)
+    blijft dus bestaan, maar regelt straks stroom-afregeling tussen Euroms, niet meer CV-ketel-
+    fairness tussen ruimtes (dat wordt SAT's eigen taak, zie punt 9) - dit moet nog gebouwd worden,
+    zie "Nog openstaand" hieronder.
 
 ## Nog openstaand
 
@@ -213,6 +225,30 @@ adapterbordje + herflash) en viel om die reden ook af.
   warmtegedrag).
 - Exacte SAT-configuratie (Comfort/Eco, welke kamer/kraan de hoofdthermostaat is) wordt bij de
   implementatie uitgezocht.
+- **Vermogensmeting per kachel ontbreekt nog** (nodig voor punt 10's stroom-afregeling via de
+  P1-meter): vandaag kent de code alleen `power_low`/`power_medium` als percentage van High
+  (`const.py`/`number.py`), met Watt-waarden voor de Alutherm 2000 (800/1200/2000 W) alleen als
+  voorbeeldtekst in de omschrijving - geen echt configureerbaar of gemeten Watt-veld per
+  apparaat. Voor een echte stroom-afregeling (gevraagd vermogen per ruimte óf een losse meter
+  per kachel/ruimte, tenzij alleen de P1-totaalmeting beschikbaar is) moet dit nog worden
+  uitgewerkt - alleen gedocumenteerd hier, nog niet gebouwd.
+
+## Huis-energie: bouwvolgorde-voorkeur van de eigenaar (2026-12-21)
+
+Nog niet gebouwd, alleen vastgelegd als richting voor de volgende stappen:
+
+1. **Eerst SAT op buisniveau** (aanvoer/retour-hoofdleiding, zie `House.allocate()`/punt 9
+   hierboven) en de Eurom-meting ook als max-vermogen via de P1-meter (zie punt 10 en het
+   vermogensmeting-punt hierboven), vóór de rest.
+2. **Daarna het CV-overzicht uitbreiden**: met aanvoer/retour-temperatuur, tapwater en de
+   gasmeter is een echte warmtebalans te maken. De eigenaar's gasmeter voedt alleen de CV
+   (niet een los fornuis/kooktoestel), dus het gasverbruik is cijfermatig op te splitsen in
+   "voor tapwater" en "voor verwarmen" zonder een aparte warmtewater-gasmeter nodig te hebben.
+3. **Stroomverdeling (Euroms, punt 10 hierboven)**: bekend via het straks per ruimte gevraagde
+   vermogen, verdeeld door wat de P1-meter als totaal toelaat - tenzij er alsnog een meter per
+   kachel of per ruimte komt (dan is die de eerste bron, de P1-verdeling de fallback, zelfde
+   "eigen waarde wint, anders de gedeelde fallback"-vorm als `House`'s buitentemperatuur
+   vandaag al heeft).
 
 ## Niet in scope van dit voorstel
 
