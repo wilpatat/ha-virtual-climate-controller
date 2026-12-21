@@ -237,13 +237,17 @@ adapterbordje + herflash) en viel om die reden ook af.
 
 Nog niet gebouwd, alleen vastgelegd als richting voor de volgende stappen:
 
-1. **Eerst SAT op buisniveau** (aanvoer/retour-hoofdleiding, zie `House.allocate()`/punt 9
-   hierboven) en de Eurom-meting ook als max-vermogen via de P1-meter (zie punt 10 en het
-   vermogensmeting-punt hierboven), vóór de rest.
-2. **Daarna het CV-overzicht uitbreiden**: met aanvoer/retour-temperatuur, tapwater en de
-   gasmeter is een echte warmtebalans te maken. De eigenaar's gasmeter voedt alleen de CV
-   (niet een los fornuis/kooktoestel), dus het gasverbruik is cijfermatig op te splitsen in
-   "voor tapwater" en "voor verwarmen" zonder een aparte warmtewater-gasmeter nodig te hebben.
+1. **Eerst SAT op huisniveau** (niet "buisniveau" - gecorrigeerd door de eigenaar
+   2026-12-21: dit is de huisbrede/ketel-kant van het ontwerp, zie `House.allocate()`/punt
+   9 hierboven, vóór verdere per-ruimte-detaillering), de Eurom-meting ook als max-vermogen
+   via de P1-meter (zie punt 10 en het vermogensmeting-punt hierboven), **en meteen ook de
+   gasmeter-opsplitsing erbij** (bevestigd door de eigenaar 2026-12-21: "ja gas erop" - dus
+   niet pas in een latere stap, zie punt 2 hieronder, die hiermee samenvalt).
+2. **Gasmeter-opsplitsing (onderdeel van stap 1, niet een latere stap)**: met
+   aanvoer/retour-temperatuur, tapwater en de gasmeter is een echte warmtebalans te maken.
+   De gasmeter van de eigenaar voedt alleen de CV (niet een los fornuis/kooktoestel), dus het
+   gasverbruik is cijfermatig op te splitsen in "voor tapwater" en "voor verwarmen" zonder
+   een aparte warmtewater-gasmeter nodig te hebben.
 3. **Stroomverdeling (Euroms, punt 10 hierboven)**: bekend via het straks per ruimte gevraagde
    vermogen, verdeeld door wat de P1-meter als totaal toelaat - tenzij er alsnog een meter per
    kachel of per ruimte komt (dan is die de eerste bron, de P1-verdeling de fallback, zelfde
