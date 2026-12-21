@@ -599,8 +599,44 @@
     (`vcc-panel-dev.js`, het live paneel na de cutover, en `vcc-panel.js` als referentie),
     backend via `power_high_watts`/`room_max_power_watts` (NumberEntity, 0 = geen grens) en
     `House.max_power_watts` via de bestaande `panel/set_house`-websocket. Getest in de
-    test-HA (opslaan, herladen, NL+EN). Gas/tapwater/stroom-overzichttekening blijft
-    uitgesteld: de eigenaar levert daar apart input voor.
+    test-HA (opslaan, herladen, NL+EN).
+  - ✅ **Ruimte-maximum vermogen hoort bij de ruimte, niet bij het apparaat** (2026-12-21,
+    na akkoord): `room_max_power_watts` zit niet meer bij de per-apparaat "Stroom"-kaart
+    in `vcc-panel-dev.js` (wel nog bij `power_high_watts`, die blijft per kachel), maar in
+    een losse ruimte-kaart die eenmaal per ruimte verschijnt (alleen als de ruimte een
+    `backend_kind: "stage"`-apparaat heeft) en de waarde naar elk stage-apparaat in die
+    ruimte wegschrijft (zelfde "schrijf naar elk lid"-patroon als `house_priority`).
+    `vcc-panel.js` (referentie, niet actief) bewust niet aangepast.
+  - ✅ **Vermogensveld voor niet-elektrische apparaten gefixt** (2026-12-21, door de eigenaar
+    zelf gevonden): een thermostaatkraan (backend_kind `cv_zone`) kreeg ten onrechte
+    `power_high_watts`/`room_max_power_watts`-velden. `number.py` maakt deze nu alleen nog
+    aan voor `backend_kind == BACKEND_STAGE` (nieuwe pure `applicable_keys()`, eigen test
+    `tests/test_number_power_fields.py`). Dezelfde controle leverde een tweede, verwante
+    fout op: "Handmatige stand" bij Bediening toonde Laag/Midden/Hoog voor elk apparaat,
+    ook voor cv_zone/setpoint - nu alleen bij `backend_kind: "stage"` (frontend-only, de
+    backend-entiteit zelf hoeft niet te wijzigen omdat Uit al overal echt werkt).
+  - ✅ **Huis-overzichttekening: gas/tapwater/stroom** (2026-12-21, op basis van het
+    voorbeeld en de kleurentabel van de eigenaar - "een idee, niet een-op-een over te
+    nemen"): elektra-leiding paars (`#8B5CF6`, vervangt geel), gasaansluiting-kaart solide
+    amber en echt verbonden met de ketelkaart (leiding loopt onderlangs naar het midden
+    van de ketel en gaat daar omhoog in), een eigen tapwater-aftakking (lichtblauw
+    `#3B82F6`) ernaast. Ketelkaart heeft een infoblok in VCC's eigen stijl (OpenTherm
+    Gateway-voorbeeld als inspiratie, geen letterlijke kopie): Status, Doel, Modulatie,
+    Aanvoer, Retour, Tapwater.
+  - ✅ **Huis-energiesensoren echt gekoppeld** (2026-12-21): `House`/`energy_snapshot()`
+    kende de sensorvelden (`p1_power_sensor`, `gas_sensor`, `hot_water_flow_sensor`,
+    `supply_temp_sensor`, `return_temp_sensor`) al sinds "Huis-energie stap 1-2", maar er
+    was nog geen scherm om ze te koppelen. Nu: een "Huis-energiesensoren"-kaart bij
+    Instellingen > Huis, `panel/house` en `panel/set_house` geven/accepteren ze plus een
+    live `energy_snapshot()`, het ketel-infoblok en de gaskaart tonen de echte meting
+    (in de eigen eenheid van de gekoppelde sensor, nooit aangenomen) i.p.v. "–", het
+    Euroms-schema toont het echte P1-vermogen, en de CV-aanvoer/retourleidingen kleuren
+    overal in het Huis-netwerk op de echte temperatuur - grijs zolang er geen
+    sensor/meting is, niet de vaste rood/blauwe placeholderkleur. Geometrie ongewijzigd.
+    Nog open, niet gebouwd (alleen in een niet-geverifieerde samenvatting van de
+    coordinator-sessie genoemd, niet rechtstreeks door de eigenaar bevestigd): een
+    cumulatieve m³-gasmeter (`state_class: total_increasing`) omrekenen naar een
+    afgeleid m³/h-debiet. Wacht op een rechtstreeks verzoek van de eigenaar.
   - ✱ Volgende stap: alles staat lokaal gecommit op `claude/vcc-ui-phase0-dev-panel`, nog
     niets gepusht. Wacht op het akkoord van de eigenaar om te pushen en een PR naar
     `develop` te openen, na dat de eigenaar het zelf in de echte HA heeft getest (niet
