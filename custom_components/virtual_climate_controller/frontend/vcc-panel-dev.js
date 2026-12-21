@@ -2049,8 +2049,20 @@ class VccPanelDev extends HTMLElement {
     const subRowH = 160;
     const headerH = 40;
     const connectorH = 22;
-    const supplyBase = "var(--error-color, #c62828)";
-    const returnColor = "var(--info-color, #1976d2)";
+    // 2026-12-21, op verzoek van de eigenaar: de CV-leidingen kleuren op de echte
+    // aanvoer-/retourtemperatuur (huis-energiesensoren), in plaats van een vaste
+    // rood/blauwe kleur - en grijs zolang er geen sensor is ingesteld/gemeten, niet
+    // verzinnen. De geometrie (buildRiserSegments, vcc-pipes.js) verandert hierdoor niet,
+    // alleen de stroke-kleur van dezelfde lijnen.
+    const greyPipe = "var(--secondary-text-color, #888)";
+    const snapshot = this._house?.energy_snapshot;
+    const pipeTempColor = (tempC, warmHue) => {
+      if (tempC == null) return greyPipe;
+      const f = Math.max(0, Math.min(1, (tempC - 20) / 50)); // 20-70°C, zelfde bereik als CV-aanvoer
+      return `hsl(${warmHue}, 75%, ${50 - f * 15}%)`;
+    };
+    const supplyBase = pipeTempColor(snapshot?.supply_temp, 4); // rood-hue, zoals _flowColor
+    const returnColor = pipeTempColor(snapshot?.return_temp, 210); // blauw-hue
     // Geel/amber voor gas (vrijgekomen nu de stroomleiding paars is, zie
     // _euromNetwork) - bevestigd kleurenschema van de eigenaar, 2026-12-21.
     const gasColor = "#e0a800";
@@ -2145,13 +2157,13 @@ class VccPanelDev extends HTMLElement {
           ${stat(riserX + 6, 92, t("Status"), on ? t("Aan") : t("Uit"))}
           ${stat(riserX + 56, 92, t("Doel"), kr.target_temperature == null ? "–" : `${Math.round(kr.target_temperature)}°`)}
           ${stat(riserX + 106, 92, t("Modulatie"), "–")}
-          ${stat(riserX + 6, 118, t("Aanvoer"), "–")}
-          ${stat(riserX + 56, 118, t("Retour"), "–")}
-          ${stat(riserX + 106, 118, t("Tapwater"), "–")}
+          ${stat(riserX + 6, 118, t("Aanvoer"), snapshot?.supply_temp == null ? "–" : `${snapshot.supply_temp.toFixed(1)}°`)}
+          ${stat(riserX + 56, 118, t("Retour"), snapshot?.return_temp == null ? "–" : `${snapshot.return_temp.toFixed(1)}°`)}
+          ${stat(riserX + 106, 118, t("Tapwater"), snapshot?.hot_water_flow == null ? "–" : `${snapshot.hot_water_flow.toFixed(1)} ${this._hass?.states?.[this._house?.hot_water_flow_sensor]?.attributes?.unit_of_measurement || "l/min"}`)}
           <rect x="206" y="0" width="128" height="${ketelH - 18}" rx="10"
                 fill="var(--card-background-color, #fff)" stroke="${gasColor}" stroke-width="2"/>
           <text x="216" y="15" fill="${gasColor}" font-size="9" font-weight="700" letter-spacing="0.03em">${esc(t("GAS-AANSLUITING"))}</text>
-          <text x="216" y="29" fill="var(--secondary-text-color)" font-size="10">${esc(t("Nog geen functie - volgt later"))}</text>
+          <text x="216" y="29" fill="var(--secondary-text-color)" font-size="10">${snapshot?.gas_rate == null ? esc(t("Nog geen functie - volgt later")) : `${esc(snapshot.gas_rate.toFixed(2))} ${esc(this._hass?.states?.[this._house?.gas_sensor]?.attributes?.unit_of_measurement || "")}`}</text>
           ${this._meterIcon(216, 38, 36, gasColor)}
           <path d="M 206 ${ketelH - 30} L ${riserX + 85} ${ketelH - 30} L ${riserX + 85} ${ketelH - 18}"
                 fill="none" stroke="${gasColor}" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
@@ -2322,7 +2334,7 @@ class VccPanelDev extends HTMLElement {
         <rect x="${riserX - 6}" y="0" width="190" height="${anchorH - 18}" rx="10"
               fill="var(--card-background-color, #fff)" stroke="${elecColor}" stroke-width="2"/>
         <text x="${riserX + 6}" y="15" fill="${elecColor}" font-size="9" font-weight="700" letter-spacing="0.03em">${esc(t("ELEKTRA-AANSLUITING"))}</text>
-        <text x="${riserX + 6}" y="29" fill="var(--primary-text-color)" font-size="10">${esc(t("Nog geen functie - volgt later"))}</text>
+        <text x="${riserX + 6}" y="29" fill="var(--primary-text-color)" font-size="10">${this._house?.energy_snapshot?.p1_power == null ? esc(t("Nog geen functie - volgt later")) : `${esc(Math.round(this._house.energy_snapshot.p1_power))} ${esc(this._hass?.states?.[this._house?.p1_power_sensor]?.attributes?.unit_of_measurement || "W")}`}</text>
         ${this._meterIcon(riserX + 6, 36, 36, elecColor)}
       </svg>`);
     if (sections.length) rows.push(pipeRow(connectorH));
@@ -2998,6 +3010,11 @@ class VccPanelDev extends HTMLElement {
         ${this._houseOutdoorPicker()}
       </div>
       <div class="card">
+        <h3>${t("Huis-energiesensoren")}</h3>
+        <p class="sub">${t("Voor het ketel-infoblok en de kleur van de CV-leidingen in het Huis-netwerk. Leeg = \u2013 in het infoblok en grijze leidingen.")}</p>
+        ${this._houseEnergyPicker()}
+      </div>
+      <div class="card">
         <h3>${t("House-prioriteit per ruimte")}</h3>
         <p class="sub">${t("Bij een tekort op de CV-ketel krijgt de ruimte met de hoogste prioriteit voorrang.")} ${t("Dit is de enige plek om dit te wijzigen.")}</p>
         <p class="sub">${t("Anders dan Room-prioriteit (bij Instellingen per apparaat): dat bepaalt de volgorde tussen apparaten binnen één ruimte, dit bepaalt de volgorde tussen ruimtes.")}</p>
@@ -3033,6 +3050,32 @@ class VccPanelDev extends HTMLElement {
     return `<div class="wfields">
         <div class="card wfield"><div class="wlabel"><b>${t("Weerbron (eerst)")}</b></div>${sel("outdoor_weather", weathers, this._house?.outdoor_weather)}</div>
         <div class="card wfield"><div class="wlabel"><b>${t("Buitensensor (anders)")}</b></div>${sel("outdoor_sensor", temps, this._house?.outdoor_sensor)}</div>
+      </div>`;
+  }
+
+  // 2026-12-21, op verzoek van de eigenaar: de sensoren die "Huis-energie stap 1-2"
+  // (house.py, energy_snapshot()) al kent, nu ook echt instelbaar in de UI - eerder was
+  // er alleen het backend-model, geen scherm om ze te koppelen.
+  _houseEnergyPicker() {
+    const admin = this._hass?.user?.is_admin;
+    const states = this._hass?.states || {};
+    const sensors = Object.keys(states).filter((id) => id.startsWith("sensor."));
+    const temps = sensors.filter((id) => states[id].attributes?.device_class === "temperature"
+      || ["°C", "°F"].includes(states[id].attributes?.unit_of_measurement));
+    if (!admin) {
+      const row = (label, id) => `<div class="detail-row"><span>${label}</span><b>${esc(id ? (states[id]?.attributes?.friendly_name || id) : "–")}</b></div>`;
+      return row(t("Vermogen (P1)"), this._house?.p1_power_sensor) + row(t("Gas"), this._house?.gas_sensor)
+        + row(t("Tapwaterdebiet"), this._house?.hot_water_flow_sensor) + row(t("Aanvoertemperatuur"), this._house?.supply_temp_sensor)
+        + row(t("Retourtemperatuur"), this._house?.return_temp_sensor);
+    }
+    const sel = (id, list, current) => `<select data-house-outdoor="${id}"><option value="">${t("Geen")}</option>${list.map((e) =>
+      `<option value="${esc(e)}" ${e === current ? "selected" : ""}>${esc(states[e]?.attributes?.friendly_name || e)}</option>`).join("")}</select>`;
+    return `<div class="wfields">
+        <div class="card wfield"><div class="wlabel"><b>${t("Vermogen (P1)")}</b></div>${sel("p1_power_sensor", sensors, this._house?.p1_power_sensor)}</div>
+        <div class="card wfield"><div class="wlabel"><b>${t("Gas")}</b></div>${sel("gas_sensor", sensors, this._house?.gas_sensor)}</div>
+        <div class="card wfield"><div class="wlabel"><b>${t("Tapwaterdebiet")}</b></div>${sel("hot_water_flow_sensor", sensors, this._house?.hot_water_flow_sensor)}</div>
+        <div class="card wfield"><div class="wlabel"><b>${t("Aanvoertemperatuur")}</b></div>${sel("supply_temp_sensor", temps, this._house?.supply_temp_sensor)}</div>
+        <div class="card wfield"><div class="wlabel"><b>${t("Retourtemperatuur")}</b></div>${sel("return_temp_sensor", temps, this._house?.return_temp_sensor)}</div>
       </div>`;
   }
 }
@@ -3474,6 +3517,14 @@ const EN = {
   "Stand kachel": "Heater stage",
   "Status": "Status",
   "Modulatie": "Modulation",
+  "Huis-energiesensoren": "House energy sensors",
+  "Voor het ketel-infoblok en de kleur van de CV-leidingen in het Huis-netwerk. Leeg = – in het infoblok en grijze leidingen.":
+    "For the boiler info block and the colour of the CV pipes in the House network. Empty = – in the info block and grey pipes.",
+  "Vermogen (P1)": "Power (P1)",
+  "Gas": "Gas",
+  "Tapwaterdebiet": "Hot water flow",
+  "Aanvoertemperatuur": "Supply temperature",
+  "Retourtemperatuur": "Return temperature",
   "Aanvoer": "Flow",
   "Retour": "Return",
   "Tapwater": "Hot water",
