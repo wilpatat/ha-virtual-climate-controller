@@ -121,6 +121,15 @@ class Room:
         same "one speaks for the room" rule as demand_percent above."""
         return self.members[0].values.get("house_priority", 0) if self.members else 0
 
+    @property
+    def max_power_watts(self):
+        """Stap 3 (Huis-energie): this room's own max vermogen (Watt) of its
+        groep/zekering - the first member's `room_max_power_watts` setting
+        speaks for the whole room, same "one speaks for the room" rule as
+        house_priority above. None (the default) means no limit - the safe
+        default until the owner configures a real breaker capacity."""
+        return self.members[0].values.get("room_max_power_watts") if self.members else None
+
     def any_other_heating(self, controller):
         """Whether a sibling device is actively calling for heat right now.
 

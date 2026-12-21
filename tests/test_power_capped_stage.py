@@ -59,3 +59,55 @@ async def test_a_lower_priority_siblings_output_is_ignored(hass, controller):
     # Sibling has a HIGHER priority number (lower precedence): its output must not
     # reduce this controller's own budget, so "high" still fits exactly.
     assert controller._power_capped_stage("high") == "high"
+
+
+class _FakeRoom:
+    def __init__(self, max_power_watts, members):
+        self.max_power_watts = max_power_watts
+        self.members = members
+
+
+async def test_room_max_power_watts_caps_even_without_a_house_max(hass, controller):
+    controller.values["power_high_watts"] = 2000.0
+    controller.room = _FakeRoom(max_power_watts=1000.0, members=[controller])
+    try:
+        # low = 40% of 2000W = 800W, fits the 1000W room budget; high (2000W) does not.
+        assert controller._power_capped_stage("high") == "low"
+    finally:
+        controller.room = None
+
+
+async def test_room_budget_ignores_a_lower_priority_roommate(hass, controller):
+    controller.values["power_high_watts"] = 2000.0
+    controller.values["room_priority"] = 0
+    roommate = _FakeSibling(house_priority=0, power_high_watts=2000.0, output_percent=100)
+    roommate.values["room_priority"] = 1  # higher number = lower precedence, must be ignored
+    controller.room = _FakeRoom(max_power_watts=2000.0, members=[controller, roommate])
+    try:
+        assert controller._power_capped_stage("high") == "high"
+    finally:
+        controller.room = None
+
+
+async def test_a_higher_priority_roommates_output_reduces_the_room_budget(hass, controller):
+    controller.values["power_high_watts"] = 2000.0
+    controller.values["room_priority"] = 1
+    roommate = _FakeSibling(house_priority=0, power_high_watts=2000.0, output_percent=60)  # 1200 W already used
+    roommate.values["room_priority"] = 0
+    controller.room = _FakeRoom(max_power_watts=2000.0, members=[controller, roommate])
+    try:
+        # Room budget left: 2000 - 1200 = 800 W; high (2000 W) no longer fits.
+        assert controller._power_capped_stage("high") != "high"
+    finally:
+        controller.room = None
+
+
+async def test_the_stricter_of_house_and_room_budget_wins(hass, controller):
+    house = await async_get_house(hass)
+    house.max_power_watts = 2000.0  # house alone would allow "high"
+    controller.values["power_high_watts"] = 2000.0
+    controller.room = _FakeRoom(max_power_watts=1000.0, members=[controller])  # room is stricter
+    try:
+        assert controller._power_capped_stage("high") == "low"
+    finally:
+        controller.room = None

@@ -80,3 +80,19 @@ async def test_house_allocated_demand_percent_without_a_house_is_unchanged(hass,
     stage.decision = {"requested": 60}
     assert stage.house_allocated_demand_percent == stage.allocated_demand_percent == 60
 
+
+
+def test_room_max_power_watts_is_none_by_default():
+    from custom_components.virtual_climate_controller.room import Room
+    room = Room("a")
+    room.members = [_FakeController()]
+    assert room.max_power_watts is None
+
+
+def test_room_max_power_watts_reads_the_first_members_setting():
+    from custom_components.virtual_climate_controller.room import Room
+    room = Room("a")
+    first = _FakeController()
+    first.values["room_max_power_watts"] = 1500.0
+    room.members = [first, _FakeController()]
+    assert room.max_power_watts == 1500.0

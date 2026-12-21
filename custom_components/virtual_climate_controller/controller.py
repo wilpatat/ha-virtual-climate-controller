@@ -548,8 +548,11 @@ class Controller(StageBackend, LearningControl):
         """Stap 3 (Huis-energie, zie docs/design/cv-ketelsturing-opentherm.md's
         Beslissing 10): downgrade de gevraagde stand als dit de huis-brede
         stroombegrenzing zou overschrijden. Volledig inactief (geeft `desired`
-        ongewijzigd terug) tenzij zowel dit apparaat's `power_high_watts` als
-        `House.max_power_watts` ingesteld zijn - beide zijn standaard None.
+        ongewijzigd terug) tenzij dit apparaat's `power_high_watts` en minstens
+        een van `House.max_power_watts`/dit apparaat's ruimte's
+        `Room.max_power_watts` ingesteld zijn - alle drie zijn standaard None.
+        Beide grenzen (huis en ruimte-groep/zekering) gelden tegelijk: de
+        strengste wint.
 
         Zelfde patroon als Room.allocate()/House.allocate(): telt wat
         hoger-geprioriteerde siblings al leveren (`output_percent`, gemeten en
@@ -558,21 +561,45 @@ class Controller(StageBackend, LearningControl):
         onafhankelijk evaluerende controllers.
         """
         high_watts = self.values.get("power_high_watts")
-        house = self.hass.data.get(f"{DOMAIN}_house")
-        if high_watts is None or house is None or house.max_power_watts is None:
+        if high_watts is None:
             return desired
-        own_priority = self.values.get("house_priority", 0)
-        others_watts = 0.0
-        for other in self.hass.data.get(DOMAIN, {}).values():
-            if other is self or getattr(other, "backend_kind", None) != BACKEND_STAGE:
-                continue
-            if other.values.get("house_priority", 0) >= own_priority:
-                continue
-            other_high_watts = other.values.get("power_high_watts")
-            if other_high_watts is None:
-                continue
-            others_watts += (other.output_percent or 0) / 100.0 * other_high_watts
-        budget = max(0.0, house.max_power_watts - others_watts)
+
+        house = self.hass.data.get(f"{DOMAIN}_house")
+        house_budget = None
+        if house is not None and house.max_power_watts is not None:
+            own_priority = self.values.get("house_priority", 0)
+            others_watts = 0.0
+            for other in self.hass.data.get(DOMAIN, {}).values():
+                if other is self or getattr(other, "backend_kind", None) != BACKEND_STAGE:
+                    continue
+                if other.values.get("house_priority", 0) >= own_priority:
+                    continue
+                other_high_watts = other.values.get("power_high_watts")
+                if other_high_watts is None:
+                    continue
+                others_watts += (other.output_percent or 0) / 100.0 * other_high_watts
+            house_budget = max(0.0, house.max_power_watts - others_watts)
+
+        room_budget = None
+        room_max = self.room.max_power_watts if self.room is not None else None
+        if room_max is not None:
+            own_room_priority = self.values.get("room_priority", 0)
+            others_watts = 0.0
+            for sibling in self.room.members:
+                if sibling is self or getattr(sibling, "backend_kind", None) != BACKEND_STAGE:
+                    continue
+                if sibling.values.get("room_priority", 0) >= own_room_priority:
+                    continue
+                sibling_high_watts = sibling.values.get("power_high_watts")
+                if sibling_high_watts is None:
+                    continue
+                others_watts += (sibling.output_percent or 0) / 100.0 * sibling_high_watts
+            room_budget = max(0.0, room_max - others_watts)
+
+        if house_budget is None and room_budget is None:
+            return desired
+        budget = min(b for b in (house_budget, room_budget) if b is not None)
+
         desired_watts = stage_percent(desired, self.powers) / 100.0 * high_watts
         if desired_watts <= budget + 1e-9:
             return desired
