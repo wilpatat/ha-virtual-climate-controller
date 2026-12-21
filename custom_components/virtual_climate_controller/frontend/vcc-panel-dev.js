@@ -1988,6 +1988,17 @@ class VccPanelDev extends HTMLElement {
       <circle cx="${cx}" cy="${cy}" r="2" fill="${color}"/>`;
   }
 
+  // Een echte kraan aan het eind van de tapwater-aftakking (2026-12-21, op verzoek van
+  // de eigenaar: "teken een echte kraan") - een simpel L-vormig kraantje met een
+  // druppel, in dezelfde tekenstijl (lijnen/vormen, geen afbeelding) als _meterIcon.
+  _tapIcon(x, topY, size, color) {
+    const pipeX = x + size * 0.3, spoutY = topY + size * 0.35, spoutX = x + size * 0.85;
+    return `
+      <line x1="${pipeX}" y1="${topY}" x2="${pipeX}" y2="${spoutY}" stroke="${color}" stroke-width="3" stroke-linecap="round"/>
+      <line x1="${pipeX}" y1="${spoutY}" x2="${spoutX}" y2="${spoutY}" stroke="${color}" stroke-width="3" stroke-linecap="round"/>
+      <path d="M ${spoutX} ${spoutY + 3} Q ${spoutX + 3.5} ${spoutY + 9} ${spoutX} ${spoutY + 13} Q ${spoutX - 3.5} ${spoutY + 9} ${spoutX} ${spoutY + 3} Z" fill="${color}"/>`;
+  }
+
   // Eurom-kaart in het Euroms-schema (_euromNetwork): geen radiator (dat is de CV), een
   // apparaat-silhouet met een stroom-symbool en een amberkleurige vulling naar vermogen% -
   // zelfde idee als _radiatorIcon's vulniveau, maar in de eigen Eurom-kleur.
@@ -2150,31 +2161,43 @@ class VccPanelDev extends HTMLElement {
       const stat = (x, y, label, value) => `
           <text x="${x}" y="${y}" fill="var(--secondary-text-color)" font-size="8" letter-spacing="0.02em">${esc(label)}</text>
           <text x="${x}" y="${y + 13}" fill="var(--primary-text-color)" font-size="12" font-weight="600">${esc(value)}</text>`;
-      const ketelH = 160;
+      const cardH = 142; // hoogte van de ketel-/gaskaarten zelf, ongewijzigd
+      const ketelH = cardH + 36; // extra ruimte onder de kaarten voor de kraan + CV-stub
+      // 2026-12-21, op verzoek van de eigenaar: de gasaansluiting-kaart links van de
+      // ketelkaart, de CV-aanvoer/retour zelf ("de leidinggeometrie") ongewijzigd - dus
+      // alleen binnen deze ene rij schuift de ketelkaart op (kx i.p.v. riserX) en lopen
+      // de twee CV-leidingen hier een kort schuin stuk terug naar de echte riserX, vlak
+      // voordat ze de rij verlaten - de rest van het Huis-netwerk (elke floor-rij, elke
+      // ruimtekaart, buildRiserSegments) gebruikt riserX/width zoals voorheen, geen van
+      // die code is aangeraakt.
+      const kx = riserX + 144; // ketelkaart schuift hiermee op, maakt ruimte voor de gaskaart
       rows.push(`
         <svg viewBox="0 0 ${width} ${ketelH}" width="100%" style="max-width:${displayWidth}px;display:block">
-          <line x1="${riserX}" y1="${ketelH - 18}" x2="${riserX}" y2="${ketelH}" stroke="${this._flowColor(0)}" stroke-width="4" stroke-linecap="round"/>
-          <line x1="${riserX + riserGap}" y1="${ketelH - 18}" x2="${riserX + riserGap}" y2="${ketelH}" stroke="${returnColor}" stroke-width="3" opacity="0.8" stroke-linecap="round"/>
-          <rect x="${riserX - 6}" y="0" width="190" height="${ketelH - 18}" rx="10"
+          <path d="M ${kx} ${cardH} L ${kx} ${cardH + 10} L ${riserX} ${ketelH - 10} L ${riserX} ${ketelH}"
+                fill="none" stroke="${this._flowColor(0)}" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+          <path d="M ${kx + riserGap} ${cardH} L ${kx + riserGap} ${cardH + 10} L ${riserX + riserGap} ${ketelH - 10} L ${riserX + riserGap} ${ketelH}"
+                fill="none" stroke="${returnColor}" stroke-width="3" opacity="0.8" stroke-linejoin="round" stroke-linecap="round"/>
+          <rect x="${kx - 6}" y="0" width="190" height="${cardH}" rx="10"
                 fill="var(--card-background-color, #fff)" stroke="${supplyBase}" stroke-width="2"/>
-          <text x="${riserX + 6}" y="15" fill="${supplyBase}" font-size="9" font-weight="700" letter-spacing="0.03em">${esc(t("CV-KETEL + REGELAAR"))}</text>
-          <text x="${riserX + 6}" y="29" fill="var(--primary-text-color)" font-size="12" font-weight="600">${esc(kr.name ?? "–")}</text>
-          ${this._ketelIcon(riserX + 6, 36, 170, 38, kr.target_temperature, on)}
-          ${stat(riserX + 6, 92, t("Status"), on ? t("Aan") : t("Uit"))}
-          ${stat(riserX + 56, 92, t("Doel"), kr.target_temperature == null ? "–" : `${Math.round(kr.target_temperature)}°`)}
-          ${stat(riserX + 106, 92, t("Modulatie"), "–")}
-          ${stat(riserX + 6, 118, t("Aanvoer"), snapshot?.supply_temp == null ? "–" : `${snapshot.supply_temp.toFixed(1)}°`)}
-          ${stat(riserX + 56, 118, t("Retour"), snapshot?.return_temp == null ? "–" : `${snapshot.return_temp.toFixed(1)}°`)}
-          ${stat(riserX + 106, 118, t("Tapwater"), snapshot?.hot_water_flow == null ? "–" : `${snapshot.hot_water_flow.toFixed(1)} ${this._hass?.states?.[this._house?.hot_water_flow_sensor]?.attributes?.unit_of_measurement || "l/min"}`)}
-          <rect x="206" y="0" width="128" height="${ketelH - 18}" rx="10"
+          <text x="${kx + 6}" y="15" fill="${supplyBase}" font-size="9" font-weight="700" letter-spacing="0.03em">${esc(t("CV-KETEL + REGELAAR"))}</text>
+          <text x="${kx + 6}" y="29" fill="var(--primary-text-color)" font-size="12" font-weight="600">${esc(kr.name ?? "–")}</text>
+          ${this._ketelIcon(kx + 6, 36, 170, 38, kr.target_temperature, on)}
+          ${stat(kx + 6, 92, t("Status"), on ? t("Aan") : t("Uit"))}
+          ${stat(kx + 56, 92, t("Doel"), kr.target_temperature == null ? "–" : `${Math.round(kr.target_temperature)}°`)}
+          ${stat(kx + 106, 92, t("Modulatie"), "–")}
+          ${stat(kx + 6, 118, t("Aanvoer"), snapshot?.supply_temp == null ? "–" : `${snapshot.supply_temp.toFixed(1)}°`)}
+          ${stat(kx + 56, 118, t("Retour"), snapshot?.return_temp == null ? "–" : `${snapshot.return_temp.toFixed(1)}°`)}
+          ${stat(kx + 106, 118, t("Tapwater"), snapshot?.hot_water_flow == null ? "–" : `${snapshot.hot_water_flow.toFixed(1)} ${this._hass?.states?.[this._house?.hot_water_flow_sensor]?.attributes?.unit_of_measurement || "l/min"}`)}
+          <rect x="8" y="0" width="128" height="${cardH}" rx="10"
                 fill="var(--card-background-color, #fff)" stroke="${gasColor}" stroke-width="2"/>
-          <text x="216" y="15" fill="${gasColor}" font-size="9" font-weight="700" letter-spacing="0.03em">${esc(t("GAS-AANSLUITING"))}</text>
-          <text x="216" y="29" fill="var(--secondary-text-color)" font-size="10">${snapshot?.gas_rate == null ? esc(t("Nog geen functie - volgt later")) : `${esc(snapshot.gas_rate.toFixed(2))} ${esc(this._hass?.states?.[this._house?.gas_sensor]?.attributes?.unit_of_measurement || "")}`}</text>
-          ${this._meterIcon(216, 38, 36, gasColor)}
-          <path d="M 206 ${ketelH - 30} L ${riserX + 85} ${ketelH - 30} L ${riserX + 85} ${ketelH - 18}"
+          <text x="18" y="15" fill="${gasColor}" font-size="9" font-weight="700" letter-spacing="0.03em">${esc(t("GAS-AANSLUITING"))}</text>
+          <text x="18" y="29" fill="var(--secondary-text-color)" font-size="10">${snapshot?.gas_rate == null ? esc(t("Nog geen functie - volgt later")) : `${esc(snapshot.gas_rate.toFixed(2))} ${esc(this._hass?.states?.[this._house?.gas_sensor]?.attributes?.unit_of_measurement || "")}`}</text>
+          ${this._meterIcon(18, 38, 36, gasColor)}
+          <path d="M 136 ${cardH - 12} L ${kx + 85} ${cardH - 12} L ${kx + 85} ${cardH}"
                 fill="none" stroke="${gasColor}" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
-          <path d="M 106 ${ketelH - 18} L 106 ${ketelH}"
+          <path d="M ${kx + 92} ${cardH} L ${kx + 92} ${cardH + 10}"
                 fill="none" stroke="${tapColor}" stroke-width="3" stroke-linecap="round"/>
+          ${this._tapIcon(kx + 80, cardH + 10, 24, tapColor)}
         </svg>`);
       if (sections.length) rows.push(pipeRow(connectorH, this._flowColor(floorFraction(groups[0]))));
     }
