@@ -18,6 +18,11 @@
   document, nieuwe sectie "Huis-energie": bouwvolgorde-voorkeur van de eigenaar (eerst SAT op
   buisniveau + Eurom-max-vermogen via P1, dan het CV-overzicht uitbreiden met aanvoer/retour +
   tapwater + gasmeter-opsplitsing, dan pas de stroomverdeling). Nog niets van gebouwd.
+- **Hardware-beschikbaarheid, lees dit eerst**:
+  [docs/design/hardware-beschikbaarheid.md](docs/design/hardware-beschikbaarheid.md) houdt bij
+  wat op de eigenaar's echte installatie (OpenTherm Gateway, SAT, P1-meter) al bevestigd
+  beschikbaar is - lees dit bij elke sessie die aan OpenTherm/SAT/huis-energie werkt, voor je
+  er opnieuw naar vraagt.
 - **Fase 4e (definitive UI design) + fase 7 (cutover): done (2026-12-17)**. Was a new, separate dev panel ("VCC (nieuw)",
   `vcc-panel-dev.js` + `vcc-pipes.js`), built step by step on branch
   `claude/vcc-ui-phase0-dev-panel` entirely in the local test Home Assistant - the owner's own HA
