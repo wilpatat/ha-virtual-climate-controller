@@ -7,7 +7,7 @@ from homeassistant.core import callback, CoreState
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import dt as dt_util
 from .const import BACKEND_CV_ZONE, BACKEND_SETPOINT, BACKEND_STAGE, CONF_BACKEND_TYPE, CONF_HEATER_ENTITY, CONF_ZONE_ENTITIES, DEFAULTS, DOMAIN, OLD_LEAD_DEFAULTS, TUNING
-from .core.band import BandSettings, band_advice
+from .core.band import BandSettings, band_advice, stage_percent
 from .measuring import Measurement
 from .feedback import FeedbackMonitor, PENDING_GRACE_SECONDS
 from .eurom import StageBackend
@@ -544,6 +544,43 @@ class Controller(StageBackend, LearningControl):
         self.advice = advice
         return advice.stage
 
+    def _power_capped_stage(self, desired):
+        """Stap 3 (Huis-energie, zie docs/design/cv-ketelsturing-opentherm.md's
+        Beslissing 10): downgrade de gevraagde stand als dit de huis-brede
+        stroombegrenzing zou overschrijden. Volledig inactief (geeft `desired`
+        ongewijzigd terug) tenzij zowel dit apparaat's `power_high_watts` als
+        `House.max_power_watts` ingesteld zijn - beide zijn standaard None.
+
+        Zelfde patroon als Room.allocate()/House.allocate(): telt wat
+        hoger-geprioriteerde siblings al leveren (`output_percent`, gemeten en
+        stabiel) mee als al bezet vermogen, nooit hun eigen, mogelijk nog
+        gelijktijdig in-flight beslissing - dat voorkomt een race tussen
+        onafhankelijk evaluerende controllers.
+        """
+        high_watts = self.values.get("power_high_watts")
+        house = self.hass.data.get(f"{DOMAIN}_house")
+        if high_watts is None or house is None or house.max_power_watts is None:
+            return desired
+        own_priority = self.values.get("house_priority", 0)
+        others_watts = 0.0
+        for other in self.hass.data.get(DOMAIN, {}).values():
+            if other is self or getattr(other, "backend_kind", None) != BACKEND_STAGE:
+                continue
+            if other.values.get("house_priority", 0) >= own_priority:
+                continue
+            other_high_watts = other.values.get("power_high_watts")
+            if other_high_watts is None:
+                continue
+            others_watts += (other.output_percent or 0) / 100.0 * other_high_watts
+        budget = max(0.0, house.max_power_watts - others_watts)
+        desired_watts = stage_percent(desired, self.powers) / 100.0 * high_watts
+        if desired_watts <= budget + 1e-9:
+            return desired
+        for stage in ("high", "medium", "low", "off"):
+            if stage_percent(stage, self.powers) / 100.0 * high_watts <= budget + 1e-9:
+                return stage
+        return "off"
+
     async def evaluate(self):
         if not self._startup_ready:
             self.status = "Waiting for Home Assistant startup"
@@ -622,6 +659,8 @@ class Controller(StageBackend, LearningControl):
                     return
                 # Virtual setpoint is internal only; never send it in power-control mode.
                 desired = self._desired(d)
+                if self.backend_kind == BACKEND_STAGE:
+                    desired = self._power_capped_stage(desired)
                 self.update_decision(desired)
                 self.log(f"Evaluate delta={d:+.2f}, mode={self.mode}, fan={self.fan}, current={self.commanded}, desired={desired}", "debug")
                 if desired == "off":

@@ -1,0 +1,61 @@
+"""Huis-energie stap 3, gewired: Controller._power_capped_stage() downgradet de
+gevraagde stand als de huis-brede stroombegrenzing overschreden zou worden.
+Inactief (no-op) tenzij power_high_watts (dit apparaat) en House.max_power_watts
+allebei ingesteld zijn - zie controller.py en house.py.
+"""
+from custom_components.virtual_climate_controller.const import BACKEND_STAGE, DOMAIN
+from custom_components.virtual_climate_controller.house import async_get_house
+
+
+class _FakeSibling:
+    def __init__(self, house_priority, power_high_watts, output_percent):
+        self.backend_kind = BACKEND_STAGE
+        self.values = {"house_priority": house_priority, "power_high_watts": power_high_watts}
+        self.output_percent = output_percent
+
+
+async def test_no_op_without_power_high_watts_configured(hass, controller):
+    assert controller._power_capped_stage("high") == "high"
+
+
+async def test_no_op_without_house_max_configured(hass, controller):
+    controller.values["power_high_watts"] = 2000.0
+    assert controller._power_capped_stage("high") == "high"
+
+
+async def test_downgrades_when_over_house_budget(hass, controller):
+    house = await async_get_house(hass)
+    house.max_power_watts = 1000.0
+    controller.values["power_high_watts"] = 2000.0
+    # high = 100% of 2000 W = 2000 W, well over the 1000 W house budget.
+    assert controller._power_capped_stage("high") == "low"  # low = 40% of 2000W = 800W, fits the 1000W budget
+
+
+async def test_leaves_stage_unchanged_when_within_budget(hass, controller):
+    house = await async_get_house(hass)
+    house.max_power_watts = 2000.0
+    controller.values["power_high_watts"] = 2000.0
+    assert controller._power_capped_stage("high") == "high"
+
+
+async def test_a_higher_priority_siblings_output_reduces_the_budget(hass, controller):
+    house = await async_get_house(hass)
+    house.max_power_watts = 2000.0
+    controller.values["power_high_watts"] = 2000.0
+    controller.values["house_priority"] = 1
+    sibling = _FakeSibling(house_priority=0, power_high_watts=2000.0, output_percent=60)  # 1200 W already used
+    hass.data[DOMAIN]["sibling"] = sibling
+    # Budget left: 2000 - 1200 = 800 W; high (2000 W) no longer fits.
+    assert controller._power_capped_stage("high") != "high"
+
+
+async def test_a_lower_priority_siblings_output_is_ignored(hass, controller):
+    house = await async_get_house(hass)
+    house.max_power_watts = 2000.0  # exactly this controller's own "high" demand, zero headroom to spare
+    controller.values["power_high_watts"] = 2000.0
+    controller.values["house_priority"] = 0
+    sibling = _FakeSibling(house_priority=1, power_high_watts=2000.0, output_percent=100)
+    hass.data[DOMAIN]["sibling"] = sibling
+    # Sibling has a HIGHER priority number (lower precedence): its output must not
+    # reduce this controller's own budget, so "high" still fits exactly.
+    assert controller._power_capped_stage("high") == "high"
