@@ -21,6 +21,19 @@ class House:
     def __init__(self):
         self.outdoor_weather = None
         self.outdoor_sensor = None
+        # Huis-energie (fase 4d vervolg, zie docs/design/cv-ketelsturing-opentherm.md's
+        # "Huis-energie"-sectie): alleen meten/berekenen, geen sturing. Elk veld is een
+        # entity_id of None - niet geconfigureerd betekent gewoon geen waarde, net als
+        # outdoor_weather/outdoor_sensor hierboven.
+        self.p1_power_sensor = None  # sensor.* in W, huidig vermogen op de hoofdaansluiting
+        self.gas_sensor = None  # sensor.* in m3/h, huidig gasdebiet (voedt alleen de CV)
+        self.hot_water_flow_sensor = None  # sensor.* in l/min, huidig warmwaterdebiet
+        self.supply_temp_sensor = None  # sensor.* in °C, aanvoertemperatuur CV-hoofdleiding
+        self.return_temp_sensor = None  # sensor.* in °C, retourtemperatuur CV-hoofdleiding
+        # Kalibratiefactor voor de gasmeter-opsplitsing (m3 gas per liter tapwater), None tot
+        # dit gemeten/ingesteld is - zonder deze factor levert energy_snapshot() geen
+        # gas-opsplitsing (zie core/gas_split.py).
+        self.gas_per_liter_hot_water = None
         self._store = None
 
     async def ensure_loaded(self, hass):
@@ -31,11 +44,60 @@ class House:
         if data:
             self.outdoor_weather = data.get("outdoor_weather")
             self.outdoor_sensor = data.get("outdoor_sensor")
+            self.p1_power_sensor = data.get("p1_power_sensor")
+            self.gas_sensor = data.get("gas_sensor")
+            self.hot_water_flow_sensor = data.get("hot_water_flow_sensor")
+            self.supply_temp_sensor = data.get("supply_temp_sensor")
+            self.return_temp_sensor = data.get("return_temp_sensor")
+            self.gas_per_liter_hot_water = data.get("gas_per_liter_hot_water")
 
     async def save(self, hass):
         if self._store is None:
             self._store = Store(hass, STORAGE_VERSION, f"{DOMAIN}_house")
-        await self._store.async_save({"outdoor_weather": self.outdoor_weather, "outdoor_sensor": self.outdoor_sensor})
+        await self._store.async_save({
+            "outdoor_weather": self.outdoor_weather,
+            "outdoor_sensor": self.outdoor_sensor,
+            "p1_power_sensor": self.p1_power_sensor,
+            "gas_sensor": self.gas_sensor,
+            "hot_water_flow_sensor": self.hot_water_flow_sensor,
+            "supply_temp_sensor": self.supply_temp_sensor,
+            "return_temp_sensor": self.return_temp_sensor,
+            "gas_per_liter_hot_water": self.gas_per_liter_hot_water,
+        })
+
+    def _read(self, hass, entity_id):
+        """A configured sensor's current numeric value, or None if unset/unavailable -
+        same shape as Measurement's own sensor reads elsewhere in the integration."""
+        if entity_id is None:
+            return None
+        state = hass.states.get(entity_id)
+        if state is None or state.state in ("unknown", "unavailable"):
+            return None
+        try:
+            return float(state.state)
+        except (TypeError, ValueError):
+            return None
+
+    def energy_snapshot(self, hass):
+        """Current P1/gas/tapwater readings plus the gas split, if calibrated - pure
+        reading and calculation, no control (see core/gas_split.py). Any field whose
+        sensor is not configured, or whose underlying sensor is unavailable, is None.
+        """
+        from .core.gas_split import split_gas_for_hot_water
+
+        p1_power = self._read(hass, self.p1_power_sensor)
+        gas_rate = self._read(hass, self.gas_sensor)
+        hot_water_flow = self._read(hass, self.hot_water_flow_sensor)
+        supply_temp = self._read(hass, self.supply_temp_sensor)
+        return_temp = self._read(hass, self.return_temp_sensor)
+        return {
+            "p1_power": p1_power,
+            "gas_rate": gas_rate,
+            "hot_water_flow": hot_water_flow,
+            "supply_temp": supply_temp,
+            "return_temp": return_temp,
+            "gas_split": split_gas_for_hot_water(gas_rate, hot_water_flow, self.gas_per_liter_hot_water),
+        }
 
     def allocate(self, hass, controller, demand):
         """Fase 4d: the same idea as Room.allocate() (fase 4c), one level up -
