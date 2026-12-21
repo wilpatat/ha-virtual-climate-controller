@@ -593,6 +593,14 @@
     referentie/backup maar wordt niet meer geregistreerd/geladen. Volledige testsuite
     groen (245 passed); live getest in de lokale test-HA: één "VCC"-ingang in de sidebar,
     opent het herontworpen paneel op `/vcc`, geen JS-fouten.
+  - ✅ **Stroom-instellingen gebouwd** (2026-12-21, na akkoord van de eigenaar): een eigen
+    “Stroom”-sectie (vermogen op Hoog in Watt per kachel, terug-berekende Low/Medium-Watt
+    getoond, ruimte-maximum vermogen, huis-maximum vermogen op de Huis-tab) in beide panelen
+    (`vcc-panel-dev.js`, het live paneel na de cutover, en `vcc-panel.js` als referentie),
+    backend via `power_high_watts`/`room_max_power_watts` (NumberEntity, 0 = geen grens) en
+    `House.max_power_watts` via de bestaande `panel/set_house`-websocket. Getest in de
+    test-HA (opslaan, herladen, NL+EN). Gas/tapwater/stroom-overzichttekening blijft
+    uitgesteld: de eigenaar levert daar apart input voor.
   - ✱ Volgende stap: alles staat lokaal gecommit op `claude/vcc-ui-phase0-dev-panel`, nog
     niets gepusht. Wacht op het akkoord van de eigenaar om te pushen en een PR naar
     `develop` te openen, na dat de eigenaar het zelf in de echte HA heeft getest (niet

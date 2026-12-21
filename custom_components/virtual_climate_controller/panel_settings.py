@@ -258,7 +258,8 @@ async def ws_import_settings(hass, connection, msg):
 async def ws_house(hass, connection, msg):
     """Fase 4d: the house's own outdoor fallback, used by any device that sets none itself."""
     house = await async_get_house(hass)
-    connection.send_result(msg["id"], {"outdoor_weather": house.outdoor_weather, "outdoor_sensor": house.outdoor_sensor})
+    connection.send_result(msg["id"], {"outdoor_weather": house.outdoor_weather, "outdoor_sensor": house.outdoor_sensor,
+                                        "max_power_watts": house.max_power_watts})
 
 
 @websocket_api.require_admin
@@ -266,6 +267,9 @@ async def ws_house(hass, connection, msg):
     vol.Required("type"): WS_SET_HOUSE,
     vol.Optional("outdoor_weather"): vol.Any(None, vol.All(str, vol.Match(r"^(weather\.[a-z0-9_]+)?$"))),
     vol.Optional("outdoor_sensor"): vol.Any(None, vol.All(str, vol.Match(r"^(sensor\.[a-z0-9_]+)?$"))),
+    # Huis-energie stap 3 (zie Beslissing 10): None (leeg) blijft "geen begrenzing" -
+    # nooit een geraden ampere-/wattagewaarde, zie house.py.
+    vol.Optional("max_power_watts"): vol.Any(None, vol.All(vol.Coerce(float), vol.Range(min=0))),
 })
 @websocket_api.async_response
 async def ws_set_house(hass, connection, msg):
@@ -274,9 +278,12 @@ async def ws_set_house(hass, connection, msg):
         house.outdoor_weather = msg["outdoor_weather"] or None
     if "outdoor_sensor" in msg:
         house.outdoor_sensor = msg["outdoor_sensor"] or None
+    if "max_power_watts" in msg:
+        house.max_power_watts = msg["max_power_watts"]
     await house.save(hass)
     # Every device may read the house's fallback (measuring.py): reload them
     # all, the same way a single device's own options change reloads it.
     for entry_id in list(hass.data.get(DOMAIN, {})):
         await hass.config_entries.async_reload(entry_id)
-    connection.send_result(msg["id"], {"outdoor_weather": house.outdoor_weather, "outdoor_sensor": house.outdoor_sensor})
+    connection.send_result(msg["id"], {"outdoor_weather": house.outdoor_weather, "outdoor_sensor": house.outdoor_sensor,
+                                        "max_power_watts": house.max_power_watts})

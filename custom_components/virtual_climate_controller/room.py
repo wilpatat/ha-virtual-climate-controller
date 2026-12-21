@@ -128,7 +128,7 @@ class Room:
         speaks for the whole room, same "one speaks for the room" rule as
         house_priority above. None (the default) means no limit - the safe
         default until the owner configures a real breaker capacity."""
-        return self.members[0].values.get("room_max_power_watts") if self.members else None
+        return (self.members[0].values.get("room_max_power_watts") or None) if self.members else None
 
     def any_other_heating(self, controller):
         """Whether a sibling device is actively calling for heat right now.

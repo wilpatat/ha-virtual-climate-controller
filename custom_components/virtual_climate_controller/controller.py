@@ -560,7 +560,10 @@ class Controller(StageBackend, LearningControl):
         gelijktijdig in-flight beslissing - dat voorkomt een race tussen
         onafhankelijk evaluerende controllers.
         """
-        high_watts = self.values.get("power_high_watts")
+        # 0 (the default, see const.py) means "not set" for power_high_watts/
+        # room_max_power_watts - a NumberEntity cannot be literally blank, so 0 is
+        # the same "no limit yet" sentinel as None everywhere a UI value is read here.
+        high_watts = self.values.get("power_high_watts") or None
         if high_watts is None:
             return desired
 
@@ -574,7 +577,7 @@ class Controller(StageBackend, LearningControl):
                     continue
                 if other.values.get("house_priority", 0) >= own_priority:
                     continue
-                other_high_watts = other.values.get("power_high_watts")
+                other_high_watts = other.values.get("power_high_watts") or None
                 if other_high_watts is None:
                     continue
                 others_watts += (other.output_percent or 0) / 100.0 * other_high_watts
@@ -590,7 +593,7 @@ class Controller(StageBackend, LearningControl):
                     continue
                 if sibling.values.get("room_priority", 0) >= own_room_priority:
                     continue
-                sibling_high_watts = sibling.values.get("power_high_watts")
+                sibling_high_watts = sibling.values.get("power_high_watts") or None
                 if sibling_high_watts is None:
                     continue
                 others_watts += (sibling.output_percent or 0) / 100.0 * sibling_high_watts

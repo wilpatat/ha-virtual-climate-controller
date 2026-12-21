@@ -111,3 +111,32 @@ async def test_the_stricter_of_house_and_room_budget_wins(hass, controller):
         assert controller._power_capped_stage("high") == "low"
     finally:
         controller.room = None
+
+
+async def test_power_high_watts_default_zero_is_treated_as_unset(hass, controller):
+    house = await async_get_house(hass)
+    house.max_power_watts = 1000.0
+    # power_high_watts left at its default (0.0, see const.py): must stay a no-op,
+    # never "cap to 0 W" (which would force every stage to "off").
+    assert controller._power_capped_stage("high") == "high"
+
+
+async def test_room_max_power_watts_default_zero_is_treated_as_no_limit(hass, controller):
+    controller.values["power_high_watts"] = 2000.0
+    controller.room = _FakeRoom(max_power_watts=None, members=[controller])
+    try:
+        # Room.max_power_watts itself also treats a 0 default as None (see room.py);
+        # this fake room passes None directly, the other test (below) checks the
+        # real Room property's own 0-to-None conversion.
+        assert controller._power_capped_stage("high") == "high"
+    finally:
+        controller.room = None
+
+
+def test_room_max_power_watts_property_treats_zero_as_no_limit():
+    from custom_components.virtual_climate_controller.room import Room
+    room = Room("a")
+    first = _FakeSibling(house_priority=0, power_high_watts=0, output_percent=0)
+    first.values["room_max_power_watts"] = 0.0  # the default, see const.py
+    room.members = [first]
+    assert room.max_power_watts is None

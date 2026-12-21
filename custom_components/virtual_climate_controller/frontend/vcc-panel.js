@@ -672,7 +672,8 @@ class VccPanel extends HTMLElement {
   _houseDraftGet() {
     if (!this._houseDraft) {
       const h = this._house || {};
-      this._houseDraft = { outdoor_weather: h.outdoor_weather || "", outdoor_sensor: h.outdoor_sensor || "", saving: false };
+      this._houseDraft = { outdoor_weather: h.outdoor_weather || "", outdoor_sensor: h.outdoor_sensor || "",
+        max_power_watts: h.max_power_watts != null ? String(h.max_power_watts) : "", saving: false };
     }
     return this._houseDraft;
   }
@@ -684,9 +685,10 @@ class VccPanel extends HTMLElement {
     this._notice = null;
     try {
       this._house = await this._hass.callWS({ type: `${DOMAIN}/panel/set_house`,
-        outdoor_weather: d.outdoor_weather || null, outdoor_sensor: d.outdoor_sensor || null });
+        outdoor_weather: d.outdoor_weather || null, outdoor_sensor: d.outdoor_sensor || null,
+        max_power_watts: d.max_power_watts === "" ? null : Number(d.max_power_watts) });
       this._houseDraft = null;
-      this._notice = { text: T`${what}. Elk apparaat zonder eigen buitentemperatuur herlaadt met deze waarde.` };
+      this._notice = { text: T`${what}.` };
     } catch (err) {
       this._notice = { text: T`Niet opgeslagen: ${err.message || String(err)}`, error: true };
     }
@@ -955,7 +957,10 @@ class VccPanel extends HTMLElement {
     }));
     root.querySelectorAll("[data-house]").forEach((el) => el.addEventListener("change", () => {
       const d = this._houseDraftGet(); d[el.dataset.house] = el.value.trim();
-      this._saveHouse(el.dataset.house === "outdoor_weather" ? t("Huis-weerbron opgeslagen") : t("Huis-buitensensor opgeslagen"));
+      const label = el.dataset.house === "outdoor_weather" ? t("Huis-weerbron opgeslagen")
+        : el.dataset.house === "outdoor_sensor" ? t("Huis-buitensensor opgeslagen")
+        : t("Huis-maximum vermogen opgeslagen");
+      this._saveHouse(label);
     }));
     const integ = root.querySelector("button.open-integration");
     if (integ) integ.addEventListener("click", () => {
@@ -2160,8 +2165,28 @@ class VccPanel extends HTMLElement {
     return `<h3 class="grouphead">${many ? t("Algemeen: geldt voor alle kachels") : t("Algemeen")}</h3>
       ${this._isAdmin ? "" : `<div class="card section muted">${t("Je kunt de instellingen bekijken. Alleen een beheerder kan ze wijzigen.")}</div>`}
       ${this._gNotice ? `<div class="note ${this._gNotice.error ? "err" : ""}">${esc(this._gNotice.text)}</div>` : ""}
+      ${this._houseStroomBlock()}
       ${ctx.specs.length ? this._settingsBody(ctx) : `<div class="muted">${t("Geen instellingen gevonden.")}</div>`}
       <h3 class="grouphead">${many ? t("Per kachel: vermogen, te warm gemeten, ingrijpfactor en grens") : t("Deze kachel: vermogen, te warm gemeten, ingrijpfactor en grens")}</h3>`;
+  }
+
+  // Stroom (huis): the one house-wide power ceiling, same "own framed section" idea
+  // as the per-heater Stroom group in SETTING_GROUPS - set apart because it is a
+  // house-wide value (house.py), not one of this heater's own specs.
+  _houseStroomBlock() {
+    if (!this._house) return "";
+    if (this._house.error) return "";
+    const admin = this._isAdmin;
+    const d = this._houseDraftGet();
+    return this._sec("stroom", t("Stroom"), `
+      <p class="sub">${t("Huis-maximum vermogen: de hoofdaansluiting van het huis, in Watt. Leeg laat de begrenzing uit - dan verandert er niets totdat hier een echt getal staat.")}</p>
+      <table class="form"><tr><td>${t("Huis-maximum vermogen")}</td><td style="white-space:nowrap">
+        ${admin ? `<input type="number" min="0" step="50" data-house="max_power_watts" value="${esc(d.max_power_watts)}" placeholder="${t("geen grens")}">
+           <span class="muted">W</span>`
+          : (d.max_power_watts ? `<b>${esc(d.max_power_watts)}</b> <span class="muted">W</span>` : `<span class="muted">${t("geen grens")}</span>`)}
+      </td></tr></table>
+      <p class="sub">${t("Vermogen op Hoog per kachel en het ruimte-maximum (groep/zekering) staan hieronder bij elke kachel, in dezelfde Stroom-sectie.")}</p>`,
+      "", false);
   }
 
   async _loadGen() {
@@ -2205,6 +2230,19 @@ class VccPanel extends HTMLElement {
     // shows them all on its one, unpaginated step (today: the per-heater step).
     const paginated = WIZARD.filter((w) => (w.scope === "heater") !== g).length > 1;
     const groups = SETTING_GROUPS.map((gr) => ({ ...gr, specs: gr.keys.map((k) => ctx.spec(k)).filter(Boolean) }));
+    // Stroom: show the Watt this heater's own Low/Medium percentages work out to,
+      // next to Power on High - purely informational, never editable here (Low/Medium
+      // themselves stay percentages, set in Kachelmodel above).
+    const wattPerStage = (x) => {
+      if (x.key !== "power_high_watts") return "";
+      const high = Number(ctx.drafts[x.key] ?? x.value);
+      if (!high) return "";
+      const lowSpec = ctx.spec("power_low"), medSpec = ctx.spec("power_medium");
+      const low = lowSpec ? Math.round((Number(lowSpec.value) / 100) * high) : null;
+      const med = medSpec ? Math.round((Number(medSpec.value) / 100) * high) : null;
+      if (low === null || med === null) return "";
+      return `<div class="sym">${T`Low ${esc(low)} W · Medium ${esc(med)} W · High ${esc(Math.round(high))} W`}</div>`;
+    };
     const row = (x) => {
       const draft = ctx.drafts[x.key];
       const input = admin
@@ -2213,7 +2251,7 @@ class VccPanel extends HTMLElement {
            <button class="btn" ${A.save}="${x.key}" ${draft === undefined ? "disabled" : ""}>${t("Opslaan")}</button>`
         : `<b>${fmt(x.value, String(x.step).includes(".") ? 1 : 0)}</b> <span class="muted">${esc(x.unit)}</span>`;
       return `<tr><td>${esc(SPEC_NAMES[x.key] ? t(SPEC_NAMES[x.key]) : x.name)} ${g ? this._differs(x.key) : ""}<div class="desc">${esc(LANG === "nl" && SPEC_DESC_NL[x.key] ? SPEC_DESC_NL[x.key] : x.description || "")}
-        <span class="sym">(${T`${esc(x.min)} tot ${esc(x.max)}`} ${esc(x.unit)})</span></div></td><td style="white-space:nowrap">${input}</td></tr>`;
+        <span class="sym">(${T`${esc(x.min)} tot ${esc(x.max)}`} ${esc(x.unit)})</span></div>${wattPerStage(x)}</td><td style="white-space:nowrap">${input}</td></tr>`;
     };
     const list = groups.filter((gr) => gr.specs.length).map((gr) => `<h4 class="lgroup">${t(gr.label)}</h4>
       <div class="scroll"><table class="form">${gr.specs.map(row).join("")}</table></div>`).join("");
@@ -2824,7 +2862,7 @@ const WIZARD = [
 ];
 
 // Settings that describe the heater itself; everything else is shared by all heaters.
-const HEATER_KEYS = ["intervention", "power_low", "power_medium", "lead_low", "lead_medium", "lead_high", "lead_cap", "lead_fade_after", "lag_minutes", "heater_limit"];
+const HEATER_KEYS = ["intervention", "power_low", "power_medium", "lead_low", "lead_medium", "lead_high", "lead_cap", "lead_fade_after", "lag_minutes", "heater_limit", "power_high_watts", "room_max_power_watts"];
 
 const SETTING_GROUPS = [
   { label: "Lerende regeling", keys: ["intervention", "kp", "ki"] },
@@ -2832,6 +2870,7 @@ const SETTING_GROUPS = [
   { label: "Bandregeling", keys: ["medium", "high", "hysteresis", "delay"] },
   { label: "Veiligheid", keys: ["max_overshoot"] },
   { label: "Bediening en terugmelding", keys: ["manual_expiry", "feedback_delay"] },
+  { label: "Stroom", keys: ["power_high_watts", "room_max_power_watts"] },
 ];
 const SPEC_NAMES = {
   power_low: "Vermogen Low", power_medium: "Vermogen Medium",
@@ -2841,6 +2880,7 @@ const SPEC_NAMES = {
   medium: "Drempel Medium", high: "Drempel High", hysteresis: "Opnieuw aan vanaf", delay: "Stabiliteitsvertraging",
   max_overshoot: "Maximale overshoot", heater_limit: "Harde grens kachelmeting", manual_expiry: "Handmatige stand en handbediening duren",
   feedback_delay: "Wachttijd terugmelding",
+  power_high_watts: "Vermogen op Hoog (W)", room_max_power_watts: "Ruimte-maximum vermogen (W)",
 };
 
 // Dutch explanations of the settings (the integration sends English ones).
@@ -2864,6 +2904,8 @@ const SPEC_DESC_NL = {
   lead_cap: "Zoveel graden trekt VCC hooguit af van de kachelmeting, wat er ook geleerd of ingesteld is. Een kleine correctie is veilig; meet de kachel veel meer te warm, plaats dan een tweede sensor.",
   lead_fade_after: "Vangnet: zit de kachelmeting al op het doel maar de schatting niet, en stookt de kachel al zo lang achter elkaar, dan bouwt VCC de correctie in 30 minuten af naar 0. Na 30 minuten uit geldt de gewone correctie weer. 0 zet het vangnet uit.",
   manual_expiry: "Zo lang duren een handmatige stand en handbediening op de kachel voordat VCC weer regelt (standaard 120 minuten, net als een handmatige wijziging in Smart Heating Control). 0 houdt een handmatige stand vast tot je hem wijzigt; handbediening duurt dan 120 minuten.",
+  power_high_watts: "Het eigen vermogen van deze kachel op High, in Watt (Alutherm 2000: 2000 W). Low en Medium (hierboven als percentage van High) worden hier automatisch uit teruggerekend. 0 laat het open: er geldt dan geen huis- of ruimtegrens voor deze kachel.",
+  room_max_power_watts: "Maximaal gecombineerd vermogen, in Watt, dat de groep/zekering van deze ruimte mag trekken. 0 betekent geen grens. Werkt alleen samen met een ingesteld Vermogen op Hoog.",
 };
 
 // Rough split of a requested percent over two adjacent stages in 30 minutes.
@@ -3242,6 +3284,21 @@ customElements.define("vcc-panel", VccPanel);
 // English for every Dutch text on the page. Keys are the Dutch source text; {} marks a value.
 const EN = {
   // tabs, names, constant tables
+  "Stroom": "Power",
+  "Low {} W · Medium {} W · High {} W": "Low {} W · Medium {} W · High {} W",
+  "Vermogen op Hoog (W)": "Power on High (W)",
+  "Ruimte-maximum vermogen (W)": "Room power limit (W)",
+  "Huis-maximum vermogen": "House power limit",
+  "Huis-maximum vermogen: de hoofdaansluiting van het huis, in Watt. Leeg laat de begrenzing uit - dan verandert er niets totdat hier een echt getal staat.":
+    "House power limit: the house’s main connection, in Watt. Leave it blank to switch the limit off - nothing changes until a real number is set here.",
+  "Vermogen op Hoog per kachel en het ruimte-maximum (groep/zekering) staan hieronder bij elke kachel, in dezelfde Stroom-sectie.":
+    "Power on High per heater and the room limit (group/fuse) are below, per heater, in the same Power section.",
+  "geen grens": "no limit",
+  "Huis-maximum vermogen opgeslagen": "House power limit saved",
+  "Het eigen vermogen van deze kachel op High, in Watt (Alutherm 2000: 2000 W). Low en Medium (hierboven als percentage van High) worden hier automatisch uit teruggerekend. 0 laat het open: er geldt dan geen huis- of ruimtegrens voor deze kachel.":
+    "This heater’s own power on High, in Watt (Alutherm 2000: 2000 W). Low and Medium (set above as a percent of High) are worked out from this automatically. 0 leaves it unset: no house or room power limit applies to this heater.",
+  "Maximaal gecombineerd vermogen, in Watt, dat de groep/zekering van deze ruimte mag trekken. 0 betekent geen grens. Werkt alleen samen met een ingesteld Vermogen op Hoog.":
+    "Maximum combined power, in Watt, this room’s own group or fuse may draw. 0 means no limit. Only matters once Power on High is also set.",
   "CV-overzicht": "Heating overview",
   "Warmtevraag en aandeel per ruimte, nu en over een uur": "Heat demand and share per room, now and in an hour",
   "→ {} over 1 uur": "→ {} in 1 hour",

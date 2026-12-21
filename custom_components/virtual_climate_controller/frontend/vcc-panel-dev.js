@@ -49,6 +49,7 @@ const NAME_NL = {
   max_overshoot: "Maximale overshoot", heater_limit: "Harde grens kachelmeting", manual_expiry: "Handmatige stand en handbediening duren",
   feedback_delay: "Wachttijd terugmelding", room_priority: "Room-prioriteit", house_priority: "House-prioriteit",
   anticipation_max: "Maximale boost op het doel",
+  power_high_watts: "Vermogen op Hoog (W)", room_max_power_watts: "Ruimte-maximum vermogen (W)",
 };
 const DESC_NL = {
   medium: "Tekort waarbij Medium in aanmerking komt. Hysterese en stabiliteitsvertraging gelden ook.",
@@ -73,6 +74,8 @@ const DESC_NL = {
   room_priority: "Geldt voor de hele ruimte: bij een tekort krijgt het apparaat met de hoogste prioriteit in deze ruimte voorrang.",
   house_priority: "Huisbrede prioriteit: bij een tekort op de CV-ketel krijgt de ruimte met de hoogste prioriteit voorrang.",
   anticipation_max: "Hoeveel het doel hooguit vooruit mag lopen om een koude start eerder te verwarmen.",
+  power_high_watts: "Het eigen vermogen van deze kachel op High, in Watt. Low en Medium (bij Vermogen hierboven) worden hier automatisch uit teruggerekend. 0 laat het open: dan geldt geen huis- of ruimtegrens voor deze kachel.",
+  room_max_power_watts: "Maximaal gecombineerd vermogen, in Watt, dat de groep/zekering van deze ruimte mag trekken. 0 betekent geen grens.",
 };
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -309,6 +312,8 @@ class VccPanelDev extends HTMLElement {
       }
       const outdoor = e.target.closest("[data-house-outdoor]");
       if (outdoor) this._setHouse(outdoor.dataset.houseOutdoor, outdoor.value);
+      const housePower = e.target.closest("[data-house-power]");
+      if (housePower) this._setHouse("max_power_watts", housePower.value.trim() === "" ? null : Number(housePower.value));
       const general = e.target.closest("[data-general-setting]");
       if (general) this._setGeneralValue(general.dataset.generalSetting, Number(general.value));
       const housePrio = e.target.closest("[data-house-priority]");
@@ -1564,8 +1569,22 @@ class VccPanelDev extends HTMLElement {
     if (!st) return `<div class="sensor-device"><h5>${esc(heading)}</h5><p class="sub">${t("Laden…")}</p></div>`;
     if (st.error) return `<div class="sensor-device"><h5>${esc(heading)}</h5><p class="sub">${T`Niet beschikbaar: ${esc(st.error)}`}</p></div>`;
     const admin = this._hass?.user?.is_admin;
+    // Stroom: next to Power on High, show the Watt its own Low/Medium percentages
+    // work out to - informational only, Low/Medium stay percentages (Vermogen above).
+    const wattPerStage = (x) => {
+      if (x.key !== "power_high_watts") return "";
+      const high = Number(x.value);
+      if (!high) return "";
+      const lowSpec = (st.specs || []).find((y) => y.key === "power_low");
+      const medSpec = (st.specs || []).find((y) => y.key === "power_medium");
+      if (!lowSpec || !medSpec) return "";
+      const low = Math.round((Number(lowSpec.value) / 100) * high);
+      const med = Math.round((Number(medSpec.value) / 100) * high);
+      return `<p class="sub">${T`Low ${esc(low)} W · Medium ${esc(med)} W · High ${esc(Math.round(high))} W`}</p>`;
+    };
     const field = (x) => `<div class="card wfield"><div class="wlabel"><b>${esc(t(NAME_NL[x.key] ?? x.name))}</b></div>
         <p class="sub">${esc(t(DESC_NL[x.key] ?? x.description ?? ""))} (${esc(x.min)}-${esc(x.max)} ${esc(x.unit)})</p>
+        ${wattPerStage(x)}
         ${admin
           ? `<input type="number" min="${x.min}" max="${x.max}" step="${x.step}" value="${esc(x.value ?? "")}" data-setting="${esc(entryId)}|${x.key}">`
           : `<b>${esc(x.value == null ? "–" : `${x.value}${x.unit}`)}</b>`}</div>`;
@@ -1581,6 +1600,10 @@ class VccPanelDev extends HTMLElement {
       { label: "Vermogen", keys: ["power_low", "power_medium"] },
       { label: "Overmeting", keys: ["lead_low", "lead_medium", "lead_high", "lead_cap", "lead_fade_after"] },
       { label: "Timing", keys: ["lag_minutes"] },
+      // Huis-energie stap 3 (zie docs/design/cv-ketelsturing-opentherm.md): eigen
+      // kader, los van “Vermogen” (Low/Medium als percentage) - dit zijn Watt-grenzen,
+      // 0 = niet ingesteld/geen grens, niet actief totdat de eigenaar een getal zet.
+      { label: "Stroom", keys: ["power_high_watts", "room_max_power_watts"] },
     ];
     const grouped = CATS.map((c) => ({ label: c.label, specs: specs.filter((x) => c.keys.includes(x.key)) }))
       .filter((c) => c.specs.length);
@@ -2913,6 +2936,17 @@ class VccPanelDev extends HTMLElement {
         <h3>${entryIds.length > 1 ? t("Algemeen (geldt voor alle kachels)") : t("Algemeen (geldt voor deze kachel)")}</h3>
         <p class="sub">${entryIds.length > 1 ? t("Een wijziging hier wordt naar elke kachel geschreven.") : ""}</p>
         ${generalBlock}
+      </div>
+      <div class="card">
+        <h3>${t("Stroom")}</h3>
+        <p class="sub">${t("Huis-maximum vermogen: de hoofdaansluiting van het huis, in Watt. Leeg laat de begrenzing uit - dan verandert er niets totdat hier een echt getal staat.")}</p>
+        <div class="wfields">
+          <div class="card wfield"><div class="wlabel"><b>${t("Huis-maximum vermogen")}</b></div>
+            ${admin
+              ? `<input type="number" min="0" step="50" data-house-power value="${esc(this._house?.max_power_watts ?? "")}" placeholder="${t("geen grens")}"> <span class="muted">W</span>`
+              : (this._house?.max_power_watts ? `<b>${esc(this._house.max_power_watts)}</b> <span class="muted">W</span>` : `<span class="muted">${t("geen grens")}</span>`)}</div>
+        </div>
+        <p class="sub">${t("Vermogen op Hoog per kachel en het ruimte-maximum (groep/zekering) staan bij elke kachel, bij Instellingen.")}</p>
       </div>`;
   }
 
@@ -2985,7 +3019,7 @@ const ICONS_SM = {
 // Instellingen die per kachel verschillen (vermogen, te warm gemeten, ingrijpfactor, grens) -
 // de rest (medium/high/hysterese/kp/ki/.../house_priority) geldt voor alle kachels tegelijk.
 // Letterlijke kopie van vcc-panel.js's HEATER_KEYS.
-const HEATER_KEYS = ["intervention", "power_low", "power_medium", "lead_low", "lead_medium", "lead_high", "lead_cap", "lead_fade_after", "lag_minutes", "heater_limit"];
+const HEATER_KEYS = ["intervention", "power_low", "power_medium", "lead_low", "lead_medium", "lead_high", "lead_cap", "lead_fade_after", "lag_minutes", "heater_limit", "power_high_watts", "room_max_power_watts"];
 const CL = 36, CR = 8;
 
 function viewBounds(view, f0, f1) {
@@ -3135,6 +3169,20 @@ function renderNav(spec, room) {
 // die in dit bestand in t()/T() staat (voor T`` is dat de tekst met {} als plaatshouder).
 const EN = {
   // Bedieningsblok: MODE_NAMES/MODE_WHO/MODE_HELP/MANUAL_POWER_LABEL
+  "Stroom": "Power",
+  "Huis-maximum vermogen": "House power limit",
+  "geen grens": "no limit",
+  "Huis-maximum vermogen: de hoofdaansluiting van het huis, in Watt. Leeg laat de begrenzing uit - dan verandert er niets totdat hier een echt getal staat.":
+    "House power limit: the house’s main connection, in Watt. Leave it blank to switch the limit off - nothing changes until a real number is set here.",
+  "Vermogen op Hoog per kachel en het ruimte-maximum (groep/zekering) staan bij elke kachel, bij Instellingen.":
+    "Power on High per heater and the room limit (group/fuse) are with each heater, under Settings.",
+  "Vermogen op Hoog (W)": "Power on High (W)",
+  "Ruimte-maximum vermogen (W)": "Room power limit (W)",
+  "Low {} W · Medium {} W · High {} W": "Low {} W · Medium {} W · High {} W",
+  "Het eigen vermogen van deze kachel op High, in Watt. Low en Medium (bij Vermogen hierboven) worden hier automatisch uit teruggerekend. 0 laat het open: dan geldt geen huis- of ruimtegrens voor deze kachel.":
+    "This heater’s own power on High, in Watt. Low and Medium (under Power above) are worked out from this automatically. 0 leaves it unset: no house or room power limit applies to this heater.",
+  "Maximaal gecombineerd vermogen, in Watt, dat de groep/zekering van deze ruimte mag trekken. 0 betekent geen grens.":
+    "Maximum combined power, in Watt, this room’s own group or fuse may draw. 0 means no limit.",
   "Lerende regeling": "Learning control", "Bandregeling": "Band control", "Eco van de kachel": "Heater eco", "1-op-1 doorgeven": "1:1 passthrough",
   "VCC kiest, en leert van je kamer": "VCC chooses, and learns from your room", "VCC kiest met vaste drempels": "VCC chooses with fixed thresholds",
   "de kachel kiest zelf (Eco)": "the heater chooses itself (Eco)", "de kachel kiest zelf; VCC geeft alleen het doel door": "the heater chooses itself; VCC only passes the target through",

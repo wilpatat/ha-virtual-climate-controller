@@ -43,3 +43,32 @@ async def test_set_house_websocket_persists_and_reloads(hass, eurom, controller,
     await client.send_json({"id": 2, "type": f"{DOMAIN}/panel/house"})
     msg = await client.receive_json()
     assert msg["result"]["outdoor_weather"] == "weather.knmi"
+
+
+async def test_set_house_max_power_watts_websocket_persists_and_reloads(hass, eurom, controller, hass_ws_client):
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": f"{DOMAIN}/panel/set_house", "max_power_watts": 5750})
+    msg = await client.receive_json()
+    assert msg["success"]
+    assert msg["result"]["max_power_watts"] == 5750
+
+    await client.send_json({"id": 2, "type": f"{DOMAIN}/panel/house"})
+    msg = await client.receive_json()
+    assert msg["result"]["max_power_watts"] == 5750
+
+
+async def test_set_house_max_power_watts_back_to_none_clears_the_limit(hass, eurom, controller, hass_ws_client):
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": f"{DOMAIN}/panel/set_house", "max_power_watts": 5750})
+    await client.receive_json()
+    await client.send_json({"id": 2, "type": f"{DOMAIN}/panel/set_house", "max_power_watts": None})
+    msg = await client.receive_json()
+    assert msg["success"]
+    assert msg["result"]["max_power_watts"] is None
+
+
+async def test_set_house_max_power_watts_rejects_a_negative_value(hass, eurom, controller, hass_ws_client):
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": f"{DOMAIN}/panel/set_house", "max_power_watts": -1})
+    msg = await client.receive_json()
+    assert not msg["success"]
