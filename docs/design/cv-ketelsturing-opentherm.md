@@ -317,3 +317,12 @@ Dit is alleen ontwerp: geen code die iets aanstuurt, geen configurable velden, g
 - Elke-ruimte-eigen-zone (punt 9) is bevestigd, maar de exacte SAT-configuratie per zone (Comfort
   vs. Eco, welke modus VCC moet zetten) staat nog open - zie "Nog openstaand" hierboven, dit
   wordt pas bij de implementatie met de eigenaar uitgezocht, niet hier al verondersteld.
+- **Comfort vs. Eco, voorlopige richting (2026-12-21, nog te verifieren bij de echte koppeling)**:
+  volgens SAT's eigen documentatie bepaalt deze instelling, bij een multiroom-opstelling, alleen
+  welke ruimte's afwijking meetelt voor SAT's eigen ketelsturing - niet een temperatuur-override
+  van wat VCC per ruimte zet. Comfort laat alle ruimtes meetellen (de grootste afwijking wint),
+  Eco alleen de hoofdruimte. Voor VCC's opzet (elke ruimte vraagt zijn eigen, voor SAT gelijkwaardige
+  zone aan) is Comfort dus vermoedelijk de juiste stand, zodat geen ruimte structureel wordt
+  genegeerd - dit is niet in SAT's documentatie expliciet bevestigd voor een externe
+  `climate.set_temperature`-aanroep per zone, dus pas bij de echte OpenTherm/SAT-koppeling
+  definitief te verifieren, niet als aanname in te bouwen.
