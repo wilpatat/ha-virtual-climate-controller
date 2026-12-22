@@ -1,14 +1,17 @@
 # Keeps the CI actions and the test dependency (which pins the Home Assistant
 # version the tests run against) up to date. Each update opens a PR, and the
-# test workflow runs on it before anything is merged.
+# test workflow runs on it before anything is merged. Updates go to develop (target-branch),
+# like every other change: develop -> beta -> release, never straight to main (docs/RELEASING.md).
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
+    target-branch: develop
     schedule:
       interval: weekly
   - package-ecosystem: pip
     directory: /
+    target-branch: develop
     schedule:
       interval: weekly
     allow:
