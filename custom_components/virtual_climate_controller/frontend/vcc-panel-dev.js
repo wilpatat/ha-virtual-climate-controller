@@ -4,6 +4,7 @@
 // de cutover naar het nieuwe ontwerp klaar is.
 import { buildRiserSegments } from "./vcc-pipes.js";
 import { rankEntities } from "./vcc-sensors.js";
+import { houseChartSources, sourceIds, houseChartSeries, gasIsMeter, numericPoints } from "./vcc-house-charts.js";
 
 const DOMAIN = "virtual_climate_controller";
 
@@ -73,7 +74,7 @@ const DESC_NL = {
   lead_fade_after: "Vangnet: zit de kachelmeting al op het doel maar de schatting niet, en stookt de kachel al zo lang achter elkaar, dan bouwt VCC de correctie in 30 minuten af naar 0. Na 30 minuten uit geldt de gewone correctie weer. 0 zet het vangnet uit.",
   manual_expiry: "Zo lang duren een handmatige stand en handbediening op de kachel voordat VCC weer regelt (standaard 120 minuten, net als een handmatige wijziging in Smart Heating Control). 0 houdt een handmatige stand vast tot je hem wijzigt; handbediening duurt dan 120 minuten.",
   room_priority: "Geldt voor de hele ruimte: bij een tekort krijgt het apparaat met de hoogste prioriteit in deze ruimte voorrang.",
-  house_priority: "Huisbrede prioriteit: de volgorde waarin Euroms terugschakelen als de huisaansluiting vol raakt. Een lager nummer houdt zijn vermogen het langst.",
+  house_priority: "Huisbrede prioriteit: de volgorde waarin elektrische kachels terugschakelen als de huisaansluiting vol raakt. Een lager nummer houdt zijn vermogen het langst.",
   anticipation_max: "Hoeveel het doel hooguit vooruit mag lopen om een koude start eerder te verwarmen.",
   power_high_watts: "Het eigen vermogen van deze kachel op High, in Watt. Low en Medium (bij Vermogen hierboven) worden hier automatisch uit teruggerekend. 0 laat het open: dan geldt geen huis- of ruimtegrens voor deze kachel.",
   room_max_power_watts: "Maximaal gecombineerd vermogen, in Watt, dat de groep/zekering van deze ruimte mag trekken. 0 betekent geen grens.",
@@ -119,7 +120,11 @@ class VccPanelDev extends HTMLElement {
     // heeft andere panelen (Netwerk, Instellingen).
     const prefs = loadPrefs();
     this._openBlocks = new Set(Array.isArray(prefs.roomBlocks) ? prefs.roomBlocks : []);
-    this._openHouseBlocks = new Set(Array.isArray(prefs.houseBlocks) ? prefs.houseBlocks : []);
+    // Ketel en SAT zijn sinds 2026-12-22 samen de tab CV: een onthouden "ketel"/"sat" opent CV.
+    this._openHouseBlocks = new Set((Array.isArray(prefs.houseBlocks) ? prefs.houseBlocks : [])
+      .map((k) => (k === "ketel" || k === "sat" ? "cv" : k)));
+    // Gas vandaag: de meterstand van middernacht, één keer per dag opgehaald (zie _ensureGasToday).
+    this._gasDayBase = null;
     this._prefRoom = typeof prefs.room === "string" ? prefs.room : null;
     // Zonder onthouden keuze opent het paneel op Huis (was: altijd de eerste ruimte).
     this._view = prefs.view === "rooms" ? "rooms" : "house";
@@ -152,6 +157,9 @@ class VccPanelDev extends HTMLElement {
     this._chartView = {};
     this._hiddenSeries = new Set();
     this._chartSpecs = {};
+    // Huis-grafieken (bouwplan stap 4): één gedeelde geschiedenis voor alle Huis-reeksen,
+    // pas opgehaald als het paneel Grafieken op Huis voor het eerst open gaat.
+    this._houseHistory = null;
     // Verwacht-en-gedaan-grafiek (deel 2): forecasts/path per entry_id (controller), niet per
     // device.key - meerdere kleppen van één cv_zone-controller delen dezelfde voorspellingen/
     // beslissingen, dus die hoeven niet dubbel opgehaald te worden.
@@ -172,6 +180,8 @@ class VccPanelDev extends HTMLElement {
         if (this._openHouseBlocks.has(key)) this._openHouseBlocks.delete(key);
         else this._openHouseBlocks.add(key);
         if (key === "instellingen" && this._openHouseBlocks.has(key)) this._ensureAllSettings();
+        if (key === "grafieken" && this._openHouseBlocks.has(key)) this._ensureHouseHistory();
+        if (key === "elektrisch" && this._openHouseBlocks.has(key)) this._ensureAllSettings();
         this._savePrefs();
         this._render();
         return;
@@ -802,16 +812,17 @@ class VccPanelDev extends HTMLElement {
     const spec = this._chartSpecs[id];
     if (!spec || !(fromMs < toMs)) return;
     const key = spec.historyKey;
-    const existing = this._deviceHistory[key];
+    const existing = key === HOUSE_HISTORY ? this._houseHistory : this._deviceHistory[key];
     if (existing && !existing.error && fromMs < existing.t0 - 1000) {
       const t0 = fromMs, t1 = Math.max(toMs, existing.t1);
       try {
         const data = await this._hass.callWS({
           type: "history/history_during_period", start_time: new Date(t0).toISOString(),
-          end_time: new Date(t1).toISOString(), entity_ids: [existing.source, existing.climate].filter(Boolean),
+          end_time: new Date(t1).toISOString(), entity_ids: existing.ids || [existing.source, existing.climate].filter(Boolean),
           minimal_response: false, no_attributes: false, significant_changes_only: false,
         });
-        this._deviceHistory[key] = { data, source: existing.source, climate: existing.climate, t0, t1 };
+        const widened = { ...existing, data, t0, t1 };
+        if (key === HOUSE_HISTORY) this._houseHistory = widened; else this._deviceHistory[key] = widened;
       } catch (err) { this._error = err?.message || String(err); this._render(); return; }
     }
     this._chartView[id] = { t0: fromMs, t1: toMs };
@@ -1110,6 +1121,9 @@ class VccPanelDev extends HTMLElement {
       if ([...this._openBlocks].some((k) => this._HISTORY_BLOCKS.has(k))) { this._ensureDeviceHistories(); this._ensureDeviceForecasts(); }
       if ([...this._openBlocks].some((k) => this._SETTINGS_BLOCKS.has(k))) this._ensureDeviceSettings();
       if (this._openHouseBlocks.has("instellingen")) this._ensureAllSettings();
+      if (this._openHouseBlocks.has("grafieken")) this._ensureHouseHistory();
+      if (this._openHouseBlocks.has("elektrisch")) this._ensureAllSettings();
+      this._ensureGasToday();
     } catch (err) {
       this._error = err?.message || String(err);
     }
@@ -1672,7 +1686,7 @@ class VccPanelDev extends HTMLElement {
     const spec = stageEntryIds.map((id) => this._deviceSettings[id]?.specs?.find((x) => x.key === "room_max_power_watts")).find(Boolean);
     if (!spec) return "";
     return `<div class="card settings-cat">
-        <h4>${t("Stroom")}</h4>
+        <h4>${t("Elektrische verwarming")}</h4>
         <div class="wfields">
           <div class="card wfield"><div class="wlabel"><b>${esc(t(NAME_NL.room_max_power_watts))}</b></div>
             <p class="sub">${esc(t(DESC_NL.room_max_power_watts))} (${esc(spec.min)}-${esc(spec.max)} ${esc(spec.unit)})</p>
@@ -1729,7 +1743,7 @@ class VccPanelDev extends HTMLElement {
       // Huis-energie stap 3 (zie docs/design/cv-ketelsturing-opentherm.md): eigen
       // kader, los van “Vermogen” (Low/Medium als percentage) - dit zijn Watt-grenzen,
       // 0 = niet ingesteld/geen grens, niet actief totdat de eigenaar een getal zet.
-      { label: "Stroom", keys: ["power_high_watts"] },
+      { label: "Elektrische verwarming", keys: ["power_high_watts"] },
     ];
     const grouped = CATS.map((c) => ({ label: c.label, specs: specs.filter((x) => c.keys.includes(x.key)) }))
       .filter((c) => c.specs.length);
@@ -2072,19 +2086,22 @@ class VccPanelDev extends HTMLElement {
   }
 
   // Een echte kraan aan het eind van de tapwater-aftakking (2026-12-21, op verzoek van
-  // de eigenaar: "teken een echte kraan") - een simpel L-vormig kraantje met een
-  // druppel, in dezelfde tekenstijl (lijnen/vormen, geen afbeelding) als _meterIcon.
+  // de eigenaar: "teken een echte kraan"). Opnieuw getekend 2026-12-22: de eerste versie (een
+  // bolletje met een L-buisje) las als een poppetje. Nu een klassieke kraan: een kraanhuis
+  // vanaf de muur links, een handgreep bovenop, een uitloop die naar beneden buigt, en een
+  // losse druppel eronder - zelfde tekenstijl (lijnen/vormen, geen afbeelding) als _meterIcon.
   _tapIcon(x, topY, size, color) {
-    const pipeX = x + size * 0.28;
-    const bendY = topY + size * 0.42;
-    const spoutY = bendY + size * 0.22;
-    const spoutX = x + size * 0.82;
+    const X = (f) => (x + size * f).toFixed(1);
+    const Y = (f) => (topY + size * f).toFixed(1);
+    const u = (f) => (size * f).toFixed(1);
     return `
-      <circle cx="${pipeX}" cy="${topY + size * 0.1}" r="${size * 0.1}" fill="${color}"/>
-      <rect x="${pipeX - size * 0.09}" y="${topY + size * 0.18}" width="${size * 0.18}" height="${size * 0.26}" rx="${size * 0.05}" fill="${color}"/>
-      <path d="M ${pipeX} ${bendY} Q ${pipeX} ${spoutY} ${pipeX + size * 0.22} ${spoutY} L ${spoutX - size * 0.1} ${spoutY}"
-            fill="none" stroke="${color}" stroke-width="${size * 0.14}" stroke-linecap="round"/>
-      <path d="M ${spoutX} ${spoutY + size * 0.12} Q ${spoutX + size * 0.13} ${spoutY + size * 0.33} ${spoutX} ${spoutY + size * 0.5} Q ${spoutX - size * 0.13} ${spoutY + size * 0.33} ${spoutX} ${spoutY + size * 0.12} Z"
+      <rect x="${X(0.28)}" y="${Y(0.04)}" width="${u(0.36)}" height="${u(0.09)}" rx="${u(0.045)}" fill="${color}"/>
+      <rect x="${X(0.42)}" y="${Y(0.11)}" width="${u(0.08)}" height="${u(0.17)}" fill="${color}"/>
+      <rect x="${X(0.02)}" y="${Y(0.27)}" width="${u(0.08)}" height="${u(0.24)}" rx="${u(0.02)}" fill="${color}"/>
+      <rect x="${X(0.08)}" y="${Y(0.29)}" width="${u(0.62)}" height="${u(0.18)}" rx="${u(0.06)}" fill="${color}"/>
+      <path d="M ${X(0.62)} ${Y(0.38)} H ${X(0.74)} Q ${X(0.84)} ${Y(0.38)} ${X(0.84)} ${Y(0.48)} V ${Y(0.6)}"
+            fill="none" stroke="${color}" stroke-width="${u(0.16)}"/>
+      <path d="M ${X(0.84)} ${Y(0.7)} Q ${X(0.93)} ${Y(0.84)} ${X(0.84)} ${Y(0.94)} Q ${X(0.75)} ${Y(0.84)} ${X(0.84)} ${Y(0.7)} Z"
             fill="${color}"/>`;
   }
 
@@ -2602,9 +2619,9 @@ class VccPanelDev extends HTMLElement {
       this._houseSegment(ICONS_SM.ketel, t("CV"),
         ketel ? fmt(ketel.demand_percent, 0, "%") : "–",
         ketel ? ((Number(ketel.demand_percent) || 0) > 0 ? t("vraagt warmte") : t("geen vraag")) : t("geen ketel/regelaar gevonden")),
-      this._houseSegment(ICONS_SM.eurom, t("Euroms totaal"),
+      this._houseSegment(ICONS_SM.eurom, t("Elektrische verwarming"),
         stageDevices.length ? `${stageOn.length}/${stageDevices.length}` : "–",
-        stageDevices.length ? T`${fmt(stageAvgPct, 0, "%")} gemiddeld vermogen` : t("geen Euroms")),
+        stageDevices.length ? T`${fmt(stageAvgPct, 0, "%")} gemiddeld vermogen` : t("geen elektrische kachels")),
       this._houseSegment(ICONS_SM.outdoor, t("Buiten"),
         this._outdoorShort(), outdoorSource ? esc(outdoorSource) : t("geen bron")),
       this._houseSegment(ICONS_SM.target, t("Kamers op doel"),
@@ -2623,7 +2640,7 @@ class VccPanelDev extends HTMLElement {
         <span class="hb-head-icon">${ICONS_SM.house}</span>
         <h2>${t("Woning")}</h2>
         <span class="hb-status-group">
-          ${stageOn.length ? `<span class="hb-status-dot hb-status-dot-elec" title="${t("Eén of meer Euroms aan")}">${ICONS_SM.elecHeat}</span>` : ""}
+          ${stageOn.length ? `<span class="hb-status-dot hb-status-dot-elec" title="${t("Elektrische verwarming staat aan")}">${ICONS_SM.elecHeat}</span>` : ""}
           <span class="hb-status-dot${heating ? " hot" : ""}" title="${heating ? t("Verwarmt") : t("Rustig")}">${ICONS_SM.flame}</span>
         </span>
       </div>
@@ -2857,6 +2874,15 @@ class VccPanelDev extends HTMLElement {
         .room-chart { margin: 0 0 14px; }
         .detail-cols { display: grid; grid-template-columns: 1fr 1fr; column-gap: 28px; }
         @media (max-width: 720px) { .detail-cols { grid-template-columns: 1fr; } }
+        .detail-cols.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+        @media (max-width: 900px) { .detail-cols.three { grid-template-columns: 1fr; } }
+        .cv-sub { margin: 14px 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; opacity: .7; }
+        .cv-sub:first-child { margin-top: 0; }
+        .table-scroll { overflow-x: auto; margin-top: 12px; }
+        .elec-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+        .elec-table th, .elec-table td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--divider-color, rgba(127,127,127,.25)); white-space: nowrap; }
+        .elec-table th { font-weight: 600; opacity: .7; }
+        .elec-table .num { text-align: right; }
         .detail-section { margin: 0 0 16px; }
         .detail-section:last-child { margin-bottom: 0; }
         .detail-heading { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; padding-bottom: 6px;
@@ -3040,15 +3066,17 @@ class VccPanelDev extends HTMLElement {
     // in stap 4 van het bouwplan bij, zodra die data er is.
     const BLOCKS = [
       { key: "netwerk", label: "Netwerk" },
-      { key: "ketel", label: "Ketel" },
-      { key: "sat", label: "SAT" },
+      { key: "grafieken", label: "Grafieken" },
+      { key: "cv", label: "CV" },
       { key: "tapwater", label: "Tapwater" },
+      { key: "elektrisch", label: "Elektrische verwarming" },
       { key: "instellingen", label: "Instellingen" },
     ];
     const buttons = BLOCKS.map((b) => `
       <button type="button" class="block-btn${this._openHouseBlocks.has(b.key) ? " active" : ""}" data-house-block="${b.key}">${esc(t(b.label))}</button>`).join("");
-    const body = (key) => (key === "ketel" ? this._houseBoilerPanel()
-      : key === "sat" ? this._houseSatPanel()
+    const body = (key) => (key === "grafieken" ? this._houseChartsPanel()
+      : key === "cv" ? this._houseCvPanel()
+      : key === "elektrisch" ? this._houseElectricPanel()
       : key === "tapwater" ? this._houseTapPanel() : this._houseSettingsPage());
     const panels = BLOCKS.filter((b) => this._openHouseBlocks.has(b.key)).map((b) => b.key === "netwerk"
       // Het netwerk heeft al een eigen kaart met kop ("Huis-netwerk"), geen tweede kader.
@@ -3058,6 +3086,185 @@ class VccPanelDev extends HTMLElement {
       <div class="card detail-frame">
         ${this._houseBasis()}
         <div class="card blocks-frame"><div class="block-buttons">${buttons}</div>${panels}</div>
+      </div>`;
+  }
+
+  // Tab CV (2026-12-22, op verzoek van de eigenaar): Ketel en SAT samen, want het is één
+  // CV-systeem - eerst de ketel (OpenTherm Gateway), dan de regeling die hem aanstuurt (SAT).
+  _houseCvPanel() {
+    return `<h4 class="cv-sub">${t("Ketel")}</h4>${this._houseBoilerPanel()}
+      <h4 class="cv-sub">${t("SAT-regeling")}</h4>${this._houseSatPanel()}`;
+  }
+
+  // Tab Elektrische verwarming (2026-12-22, op verzoek van de eigenaar): elke Eurom (stage-
+  // apparaat) met zijn stand en geschatte vermogen nu, in de terugschakelvolgorde van
+  // House-prioriteit, plus de grenzen (huis en ruimte). Alleen lezen; de instellingen zelf
+  // houden hun ene bewerkplek (Instellingen). Het vermogen is een schatting: Vermogen op Hoog
+  // maal het percentage van de stand (power_low/power_medium), geen meting per kachel.
+  _houseElectricPanel() {
+    const rooms = this._rooms || [];
+    const states = this._hass?.states || {};
+    const setting = (entryId, key) => this._deviceSettings[entryId]?.specs?.find((x) => x.key === key)?.value;
+    const STAND = { off: "Uit", low: "Laag", medium: "Midden", high: "Hoog" };
+    const euroms = rooms.flatMap((r) => (r.devices || []).filter((d) => d.backend_kind === "stage").map((d) => {
+      const high = Number(setting(d.entry_id, "power_high_watts")) || null;
+      const pct = d.actual_power === "high" ? 100 : d.actual_power === "medium" ? Number(d.power_medium) : d.actual_power === "low" ? Number(d.power_low) : 0;
+      return {
+        name: d.name ?? "–", room: r.name ?? r.key, stand: d.actual_power,
+        watts: high && Number.isFinite(pct) ? Math.round((high * pct) / 100) : null,
+        high, prio: Number(setting(d.entry_id, "house_priority") ?? 0),
+        roomMax: Number(setting(d.entry_id, "room_max_power_watts")) || null,
+        reachable: !!states[d.source] && states[d.source].state !== "unavailable",
+      };
+    }));
+    if (!euroms.length) return `<p class="sub">${t("Geen elektrische kachels in het huis.")}</p>`;
+    const loading = euroms.some((e) => e.high === null) && this._allEntryIds().some((id) => !this._deviceSettings[id]);
+    // Terugschakelvolgorde: het hoogste nummer schakelt het eerst terug, dus bovenaan houdt
+    // zijn vermogen het langst.
+    euroms.sort((a, b) => a.prio - b.prio || a.room.localeCompare(b.room));
+    const total = euroms.every((e) => e.watts !== null || e.stand === "off") ? euroms.reduce((s, e) => s + (e.watts || 0), 0) : null;
+    const p1 = this._house?.energy_snapshot?.p1_power;
+    const max = Number(this._house?.max_power_watts) || 0;
+    const w = (v) => (v == null ? "–" : `${esc(Math.round(v))} W`);
+    const rows = euroms.map((e) => `<tr>
+        <td>${esc(e.name)}${e.reachable ? "" : ` <span class="muted">(${t("onbereikbaar")})</span>`}</td>
+        <td>${esc(e.room)}</td>
+        <td>${esc(t(STAND[e.stand] ?? e.stand ?? "–"))}</td>
+        <td class="num">${w(e.watts)}</td>
+        <td class="num">${w(e.high)}</td>
+        <td class="num">${w(e.roomMax)}</td>
+        <td class="num">${esc(e.prio)}</td></tr>`).join("");
+    return `<div class="card room-detailkaart">
+        <div class="detail-cols">
+          <div class="detail-col"><div class="detail-section">
+            <div class="detail-heading"><span class="detail-icon">${ICONS_SM.elecHeat}</span><h4>${t("Nu")}</h4></div>
+            <div class="detail-row"><span>${t("Elektrische verwarming samen (geschat)")}</span><b>${loading ? t("Laden…") : w(total)}</b></div>
+            <div class="detail-row"><span>${t("Hele huis (P1)")}</span><b>${p1 == null ? "–" : w(p1)}</b></div>
+            <div class="detail-row"><span>${t("Huismaximum")}</span><b>${max > 0 ? w(max) : t("geen grens")}</b></div>
+          </div></div>
+          <div class="detail-col"><div class="detail-section">
+            <div class="detail-heading"><span class="detail-icon">${ICONS_SM.target}</span><h4>${t("Terugschakelen")}</h4></div>
+            <p class="sub">${max > 0
+              ? t("Komt het huis boven het maximum, dan schakelt eerst de kachel onderaan de lijst terug (hoogste House-prioriteit). Bovenaan houdt zijn vermogen het langst.")
+              : t("Er is geen huismaximum ingesteld, dus er schakelt niets terug. Stel het in bij Instellingen.")}</p>
+          </div></div>
+        </div>
+        <div class="table-scroll"><table class="elec-table">
+          <thead><tr><th>${t("Kachel")}</th><th>${t("Ruimte")}</th><th>${t("Stand")}</th><th class="num">${t("Nu")}</th><th class="num">${t("Op Hoog")}</th><th class="num">${t("Ruimte-max.")}</th><th class="num">${t("Prio")}</th></tr></thead>
+          <tbody>${rows}</tbody></table></div>
+        <p class="sub">${t("Vermogen nu is een schatting uit Vermogen op Hoog en de stand, geen meting per kachel.")}</p>
+      </div>`;
+  }
+
+  // Gas vandaag (bouwplan stap 2: "het verschil van de meterstand sinds middernacht"): de
+  // eerste meterstand van vandaag, één keer per dag uit HA's geschiedenis; de stand nu komt
+  // live uit hass.states. Alleen voor een cumulatieve meter - een debietsensor heeft geen stand.
+  async _ensureGasToday() {
+    const id = this._house?.gas_sensor;
+    const st = id ? this._hass?.states?.[id] : null;
+    if (!st || !gasIsMeter(st.attributes)) { this._gasDayBase = null; return; }
+    const midnight = new Date(); midnight.setHours(0, 0, 0, 0);
+    const day = midnight.toDateString();
+    if (this._gasDayBase && this._gasDayBase.id === id && this._gasDayBase.day === day) return;
+    this._gasDayBase = { id, day, value: null };
+    try {
+      const data = await this._hass.callWS({
+        type: "history/history_during_period", start_time: midnight.toISOString(),
+        end_time: new Date().toISOString(), entity_ids: [id],
+        minimal_response: true, no_attributes: true, significant_changes_only: false,
+      });
+      const first = numericPoints(data[id] || [])[0];
+      this._gasDayBase = { id, day, value: first ? first.v : null };
+    } catch (_err) {
+      this._gasDayBase = { id, day, value: null };
+    }
+    this._render();
+  }
+
+  // Huis-grafieken (bouwplan stap 4, 2026-12-22): de geschiedenis van de laatste 24 uur van
+  // alles wat bij Huis → Instellingen gekoppeld is, plus VCC's eigen vraag per ruimte en
+  // "Tapwater vandaag". Eén history-call voor alle reeksen samen (zelfde call als de
+  // ruimte-grafieken), welke reeksen dat zijn staat in vcc-house-charts.js.
+  async _ensureHouseHistory(force = false) {
+    if (this._houseHistory && !force) return;
+    const src = houseChartSources(this._house, this._rooms, this._hass?.entities, this._hass?.devices);
+    const ids = sourceIds(src);
+    const t1 = Date.now();
+    const t0 = t1 - 24 * 3600 * 1000;
+    if (!ids.length) { this._houseHistory = { src, ids, data: {}, t0, t1 }; this._render(); return; }
+    this._houseHistory = { loading: true };
+    try {
+      const data = await this._hass.callWS({
+        type: "history/history_during_period", start_time: new Date(t0).toISOString(),
+        end_time: new Date(t1).toISOString(), entity_ids: ids,
+        minimal_response: false, no_attributes: false, significant_changes_only: false,
+      });
+      this._houseHistory = { src, ids, data, t0, t1 };
+    } catch (err) {
+      this._houseHistory = { error: err?.message || String(err) };
+    }
+    this._render();
+  }
+
+  // Paneel Grafieken op Huis: vier grafieken naast elkaar (gestapeld op smal), elk met eigen
+  // zoom, in de kleuren van het schema (aanvoer rood, retour blauw, elektra paars, gas amber,
+  // tapwater lichtblauw). Een grafiek zonder gekoppelde sensor zegt dat, in plaats van leeg
+  // te blijven of iets te verzinnen.
+  _houseChartsPanel() {
+    const h = this._houseHistory;
+    if (!h || h.loading) return `<p class="block-body sub">${t("Laden…")}</p>`;
+    if (h.error) return `<p class="block-body sub">${T`Niet beschikbaar: ${esc(h.error)}`}</p>`;
+    const ser = houseChartSeries(h.data, h.src);
+    const DEMAND_COLORS = ["#e57373", "#64b5f6", "#81c784", "#ffb74d", "#ba68c8", "#4db6ac", "#f06292", "#a1887f", "#90a4ae", "#dce775"];
+    const charts = [
+      { id: "huis-buiten", title: t("Buiten en warmtevraag"), panels: [
+        { height: 120, unit: "°C", label: t("Buitentemperatuur"), series: [
+          { key: "h-outdoor", label: t("Buiten"), color: "var(--vcc-outdoor, #78909c)", points: ser.outdoor, width: 2, unit: " °C" },
+        ] },
+        { height: 120, min: 0, max: 100, unit: "%", label: t("Vraag per ruimte"), series: ser.demand.map((d, i) => (
+          { key: `h-demand-${d.room}`, label: d.name, color: DEMAND_COLORS[i % DEMAND_COLORS.length], points: d.points, step: true, width: 1.5, unit: "%", digits: 0 })) },
+      ] },
+      { id: "huis-energie", title: t("Energie"), panels: [
+        { height: 110, min: 0, unit: "W", label: t("Stroom (P1)"), ystep: 0, series: [
+          { key: "h-p1", label: t("Stroom (P1)"), color: "var(--vcc-power, #9c6bd6)", points: ser.p1, step: true, width: 1.6, unit: " W", digits: 0 },
+        ] },
+        { height: 110, min: 0, unit: "m³/h", label: t("Gas"), pad: 0.05, minSpan: 0.5, series: [
+          { key: "h-gas", label: t("Gas"), color: "var(--vcc-gas, #e0a030)", points: ser.gas, step: true, width: 1.6, unit: " m³/h", digits: 2 },
+        ] },
+      ] },
+      { id: "huis-ketel", title: t("Ketel"), panels: [
+        { height: 130, unit: "°C", label: t("Aanvoer, retour en setpoint"), series: [
+          { key: "h-supply", label: t("Aanvoer"), color: "var(--vcc-supply, #d32f2f)", points: ser.supply, width: 2, unit: " °C" },
+          { key: "h-return", label: t("Retour"), color: "var(--vcc-return, #1976d2)", points: ser.ret, width: 2, unit: " °C" },
+          { key: "h-satsp", label: t("Setpoint (SAT)"), color: "var(--vcc-target)", points: ser.satSetpoint, step: true, dash: "6 4", width: 1.4, unit: " °C" },
+        ] },
+        { height: 80, min: 0, max: 100, unit: "%", label: t("Modulatie"), series: [
+          { key: "h-mod", label: t("Modulatie"), color: "var(--vcc-mod, #ef6c00)", points: ser.modulation, step: true, width: 1.5, unit: "%", digits: 0 },
+        ] },
+      ] },
+      { id: "huis-tapwater", title: t("Tapwater"), panels: [
+        { height: 100, min: 0, unit: "L/min", label: t("Debiet"), pad: 0.5, series: [
+          { key: "h-flow", label: t("Debiet"), color: "var(--vcc-tap, #4fc3f7)", points: ser.flow, step: true, width: 1.6, unit: " L/min" },
+        ] },
+        { height: 100, min: 0, unit: "L", label: t("Tapwater vandaag"), pad: 1, series: [
+          { key: "h-today", label: t("Tapwater vandaag"), color: "var(--vcc-tap-today, #0288d1)", points: ser.today, step: true, width: 1.6, unit: " L" },
+        ] },
+      ] },
+    ];
+    const cards = charts.map((c) => {
+      const panels = c.panels.filter((p) => p.series.some((x) => x.points.length));
+      if (!panels.length) return `<div class="sensor-device"><h5>${esc(c.title)}</h5><p class="sub">${t("Niets gekoppeld of nog geen metingen - koppel de sensoren bij Instellingen.")}</p></div>`;
+      const view = this._chartView[c.id];
+      const [t0, t1] = view ? viewBounds(view, h.t0, h.t1) : [h.t0, h.t1];
+      const spec = { id: c.id, t0, t1, full0: h.t0, full1: h.t1, cw: 320, historyKey: HOUSE_HISTORY,
+        panels: panels.map((p) => ({ ...p, series: p.series.filter((x) => x.points.length) })) };
+      this._chartSpecs[c.id] = spec;
+      const navLine = spec.panels[0].series[0].points;
+      return `<div class="sensor-device"><h5>${esc(c.title)}</h5>${this._zoomBar(spec)}${renderTimeChart(spec, this._hiddenSeries, renderNav(spec, navLine))}</div>`;
+    }).join("");
+    return `<div class="block-body">
+        <p class="sub">${t("De laatste 24 uur van wat bij Instellingen gekoppeld is. Sleep over een grafiek om in te zoomen; klik op een naam in de legenda om die lijn te verbergen.")}</p>
+        <div class="device-cols">${cards}</div>
       </div>`;
   }
 
@@ -3291,6 +3498,22 @@ class VccPanelDev extends HTMLElement {
          <div class="detail-row"><span>${t("Huismaximum")}</span><b>${max > 0 ? `${esc(max)} W` : t("geen grens")}</b></div>
          ${load == null ? "" : `<div class="detail-row"><span>${t("Belasting")}</span><b>${esc(load)}%</b></div>
          <div class="detail-progress"><span style="width:${Math.max(0, Math.min(100, load))}%"></span></div>`}`;
+    // Gas (2026-12-22, op verzoek van de eigenaar): alleen de basis - debiet nu, verbruik
+    // vandaag (meterstand nu min die van middernacht), en waarvoor nu (CV of tapwater) als de
+    // opsplitsing te berekenen is. De rest staat in het netwerk en de tab CV.
+    const snap = this._house?.energy_snapshot || {};
+    const gasSt = this._house?.gas_sensor ? states[this._house.gas_sensor] : null;
+    const gasNow = Number(gasSt?.state);
+    const base = this._gasDayBase;
+    const gasToday = base && base.id === this._house?.gas_sensor && base.value != null && Number.isFinite(gasNow) && gasNow >= base.value
+      ? gasNow - base.value : null;
+    const m3h = (v) => (v == null || Number.isNaN(Number(v)) ? "–" : `${esc(Number(v).toFixed(2))} m³/h`);
+    const split = snap.gas_split;
+    const gasRows = !this._house?.gas_sensor
+      ? `<p class="sub">${t("Geen gasmeter gekoppeld - koppel die bij Instellingen.")}</p>`
+      : `<div class="detail-row"><span>${t("Nu")}</span><b>${m3h(snap.gas_rate)}</b></div>
+         <div class="detail-row"><span>${t("Vandaag")}</span><b>${gasToday == null ? "–" : `${esc(gasToday.toFixed(2))} m³`}</b></div>
+         ${split ? `<div class="detail-row"><span>${t("Voor CV / tapwater")}</span><b>${m3h(split.gas_for_heating)} / ${m3h(split.gas_for_hot_water)}</b></div>` : ""}`;
     // Aandacht: ruimtes zonder temperatuur en apparaten die Home Assistant niet bereikt.
     const items = new Set();
     for (const r of rooms) {
@@ -3307,10 +3530,16 @@ class VccPanelDev extends HTMLElement {
         ? [...items].map((i) => `<div class="detail-row"><span>${i}</span></div>`).join("")
         : `<p class="sub">${t("Alles in orde.")}</p>`;
     return `<div class="card room-detailkaart">
-        <div class="detail-cols">
+        <div class="detail-cols three">
           <div class="detail-col">
             <div class="detail-section">
-              <div class="detail-heading"><span class="detail-icon">${ICONS_SM.eurom}</span><h4>${t("Stroom")}</h4></div>
+              <div class="detail-heading"><span class="detail-icon">${ICONS_SM.flame}</span><h4>${t("Gas")}</h4></div>
+              ${gasRows}
+            </div>
+          </div>
+          <div class="detail-col">
+            <div class="detail-section">
+              <div class="detail-heading"><span class="detail-icon">${ICONS_SM.elecHeat}</span><h4>${t("Elektrische verwarming")}</h4></div>
               ${stroomRows}
             </div>
           </div>
@@ -3363,7 +3592,7 @@ class VccPanelDev extends HTMLElement {
           </div>
           <div class="house-ov-col">
             <div class="house-ov-head">
-              <span class="house-ov-icon">${ICONS_SM.eurom}</span><h3>${t("Euroms")}</h3>
+              <span class="house-ov-icon">${ICONS_SM.eurom}</span><h3>${t("Elektrische verwarming")}</h3>
             </div>
             <p class="sub">${t("Elektrische kachels in huis")}</p>
             ${this._rooms ? this._euromNetwork(sharedWidth) : `<p class="sub">${t("Laden…")}</p>`}
@@ -3449,7 +3678,7 @@ class VccPanelDev extends HTMLElement {
       </div>
       <div class="card">
         <h3>${t("House-prioriteit per ruimte")}</h3>
-        <p class="sub">${t("De volgorde waarin de Euroms terugschakelen als de huisaansluiting vol raakt: een lager nummer houdt zijn vermogen het langst. Werkt pas met een huismaximum (hierboven) en Vermogen op Hoog per Eurom. Het verdelen van de CV-ketel over de ruimtes doet SAT.")} ${t("Dit is de enige plek om dit te wijzigen.")}</p>
+        <p class="sub">${t("De volgorde waarin de elektrische kachels terugschakelen als de huisaansluiting vol raakt: een lager nummer houdt zijn vermogen het langst. Werkt pas met een huismaximum (hierboven) en Vermogen op Hoog per kachel. Het verdelen van de CV-ketel over de ruimtes doet SAT.")} ${t("Dit is de enige plek om dit te wijzigen.")}</p>
         <p class="sub">${t("Anders dan Room-prioriteit (bij Instellingen per apparaat): dat bepaalt de volgorde tussen apparaten binnen één ruimte, dit bepaalt de volgorde tussen ruimtes.")}</p>
         ${priorityRows}
       </div>
@@ -3459,7 +3688,7 @@ class VccPanelDev extends HTMLElement {
         ${generalBlock}
       </div>
       <div class="card">
-        <h3>${t("Stroom")}</h3>
+        <h3>${t("Elektrische verwarming")}</h3>
         <p class="sub">${t("Huis-maximum vermogen: de hoofdaansluiting van het huis, in Watt. Leeg laat de begrenzing uit - dan verandert er niets totdat hier een echt getal staat.")}</p>
         <div class="wfields">
           <div class="card wfield"><div class="wlabel"><b>${t("Huis-maximum vermogen")}</b></div>
@@ -3600,6 +3829,7 @@ const ICONS_SM = {
 const STAGE_ONLY_KEYS = ["power_low", "power_medium", "power_high_watts", "heater_limit", "lead_low", "lead_medium", "lead_high", "lead_cap", "lead_fade_after", "lag_minutes"];
 const HEATER_KEYS = ["intervention", "power_low", "power_medium", "lead_low", "lead_medium", "lead_high", "lead_cap", "lead_fade_after", "lag_minutes", "heater_limit", "power_high_watts"];
 const CL = 36, CR = 8;
+const HOUSE_HISTORY = "__house";
 
 function viewBounds(view, f0, f1) {
   const span = Math.min(view.t1 - view.t0, f1 - f0);
@@ -3672,10 +3902,17 @@ function renderTimeChart(spec, hidden, below = "") {
     const visible = panel.series.filter((ser) => !hidden.has(ser.key));
     let lo = panel.min, hi = panel.max;
     if (lo === undefined || hi === undefined) {
+      // Huis-grafieken (2026-12-22): een paneel mag alleen een ondergrens geven (min, bv. 0
+      // voor gas of debiet) en zijn eigen marge/minimale bereik (pad/minSpan) - de standaard
+      // blijft wat de temperatuurgrafieken altijd hadden (0,5 marge, minstens 3 breed).
+      const pad = panel.pad ?? 0.5, minSpan = panel.minSpan ?? 3;
       const vals = visible.flatMap((ser) => ser.points.filter((p) => p.t >= t0 - 3600e3 && p.t <= t1).map((p) => p.v));
-      if (!vals.length) vals.push(15, 20);
-      lo = Math.floor(Math.min(...vals) - 0.5); hi = Math.ceil(Math.max(...vals) + 0.5);
-      if (hi - lo < 3) hi = lo + 3;
+      if (!vals.length) vals.push(panel.min ?? 15, (panel.min ?? 15) + minSpan);
+      const round = minSpan >= 3 ? Math.floor : (v) => Math.floor(v * 10) / 10;
+      const roundUp = minSpan >= 3 ? Math.ceil : (v) => Math.ceil(v * 10) / 10;
+      if (lo === undefined) lo = round(Math.min(...vals) - pad);
+      if (hi === undefined) hi = roundUp(Math.max(...vals) + pad);
+      if (hi - lo < minSpan) hi = lo + minSpan;
     }
     const y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
     const path = (ser) => {
@@ -3687,10 +3924,11 @@ function renderTimeChart(spec, hidden, below = "") {
       return d;
     };
     let g = "";
-    const ystep = Math.max(panel.unit === "%" ? 50 : 1, Math.round((hi - lo) / 3));
-    for (let v = lo; panel.series.length && v <= hi; v += ystep) {
+    const ystep = (hi - lo) < 3 ? (hi - lo) / 2 : Math.max(panel.unit === "%" ? 50 : 1, Math.round((hi - lo) / 3));
+    const ylabel = (v) => (Math.abs(v) >= 10000 ? `${Math.round(v / 1000)}k` : String(Math.round(v * 100) / 100));
+    for (let v = lo; panel.series.length && v <= hi + 1e-9; v += ystep) {
       g += `<line x1="${CL}" x2="${CW - CR}" y1="${y(v)}" y2="${y(v)}" stroke="currentColor" stroke-opacity="0.08"/>
-        <text x="${CL - 5}" y="${y(v) + 3}" text-anchor="end" font-size="9" fill="currentColor" fill-opacity="0.55">${v}${panel.unit === "%" ? "%" : ""}</text>`;
+        <text x="${CL - 5}" y="${y(v) + 3}" text-anchor="end" font-size="9" fill="currentColor" fill-opacity="0.55">${ylabel(v)}${panel.unit === "%" ? "%" : ""}</text>`;
     }
     if (B > 8) {
       const st = niceStep(span);
@@ -3747,7 +3985,38 @@ function renderNav(spec, room) {
 // vcc-panel.js's eigen EN-dictionary: de sleutel is de letterlijke Nederlandse tekst zoals
 // die in dit bestand in t()/T() staat (voor T`` is dat de tekst met {} als plaatshouder).
 const EN = {
-  "De volgorde waarin de Euroms terugschakelen als de huisaansluiting vol raakt: een lager nummer houdt zijn vermogen het langst. Werkt pas met een huismaximum (hierboven) en Vermogen op Hoog per Eurom. Het verdelen van de CV-ketel over de ruimtes doet SAT.": "The order in which the Euroms step down when the house connection runs full: a lower number keeps its power longest. Only works once a house maximum (above) and Power on High per Eurom are set. Dividing the boiler over the rooms is SAT's job.",
+  "De volgorde waarin de elektrische kachels terugschakelen als de huisaansluiting vol raakt: een lager nummer houdt zijn vermogen het langst. Werkt pas met een huismaximum (hierboven) en Vermogen op Hoog per kachel. Het verdelen van de CV-ketel over de ruimtes doet SAT.": "The order in which the electric heaters step down when the house connection runs full: a lower number keeps its power longest. Only works once a house maximum (above) and Power on High per heater are set. Dividing the boiler over the rooms is SAT's job.",
+  "Huisbrede prioriteit: de volgorde waarin elektrische kachels terugschakelen als de huisaansluiting vol raakt. Een lager nummer houdt zijn vermogen het langst.": "House-wide priority: the order in which electric heaters step down when the house connection runs full. A lower number keeps its power longest.",
+  "Elektrische verwarming samen (geschat)": "Electric heating together (estimated)",
+  "Elektrische verwarming staat aan": "Electric heating is on",
+  "geen elektrische kachels": "no electric heaters",
+  "Elektrische verwarming": "Electric heating",
+  "Geen elektrische kachels in het huis.": "No electric heaters in the house.",
+  "Hele huis (P1)": "Whole house (P1)",
+  "Terugschakelen": "Stepping down",
+  "Komt het huis boven het maximum, dan schakelt eerst de kachel onderaan de lijst terug (hoogste House-prioriteit). Bovenaan houdt zijn vermogen het langst.": "When the house goes over its maximum, the heater at the bottom of the list steps down first (highest House priority). The top one keeps its power longest.",
+  "Er is geen huismaximum ingesteld, dus er schakelt niets terug. Stel het in bij Instellingen.": "No house maximum is set, so nothing steps down. Set it under Settings.",
+  "Kachel": "Heater",
+  "Ruimte": "Room",
+  "Op Hoog": "On High",
+  "Ruimte-max.": "Room max.",
+  "Prio": "Prio",
+  "onbereikbaar": "unreachable",
+  "Vermogen nu is een schatting uit Vermogen op Hoog en de stand, geen meting per kachel.": "Power now is an estimate from Power on High and the stage, not a measurement per heater.",
+  "Geen gasmeter gekoppeld - koppel die bij Instellingen.": "No gas meter coupled - couple one under Settings.",
+  "Voor CV / tapwater": "For heating / hot water",
+  "Laag": "Low",
+  "Midden": "Medium",
+  "Hoog": "High",
+  "Buiten en warmtevraag": "Outdoor and heat demand",
+  "Vraag per ruimte": "Demand per room",
+  "Energie": "Energy",
+  "Stroom (P1)": "Power (P1)",
+  "Aanvoer, retour en setpoint": "Supply, return and setpoint",
+  "Setpoint (SAT)": "Setpoint (SAT)",
+  "Tapwater vandaag": "Hot water today",
+  "Niets gekoppeld of nog geen metingen - koppel de sensoren bij Instellingen.": "Nothing coupled or no readings yet - couple the sensors under Settings.",
+  "De laatste 24 uur van wat bij Instellingen gekoppeld is. Sleep over een grafiek om in te zoomen; klik op een naam in de legenda om die lijn te verbergen.": "The last 24 hours of what is coupled under Settings. Drag across a chart to zoom in; click a name in the legend to hide that line.",
   "Tapwater": "Hot water",
   "Tapt nu": "Tapping now",
   "Debiet": "Flow",
@@ -3896,8 +4165,6 @@ const EN = {
     "A manual stage and hand control on the heater last this long before VCC takes over again (default 120 minutes, same as a manual change in Smart Heating Control). 0 keeps a manual stage until you change it; hand control then still lasts 120 minutes.",
   "Geldt voor de hele ruimte: bij een tekort krijgt het apparaat met de hoogste prioriteit in deze ruimte voorrang.":
     "Applies to the whole room: when there's a shortfall, the device with the highest priority in this room goes first.",
-  "Huisbrede prioriteit: de volgorde waarin Euroms terugschakelen als de huisaansluiting vol raakt. Een lager nummer houdt zijn vermogen het langst.":
-    "House-wide priority: the order in which Euroms step down when the house connection runs full. A lower number keeps its power longest.",
   "Hoeveel het doel hooguit vooruit mag lopen om een koude start eerder te verwarmen.": "How far the target may run ahead at most, to heat a cold start earlier.",
   // Namen van de blokknoppen (_roomDetailBlocks) en backend_kind (_deviceKindLabel)
   "Bediening": "Control", "Regelpad": "Control path", "Optimalisatie": "Optimization", "Sensoren": "Sensors", "Grafieken": "Charts", "Instellingen": "Settings",
@@ -3907,14 +4174,12 @@ const EN = {
   "Verwarmt": "Heating",
   "Rustig": "Idle",
   "CV": "Boiler",
-  "Euroms totaal": "Heaters total",
   "Kamers op doel": "Rooms on target",
   "Verwarmt nu": "Heating now",
   "vraagt warmte": "requesting heat",
   "geen vraag": "no demand",
   "geen ketel/regelaar gevonden": "no boiler/controller found",
   "{} gemiddeld vermogen": "{} average power",
-  "geen Euroms": "no heaters",
   "geen bron": "no source",
   "binnen 0,3°": "within 0.3°",
   "nergens": "nowhere",
@@ -3996,8 +4261,6 @@ const EN = {
   "Het vangnet is nu actief: de kachelmeting zit al op het doel.": "The safety net is active now: the heater reading is already at the target.",
   "Elektra · volgt nog": "Electricity · coming later",
   "Elektrische kachels in huis": "Electric heaters in the house",
-  "Eén of meer Euroms aan": "One or more Euroms are on",
-  "Euroms": "Euroms",
   "Gas · volgt nog": "Gas · coming later",
   "House-prioriteit": "House priority",
   "House-prioriteit per ruimte": "House priority per room",

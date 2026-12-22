@@ -762,8 +762,16 @@
     ruimteprioriteit (`STAGE_ONLY_KEYS`). Review vóór het pushen: `House.allocate()` deed nog de
     oude ketelverdeling (botste met Beslissing 10 en raakte via `learning.py` ook de Eurom-stand)
     - uitgezet, geeft de vraag nu ongewijzigd door. 302 pytest + 18 JS-tests groen.
-  - ✱ Volgende stap: de vervolg-PR naar `develop` (na #111) laten reviewen en CI groen krijgen.
-    Daarna, nog in de route naar v1.0: Grafieken op Huis, klikgedrag (stap 5), en de test in de
+  - ✅ **PR #114** (develop, na #111) gemerged op 2026-12-22 (squash; CI viel eerst om door
+    habluetooth 10 - `requirements_test.txt` zet die nu onder 10).
+  - ✅ **Stap 4d (2026-12-22, vervolg-PR vanaf develop, branch `claude/vcc-huis-grafieken`)**:
+    paneel Grafieken op Huis (`vcc-house-charts.js`, pure + geteste reeksen: buiten + vraag per
+    ruimte, P1 + gas m³/h, ketel, tapwater). Op verzoek van de eigenaar: knoppenrij Huis is nu
+    Netwerk, Grafieken, CV (Ketel + SAT samen), Tapwater, Elektrische verwarming (elke Eurom:
+    stand, geschat vermogen, grenzen, terugschakelvolgorde), Instellingen; basisoverzicht heeft
+    Gas (nu, vandaag uit de meterstand van middernacht, verdeling CV/tapwater) en "Stroom" heet
+    overal "Elektrische verwarming". Onthouden "ketel"/"sat" opent CV.
+  - ✱ Volgende stap: klikgedrag (bouwplan stap 5), en de test in de
     eigen HA met de echte OpenTherm Gateway en SAT. Vóór fase 6: ontwerpen wie de kranen
     aanstuurt (VCC's CV-zone-backend of SAT, niet allebei).
   - **Werkwijze-afspraak** (herbevestigd 2026-12-15, stond eerder al in het ontwerpdocument maar
