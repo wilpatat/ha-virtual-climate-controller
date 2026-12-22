@@ -724,6 +724,22 @@
     na: dezelfde regels voor de kamersensoren zodra die in het nieuwe paneel te kiezen zijn.
     Eerstvolgende stap: stap 4 (panelen Ketel en SAT, SAT-deel per ruimte, tapwaterkaart
     met de eigen VCC-sensor "Tapwater vandaag", Grafieken).
+  - ◐ **Stap 4a, paneel Ketel** (2026-12-22): Huis-knoppenrij is nu Netwerk / Ketel /
+    Instellingen. `_houseBoilerPanel()` toont, alleen lezen, Nu (status: storing > tapwater >
+    CV > brander aan > rust, vlam, modulatie, aanvoer, retour, ΔT) en Ketel (waterdruk,
+    branduren, storing); leest direct uit hass.states, "–" als niets gekoppeld of
+    onbeschikbaar. Backend: `house.boiler` (dict, velden in `house.BOILER_FIELDS`: flame,
+    ch_active, dhw_active, fault, modulation, pressure, burner_hours), via
+    `panel/set_house {"boiler": {veld: entity_id|null}}` per veld te zetten/wissen.
+    Koppelkaart "Ketel (OpenTherm Gateway)" bij Instellingen, met de gedeelde regels
+    (`boiler_*` in vcc-sensors.js; modulatie past op eenheid "%", want opentherm_gw geeft
+    die geen device_class). Mock-OTGW uitgebreid met vlam/CV/tapwater/storing
+    (binary_sensor) en modulatie/waterdruk (`input_number.mock_otgw_modulation`).
+    Ook: na "Toon alle sensoren…" krijgt de nieuwe lijst focus en probeert `showPicker()`
+    hem open te klappen (live niet zichtbaar te maken in het browservenster; de eigenaar
+    controleert dat). 294 pytest + 11 JS-tests; live getest op desktop en mobiel 375.
+    Volgende in stap 4: paneel SAT (huis), SAT-deel per ruimte, tapwaterkaart + eigen
+    sensor "Tapwater vandaag", Grafieken.
   - ✱ Volgende stap: alles staat lokaal gecommit op `claude/vcc-ui-phase0-dev-panel`, nog
     niets gepusht. Wacht op het akkoord van de eigenaar om te pushen en een PR naar
     `develop` te openen, na dat de eigenaar het zelf in de echte HA heeft getest (niet

@@ -122,3 +122,12 @@ mock_otgw_dhw_flow:
   unit_of_measurement: "L/min"
   initial: 0.0
   icon: mdi:water-pump
+
+mock_otgw_modulation:
+  name: Mock ketel modulatie
+  min: 0
+  max: 100
+  step: 1
+  unit_of_measurement: "%"
+  initial: 40
+  icon: mdi:fire

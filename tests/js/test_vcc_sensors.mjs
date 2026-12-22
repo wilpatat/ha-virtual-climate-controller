@@ -82,4 +82,28 @@ test("every field has a domain, and unknown fields throw", () => {
   assert.throws(() => rankEntities("nope", STATES, ENTITIES));
 });
 
+test("modulation fits on its unit, since opentherm_gw gives it no device_class", () => {
+  const states = {
+    "sensor.demo_ketel_relative_modulation_level": { state: "40", attributes: { unit_of_measurement: "%", friendly_name: "Mod" } },
+    "sensor.vochtigheid": { state: "55", attributes: { device_class: "humidity", unit_of_measurement: "%", friendly_name: "Vocht" } },
+    "sensor.zonder_procent": { state: "3", attributes: { friendly_name: "Iets" } },
+  };
+  const entities = { "sensor.demo_ketel_relative_modulation_level": { platform: "opentherm_gw", translation_key: "relative_mod_level" } };
+  const r = rankEntities("boiler_modulation", states, entities);
+  assert.deepEqual(r.suggested, ["sensor.demo_ketel_relative_modulation_level"]);
+  assert.deepEqual(r.fitting, ["sensor.vochtigheid"]);
+  assert.deepEqual(r.others, ["sensor.zonder_procent"]);
+});
+
+test("boiler binary sensors only offer binary_sensors with the right class", () => {
+  const states = {
+    "binary_sensor.demo_ketel_flame": { state: "on", attributes: { device_class: "heat", friendly_name: "Vlam" } },
+    "binary_sensor.deur": { state: "off", attributes: { device_class: "door", friendly_name: "Deur" } },
+    "sensor.demo_ketel_flame_iets": temp("Geen binary"),
+  };
+  const r = rankEntities("boiler_flame", states, {});
+  assert.deepEqual(r.suggested, ["binary_sensor.demo_ketel_flame"]);
+  assert.deepEqual(r.others, ["binary_sensor.deur"]);
+});
+
 console.log(`\n${passed} passed`);

@@ -17,6 +17,19 @@ from .const import DOMAIN
 
 STORAGE_VERSION = 1
 
+# Bouwplan stap 4 (2026-12-22): de ketel-entiteiten voor het paneel Ketel - alleen lezen,
+# geen sturing. Elk veld is een entity_id of None, net als de huis-energiesensoren; welke
+# entiteit past, bepaalt het paneel (vcc-sensors.js), hier staat alleen de keuze.
+BOILER_FIELDS = (
+    "flame",          # binary_sensor, brander aan
+    "ch_active",      # binary_sensor, ketel verwarmt de CV
+    "dhw_active",     # binary_sensor, ketel maakt tapwater
+    "fault",          # binary_sensor, storing
+    "modulation",     # sensor, relatieve modulatie in %
+    "pressure",       # sensor, CV-waterdruk
+    "burner_hours",   # sensor, branduren
+)
+
 
 class House:
     def __init__(self):
@@ -33,6 +46,7 @@ class House:
         # L of m3) voor een exact tapwater-dagtotaal. Leeg = VCC telt later zelf op uit
         # hot_water_flow_sensor (minder nauwkeurig).
         self.water_meter_sensor = None
+        self.boiler = {}  # BOILER_FIELDS -> entity_id (alleen gezette velden)
         self.supply_temp_sensor = None  # sensor.* in °C, aanvoertemperatuur CV-hoofdleiding
         self.return_temp_sensor = None  # sensor.* in °C, retourtemperatuur CV-hoofdleiding
         # Kalibratiefactor voor de gasmeter-opsplitsing (m3 gas per liter tapwater), None tot
@@ -64,6 +78,7 @@ class House:
             self.gas_sensor = data.get("gas_sensor")
             self.hot_water_flow_sensor = data.get("hot_water_flow_sensor")
             self.water_meter_sensor = data.get("water_meter_sensor")
+            self.boiler = {k: v for k, v in (data.get("boiler") or {}).items() if k in BOILER_FIELDS and v}
             self.supply_temp_sensor = data.get("supply_temp_sensor")
             self.return_temp_sensor = data.get("return_temp_sensor")
             self.gas_per_liter_hot_water = data.get("gas_per_liter_hot_water")
@@ -79,6 +94,7 @@ class House:
             "gas_sensor": self.gas_sensor,
             "hot_water_flow_sensor": self.hot_water_flow_sensor,
             "water_meter_sensor": self.water_meter_sensor,
+            "boiler": dict(self.boiler),
             "supply_temp_sensor": self.supply_temp_sensor,
             "return_temp_sensor": self.return_temp_sensor,
             "gas_per_liter_hot_water": self.gas_per_liter_hot_water,

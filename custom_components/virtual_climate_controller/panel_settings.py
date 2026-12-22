@@ -14,6 +14,7 @@ from homeassistant.helpers import area_registry as ar, device_registry as dr
 
 from .backup import export_backup, import_backup
 from .house import async_get_house
+from .house import BOILER_FIELDS
 from .sensor_check import sensor_used_elsewhere
 from .const import CONF_OUTDOOR_SENSOR, CONF_OUTDOOR_WEATHER, CONF_ROOM_SENSORS, DOMAIN
 from .controller import OPERATING_MODES
@@ -267,6 +268,7 @@ async def ws_house(hass, connection, msg):
         "p1_power_sensor": house.p1_power_sensor, "gas_sensor": house.gas_sensor,
         "hot_water_flow_sensor": house.hot_water_flow_sensor,
         "water_meter_sensor": house.water_meter_sensor,
+        "boiler": dict(house.boiler),
         "supply_temp_sensor": house.supply_temp_sensor, "return_temp_sensor": house.return_temp_sensor,
         "energy_snapshot": house.energy_snapshot(hass),
     })
@@ -284,6 +286,8 @@ async def ws_house(hass, connection, msg):
     vol.Optional("gas_sensor"): vol.Any(None, vol.All(str, vol.Match(r"^(sensor\.[a-z0-9_]+)?$"))),
     vol.Optional("hot_water_flow_sensor"): vol.Any(None, vol.All(str, vol.Match(r"^(sensor\.[a-z0-9_]+)?$"))),
     vol.Optional("water_meter_sensor"): vol.Any(None, vol.All(str, vol.Match(r"^(sensor\.[a-z0-9_]+)?$"))),
+    # Bouwplan stap 4: een of meer ketelvelden tegelijk; leeg/None wist dat veld.
+    vol.Optional("boiler"): {vol.In(BOILER_FIELDS): vol.Any(None, vol.All(str, vol.Match(r"^((binary_)?sensor\.[a-z0-9_]+)?$")))},
     vol.Optional("supply_temp_sensor"): vol.Any(None, vol.All(str, vol.Match(r"^(sensor\.[a-z0-9_]+)?$"))),
     vol.Optional("return_temp_sensor"): vol.Any(None, vol.All(str, vol.Match(r"^(sensor\.[a-z0-9_]+)?$"))),
 })
@@ -300,6 +304,11 @@ async def ws_set_house(hass, connection, msg):
                 "supply_temp_sensor", "return_temp_sensor"):
         if key in msg:
             setattr(house, key, msg[key] or None)
+    for key, value in (msg.get("boiler") or {}).items():
+        if value:
+            house.boiler[key] = value
+        else:
+            house.boiler.pop(key, None)
     await house.save(hass)
     # Every device may read the house's fallback (measuring.py): reload them
     # all, the same way a single device's own options change reloads it.
@@ -311,6 +320,7 @@ async def ws_set_house(hass, connection, msg):
         "p1_power_sensor": house.p1_power_sensor, "gas_sensor": house.gas_sensor,
         "hot_water_flow_sensor": house.hot_water_flow_sensor,
         "water_meter_sensor": house.water_meter_sensor,
+        "boiler": dict(house.boiler),
         "supply_temp_sensor": house.supply_temp_sensor, "return_temp_sensor": house.return_temp_sensor,
         "energy_snapshot": house.energy_snapshot(hass),
     })

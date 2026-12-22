@@ -3,7 +3,8 @@
 // so it can be unit-tested on its own (see tests/js/test_vcc_sensors.mjs).
 //
 // What a rule may look at - only what Home Assistant itself tells about an entity:
-//   - domain (sensor., weather.) and device_class: decide whether an entity FITS the field.
+//   - domain (sensor., weather.) and device_class (or, for a field whose integration sets
+//     none, the unit): decide whether an entity FITS the field.
 //     An entity without a fitting device_class is never in the default list (the same filter
 //     the integration's own config screens use via HA's EntitySelector), only under
 //     "toon alle sensoren".
@@ -35,6 +36,22 @@ export const SENSOR_FIELDS = {
     platforms: BOILER_PLATFORMS, words: ["flow_water_temperature", "aanvoer", "supply"] },
   return_temp_sensor: { domain: "sensor", deviceClass: ["temperature"], keys: ["return_water_temperature"],
     platforms: BOILER_PLATFORMS, words: ["return_water_temperature", "retour", "return"] },
+  // Paneel Ketel (bouwplan stap 4). Keys: opentherm_gw's own translation_keys.
+  boiler_flame: { domain: "binary_sensor", deviceClass: ["heat"], keys: ["flame"],
+    platforms: BOILER_PLATFORMS, words: ["flame", "vlam"] },
+  boiler_ch_active: { domain: "binary_sensor", deviceClass: ["running"], keys: ["central_heating_n"],
+    platforms: BOILER_PLATFORMS, words: ["central_heating"] },
+  boiler_dhw_active: { domain: "binary_sensor", deviceClass: ["running"], keys: ["hot_water"],
+    platforms: BOILER_PLATFORMS, words: ["hot_water", "tapwater", "dhw"] },
+  boiler_fault: { domain: "binary_sensor", deviceClass: ["problem"], keys: ["fault_indication"],
+    platforms: BOILER_PLATFORMS, words: ["fault", "storing"] },
+  // Modulatie heeft in opentherm_gw geen device_class, alleen "%": daarom op eenheid.
+  boiler_modulation: { domain: "sensor", units: ["%"], keys: ["relative_mod_level"],
+    platforms: BOILER_PLATFORMS, words: ["modulation", "modulatie"] },
+  boiler_pressure: { domain: "sensor", deviceClass: ["pressure"], keys: ["central_heating_pressure"],
+    platforms: BOILER_PLATFORMS, words: ["water_pressure", "waterdruk"] },
+  boiler_burner_hours: { domain: "sensor", deviceClass: ["duration"], keys: ["total_burner_hours"],
+    platforms: BOILER_PLATFORMS, words: ["burner_operation_hours", "burner_hours", "branduren"] },
 };
 
 // A ranked suggestion counts from this score: a fitting integration, an integration key or a
@@ -73,7 +90,8 @@ export function rankEntities(field, states, entities) {
     if (!id.startsWith(`${rule.domain}.`)) continue;
     if (entities?.[id]?.platform === OWN_PLATFORM) continue;
     const st = states[id];
-    const fits = !rule.deviceClass || rule.deviceClass.includes(st?.attributes?.device_class);
+    const fits = (!rule.deviceClass || rule.deviceClass.includes(st?.attributes?.device_class))
+      && (!rule.units || rule.units.includes(st?.attributes?.unit_of_measurement));
     if (!fits) { others.push(id); continue; }
     const s = score(rule, id, st, entities?.[id]);
     (s >= SUGGEST_SCORE ? suggested : fitting).push([id, s]);

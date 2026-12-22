@@ -38,3 +38,33 @@
       device_class: duration
       state_class: total_increasing
       state: "1234"
+    - name: "Demo ketel Relative modulation level"
+      unique_id: demo_ketel_relative_modulation_level
+      unit_of_measurement: "%"
+      state_class: measurement
+      state: "{{ states('input_number.mock_otgw_modulation') }}"
+    - name: "Demo ketel Central heating water pressure"
+      unique_id: demo_ketel_central_heating_water_pressure
+      unit_of_measurement: "bar"
+      device_class: pressure
+      state_class: measurement
+      state: "1.6"
+# Mock OpenTherm Gateway binary sensors (see input_number.yaml): flame on while the
+# modulation slider is above 0, hot water while the hot water flow slider is above 0.
+- binary_sensor:
+    - name: "Demo ketel Flame"
+      unique_id: demo_ketel_flame
+      device_class: heat
+      state: "{{ states('input_number.mock_otgw_modulation') | float(0) > 0 }}"
+    - name: "Demo ketel Hot water"
+      unique_id: demo_ketel_hot_water
+      device_class: running
+      state: "{{ states('input_number.mock_otgw_dhw_flow') | float(0) > 0 }}"
+    - name: "Demo ketel Central heating"
+      unique_id: demo_ketel_central_heating
+      device_class: running
+      state: "{{ states('input_number.mock_otgw_modulation') | float(0) > 0 and states('input_number.mock_otgw_dhw_flow') | float(0) == 0 }}"
+    - name: "Demo ketel Fault indication"
+      unique_id: demo_ketel_fault_indication
+      device_class: problem
+      state: "false"

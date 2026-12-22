@@ -349,8 +349,20 @@ class VccPanelDev extends HTMLElement {
       }
       const outdoor = e.target.closest("[data-house-outdoor]");
       if (outdoor && outdoor.value === "__all__") {
-        this._showAllSensors.add(outdoor.dataset.houseOutdoor);
+        const field = outdoor.dataset.houseOutdoor;
+        this._showAllSensors.add(field);
         this._render();
+        // 2026-12-22, op verzoek van de eigenaar: na "toon alle sensoren" klapt de (nieuw
+        // getekende) lijst meteen weer open, i.p.v. dat je hem nog eens moet aanklikken.
+        // showPicker() mag alleen kort na een klik; lukt dat niet, dan staat de focus erop.
+        const again = this.shadowRoot.querySelector(`select[data-house-outdoor="${field}"]`);
+        if (again) {
+          again.focus();
+          try { again.showPicker?.(); } catch (err) { /* geen klik-activatie meer: alleen focus */ }
+        }
+      } else if (outdoor && outdoor.dataset.houseOutdoor.startsWith("boiler_")) {
+        // Paneel Ketel (stap 4): de ketelvelden staan samen onder house.boiler.
+        this._setHouse("boiler", { [outdoor.dataset.houseOutdoor.slice(7)]: outdoor.value || null });
       } else if (outdoor) this._setHouse(outdoor.dataset.houseOutdoor, outdoor.value);
       const housePower = e.target.closest("[data-house-power]");
       if (housePower) this._setHouse("max_power_watts", housePower.value.trim() === "" ? null : Number(housePower.value));
@@ -3016,18 +3028,77 @@ class VccPanelDev extends HTMLElement {
     // in stap 4 van het bouwplan bij, zodra die data er is.
     const BLOCKS = [
       { key: "netwerk", label: "Netwerk" },
+      { key: "ketel", label: "Ketel" },
       { key: "instellingen", label: "Instellingen" },
     ];
     const buttons = BLOCKS.map((b) => `
       <button type="button" class="block-btn${this._openHouseBlocks.has(b.key) ? " active" : ""}" data-house-block="${b.key}">${esc(t(b.label))}</button>`).join("");
+    const body = (key) => (key === "ketel" ? this._houseBoilerPanel() : this._houseSettingsPage());
     const panels = BLOCKS.filter((b) => this._openHouseBlocks.has(b.key)).map((b) => b.key === "netwerk"
       // Het netwerk heeft al een eigen kaart met kop ("Huis-netwerk"), geen tweede kader.
       ? this._houseOverviewBody()
-      : `<div class="card block-panel"><h3>${esc(t(b.label))}</h3>${this._houseSettingsPage()}</div>`).join("");
+      : `<div class="card block-panel"><h3>${esc(t(b.label))}</h3>${body(b.key)}</div>`).join("");
     return `
       <div class="card detail-frame">
         ${this._houseBasis()}
         <div class="card blocks-frame"><div class="block-buttons">${buttons}</div>${panels}</div>
+      </div>`;
+  }
+
+  // Paneel Ketel (bouwplan stap 4, 2026-12-22): alles van de ketel zelf (OpenTherm Gateway),
+  // alleen lezen. Leest de gekoppelde entiteiten (house.boiler + aanvoer/retour) direct uit
+  // hass.states; niets gekoppeld of niet beschikbaar = "–", nooit een verzonnen waarde.
+  // SAT (de huisbrede regeling) is bewust een eigen paneel, zie het bouwplan.
+  _houseBoilerPanel() {
+    const states = this._hass?.states || {};
+    const boiler = this._house?.boiler || {};
+    const st = (key) => {
+      const s = boiler[key] ? states[boiler[key]] : null;
+      return s && !["unknown", "unavailable"].includes(s.state) ? s : null;
+    };
+    const on = (key) => (st(key) ? st(key).state === "on" : null);
+    const val = (key, digits = 0) => {
+      const s = st(key);
+      const n = s ? Number(s.state) : NaN;
+      if (Number.isNaN(n)) return "–";
+      const unit = s.attributes?.unit_of_measurement;
+      return `${esc(n.toFixed(digits))}${unit ? ` ${esc(unit)}` : ""}`;
+    };
+    const yesNo = (v, yes, no) => (v == null ? "–" : v ? t(yes) : t(no));
+    const snap = this._house?.energy_snapshot || {};
+    const deg = (v) => (v == null ? "–" : `${esc(Number(v).toFixed(1))} °C`);
+    const delta = snap.supply_temp != null && snap.return_temp != null ? `${esc((snap.supply_temp - snap.return_temp).toFixed(1))} °C` : "–";
+    const anyCoupled = Object.keys(boiler).length || this._house?.supply_temp_sensor || this._house?.return_temp_sensor;
+    if (!anyCoupled) return `<p class="sub">${t("Nog geen ketel gekoppeld - koppel de sensoren van de OpenTherm Gateway bij Instellingen.")}</p>`;
+    // Status in één woord, in deze volgorde: storing gaat voor, dan tapwater, dan CV.
+    const status = on("fault") ? t("Storing")
+      : on("dhw_active") ? t("Maakt tapwater")
+      : on("ch_active") ? t("Verwarmt CV")
+      : on("flame") ? t("Brander aan")
+      : [on("fault"), on("dhw_active"), on("ch_active"), on("flame")].some((v) => v === false) ? t("Rust") : "–";
+    const row = (label, value) => `<div class="detail-row"><span>${label}</span><b>${value}</b></div>`;
+    return `<div class="card room-detailkaart">
+        <div class="detail-cols">
+          <div class="detail-col">
+            <div class="detail-section">
+              <div class="detail-heading"><span class="detail-icon">${ICONS_SM.flame}</span><h4>${t("Nu")}</h4></div>
+              ${row(t("Status"), status)}
+              ${row(t("Vlam"), yesNo(on("flame"), "aan", "uit"))}
+              ${row(t("Modulatie"), val("modulation"))}
+              ${row(t("Aanvoer"), deg(snap.supply_temp))}
+              ${row(t("Retour"), deg(snap.return_temp))}
+              ${row(t("Verschil (ΔT)"), delta)}
+            </div>
+          </div>
+          <div class="detail-col">
+            <div class="detail-section">
+              <div class="detail-heading"><span class="detail-icon">${ICONS_SM.ketel}</span><h4>${t("Ketel")}</h4></div>
+              ${row(t("Waterdruk"), val("pressure", 1))}
+              ${row(t("Branduren"), val("burner_hours"))}
+              ${row(t("Storing"), yesNo(on("fault"), "ja", "nee"))}
+            </div>
+          </div>
+        </div>
       </div>`;
   }
 
@@ -3193,6 +3264,11 @@ class VccPanelDev extends HTMLElement {
         ${this._houseEnergyPicker()}
       </div>
       <div class="card">
+        <h3>${t("Ketel (OpenTherm Gateway)")}</h3>
+        <p class="sub">${t("Voor het paneel Ketel op Huis. Alleen lezen: VCC stuurt de ketel niet.")}</p>
+        ${this._houseBoilerPicker()}
+      </div>
+      <div class="card">
         <h3>${t("House-prioriteit per ruimte")}</h3>
         <p class="sub">${t("Bij een tekort op de CV-ketel krijgt de ruimte met de hoogste prioriteit voorrang.")} ${t("Dit is de enige plek om dit te wijzigen.")}</p>
         <p class="sub">${t("Anders dan Room-prioriteit (bij Instellingen per apparaat): dat bepaalt de volgorde tussen apparaten binnen één ruimte, dit bepaalt de volgorde tussen ruimtes.")}</p>
@@ -3249,6 +3325,22 @@ class VccPanelDev extends HTMLElement {
   // 2026-12-21, op verzoek van de eigenaar: de sensoren die "Huis-energie stap 1-2"
   // (house.py, energy_snapshot()) al kent, nu ook echt instelbaar in de UI - eerder was
   // er alleen het backend-model, geen scherm om ze te koppelen.
+  _houseBoilerPicker() {
+    const admin = this._hass?.user?.is_admin;
+    const states = this._hass?.states || {};
+    const boiler = this._house?.boiler || {};
+    const fields = [
+      ["flame", t("Vlam")], ["ch_active", t("Verwarmt CV")], ["dhw_active", t("Maakt tapwater")],
+      ["fault", t("Storing")], ["modulation", t("Modulatie")], ["pressure", t("Waterdruk")],
+      ["burner_hours", t("Branduren")],
+    ];
+    if (!admin) {
+      return fields.map(([key, label]) => `<div class="detail-row"><span>${label}</span><b>${esc(boiler[key] ? (states[boiler[key]]?.attributes?.friendly_name || boiler[key]) : "\u2013")}</b></div>`).join("");
+    }
+    return `<div class="wfields">${fields.map(([key, label]) =>
+      `<div class="card wfield"><div class="wlabel"><b>${label}</b></div>${this._entityPicker(`boiler_${key}`, boiler[key])}</div>`).join("")}</div>`;
+  }
+
   _houseEnergyPicker() {
     const admin = this._hass?.user?.is_admin;
     const states = this._hass?.states || {};
@@ -3475,6 +3567,27 @@ function renderNav(spec, room) {
 // vcc-panel.js's eigen EN-dictionary: de sleutel is de letterlijke Nederlandse tekst zoals
 // die in dit bestand in t()/T() staat (voor T`` is dat de tekst met {} als plaatshouder).
 const EN = {
+  "Ketel": "Boiler",
+  "Status": "Status",
+  "Vlam": "Flame",
+  "Modulatie": "Modulation",
+  "Aanvoer": "Supply",
+  "Retour": "Return",
+  "Verschil (ΔT)": "Difference (ΔT)",
+  "Waterdruk": "Water pressure",
+  "Branduren": "Burner hours",
+  "Storing": "Fault",
+  "Maakt tapwater": "Heating hot water",
+  "Verwarmt CV": "Heating",
+  "Brander aan": "Burner on",
+  "Rust": "Idle",
+  "aan": "on",
+  "uit": "off",
+  "ja": "yes",
+  "nee": "no",
+  "Ketel (OpenTherm Gateway)": "Boiler (OpenTherm Gateway)",
+  "Voor het paneel Ketel op Huis. Alleen lezen: VCC stuurt de ketel niet.": "For the Boiler panel on House. Read-only: VCC does not control the boiler.",
+  "Nog geen ketel gekoppeld - koppel de sensoren van de OpenTherm Gateway bij Instellingen.": "No boiler coupled yet - couple the OpenTherm Gateway sensors under Settings.",
   "Huidige keuze": "Current choice",
   "Voorstel": "Suggested",
   "Overige passende": "Other matching",
