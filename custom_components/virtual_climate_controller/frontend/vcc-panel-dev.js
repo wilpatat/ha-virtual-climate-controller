@@ -2116,6 +2116,9 @@ class VccPanelDev extends HTMLElement {
       const cols = Math.min(group.rooms.length, maxCols);
       width = Math.max(width, cardsX + cols * colWidth - colGap + 16);
     }
+    // De ketelrij zelf (gaskaart links, ketelkaart, kraan rechts) heeft op smalle
+    // schermen ook ruimte nodig - anders zou de kraan rechts buiten de viewBox vallen.
+    if (ketelRooms.length) width = Math.max(width, riserX + 144 + 190 + 60);
     // De viewBox zelf (width) blijft de vaste coördinatenruimte voor de kaarten; het
     // rechterpaneel is nu breder dan vroeger (2026-12-16, derde ronde: "piepklein met veel
     // lege ruimte ernaast"), dus displayWidth geeft de SVG's ruimte om evenredig mee te
@@ -2162,7 +2165,15 @@ class VccPanelDev extends HTMLElement {
           <text x="${x}" y="${y}" fill="var(--secondary-text-color)" font-size="8" letter-spacing="0.02em">${esc(label)}</text>
           <text x="${x}" y="${y + 13}" fill="var(--primary-text-color)" font-size="12" font-weight="600">${esc(value)}</text>`;
       const cardH = 142; // hoogte van de ketel-/gaskaarten zelf, ongewijzigd
-      const ketelH = cardH + 36; // extra ruimte onder de kaarten voor de kraan + CV-stub
+      // 2026-12-22, op verzoek van de eigenaar ("de schuine cv leiding staat te dicht op
+      // elkaar"): meer verticale ruimte voor het schuine stuk (was 16px, nu 30px) en de
+      // retourlijn krijgt daar een ruimere horizontale afstand (36 i.p.v. riserGap) die
+      // precies op riserX + riserGap uitkomt tegen de tijd dat hij de rij verlaat - een
+      // rechte lijn zou hier het mooist zijn, maar riserX moet exact gelijk blijven aan
+      // elke andere rij (buildRiserSegments, floor-rijen, ruimtekaarten - niets daarvan is
+      // aangeraakt), dus dit korte schuine stuk blijft nodig zolang de ketelkaart opschuift
+      // voor de gaskaart links ervan.
+      const ketelH = cardH + 50;
       // 2026-12-21, op verzoek van de eigenaar: de gasaansluiting-kaart links van de
       // ketelkaart, de CV-aanvoer/retour zelf ("de leidinggeometrie") ongewijzigd - dus
       // alleen binnen deze ene rij schuift de ketelkaart op (kx i.p.v. riserX) en lopen
@@ -2171,11 +2182,15 @@ class VccPanelDev extends HTMLElement {
       // ruimtekaart, buildRiserSegments) gebruikt riserX/width zoals voorheen, geen van
       // die code is aangeraakt.
       const kx = riserX + 144; // ketelkaart schuift hiermee op, maakt ruimte voor de gaskaart
+      // Retour krijgt in het schuine stuk een ruimere horizontale afstand (36) dan de
+      // rechte riserGap (16), en komt daarna precies op riserX + riserGap uit - zie de
+      // toelichting bij ketelH hierboven.
+      const diagonalGap = 36;
       rows.push(`
         <svg viewBox="0 0 ${width} ${ketelH}" width="100%" style="max-width:${displayWidth}px;display:block">
           <path d="M ${kx} ${cardH} L ${kx} ${cardH + 10} L ${riserX} ${ketelH - 10} L ${riserX} ${ketelH}"
                 fill="none" stroke="${this._flowColor(0)}" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
-          <path d="M ${kx + riserGap} ${cardH} L ${kx + riserGap} ${cardH + 10} L ${riserX + riserGap} ${ketelH - 10} L ${riserX + riserGap} ${ketelH}"
+          <path d="M ${kx + diagonalGap} ${cardH} L ${kx + diagonalGap} ${cardH + 10} L ${riserX + riserGap} ${ketelH - 10} L ${riserX + riserGap} ${ketelH}"
                 fill="none" stroke="${returnColor}" stroke-width="3" opacity="0.8" stroke-linejoin="round" stroke-linecap="round"/>
           <rect x="${kx - 6}" y="0" width="190" height="${cardH}" rx="10"
                 fill="var(--card-background-color, #fff)" stroke="${supplyBase}" stroke-width="2"/>
@@ -2193,11 +2208,11 @@ class VccPanelDev extends HTMLElement {
           <text x="18" y="15" fill="${gasColor}" font-size="9" font-weight="700" letter-spacing="0.03em">${esc(t("GAS-AANSLUITING"))}</text>
           <text x="18" y="29" fill="var(--secondary-text-color)" font-size="10">${snapshot?.gas_rate == null ? esc(t("Nog geen functie - volgt later")) : `${esc(snapshot.gas_rate.toFixed(2))} ${esc(this._hass?.states?.[this._house?.gas_sensor]?.attributes?.unit_of_measurement || "")}`}</text>
           ${this._meterIcon(18, 38, 36, gasColor)}
-          <path d="M 136 ${cardH - 12} L ${kx + 85} ${cardH - 12} L ${kx + 85} ${cardH}"
-                fill="none" stroke="${gasColor}" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
-          <path d="M ${kx + 92} ${cardH} L ${kx + 92} ${cardH + 10}"
+          <path d="M 136 60 L ${kx - 6} 60"
+                fill="none" stroke="${gasColor}" stroke-width="4" stroke-linecap="round"/>
+          <path d="M ${kx + 184} 60 L ${kx + 198} 60"
                 fill="none" stroke="${tapColor}" stroke-width="3" stroke-linecap="round"/>
-          ${this._tapIcon(kx + 80, cardH + 10, 24, tapColor)}
+          ${this._tapIcon(kx + 198, 48, 24, tapColor)}
         </svg>`);
       if (sections.length) rows.push(pipeRow(connectorH, this._flowColor(floorFraction(groups[0]))));
     }
