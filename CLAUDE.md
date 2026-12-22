@@ -643,14 +643,31 @@
     Eigen tests: `tests/test_gas_rate.py` + twee gevallen in `tests/test_house_energy.py`.
     Live geverifieerd in de test-HA (eerste call na herstart: geen meting, een latere
     `callWS` levert een echt afgeleid debiet).
-  - ✅ **Gaskaart links van de ketelkaart + een echte kraan** (2026-12-21, op herhaald en
-    expliciet verzoek van de eigenaar): de gasaansluiting-kaart staat nu echt links van de
-    ketelkaart (niet alleen eronder verbonden). De CV-aanvoer/retourleiding zelf
-    (`buildRiserSegments`, elke floor-rij, elke ruimtekaart) is daarbij niet aangeraakt -
-    binnen de ketelrij zelf lopen de twee leidingen een kort schuin stuk terug naar
-    dezelfde `riserX` als elke andere rij, dus de rest van het Huis-netwerk tekent exact
-    zoals voorheen. De tapwater-aftakking eindigt nu in een getekende kraan (nieuwe
-    `_tapIcon()`, zelfde simpele lijnstijl als `_meterIcon`) i.p.v. een kale lijn.
+  - ✅ **Gaskaart links van de ketelkaart, haakse CV-elleboog, kraan als eigen vakje**
+    (2026-12-21/22, meerdere rondes op direct, herhaald verzoek van de eigenaar, met
+    schetsen): de gasaansluiting-kaart staat links van de ketelkaart (gas komt recht de
+    linkerkant van de ketel binnen, geen omweg meer); de CV-aanvoer/retour maakt binnen de
+    ketelrij een rechte haakse hoek (omlaag, naar links, omlaag) in plaats van een schuin
+    stuk, en komt daarna weer precies op dezelfde `riserX`/`riserGap` uit als elke andere
+    rij - de rest van het Huis-netwerk (`buildRiserSegments`, elke floor-rij, elke
+    ruimtekaart) is niet aangeraakt. Eerdere versies van deze elleboog hadden een echte
+    bug (retour kreeg in het horizontale stuk een x- i.p.v. y-verschuiving, waardoor de
+    lijnen bijna samenvielen) - gefixt, door de eigenaar zelf op een screenshot gezien en
+    bevestigd dat het nu klopt. De kraan is geen los icoon meer maar een eigen
+    "TAPWATER"-vakje rechts van de ketelkaart (zelfde kaartstijl als gas/ketel), met een
+    herkenbaarder kraan-icoon (`_tapIcon()`, knop + gebogen tuit + druppel) en de echte
+    data: debiet in de eenheid van de gekoppelde sensor, en het gas-aandeel voor tapwater
+    uit `House.energy_snapshot().gas_split` ("–" zolang er geen meting is). De ketelkaart
+    toont nu ook zijn eigen deel van die splitsing (Gas verwarmen). Klikken op de gas-,
+    ketel- of tapwaterkaart opent HA's eigen more-info/geschiedenisvenster voor de
+    bijbehorende sensor (gas en ketel delen bewust dezelfde sensor/trend, op verzoek van
+    de eigenaar: "dat mag wel een en dezelfde view zijn").
+  - ✱ **Nog open, wacht op ontwerp-input van de eigenaar** (2026-12-22): een dagtotaal in
+    liters voor tapwater (opgeteld uit het debiet, over herstarten heen bewaard) en of de
+    klik-naar-trend voor gas/ketel/tapwater een werkelijk gezamenlijke weergave moet worden
+    (nu: per kaart HA's eigen more-info voor de bijbehorende sensor, wat voor gas/ketel al
+    dezelfde sensor/view is). De eigenaar komt hier zelf nog op terug - niet bouwen voor
+    dat concrete ontwerp er is.
   - ✱ Volgende stap: alles staat lokaal gecommit op `claude/vcc-ui-phase0-dev-panel`, nog
     niets gepusht. Wacht op het akkoord van de eigenaar om te pushen en een PR naar
     `develop` te openen, na dat de eigenaar het zelf in de echte HA heeft getest (niet
