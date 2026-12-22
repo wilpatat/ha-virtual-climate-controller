@@ -55,8 +55,9 @@ def test_segmented_capture_is_well_formed(filename):
     _check_anomalies(data.get("anomalies", []), len(segments))
 
 
-def test_learning_windows_capture_is_well_formed():
-    data = json.loads((DATA / "learning_windows_house_b_20261221.json").read_text())
+@pytest.mark.parametrize("filename", ["learning_windows_house_b_20261221.json", "learning_windows_house_a_20261221.json"])
+def test_learning_windows_capture_is_well_formed(filename):
+    data = json.loads((DATA / filename).read_text())
     assert data["format"] == "derived_windows_v1"
     assert data["note"]
     days = data["days"]

@@ -39,3 +39,16 @@ def test_real_day_learns_only_near_target(day):
     assert new.skipped.get("room above target")
     assert new.samples < old.samples
     assert _mean_q(new) > _mean_q(old)
+
+
+HOUSE_A = json.loads((Path(__file__).parent / "data" / "learning_windows_house_a_20261221.json").read_text())["days"][0]
+
+
+def test_a_frost_target_day_no_longer_teaches_no_heat_needed():
+    """House A, 2026-12-21/22: the old rule learned q = 0 in every band of this day; now the
+    frost-target windows are skipped and nothing wrong is learned."""
+    old = _learn(HOUSE_A, with_target=False)
+    assert old.sums and all(weighted == 0 for _, weighted in old.sums.values())
+    new = _learn(HOUSE_A, with_target=True)
+    assert new.samples == 0
+    assert new.skipped.get("room above target")
