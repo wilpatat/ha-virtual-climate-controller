@@ -1519,9 +1519,13 @@ class VccPanelDev extends HTMLElement {
       if (!state) return `<div class="detail-row"><span>${esc(heading)}</span><b>${t("Laden…")}</b></div>`;
       if (state.error) return `<div class="detail-row"><span>${esc(heading)}</span><b>${T`Niet beschikbaar: ${esc(state.error)}`}</b></div>`;
       const d = state.decision || {};
+      // Alleen een apparaat met standen (stage) heeft een stand; bij een kraan of CV-thermostaat
+      // stond hier "stand unknown" (2026-12-22).
+      const staged = devices.some((x) => x.entry_id === entryId && x.backend_kind === "stage");
       const stand = STAGE_LABEL[state.actual_power] ?? state.commanded ?? "–";
       const last = state.reason || state.last_action || state.status || "–";
-      return `<div class="detail-row"><span>${esc(heading)}</span><b>${d.requested != null ? T`gevraagd ${fmt(d.requested, 0, "%")}, ` : ""}${t("stand")} ${esc(stand)}</b></div>
+      const parts = [d.requested != null ? T`gevraagd ${fmt(d.requested, 0, "%")}` : null, staged ? `${t("stand")} ${esc(stand)}` : null].filter(Boolean);
+      return `<div class="detail-row"><span>${esc(heading)}</span><b>${parts.join(", ") || "–"}</b></div>
         <div class="detail-row"><span>${t("Laatste beslissing")}</span><b>${esc(last)}</b></div>`;
     }).join("");
     const learnRows = [...byEntry.entries()].map(([entryId, names]) => {
@@ -1627,8 +1631,9 @@ class VccPanelDev extends HTMLElement {
       if (!state) return `<div class="sensor-device"><h5>${esc(heading)}</h5><p class="sub">${t("Laden…")}</p></div>`;
       if (state.error) return `<div class="sensor-device"><h5>${esc(heading)}</h5><p class="sub">${T`Niet beschikbaar: ${esc(state.error)}`}</p></div>`;
       const d = state.decision || {};
+      const staged = devices.some((x) => x.entry_id === entryId && x.backend_kind === "stage");
       const stand = STAGE_LABEL[state.actual_power] ?? state.commanded ?? "–";
-      const calcSum = [d.requested != null ? T`gevraagd ${fmt(d.requested, 0, "%")}` : null, T`stand ${esc(stand)}`].filter(Boolean).join(" · ");
+      const calcSum = [d.requested != null ? T`gevraagd ${fmt(d.requested, 0, "%")}` : null, staged ? T`stand ${esc(stand)}` : null].filter(Boolean).join(" · ");
       const last = state.reason || state.last_action || state.status || "–";
       return `<div class="sensor-device">
           <h5>${esc(heading)}</h5>
@@ -3018,9 +3023,13 @@ class VccPanelDev extends HTMLElement {
         .hb-big { font-size: 1.4em; font-weight: 300; line-height: 1.3; overflow-wrap: anywhere; }
         .hb-seg.hot .hb-big { color: var(--error-color, #c62828); }
         .hb-sub { font-size: 0.75em; color: var(--secondary-text-color); overflow-wrap: anywhere; }
+        /* Telefoon: een echt raster van twee kolommen, scheidingslijn alleen tussen de kolommen
+           (de oude regel zette de lijn links van de linkerkolom, en een breed segment kreeg
+           een hele regel voor zich alleen). */
         @media (max-width: 480px) {
-          .hb-seg { flex-basis: 45%; border-left: none; padding: 8px 0 8px 10px; border-top: 1px solid var(--divider-color, #444); }
-          .hb-seg:nth-child(odd) { border-left: 1px solid var(--divider-color, #444); padding-left: 10px; }
+          .hb-segs { display: grid; grid-template-columns: 1fr 1fr; }
+          .hb-seg { max-width: none; border-left: none; padding: 8px 8px 8px 0; border-top: 1px solid var(--divider-color, #444); }
+          .hb-seg:nth-child(even) { border-left: 1px solid var(--divider-color, #444); padding-left: 10px; }
           .hb-seg:first-child, .hb-seg:nth-child(2) { border-top: none; }
         }
         .room-row { display: grid; grid-template-columns: 1fr auto; }
@@ -3160,7 +3169,7 @@ class VccPanelDev extends HTMLElement {
     const rooms = this._rooms || [];
     const states = this._hass?.states || {};
     const setting = (entryId, key) => this._deviceSettings[entryId]?.specs?.find((x) => x.key === key)?.value;
-    const STAND = { off: "Uit", low: "Laag", medium: "Midden", high: "Hoog" };
+    const STAND = MANUAL_POWER_LABEL; // zelfde standnamen als overal in het paneel
     const euroms = rooms.flatMap((r) => (r.devices || []).filter((d) => d.backend_kind === "stage").map((d) => {
       const high = Number(setting(d.entry_id, "power_high_watts")) || null;
       const pct = d.actual_power === "high" ? 100 : d.actual_power === "medium" ? Number(d.power_medium) : d.actual_power === "low" ? Number(d.power_low) : 0;
