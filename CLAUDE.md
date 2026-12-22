@@ -762,9 +762,9 @@
     ruimteprioriteit (`STAGE_ONLY_KEYS`). Review vóór het pushen: `House.allocate()` deed nog de
     oude ketelverdeling (botste met Beslissing 10 en raakte via `learning.py` ook de Eurom-stand)
     - uitgezet, geeft de vraag nu ongewijzigd door. 302 pytest + 18 JS-tests groen.
-  - ✅ **PR #114** (develop, na #111) open, CI groen (2026-12-22; CI viel eerst om door
+  - ✅ **PR #114** (develop, na #111) gemerged op 2026-12-22 (squash; CI viel eerst om door
     habluetooth 10 - `requirements_test.txt` zet die nu onder 10).
-  - ✅ **Stap 4d (2026-12-22, lokaal gecommit, niet gepusht - komt NIET in #114 zonder akkoord)**:
+  - ✅ **Stap 4d (2026-12-22, vervolg-PR vanaf develop, branch `claude/vcc-huis-grafieken`)**:
     paneel Grafieken op Huis (`vcc-house-charts.js`, pure + geteste reeksen: buiten + vraag per
     ruimte, P1 + gas m³/h, ketel, tapwater). Op verzoek van de eigenaar: knoppenrij Huis is nu
     Netwerk, Grafieken, CV (Ketel + SAT samen), Tapwater, Elektrische verwarming (elke Eurom:

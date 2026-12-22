@@ -27,11 +27,19 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
 - **"Tapwater vandaag" sensor**: litres of hot water today, exact from a coupled water meter, or
   added up by VCC from the flow (then marked incomplete when Home Assistant was off part of the
   day). Resets at midnight.
+- **House page, charts and new layout**: the House buttons are now Network, Charts, Heating
+  (CV: boiler and SAT together), Hot water, Electric heating and Settings. The overview gains a
+  Gas section (now, today from the midnight meter reading, split heating/hot water), and
+  "Power" is now called "Electric heating". The Electric heating tab lists every electric heater
+  with its stage, estimated power, limits and step-down order. Charts show the last 24 hours of
+  outdoor and demand per room, P1 and gas, the boiler, and hot water.
 - **Sensor pickers**: every entity picker in the panel shows matching entities only (domain and
   device class), with a suggestion on top from the integration's own entity key, and always a
   "show all sensors" option. No fixed entity ids.
 
 ### Changed
+- **Brand-neutral wording**: visible panel texts say "electric heating" or "electric heaters"
+  instead of "Euroms"; Eurom remains only where it names the heater type itself.
 - **House priority no longer divides the boiler between rooms** (Beslissing 10 in
   `docs/design/cv-ketelsturing-opentherm.md`): SAT divides the boiler, and House priority only
   orders which Euroms step down first when the house connection runs full. The old boiler
