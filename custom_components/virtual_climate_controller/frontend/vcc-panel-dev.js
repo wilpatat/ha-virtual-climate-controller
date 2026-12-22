@@ -4,7 +4,7 @@
 // de cutover naar het nieuwe ontwerp klaar is.
 import { buildRiserSegments } from "./vcc-pipes.js";
 import { rankEntities } from "./vcc-sensors.js";
-import { houseChartSources, sourceIds, houseChartSeries, gasIsMeter, numericPoints } from "./vcc-house-charts.js";
+import { houseChartSources, sourceIds, houseChartSeries, gasIsMeter, numericPoints, houseHeatKinds } from "./vcc-house-charts.js";
 
 const DOMAIN = "virtual_climate_controller";
 
@@ -293,6 +293,8 @@ class VccPanelDev extends HTMLElement {
         window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
         return;
       }
+      if (e.target.closest("[data-export-system]")) { this._exportSystem(); return; }
+      if (e.target.closest("[data-import-system]")) { this.shadowRoot.querySelector("[data-system-file]")?.click(); return; }
       const expBackup = e.target.closest("[data-export-backup]");
       if (expBackup) { this._exportBackup(expBackup.dataset.exportBackup); return; }
       const impBackup = e.target.closest("[data-import-backup]");
@@ -385,6 +387,8 @@ class VccPanelDev extends HTMLElement {
       if (housePrio) this._setHousePriority(housePrio.dataset.housePriority, Number(housePrio.value));
       const roomMaxPower = e.target.closest("[data-room-max-power]");
       if (roomMaxPower) this._setRoomMaxPower(roomMaxPower.dataset.roomMaxPower, Number(roomMaxPower.value));
+      const systemFile = e.target.closest("[data-system-file]");
+      if (systemFile && systemFile.files?.[0]) { this._importSystem(systemFile.files[0]); systemFile.value = ""; }
       const backupFile = e.target.closest("[data-backup-file]");
       if (backupFile && backupFile.files?.[0]) this._importBackup(backupFile.dataset.backupFile, backupFile.files[0]);
     });
@@ -607,6 +611,50 @@ class VccPanelDev extends HTMLElement {
       const res = await this._hass.callWS({ type: `${DOMAIN}/panel/export_settings`, entry_id: entryId });
       this._downloadJson(`vcc-backup-${(device?.name || "apparaat").replace(/\W+/g, "_")}.json`, res.backup);
     } catch (err) { this._error = err?.message || String(err); this._render(); }
+  }
+
+  // Het hele systeem in één bestand (2026-12-22, op verzoek van de eigenaar): de huis-
+  // instellingen plus de backup van elk apparaat, zie backup.py's export_system. Terugzetten
+  // doet elk apparaat dat hier bestaat (zelfde kachel/kraan) en noemt de rest; die kan de
+  // wizard straks uit hetzelfde bestand aanmaken.
+  async _exportSystem() {
+    try {
+      const res = await this._hass.callWS({ type: `${DOMAIN}/panel/export_system` });
+      this._downloadJson(`vcc-systeem-${new Date().toISOString().slice(0, 10)}.json`, res.backup);
+    } catch (err) { this._error = err?.message || String(err); this._render(); }
+  }
+
+  async _importSystem(file) {
+    try {
+      const backup = JSON.parse(await file.text());
+      this._systemImport = { busy: true };
+      this._render();
+      this._systemImport = await this._hass.callWS({ type: `${DOMAIN}/panel/import_system`, backup });
+      this._deviceStates = {};
+      this._deviceSettings = {};
+      const [house] = await Promise.all([this._hass.callWS({ type: `${DOMAIN}/panel/house` }),
+        this._refetchRooms(), this._ensureDeviceStates(), this._ensureDeviceSettings()]);
+      this._house = house;
+    } catch (err) { this._systemImport = null; this._error = err?.message || String(err); }
+    this._render();
+  }
+
+  _systemBackupCard() {
+    if (!this._hass?.user?.is_admin) return "";
+    const r = this._systemImport;
+    const result = !r ? ""
+      : r.busy ? `<p class="sub">${t("Bezig met terugzetten…")}</p>`
+      : `<p class="sub">${T`Teruggezet: ${esc(r.restored.length ? r.restored.join(", ") : t("niets"))}.`}</p>
+         ${r.missing.length ? `<p class="sub">${T`Niet gevonden in deze installatie: ${esc(r.missing.map((m) => m.area_name ? `${m.name} (${m.area_name})` : m.name).join(", "))}.`}</p>` : ""}`;
+    return `
+      <div class="card">
+        <h3>${t("Backup van het hele systeem")}</h3>
+        <p class="sub">${t("Huis-instellingen en alle apparaten, met hun geleerde waarden, in één bestand.")}</p>
+        <button type="button" class="btn-pill" data-export-system>${t("Alles downloaden")}</button>
+        <button type="button" class="btn-pill" data-import-system>${t("Alles terugzetten")}</button>
+        <input type="file" accept="application/json" hidden data-system-file>
+        ${result}
+      </div>`;
   }
 
   async _importBackup(entryId, file) {
@@ -2625,11 +2673,12 @@ class VccPanelDev extends HTMLElement {
     const stageOn = stageDevices.filter((d) => d.actual_power && d.actual_power !== "off");
     const stageAvgPct = stageDevices.length ? stageDevices.reduce((s, d) => s + stagePct(d), 0) / stageDevices.length : null;
 
+    const kinds = houseHeatKinds(this._house, rooms);
     const segments = [
-      this._houseSegment(ICONS_SM.ketel, t("CV"),
+      kinds.cv && this._houseSegment(ICONS_SM.ketel, t("CV"),
         ketel ? fmt(ketel.demand_percent, 0, "%") : "–",
         ketel ? ((Number(ketel.demand_percent) || 0) > 0 ? t("vraagt warmte") : t("geen vraag")) : t("geen ketel/regelaar gevonden"), "", "cv"),
-      this._houseSegment(ICONS_SM.eurom, t("Elektrische verwarming"),
+      kinds.electric && this._houseSegment(ICONS_SM.eurom, t("Elektrische verwarming"),
         stageDevices.length ? `${stageOn.length}/${stageDevices.length}` : "–",
         stageDevices.length ? T`${fmt(stageAvgPct, 0, "%")} gemiddeld vermogen` : t("geen elektrische kachels"), "", stageDevices.length ? "elektrisch" : ""),
       this._houseSegment(ICONS_SM.outdoor, t("Buiten"),
@@ -2639,7 +2688,7 @@ class VccPanelDev extends HTMLElement {
       this._houseSegment(ICONS_SM.flame, t("Verwarmt nu"),
         heatingNow.length || t("Geen"), heatingNow.length ? esc(heatingNow.map((r) => r.name).join(", ")) : t("nergens"),
         heatingNow.length ? "hot" : ""),
-    ].join("");
+    ].filter(Boolean).join("");
     const heating = heatingNow.length > 0;
     // Op verzoek van de eigenaar (2026-12-16, derde ronde) is het tekstbadge (Rustig/
     // Verwarmt) weg -- het ronde vlam-icoon zegt dat al. Erbij: een los elektrisch-icoon
@@ -3038,6 +3087,7 @@ class VccPanelDev extends HTMLElement {
         .house-ov-card { margin: 0 0 16px; }
         .house-ov-title { font-size: 1.05em !important; font-weight: 600; color: var(--primary-text-color) !important; }
         .house-ov-grid { display: flex; gap: 28px; flex-wrap: wrap; align-items: flex-start; }
+        .house-ov-col.single { max-width: 640px; }
         .house-ov-col { flex: 1 1 340px; min-width: 300px; }
         .house-ov-head { display: flex; align-items: center; gap: 8px; margin: 0 0 2px; }
         .house-ov-head h3 { margin: 0; font-size: 1.05em; font-weight: 600; color: var(--primary-text-color); }
@@ -3084,14 +3134,16 @@ class VccPanelDev extends HTMLElement {
     // basisoverzicht herhaalt niets uit de huisstatus-header of het CV-schema. Was: een
     // keuze tussen Overzicht en Instellingen. Ketel/SAT, Tapwater en Grafieken komen er
     // in stap 4 van het bouwplan bij, zodra die data er is.
+    // Alleen de knoppen voor wat dit huis heeft (houseHeatKinds); Instellingen blijft altijd.
+    const kinds = houseHeatKinds(this._house, this._rooms);
     const BLOCKS = [
       { key: "netwerk", label: "Netwerk" },
       { key: "grafieken", label: "Grafieken" },
-      { key: "cv", label: "CV" },
-      { key: "tapwater", label: "Tapwater" },
-      { key: "elektrisch", label: "Elektrische verwarming" },
+      { key: "cv", label: "CV", show: kinds.cv },
+      { key: "tapwater", label: "Tapwater", show: kinds.hotWater },
+      { key: "elektrisch", label: "Elektrische verwarming", show: kinds.electric },
       { key: "instellingen", label: "Instellingen" },
-    ];
+    ].filter((b) => b.show !== false);
     const buttons = BLOCKS.map((b) => `
       <button type="button" class="block-btn${this._openHouseBlocks.has(b.key) ? " active" : ""}" data-house-block="${b.key}">${esc(t(b.label))}</button>`).join("");
     const tapExtra = () => `${this._houseTrend("huis-tapwater")}${this._moreInfoChips([
@@ -3354,7 +3406,9 @@ class VccPanelDev extends HTMLElement {
     if (!h || h.loading) return `<p class="block-body sub">${t("Laden…")}</p>`;
     if (h.error) return `<p class="block-body sub">${T`Niet beschikbaar: ${esc(h.error)}`}</p>`;
     const ser = houseChartSeries(h.data, h.src);
-    const charts = this._houseChartDefs(ser);
+    // Ketel- en tapwatergrafieken alleen als het huis die heeft (houseHeatKinds).
+    const kinds = houseHeatKinds(this._house, this._rooms);
+    const charts = this._houseChartDefs(ser).filter((c) => (c.id !== "huis-ketel" || kinds.cv) && (c.id !== "huis-tapwater" || kinds.hotWater));
     const cards = charts.map((c) => this._houseChartCard(c, h)).join("");
     return `<div class="block-body">
         <p class="sub">${t("De laatste 24 uur van wat bij Instellingen gekoppeld is. Sleep over een grafiek om in te zoomen; klik op een naam in de legenda om die lijn te verbergen.")}</p>
@@ -3624,26 +3678,23 @@ class VccPanelDev extends HTMLElement {
       : items.size
         ? [...items].map((i) => `<div class="detail-row"><span>${i}</span></div>`).join("")
         : `<p class="sub">${t("Alles in orde.")}</p>`;
+    // Alleen de kolommen voor wat dit huis heeft (houseHeatKinds): geen gas zonder CV of
+    // gasmeter, geen elektrische verwarming zonder elektrische kachels.
+    const kinds = houseHeatKinds(this._house, rooms);
+    const col = (icon, title, body) => `
+          <div class="detail-col">
+            <div class="detail-section">
+              <div class="detail-heading"><span class="detail-icon">${icon}</span><h4>${title}</h4></div>
+              ${body}
+            </div>
+          </div>`;
+    const cols = [
+      kinds.gas && col(ICONS_SM.flame, t("Gas"), gasRows),
+      kinds.electric && col(ICONS_SM.elecHeat, t("Elektrische verwarming"), stroomRows),
+      col(ICONS_SM.target, t("Aandacht"), attention),
+    ].filter(Boolean);
     return `<div class="card room-detailkaart">
-        <div class="detail-cols three">
-          <div class="detail-col">
-            <div class="detail-section">
-              <div class="detail-heading"><span class="detail-icon">${ICONS_SM.flame}</span><h4>${t("Gas")}</h4></div>
-              ${gasRows}
-            </div>
-          </div>
-          <div class="detail-col">
-            <div class="detail-section">
-              <div class="detail-heading"><span class="detail-icon">${ICONS_SM.elecHeat}</span><h4>${t("Elektrische verwarming")}</h4></div>
-              ${stroomRows}
-            </div>
-          </div>
-          <div class="detail-col">
-            <div class="detail-section">
-              <div class="detail-heading"><span class="detail-icon">${ICONS_SM.target}</span><h4>${t("Aandacht")}</h4></div>
-              ${attention}
-            </div>
-          </div>
+        <div class="detail-cols${cols.length === 3 ? " three" : ""}">${cols.join("")}
         </div>
       </div>`;
   }
@@ -3658,6 +3709,9 @@ class VccPanelDev extends HTMLElement {
   // Zo stretcht width:100% beide SVG's met precies dezelfde zoomfactor, en zijn de kaarten,
   // de leidingdikte en de tekst in CV en Euroms altijd even groot.
   _houseOverviewBody() {
+    const kinds = houseHeatKinds(this._house, this._rooms);
+    // Eén soort verwarming: die kolom niet over de hele breedte opblazen.
+    const single = this._rooms && kinds.cv !== kinds.electric ? " single" : "";
     const cardsX = 66, colWidth = 172, maxCols = 4;
     let sharedWidth = 350;
     if (this._rooms) {
@@ -3678,20 +3732,21 @@ class VccPanelDev extends HTMLElement {
           <div class="cv-outdoor">${t("Buiten")}: <strong>${this._outdoorShort()}</strong></div>
         </div>
         <div class="house-ov-grid">
-          <div class="house-ov-col">
+          ${!this._rooms || kinds.cv ? `<div class="house-ov-col${single}">
             <div class="house-ov-head">
               <span class="house-ov-icon">${ICONS_SM.ketel}</span><h3>${t("CV Installatie")}</h3>
             </div>
             <p class="sub">${t("Warmtevraag per ruimte")}</p>
             ${this._rooms ? this._houseNetwork(sharedWidth) : `<p class="sub">${t("Laden…")}</p>`}
-          </div>
-          <div class="house-ov-col">
+          </div>` : ""}
+          ${!this._rooms || kinds.electric ? `<div class="house-ov-col${single}">
             <div class="house-ov-head">
               <span class="house-ov-icon">${ICONS_SM.eurom}</span><h3>${t("Elektrische verwarming")}</h3>
             </div>
             <p class="sub">${t("Elektrische kachels in huis")}</p>
             ${this._rooms ? this._euromNetwork(sharedWidth) : `<p class="sub">${t("Laden…")}</p>`}
-          </div>
+          </div>` : ""}
+          ${this._rooms && !kinds.cv && !kinds.electric ? `<p class="sub">${t("Nog geen verwarming in VCC - voeg een kachel of kraan toe.")}</p>` : ""}
         </div>
         ${this._fetchedAt ? `<p class="cv-footer">${T`Laatst bijgewerkt: ${esc(this._fetchedAt.toLocaleTimeString(LOC))}`}</p>` : ""}
       </div>`;
@@ -3748,7 +3803,7 @@ class VccPanelDev extends HTMLElement {
 
     // Eigen kader per onderdeel (twaalfde ronde: "het bovenste deel staat nog los zonder
     // vakken"), zelfde opmaak als de ruimtepagina (.card h3 heeft al de kopstijl-lijn).
-    return `
+    return `${this._systemBackupCard()}
       <div class="card">
         <h3>${t("Buitentemperatuur")}</h3>
         <p class="sub">${t("Welke sensor of weerstation VCC voor het hele huis als buitentemperatuur gebruikt.")}</p>
@@ -4192,6 +4247,15 @@ const EN = {
   "Belasting": "Load",
   "Aandacht": "Attention",
   "Alles in orde.": "All good.",
+  "Backup van het hele systeem": "Backup of the whole system",
+  "Huis-instellingen en alle apparaten, met hun geleerde waarden, in één bestand.": "House settings and every device, with what they learned, in one file.",
+  "Alles downloaden": "Download everything",
+  "Alles terugzetten": "Restore everything",
+  "Bezig met terugzetten…": "Restoring…",
+  "niets": "nothing",
+  "Teruggezet: {}.": "Restored: {}.",
+  "Niet gevonden in deze installatie: {}.": "Not found in this installation: {}.",
+  "Nog geen verwarming in VCC - voeg een kachel of kraan toe.": "No heating in VCC yet - add a heater or valve.",
   "{}: temperatuur onbekend": "{}: temperature unknown",
   "{} onbereikbaar": "{} unreachable",
   "Geen P1-meter gekoppeld - koppel die bij Instellingen.": "No P1 meter linked - link one under Settings.",

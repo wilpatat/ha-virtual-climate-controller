@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import {
   numericPoints, meterRatePoints, gasIsMeter, roomDemandSensors, hotWaterTodayEntity,
-  houseChartSources, sourceIds, houseChartSeries,
+  houseChartSources, sourceIds, houseChartSeries, houseHeatKinds,
 } from "../../custom_components/virtual_climate_controller/frontend/vcc-house-charts.js";
 
 let passed = 0;
@@ -98,6 +98,25 @@ test("SAT's boiler setpoint comes from its attribute", () => {
   const src = houseChartSources({ sat_climate: "climate.sat" }, [], {}, {});
   const ser = houseChartSeries({ "climate.sat": [row(0, "heat", { setpoint: 48 }), row(60, "heat", { setpoint: null })] }, src);
   assert.deepEqual(ser.satSetpoint, [{ t: 0, v: 48 }]);
+});
+
+test("houseHeatKinds: a house with only electric heaters shows no CV, tap water or gas", () => {
+  const rooms = [{ backend_kind: "stage", devices: [{ backend_kind: "stage" }] }, { devices: [{ backend_kind: "stage" }] }];
+  assert.deepEqual(houseHeatKinds({}, rooms), { cv: false, electric: true, hotWater: false, gas: false });
+});
+
+test("houseHeatKinds: valves or a CV thermostat mean CV, and then tap water and gas too", () => {
+  const rooms = [{ devices: [{ backend_kind: "cv_zone" }] }];
+  assert.deepEqual(houseHeatKinds({}, rooms), { cv: true, electric: false, hotWater: true, gas: true });
+  assert.equal(houseHeatKinds({}, [{ backend_kind: "setpoint", devices: [] }]).cv, true);
+});
+
+test("houseHeatKinds: boiler sensors alone count as CV; a gas meter or flow sensor counts on its own", () => {
+  assert.equal(houseHeatKinds({ boiler: { flame: "binary_sensor.demo_flame" } }, []).cv, true);
+  assert.equal(houseHeatKinds({ boiler: { flame: null } }, []).cv, false);
+  const k = houseHeatKinds({ gas_sensor: "sensor.demo_gas", hot_water_flow_sensor: "sensor.demo_flow" }, []);
+  assert.deepEqual(k, { cv: false, electric: false, hotWater: true, gas: true });
+  assert.deepEqual(houseHeatKinds(null, null), { cv: false, electric: false, hotWater: false, gas: false });
 });
 
 console.log(`\n${passed} tests passed`);

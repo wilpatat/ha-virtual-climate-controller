@@ -12,7 +12,7 @@ from homeassistant.components import websocket_api
 from homeassistant.core import callback
 from homeassistant.helpers import area_registry as ar, device_registry as dr
 
-from .backup import export_backup, import_backup
+from .backup import export_backup, export_system, import_backup, import_system
 from .house import async_get_house
 from .house import BOILER_FIELDS
 from .sensor_check import sensor_used_elsewhere
@@ -34,12 +34,15 @@ WS_KEEP_LEARNING = f"{DOMAIN}/panel/set_keep_learning"
 WS_SET_AREA = f"{DOMAIN}/panel/set_area"
 WS_EXPORT = f"{DOMAIN}/panel/export_settings"
 WS_IMPORT = f"{DOMAIN}/panel/import_settings"
+WS_EXPORT_SYSTEM = f"{DOMAIN}/panel/export_system"
+WS_IMPORT_SYSTEM = f"{DOMAIN}/panel/import_system"
 
 
 @callback
 def async_register(hass):
     for handler in (ws_settings, ws_set_value, ws_set_mode, ws_set_options, ws_reset_learning, ws_reset_calibration,
-                     ws_keep_learning, ws_set_area, ws_export_settings, ws_import_settings, ws_house, ws_set_house):
+                     ws_keep_learning, ws_set_area, ws_export_settings, ws_import_settings, ws_house, ws_set_house,
+                     ws_export_system, ws_import_system):
         websocket_api.async_register_command(hass, handler)
 
 
@@ -252,6 +255,28 @@ async def ws_import_settings(hass, connection, msg):
     ctrl = panel_ws._controller(hass, connection, msg) or ctrl
     panel_ws.decision_log(hass, ctrl).note("Instellingen en geleerde waarden herladen uit backup", _user(connection))
     connection.send_result(msg["id"], {"restored": True})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): WS_EXPORT_SYSTEM})
+@websocket_api.async_response
+async def ws_export_system(hass, connection, msg):
+    connection.send_result(msg["id"], {"backup": await export_system(hass)})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): WS_IMPORT_SYSTEM, vol.Required("backup"): dict})
+@websocket_api.async_response
+async def ws_import_system(hass, connection, msg):
+    try:
+        result = await import_system(hass, msg["backup"])
+    except ValueError as err:
+        connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, str(err))
+        return
+    for ctrl in hass.data.get(DOMAIN, {}).values():
+        if (ctrl.name in result["restored"]) or (ctrl.source in result["restored"]):
+            panel_ws.decision_log(hass, ctrl).note("Instellingen en geleerde waarden herladen uit systeembackup", _user(connection))
+    connection.send_result(msg["id"], result)
 
 
 @websocket_api.websocket_command({vol.Required("type"): WS_HOUSE})

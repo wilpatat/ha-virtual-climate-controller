@@ -7,6 +7,8 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
 ## 0.10.0 - Setpoint/CV-zone backends, per-device panel icons (unreleased)
 
 ### Added
+- Backup of the whole system: Huis → Instellingen can download the house settings and every device, with what it learned, in one file, and restore it. Devices that do not exist in this installation are listed by name and room.
+- The Huis page only shows what the house has: without valves, a CV thermostat or boiler sensors there is no CV, tap water or gas part; without electric heaters no electric heating part. Settings stay complete.
 - **New backend types**: alongside the existing fan-mode/stage backend (e.g. a Eurom heater), an
   entry can now be a **setpoint** backend (a thermostat that takes a target temperature directly,
   e.g. a CV thermostat) or a **CV-zone** backend (several radiator valves in one room, each getting
