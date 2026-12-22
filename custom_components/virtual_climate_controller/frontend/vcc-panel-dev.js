@@ -5167,6 +5167,13 @@ const EN = {
   "{} verwacht": "{} expected",
   "Ophalen is mislukt: {}": "Fetching failed: {}",
   "Laatst bijgewerkt: {}": "Last updated: {}",
+  "Kamertemperatuur en doel": "Room temperature and target",
+  "Temperaturen": "Temperatures",
+  "Verwarming": "Heating",
+  "Leren": "Learning",
+  "VCC leert per ruimte hoeveel vermogen de ruimte nodig heeft bij elke buitentemperatuur, uit rustige periodes van een half uur waarin de kamer stabiel is en er geen andere warmtebron is - alle apparaten in deze ruimte delen dezelfde geleerde cijfers. Kp bepaalt hoe sterk een tekort meteen bijstuurt; ki corrigeert trager na verloop van tijd.": "VCC learns per room how much power the room needs at each outdoor temperature, from quiet half-hour periods in which the room is stable and there is no other heat source - all devices in this room share the same learned figures. Kp sets how strongly a shortfall is corrected at once; ki corrects more slowly over time.",
+  "Doorleren per apparaat": "Keep learning per device",
+  "{} van {} sensoren gebruikt": "{} of {} sensors used",
 };
 
 customElements.define("vcc-panel-dev", VccPanelDev);
