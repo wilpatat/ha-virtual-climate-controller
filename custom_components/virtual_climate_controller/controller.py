@@ -352,12 +352,11 @@ class Controller(StageBackend, LearningControl):
 
     @property
     def house_allocated_demand_percent(self):
-        """allocated_demand_percent, reduced again by what a higher house-
-        priority room or standalone device is already delivering (fase 4d,
-        see house.py's allocate()). Without a House set up, or without a
-        priority set anywhere, this is just allocated_demand_percent
-        unchanged - the same "no-op unless deliberately configured" shape
-        as fase 4c's room-level allocation.
+        """allocated_demand_percent as the house passes it on. Since 2026-12-22
+        (Beslissing 10) House.allocate() no longer reduces it: boiler fairness
+        between rooms is SAT's job, and house_priority only orders the Euroms'
+        step-down on a full house connection (_power_capped_stage). Kept as its
+        own property so the decision log and its callers stay unchanged.
         """
         demand = self.allocated_demand_percent
         house = self.hass.data.get(f"{DOMAIN}_house")
@@ -485,10 +484,9 @@ class Controller(StageBackend, LearningControl):
         catching up before the room actually falls behind.
 
         Uses house_allocated_demand_percent, not the raw demand_percent: a
-        higher-priority sibling in the same room (fase 4c) or a higher
-        house-priority room elsewhere in the house (fase 4d) already
-        covering the room reduces this. Without any priority set, the two
-        are identical. A stage backend turns its own allocated share into a
+        higher-priority sibling in the same room (fase 4c) already covering
+        the room reduces this (no longer other rooms, see House.allocate()).
+        Without any priority set, the two are identical. A stage backend turns its own allocated share into a
         stage via the Executor the same way; demand_percent itself already
         comes from the room's shared, learned loss model when this device
         belongs to a room (see room.py); anticipation_max is the one fixed

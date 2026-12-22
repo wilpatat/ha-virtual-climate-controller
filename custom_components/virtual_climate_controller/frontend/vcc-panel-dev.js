@@ -73,7 +73,7 @@ const DESC_NL = {
   lead_fade_after: "Vangnet: zit de kachelmeting al op het doel maar de schatting niet, en stookt de kachel al zo lang achter elkaar, dan bouwt VCC de correctie in 30 minuten af naar 0. Na 30 minuten uit geldt de gewone correctie weer. 0 zet het vangnet uit.",
   manual_expiry: "Zo lang duren een handmatige stand en handbediening op de kachel voordat VCC weer regelt (standaard 120 minuten, net als een handmatige wijziging in Smart Heating Control). 0 houdt een handmatige stand vast tot je hem wijzigt; handbediening duurt dan 120 minuten.",
   room_priority: "Geldt voor de hele ruimte: bij een tekort krijgt het apparaat met de hoogste prioriteit in deze ruimte voorrang.",
-  house_priority: "Huisbrede prioriteit: bij een tekort op de CV-ketel krijgt de ruimte met de hoogste prioriteit voorrang.",
+  house_priority: "Huisbrede prioriteit: de volgorde waarin Euroms terugschakelen als de huisaansluiting vol raakt. Een lager nummer houdt zijn vermogen het langst.",
   anticipation_max: "Hoeveel het doel hooguit vooruit mag lopen om een koude start eerder te verwarmen.",
   power_high_watts: "Het eigen vermogen van deze kachel op High, in Watt. Low en Medium (bij Vermogen hierboven) worden hier automatisch uit teruggerekend. 0 laat het open: dan geldt geen huis- of ruimtegrens voor deze kachel.",
   room_max_power_watts: "Maximaal gecombineerd vermogen, in Watt, dat de groep/zekering van deze ruimte mag trekken. 0 betekent geen grens.",
@@ -3449,7 +3449,7 @@ class VccPanelDev extends HTMLElement {
       </div>
       <div class="card">
         <h3>${t("House-prioriteit per ruimte")}</h3>
-        <p class="sub">${t("Bij een tekort op de CV-ketel krijgt de ruimte met de hoogste prioriteit voorrang.")} ${t("Dit is de enige plek om dit te wijzigen.")}</p>
+        <p class="sub">${t("De volgorde waarin de Euroms terugschakelen als de huisaansluiting vol raakt: een lager nummer houdt zijn vermogen het langst. Werkt pas met een huismaximum (hierboven) en Vermogen op Hoog per Eurom. Het verdelen van de CV-ketel over de ruimtes doet SAT.")} ${t("Dit is de enige plek om dit te wijzigen.")}</p>
         <p class="sub">${t("Anders dan Room-prioriteit (bij Instellingen per apparaat): dat bepaalt de volgorde tussen apparaten binnen één ruimte, dit bepaalt de volgorde tussen ruimtes.")}</p>
         ${priorityRows}
       </div>
@@ -3747,6 +3747,7 @@ function renderNav(spec, room) {
 // vcc-panel.js's eigen EN-dictionary: de sleutel is de letterlijke Nederlandse tekst zoals
 // die in dit bestand in t()/T() staat (voor T`` is dat de tekst met {} als plaatshouder).
 const EN = {
+  "De volgorde waarin de Euroms terugschakelen als de huisaansluiting vol raakt: een lager nummer houdt zijn vermogen het langst. Werkt pas met een huismaximum (hierboven) en Vermogen op Hoog per Eurom. Het verdelen van de CV-ketel over de ruimtes doet SAT.": "The order in which the Euroms step down when the house connection runs full: a lower number keeps its power longest. Only works once a house maximum (above) and Power on High per Eurom are set. Dividing the boiler over the rooms is SAT's job.",
   "Tapwater": "Hot water",
   "Tapt nu": "Tapping now",
   "Debiet": "Flow",
@@ -3895,8 +3896,8 @@ const EN = {
     "A manual stage and hand control on the heater last this long before VCC takes over again (default 120 minutes, same as a manual change in Smart Heating Control). 0 keeps a manual stage until you change it; hand control then still lasts 120 minutes.",
   "Geldt voor de hele ruimte: bij een tekort krijgt het apparaat met de hoogste prioriteit in deze ruimte voorrang.":
     "Applies to the whole room: when there's a shortfall, the device with the highest priority in this room goes first.",
-  "Huisbrede prioriteit: bij een tekort op de CV-ketel krijgt de ruimte met de hoogste prioriteit voorrang.":
-    "House-wide priority: when the boiler is short, the room with the highest priority goes first.",
+  "Huisbrede prioriteit: de volgorde waarin Euroms terugschakelen als de huisaansluiting vol raakt. Een lager nummer houdt zijn vermogen het langst.":
+    "House-wide priority: the order in which Euroms step down when the house connection runs full. A lower number keeps its power longest.",
   "Hoeveel het doel hooguit vooruit mag lopen om een koude start eerder te verwarmen.": "How far the target may run ahead at most, to heat a cold start earlier.",
   // Namen van de blokknoppen (_roomDetailBlocks) en backend_kind (_deviceKindLabel)
   "Bediening": "Control", "Regelpad": "Control path", "Optimalisatie": "Optimization", "Sensoren": "Sensors", "Grafieken": "Charts", "Instellingen": "Settings",
@@ -3940,8 +3941,7 @@ const EN = {
   "Backup herstellen": "Restore backup",
   "Bediening bepaalt per apparaat of de thermostaat aan staat, wie de stand kiest (VCC automatisch, lerend, of de kachel zelf), of VCC blijft doorleren, en een eventuele handmatige stand.":
     "Control determines, per device, whether the thermostat is on, who picks the stage (VCC automatic, learning, or the heater itself), whether VCC keeps learning, and any manual stage.",
-  "Bij een tekort op de CV-ketel krijgt de ruimte met de hoogste prioriteit voorrang.":
-    "When the boiler is short, the room with the highest priority goes first.",
+  
   "Dit is de enige plek om dit te wijzigen.": "This is the only place to change this.",
   "Anders dan Room-prioriteit (bij Instellingen per apparaat): dat bepaalt de volgorde tussen apparaten binnen één ruimte, dit bepaalt de volgorde tussen ruimtes.":
     "Different from Room priority (under Settings per device): that decides the order between devices within one room, this decides the order between rooms.",

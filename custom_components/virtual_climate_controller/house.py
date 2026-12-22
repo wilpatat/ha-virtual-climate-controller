@@ -247,32 +247,22 @@ class House:
         return allocate_house_power(requests, self.max_power_watts)
 
     def allocate(self, hass, controller, demand):
-        """Fase 4d: the same idea as Room.allocate() (fase 4c), one level up -
-        across rooms (and standalone devices) sharing one house-wide
-        resource (the boiler). A room or standalone device with a lower
-        house_priority number is tried first; what it is already delivering
-        (output_percent) reduces what a higher-numbered room or device is
-        still asked to add, never below 0. Equal priority (the default, 0
-        for everyone) is a no-op, same as Room.allocate().
+        """No longer reduces anything (2026-12-22, per Beslissing 10 in
+        docs/design/cv-ketelsturing-opentherm.md, confirmed by the owner on 2026-12-21).
+
+        This used to be fase 4d's boiler fairness between rooms: a room with a higher
+        house_priority number was asked less, by what lower-numbered rooms (and standalone
+        devices) were already delivering. Beslissing 10 dropped that meaning: dividing the
+        boiler over rooms is SAT's job, and house_priority now only orders which Euroms step
+        down first when the house connection runs full (controller.py's
+        _power_capped_stage). Keeping the old reduction was actively wrong, found in the
+        pre-push review: it summed every other room's output_percent - an electric Eurom's
+        stage and a valve's anticipation margin alike - and subtracted that from this
+        device's own demand, so a radiator valve in one room could switch a Eurom in another
+        room down. Within one room, Room.allocate() (fase 4c, room_priority) is unchanged.
+        Kept as a method so callers and the decision log ("house_allocated") stay the same.
         """
-        if demand is None:
-            return demand
-        own_room = getattr(controller, "room", None)
-        own_priority = own_room.house_priority if own_room is not None else controller.values.get("house_priority", 0)
-
-        covered = 0.0
-        for room in hass.data.get(f"{DOMAIN}_rooms", {}).values():
-            if room is own_room:
-                continue
-            if room.house_priority < own_priority:
-                covered += room.output_percent or 0
-        for other in hass.data.get(DOMAIN, {}).values():
-            if not hasattr(other, "source") or other is controller or getattr(other, "room", None) is not None:
-                continue  # not a real controller, is this one, or already counted through its room above
-            if other.values.get("house_priority", 0) < own_priority:
-                covered += other.output_percent or 0
-        return max(0.0, demand - covered)
-
+        return demand
 
 async def async_get_house(hass):
     """The one shared House for this hass instance, created and loaded on first use."""
