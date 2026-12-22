@@ -27,8 +27,9 @@
   `vcc-panel-dev.js` + `vcc-pipes.js`), built step by step on branch
   `claude/vcc-ui-phase0-dev-panel` entirely in the local test Home Assistant - the owner's own HA
   and the existing `vcc-panel.js` are left untouched for now (that panel disappears once the
-  cutover happens; it stays as a working backup until then). Nothing on this branch is pushed yet;
-  no PR until the owner explicitly says to push. See the Claude Doc "UI-ontwerp VCC-paneel (fase
+  cutover happens; it stays as a working backup until then). Up to 2026-12-17 merged into
+  `develop` as #111; everything after that went up for review on 2026-12-22 as a follow-up PR
+  (the owner said to push). See the Claude Doc "UI-ontwerp VCC-paneel (fase
   4e)" for the full design and the step-by-step plan. Status per step, so this stays current
   instead of needing to be re-derived from git log:
   - ✅ Fase 0 (lege shell) - ✅ Fase 1 (ruimtelijst per verdieping + ruimte-detail)
@@ -753,12 +754,18 @@
     huisdeel. Ontbrekend attribuut = "–". 295 pytest + 12 JS-tests; live getest op
     desktop en mobiel 375. Volgende in stap 4: tapwaterkaart + eigen sensor "Tapwater
     vandaag", daarna Grafieken.
-  - ✱ Volgende stap: alles staat lokaal gecommit op `claude/vcc-ui-phase0-dev-panel`, nog
-    niets gepusht. Wacht op het akkoord van de eigenaar om te pushen en een PR naar
-    `develop` te openen, na dat de eigenaar het zelf in de echte HA heeft getest (niet
-    alleen de test-HA). Daarna, na akkoord: Huis-energie (gas/elektra, wacht op
-    backend-data), en pas daarna fase 6 (OpenTherm/SAT op echte hardware) na een eigen
-    akkoord.
+  - ✅ **Stap 4c + review (2026-12-22)**: dagteller "Tapwater vandaag" (`core/hot_water.py`;
+    watermeter exact, anders opgeteld uit het debiet met een "onvolledig"-markering bij een gat;
+    bewaard in de House-store; HA-sensor onder het apparaat "VCC Huis", gehost door de eerste
+    entry die opstart, `sensor.HOT_WATER_HOST`), paneel Tapwater op Huis, SAT-knop in elke
+    ruimte, en een CV-kraan/-thermostaat toont bij Instellingen alleen ingrijpfactor en
+    ruimteprioriteit (`STAGE_ONLY_KEYS`). Review vóór het pushen: `House.allocate()` deed nog de
+    oude ketelverdeling (botste met Beslissing 10 en raakte via `learning.py` ook de Eurom-stand)
+    - uitgezet, geeft de vraag nu ongewijzigd door. 302 pytest + 18 JS-tests groen.
+  - ✱ Volgende stap: de vervolg-PR naar `develop` (na #111) laten reviewen en CI groen krijgen.
+    Daarna, nog in de route naar v1.0: Grafieken op Huis, klikgedrag (stap 5), en de test in de
+    eigen HA met de echte OpenTherm Gateway en SAT. Vóór fase 6: ontwerpen wie de kranen
+    aanstuurt (VCC's CV-zone-backend of SAT, niet allebei).
   - **Werkwijze-afspraak** (herbevestigd 2026-12-15, stond eerder al in het ontwerpdocument maar
     was hier niet terug te vinden): bij elke fase een status-checklist bijhouden (zoals hierboven),
     dit bestand na elke fase bijwerken met de status en de eerstvolgende stap, en pas een PR openen

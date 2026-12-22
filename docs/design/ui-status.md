@@ -1,3 +1,24 @@
+# VCC-paneel: stand 22 december 2026
+
+## Sinds het nulpunt (16 december) en #111
+
+- **Behaald uit het vervolgplan hieronder:** pariteit met `vcc-panel.js` afgerond (de laatste
+  stukken op 17 december), de cutover (fase 7, 17 december: dit is nu het enige paneel), en
+  punt 2, de Huis-pagina met energie: P1, gas, tapwater, aanvoer/retour, de gasopsplitsing.
+- **Nieuw bijgekomen** (niet in het oorspronkelijke plan): Huis als basisoverzicht met een
+  knoppenrij (Netwerk, Ketel, SAT, Tapwater, Instellingen), de stroombegrenzing voor Euroms,
+  de panelen Ketel en SAT (alleen lezen) en een SAT-deel per ruimte, de dagteller "Tapwater
+  vandaag", en gedeelde regels voor alle sensorkeuzes (`vcc-sensors.js`).
+- **Onderweg veranderd:** House-prioriteit betekent sinds Beslissing 10 (21 december) alleen nog
+  de terugschakelvolgorde van Euroms. De oude ketelverdeling stond nog in `House.allocate()` en
+  is bij de review op 22 december uitgezet. De kranen worden later direct aan SAT gekoppeld, in
+  plaats van dat VCC zelf een ketelsetpoint bepaalt.
+- **Nog na te kijken:** Grafieken op de Huis-pagina en het klikgedrag van de kaarten (route naar
+  v1.0, stap 4-5); de test in de eigen HA met de echte OpenTherm Gateway en SAT; en vóór fase 6
+  wie de kranen aanstuurt (VCC's CV-zone-backend of SAT, niet allebei).
+
+Hieronder het oorspronkelijke nulpunt van 16 december, ongewijzigd.
+
 # VCC-paneel: nulpunt 16 december 2026
 
 Een momentopname van de stand van het dev-paneel-herontwerp (fase 4e,

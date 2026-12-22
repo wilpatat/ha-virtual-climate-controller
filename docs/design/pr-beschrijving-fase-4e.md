@@ -1,62 +1,101 @@
-# VCC (nieuw): herontwerp zijpaneel fase 4e, ronde 1-12
+# VCC-paneel na de cutover: huis-energie, ketel, SAT, tapwater (17-22 december)
 
-Nieuw, apart sidebar-item ("VCC (nieuw)") naast het bestaande productiepaneel. Het
-bestaande paneel (`vcc-panel.js`) blijft ongewijzigd en actief; er is geen cutover, geen
-release en geen tag in deze PR. Alles is lokaal gebouwd en getest in de lokale test
-Home Assistant, niet in de eigenaar's eigen omgeving.
+Vervolg op #111. Die PR was deze branch tot en met 17 december als één commit (de inhoud is
+identiek aan commit `4f1c1da`); deze PR bevat alleen wat daarna kwam. `develop` is in de branch
+samengevoegd met een merge die onze inhoud houdt, zodat de diff hieronder alleen het nieuwe
+werk toont. Alles is gebouwd en getest in de lokale test-Home Assistant, niet in de HA van de
+eigenaar.
 
-## Per onderdeel
+## Wat dit toevoegt
 
-**Backend (`panel_data.py`, `panel.py`)**
-- `panel_data.py`: nieuw `heating_on`-veld per apparaat (bestaande `_heating_on(ctrl)`-
-  helper, nu ook naar het paneel doorgegeven) - nodig om "verwarmt dit apparaat echt"
-  correct te tonen, los van `demand_percent`/`output_percent` die dat niet altijd
-  betekenen.
-- `panel.py`: registratie van het nieuwe, aparte dev-paneel ("VCC (nieuw)") met een
-  content-hash in de module-URL voor cache-busting.
+**Cutover (fase 7, 17 december)**
+- Het herontworpen paneel is het enige VCC-paneel. `vcc-panel.js` blijft alleen als referentie
+  in de repo.
 
-**Dev-paneel (`frontend/vcc-panel-dev.js`, nieuw bestand)**
-Volledig nieuw zijpaneel, stap voor stap opgebouwd: ruimtelijst per verdieping,
-ruimte-detail (basisinfo altijd zichtbaar + knoppenrij Bediening/Regelpad/Grafieken/
-Optimalisatie/Sensoren/Instellingen), Huis-overzicht met een CV/Euroms-netwerkschema
-(aanvoer/retour-hoofdleiding, inklapbare verdiepingen), apparaatkaarten per
-backend_kind (stage/setpoint/cv_zone), data-reset (geleerde waarden/kalibratie wissen),
-eigen grafiekperiode, en een consistente kader-/koptitel-/knopkleurstijl (zie
-`docs/dashboard-richtlijnen.md` sectie 12 voor de vastgelegde regels).
+**Huis-pagina**
+- Huis werkt nu als een ruimte: eerst een basisoverzicht (Stroom: P1 nu tegenover het
+  huismaximum; Aandacht: ruimtes zonder temperatuur, onbereikbare apparaten), daaronder een
+  knoppenrij met panelen: **Netwerk** (het CV- en Euroms-schema), **Ketel**, **SAT**,
+  **Tapwater**, **Instellingen**.
+- Het paneel onthoudt per browser de laatste ruimte (of Huis) en welke panelen open stonden.
+  Zonder eerdere keuze opent Huis, met niets open.
+- Het CV-schema: haakse ellebogen met overal dezelfde aanvoer/retour-afstand, de gaskaart links
+  en de tapwaterkraan rechts van de ketel. De leiding kleurt op de echt gemeten aanvoer en retour,
+  en is grijs zolang er niets gekoppeld is.
 
-**`frontend/vcc-pipes.js`** (nieuw bestand)
-Pure, los geteste functie (`buildRiserSegments`) die de leiding-geometrie van het
-Huis-netwerkschema berekent - geen tekenlogica gemengd met geometrie.
+**Huis-energie (meten, geen sturing)**
+- P1-vermogen, gas (een debietsensor of een cumulatieve meterstand, omgerekend naar m³/h),
+  tapwaterdebiet, aanvoer en retour, plus de opsplitsing van gas over CV en tapwater
+  (`core/gas_rate.py`, `core/gas_split.py`).
+- Stroombegrenzing voor Euroms: per Eurom het vermogen op Hoog, een maximum per ruimte (groep of
+  zekering) en een maximum voor het hele huis. Komt het totaal daarboven, dan schakelen Euroms
+  terug in de volgorde van House-prioriteit (`core/power_allocation.py`, `_power_capped_stage`).
+  Alles staat standaard uit (0 = geen grens).
 
-**Tests**
-- `tests/js/test_vcc_pipes.mjs` (nieuw): unit-tests voor `vcc-pipes.js`'s geometrie.
-- `tests/test_cv_overview.py`, `tests/test_panel.py`: uitgebreid voor het nieuwe
-  `heating_on`-veld en de dev-panel-registratie.
+**Ketel en SAT (alleen lezen)**
+- Paneel **Ketel**: status (storing, maakt tapwater, verwarmt CV, rust), vlam, modulatie,
+  aanvoer, retour, ΔT, waterdruk, branduren, storing. Komt uit de OpenTherm Gateway-entiteiten
+  die bij Instellingen gekoppeld worden (`house.boiler`).
+- Paneel **SAT**: de huisbrede regeling (gevraagd en werkelijk ketel-setpoint, stooklijn,
+  buitentemperatuur volgens SAT, modulatie, ruimtes die vragen, PWM, vorstbeveiliging, waardoor
+  geblokkeerd). Elke ruimte heeft een knop SAT met hoe SAT die ruimte ziet. VCC stuurt SAT niet:
+  dat komt na v1.0.
 
-**Documentatie**
-- `docs/dashboard-richtlijnen.md`: nieuwe sectie 12 met alle ontwerpregels specifiek
-  voor dit dev-paneel (kaderstructuur, koptitelstijl, kleurregel, knopstijl, iconen,
-  label/waarde-rasters, taal/breedte-controle).
-- `docs/design/ui-status.md` (nieuw): nulpunt-samenvatting - wat er staat, wat bewust
-  anders is dan het oude paneel, wat openstaat, het vervolg van het plan.
-- `docs/design/dashboard-audit.md` (nieuw): dubbelingen/inconsistenties-audit plus een
-  toetsing van elke ontwerpregel tegen de huidige UI.
-- `docs/design/dashboard-pariteit.md`: pariteit-overzicht met het bestaande paneel.
-- `CLAUDE.md`: status per fase, bijgehouden na elke ronde.
+**Tapwater vandaag**
+- Nieuwe dagteller (`core/hot_water.py`): exact uit een gekoppelde watermeter, anders door VCC
+  opgeteld uit het debiet. Een dag met een gat (HA uit) wordt als onvolledig gemarkeerd in plaats
+  van exact te lijken. Wordt bewaard over herstarts en springt om middernacht op nul.
+- Ook als HA-sensor "Tapwater vandaag" onder een nieuw apparaat "VCC Huis".
+
+**Sensorkeuzes**
+- Elke sensorkeuze in het paneel gebruikt één gedeelde set regels (`frontend/vcc-sensors.js`):
+  - Of een sensor past, hangt af van het domein en de device_class, hetzelfde filter als de
+    configuratieschermen.
+  - Bovenaan komt eerst de vaste sleutel die de integratie zelf aan de sensor geeft (bijvoorbeeld
+    de OpenTherm Gateway-sleutel voor retourtemperatuur), dan een algemeen naamdeel.
+  - Er staat nergens een vaste entity-id in de code, en VCC's eigen entiteiten worden nooit
+    aangeboden.
+  - Onderaan staat altijd "toon alle sensoren".
+- Nieuw: een watermeter, de ketelvelden en de SAT-regeling koppelen.
+
+**Opgeschoond**
+- Een CV-kraan of CV-thermostaat toont bij Instellingen alleen nog wat zijn regeling leest
+  (ingrijpfactor, ruimteprioriteit), niet meer de standen, vermogens en overmeting van een
+  elektrische kachel. Handmatige stand: geen Laag/Midden/Hoog voor apparaten zonder standen.
+
+## Gedragswijziging in de regeling
+
+**House-prioriteit verdeelt de CV-ketel niet meer over ruimtes.**
+
+Beslissing 10 in `docs/design/cv-ketelsturing-opentherm.md` (bevestigd op 21 december) zegt:
+SAT verdeelt de ketel, en House-prioriteit is alleen nog de volgorde waarin Euroms terugschakelen
+als de huisaansluiting vol raakt. De oude verdeling stond nog actief in `House.allocate()`. Die
+verdeling raakte ook de stand van een Eurom: de voorsprong van een CV-kraan in de ene ruimte kon
+een Eurom in een andere ruimte terugschakelen. Gevonden bij de review vóór deze PR.
+
+`House.allocate()` geeft de vraag nu ongewijzigd door. De verdeling binnen één ruimte (fase 4c,
+Room-prioriteit) blijft hetzelfde, net als de terugschakelvolgorde. De uitleg in het paneel en
+bij de HA-instelling is aangepast.
 
 ## Testplan
 
+- Volledige Python-testsuite: `pytest`, 302 tests, allemaal groen.
+- `node tests/js/test_vcc_sensors.mjs` (12) en `node tests/js/test_vcc_pipes.mjs` (6). CI draait
+  de JS-tests niet; ze zijn lokaal gedraaid.
 - `node --check` op elk gewijzigd JS-bestand.
-- Volledige Python-testsuite (`pytest`, 245 tests, allemaal groen).
-- Live handmatig getest in de lokale test Home Assistant op 1530×940, 1280×800 en
-  375px (mobiel), met de mock-apparaten (Eurom, CV-thermostaat, radiatorkranen).
-- `tests/js/test_vcc_pipes.mjs` voor de leiding-geometrie.
+- Live getest in de lokale test-HA op desktop (1530×940, 1280×800) en mobiel (375), met een
+  nep-OpenTherm Gateway onder een verzonnen apparaatnaam ("Demo ketel", in
+  `scripts/local_ha/config_template`), SAT, de mock-Eurom en mock-kranen.
 
-## Wat deze PR nadrukkelijk niet doet
+## Nog niet in deze PR / na te kijken
 
-- Geen cutover: het bestaande productiepaneel (`vcc-panel.js`) blijft ongewijzigd en
-  is nog steeds wat de eigenaar in zijn eigen Home Assistant gebruikt.
-- Geen release, geen beta, geen git-tag.
-- Geen fase 5 (module-opsplitsing van `vcc-panel.js` zelf) - dat punt is losgelaten,
-  het oude paneel wordt niet meer verder opgesplitst.
-- Geen wijziging aan de eigenaar's eigen Home Assistant-configuratie.
+- Grafieken op de Huis-pagina en het herziene klikgedrag van alle kaarten (stap 4-5 van de
+  route naar v1.0).
+- Test in de eigen HA met de echte OpenTherm Gateway en SAT. Daar wordt ook de herkenning via
+  de vaste sleutel van de integratie pas echt getest; de nep-gateway in de test-HA heeft die niet.
+- De HA-number-entiteiten voor kachel-instellingen (bijvoorbeeld vermogen Low/Medium) bestaan
+  nog steeds voor een CV-kraan. Het paneel verbergt ze, maar ze weghalen zou bestaande entiteiten
+  verwijderen.
+- Vóór fase 6: als SAT de kranen direct gaat aansturen, mag VCC's CV-zone-backend ze niet ook
+  nog aansturen. Dat moet dan eerst ontworpen worden.
+- Geen versiewijziging, geen release, geen tag.
