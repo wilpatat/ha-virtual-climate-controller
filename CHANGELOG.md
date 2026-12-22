@@ -33,6 +33,10 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
   "Power" is now called "Electric heating". The Electric heating tab lists every electric heater
   with its stage, estimated power, limits and step-down order. Charts show the last 24 hours of
   outdoor and demand per room, P1 and gas, the boiler, and hot water.
+- **Click behaviour**: a card in the House diagram or a segment in the house bar opens its
+  panel on the House page (boiler → Heating, hot water → Hot water, gas → the energy chart)
+  and scrolls to it. Heating and Hot water show a small 24-hour trend and "Open in Home
+  Assistant" buttons for the raw sensors. Fixed: the boiler card opened the gas meter.
 - **Sensor pickers**: every entity picker in the panel shows matching entities only (domain and
   device class), with a suggestion on top from the integration's own entity key, and always a
   "show all sensors" option. No fixed entity ids.
