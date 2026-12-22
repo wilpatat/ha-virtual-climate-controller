@@ -4,7 +4,7 @@
 // de cutover naar het nieuwe ontwerp klaar is.
 import { buildRiserSegments } from "./vcc-pipes.js";
 import { rankEntities } from "./vcc-sensors.js";
-import { KINDS, wizardSteps, candidateEntities, roomSensorChoices, templatesFromFile, canKeepLearned, buildBackup } from "./vcc-wizard.js";
+import { KINDS, wizardSteps, candidateEntities, roomSensorChoices, templatesFromFile, canKeepLearned, buildBackup, wizardProblem, templateClass, fittingKinds } from "./vcc-wizard.js";
 import { houseChartSources, sourceIds, houseChartSeries, gasIsMeter, numericPoints, houseHeatKinds } from "./vcc-house-charts.js";
 
 const DOMAIN = "virtual_climate_controller";
@@ -170,7 +170,7 @@ class VccPanelDev extends HTMLElement {
     this._devicePath = {};
     this.shadowRoot.addEventListener("click", (e) => {
       const wiz = e.target.closest("[data-wiz]");
-      if (wiz) { this._wizardAction(wiz.dataset.wiz); return; }
+      if (wiz) { this._wizardAction(wiz.dataset.wiz, wiz); return; }
       const tab = e.target.closest("[data-view]");
       if (tab) {
         this._view = tab.dataset.view;
@@ -359,6 +359,29 @@ class VccPanelDev extends HTMLElement {
     this.shadowRoot.addEventListener("keydown", (e) => {
       const seg = e.target.closest?.("[data-house-open][role=button]");
       if (seg && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); this._openHouseTarget(seg.dataset.houseOpen); }
+    });
+    // Tijdens het typen in de wizard: alleen de waarde bijwerken en de knop Volgende aan/uit
+    // zetten, zonder opnieuw te tekenen (dat zou de cursor uit het veld halen).
+    this.shadowRoot.addEventListener("input", (e) => {
+      const el = e.target.closest?.("[data-wiz-field]");
+      if (!el || !this._wizard || !(el.type === "number" || el.type === "text")) return;
+      const w = this._wizard;
+      const name = el.dataset.wizField;
+      w[name] = el.type === "number" ? (el.value === "" ? "" : Number(el.value)) : el.value;
+      const steps = wizardSteps(w.kind);
+      const last = w.step === steps.length - 1;
+      const blocked = last ? steps.map((x) => this._wizardBlocked(w, x)).find(Boolean) : this._wizardBlocked(w, steps[w.step]);
+      const btn = this.shadowRoot.querySelector("[data-wiz=next], [data-wiz=finish]");
+      if (btn) btn.disabled = !!blocked;
+      let why = this.shadowRoot.querySelector(".wiz-why");
+      if (!why && blocked) {
+        why = document.createElement("p");
+        why.className = "sub wiz-why";
+        this.shadowRoot.querySelector(".wiz-buttons")?.before(why);
+      }
+      if (why) why.textContent = blocked || "";
+      this.shadowRoot.querySelector(".wiz-error")?.remove();
+      w.error = null;
     });
     this.shadowRoot.addEventListener("change", (e) => {
       const wizField = e.target.closest("[data-wiz-field]");
@@ -680,7 +703,7 @@ class VccPanelDev extends HTMLElement {
   _wizardOpen() {
     this._wizard = { step: 0, kind: "stage", sources: [], areaId: "", newArea: "", start: "default", copyEntry: "",
       fileTemplates: null, fileIndex: 0, keepLearned: false, sensors: [], showAll: false,
-      power_high_watts: "", power_low: "", power_medium: "", room_max_power_watts: "",
+      power_high_watts: "", power_low: "", power_medium: "", room_max_power_watts: "", house_max: "", house_priority: 0, room_priority: 0,
       target: 20, strategy: "learning", intervention: 0, busy: null, error: null, done: null };
     this._ensureAllSettings().then(() => this._render());
     this._render();
@@ -700,6 +723,10 @@ class VccPanelDev extends HTMLElement {
     if (!w) return;
     const name = el.dataset.wizField;
     const num = (v) => (v === "" ? "" : Number(v));
+    // Getypte velden houdt de input-handler al bij (waarde, knop, reden). Hier niet opnieuw
+    // tekenen: dat zou bij het verlaten van het veld de volgende klik (een ander veld, of
+    // Volgende) laten verdwijnen.
+    if (el.type === "number" || el.type === "text") { w[name] = el.type === "number" ? num(el.value) : el.value; return; }
     if (name === "kind") { w.kind = el.value; w.sources = []; }
     else if (name === "source") w.sources = el.value ? [el.value] : [];
     else if (name === "zone") w.sources = el.checked ? [...new Set([...w.sources, el.value])] : w.sources.filter((x) => x !== el.value);
@@ -712,22 +739,31 @@ class VccPanelDev extends HTMLElement {
         w.fileIndex = 0;
         w.error = w.fileTemplates && !w.fileTemplates.length ? t("Dit bestand is geen VCC-backup.") : null;
       } catch (err) { w.fileTemplates = []; w.error = t("Dit bestand is geen VCC-backup."); }
-    } else if (["power_high_watts", "power_low", "power_medium", "room_max_power_watts", "target", "intervention"].includes(name)) w[name] = num(el.value);
+    } else if (["power_high_watts", "power_low", "power_medium", "room_max_power_watts", "house_max", "house_priority", "room_priority", "target", "intervention"].includes(name)) w[name] = num(el.value);
     else w[name] = el.value;
     if (name !== "file") w.error = null;
     this._render();
   }
 
-  // Mag de volgende stap? Zo niet: de reden, kort.
+  // Mag de volgende stap? Zo niet: de reden, kort. De regels zelf staan (getest) in
+  // vcc-wizard.js's wizardProblem: wat niet kan, laat de wizard niet toe (de eigenaar,
+  // 2026-12-23), geen waarschuwing achteraf.
   _wizardBlocked(w, step) {
-    if (step === "apparaat" && !w.sources.length) return t("Kies eerst een apparaat.");
-    if (step === "ruimte" && (!w.areaId || (w.areaId === "__new__" && !w.newArea.trim()))) return t("Kies of maak een ruimte.");
-    if (step === "beginpunt" && w.start === "copy" && !w.copyEntry) return t("Kies het apparaat om van te kopiëren.");
-    if (step === "beginpunt" && w.start === "file" && !w.fileTemplates?.length) return t("Kies een backupbestand.");
-    return null;
+    const copyDevice = (this._rooms || []).flatMap((r) => r.devices || []).find((d) => d.entry_id === w.copyEntry);
+    const template = w.start === "copy" ? (w.copyEntry ? { heater_entity: copyDevice?.source } : null) : this._wizardTemplateFromFile(w);
+    const problem = wizardProblem(step, w, {
+      states: this._hass?.states, entities: this._hass?.entities, devices: this._hass?.devices,
+      areaNames: (this._areas || []).map((a) => a.name),
+      houseMax: Number(this._house?.max_power_watts) || 0,
+      templateClass: template ? templateClass(template, this._hass?.states, w.start === "copy" ? copyDevice?.backend_kind : null) : null,
+    });
+    if (!problem) return null;
+    const [text, ...vals] = problem;
+    let k = 0;
+    return t(text).replace(/\{\}/g, () => String(vals[k++] ?? ""));
   }
 
-  async _wizardAction(action) {
+  async _wizardAction(action, el = null) {
     if (action === "open") { this._wizardOpen(); return; }
     const w = this._wizard;
     if (!w) return;
@@ -735,6 +771,7 @@ class VccPanelDev extends HTMLElement {
     if (action === "cancel") { this._wizard = null; this._render(); return; }
     if (action === "back") { w.step = Math.max(0, w.step - 1); w.error = null; this._render(); return; }
     if (action === "again") { this._wizardOpen(); return; }
+    if (action === "askind") { w.kind = el?.dataset.kind || w.kind; w.sources = el?.dataset.source ? [el.dataset.source] : []; w.error = null; this._render(); return; }
     if (action === "goto") {
       await this._refetchRooms();
       const room = (this._rooms || []).find((r) => (r.devices || []).some((d) => d.entry_id === w.done?.entryId));
@@ -752,7 +789,11 @@ class VccPanelDev extends HTMLElement {
       this._render();
       return;
     }
-    if (action === "finish") await this._wizardFinish();
+    if (action === "finish") {
+      const blocked = steps.map((x) => this._wizardBlocked(w, x)).find(Boolean);
+      if (blocked) { w.error = blocked; this._render(); return; }
+      await this._wizardFinish();
+    }
   }
 
   // Na de stap Beginpunt: de waarden van het sjabloon worden de startwaarden van de
@@ -775,8 +816,37 @@ class VccPanelDev extends HTMLElement {
       ? (this._rooms || []).find((r) => (r.devices || []).some((d) => d.entry_id === w.copyEntry))?.name
       : w.template?.area_name;
     w.room_max_power_watts = templateRoom && templateRoom === this._wizardAreaName(w) ? pick("room_max_power_watts", "") : "";
+    const roomLimit = this._wizardRoomLimit(w);
+    if (roomLimit) w.room_max_power_watts = roomLimit;
+    w.house_priority = pick("house_priority", 0);
+    w.room_priority = pick("room_priority", 0);
+    // Wat voor de hele ruimte geldt, komt van de ruimte zelf als daar al apparaten staan: het
+    // doel (de ruimte deelt één doel) en de House-prioriteit (de ruimte schakelt als geheel terug).
+    const room = this._wizardRoom(w);
+    if (room?.devices?.length && room.target_temperature != null) w.target = room.target_temperature;
+    if (this._wizardRoomStageIds(w).length && room?.house_priority != null) w.house_priority = room.house_priority;
     w.sensors = [];
     if (!canKeepLearned(w.template, w.sources[0], this._wizardAreaName(w))) w.keepLearned = false;
+  }
+
+  _wizardRoom(w) {
+    return (this._rooms || []).find((r) => r.key === w.areaId) || null;
+  }
+
+  // De elektrische kachels die al in de gekozen ruimte staan (entry_ids).
+  _wizardRoomStageIds(w) {
+    return [...new Set((this._wizardRoom(w)?.devices || []).filter((d) => d.backend_kind === "stage" && d.entry_id).map((d) => d.entry_id))];
+  }
+
+  // De namen van wat er al in de gekozen ruimte staat, voor "overgenomen van ..." in de uitleg.
+  _wizardRoomNames(w, stageOnly = false) {
+    return [...new Set((this._wizardRoom(w)?.devices || []).filter((d) => !stageOnly || d.backend_kind === "stage").map((d) => d.name))].join(", ");
+  }
+
+  // Het ruimte-maximum dat de gekozen ruimte al heeft (van zijn elektrische kachels), of null.
+  _wizardRoomLimit(w) {
+    const ids = this._wizardRoomStageIds(w);
+    return ids.map((id) => Number(this._deviceSettings[id]?.specs?.find((x) => x.key === "room_max_power_watts")?.value) || 0).find((v) => v > 0) || null;
   }
 
   async _wizardFinish() {
@@ -809,8 +879,25 @@ class VccPanelDev extends HTMLElement {
       const backup = buildBackup(template, { ...w, source: w.sources[0], name: null,
         power_high_watts: w.kind === "stage" ? (w.power_high_watts === "" ? 0 : w.power_high_watts) : undefined,
         room_max_power_watts: w.kind === "stage" ? (w.room_max_power_watts === "" ? 0 : w.room_max_power_watts) : undefined,
+        house_priority: w.kind === "stage" ? Number(w.house_priority) || 0 : undefined,
+        room_priority: Number(w.room_priority) || 0,
         keepLearned: w.keepLearned && canKeepLearned(template, w.sources[0], this._wizardAreaName(w)) });
       await this._hass.callWS({ type: `${DOMAIN}/panel/import_settings`, entry_id: entryId, backup });
+      // Prioriteiten gaan mee in de backup hierboven (een losse set_value op het nieuwe
+      // apparaat zou tijdens zijn herstart "Heater not found" geven); hier alleen de andere
+      // apparaten in de ruimte.
+      const setValue = (id, key, value) => this._hass.callWS({ type: `${DOMAIN}/panel/set_value`, entry_id: id, key, value });
+      if (w.kind === "stage") {
+        // House-prioriteit geldt per ruimte: elke elektrische kachel daar krijgt hetzelfde.
+        await Promise.all(this._wizardRoomStageIds(w).map((id) => setValue(id, "house_priority", Number(w.house_priority) || 0)));
+        // Het ruimte-maximum geldt voor de hele ruimte: de andere elektrische kachels daar
+        // krijgen dezelfde waarde (net als _setRoomMaxPower).
+        const room = (this._rooms || []).find((r) => r.key === areaId);
+        const others = [...new Set((room?.devices || []).filter((d) => d.backend_kind === "stage" && d.entry_id && d.entry_id !== entryId).map((d) => d.entry_id))];
+        await Promise.all(others.map((id) => this._hass.callWS({ type: `${DOMAIN}/panel/set_value`, entry_id: id, key: "room_max_power_watts", value: Number(w.room_max_power_watts) })));
+        others.forEach((id) => { delete this._deviceSettings[id]; });
+        if (!(Number(this._house?.max_power_watts) > 0) && Number(w.house_max) > 0) await this._setHouse("max_power_watts", Number(w.house_max));
+      }
       this._areas = (await this._hass.callWS({ type: "config/area_registry/list" })) || this._areas;
       // Het terugzetten herstart het apparaat: wachten tot het weer in de ruimtelijst staat,
       // anders opent "Naar de ruimte" een lijst van vóór de herstart.
@@ -836,7 +923,8 @@ class VccPanelDev extends HTMLElement {
     const step = steps[w.step];
     const STEP_NAMES = { apparaat: "Apparaat", ruimte: "Ruimte", beginpunt: "Beginpunt", vermogen: "Vermogen",
       temperatuur: "Temperatuur", regeling: "Regeling", controle: "Controle" };
-    const KIND_NAMES = { stage: "Kachel met standen", setpoint: "Thermostaat met setpoint", cv_zone: "Radiatorkraan (of meer)" };
+    // Dezelfde namen als elders in het paneel (_deviceKindLabel), niet een eigen variant.
+    const KIND_NAMES = { stage: "Elektrische kachel (standen)", setpoint: "CV-thermostaat", cv_zone: "Radiatorkraan (één of meer)" };
     const head = `<h3>${t("Apparaat toevoegen")}</h3>
       <p class="sub">${t("Voegt een kachel of kraan toe aan een ruimte en stelt hem in één keer goed in.")}</p>`;
     if (w.busy) return `<div class="card detail-frame"><div class="card">${head}<p>${esc(w.busy)}</p></div></div>`;
@@ -850,7 +938,8 @@ class VccPanelDev extends HTMLElement {
     }
     const radio = (field, value, label, note = "") => `<label class="wiz-choice"><input type="radio" name="wiz-${field}" data-wiz-field="${field}" value="${esc(value)}" ${w[field] === value ? "checked" : ""}> <span>${label}</span>${note ? ` <span class="muted">${note}</span>` : ""}</label>`;
     const check = (field, value, label, checked) => `<label class="wiz-choice"><input type="checkbox" data-wiz-field="${field}" value="${esc(value)}" ${checked ? "checked" : ""}> <span>${label}</span></label>`;
-    const numberField = (key, label, unit, min, max, stepSize, placeholder = "") => `<div class="card wfield"><div class="wlabel"><b>${label}</b></div>
+    const numberField = (key, label, unit, min, max, stepSize, placeholder = "", hint = "") => `<div class="card wfield"><div class="wlabel"><b>${label}</b></div>
+        ${hint ? `<p class="sub">${hint}</p>` : ""}
         <input type="number" data-wiz-field="${key}" min="${min}" max="${max}" step="${stepSize}" value="${esc(w[key])}" placeholder="${esc(placeholder)}"> <span class="muted">${unit}</span></div>`;
     // Wat VCC al regelt: de bron van elk apparaat, en bij een CV-zone elke kraan (die staat
     // achter de ":" in de sleutel van zijn rij, zie panel_data.py's _device_rows).
@@ -858,16 +947,19 @@ class VccPanelDev extends HTMLElement {
     let line = "";
     let body = "";
     if (step === "apparaat") {
-      line = t("Kies het soort apparaat en welk Home Assistant-apparaat VCC gaat regelen.");
+      line = t("Kies het soort apparaat en welk Home Assistant-apparaat VCC gaat regelen. Alleen wat bij de soort past staat erbij.");
       const { suggested, others } = candidateEntities(w.kind, states, this._hass?.entities, usedSources);
-      const list = w.showAll ? [...suggested, ...others] : suggested;
+      const list = suggested;
       const picker = w.kind === "cv_zone"
-        ? `<div class="wiz-list">${list.map((id) => check("zone", id, name(id), w.sources.includes(id))).join("") || `<p class="sub">${t("Geen passende apparaten gevonden.")}</p>`}</div>`
+        ? `<div class="wiz-list">${list.map((id) => check("zone", id, name(id), w.sources.includes(id))).join("") || `<p class="sub">${t("Geen vrij apparaat van dit soort gevonden.")}</p>`}</div>`
         : `<select data-wiz-field="source"><option value="">${t("Kies…")}</option>${list.map((id) => `<option value="${esc(id)}" ${w.sources[0] === id ? "selected" : ""}>${name(id)}</option>`).join("")}</select>
-           ${list.length ? "" : `<p class="sub">${t("Geen passende apparaten gevonden.")}</p>`}`;
-      body = `${KINDS.map((k) => radio("kind", k, t(KIND_NAMES[k]))).join("")}
+           ${list.length ? "" : `<p class="sub">${t("Geen vrij apparaat van dit soort gevonden.")}</p>`}`;
+      body = `<div class="grid wfields">
+        <div class="card wfield"><div class="wlabel"><b>${t("Soort")}</b></div>${KINDS.map((k) => radio("kind", k, t(KIND_NAMES[k]))).join("")}</div>
         <div class="card wfield"><div class="wlabel"><b>${w.kind === "cv_zone" ? t("Kranen") : t("Apparaat")}</b></div>${picker}
-        ${others.length ? check("showAll", "1", t("Toon ook andere klimaat-apparaten"), w.showAll) : ""}</div>`;
+        ${others.length ? `<div class="wiz-other"><p class="sub">${t("Past niet bij deze soort:")}</p>${others.slice(0, 6).map((id) => `<div class="wiz-other-row"><span>${name(id)}</span>
+          ${fittingKinds(states[id]).map((k) => `<button type="button" class="btn-pill" data-wiz="askind" data-kind="${k}" data-source="${esc(id)}">${T`Toevoegen als ${esc(t(KIND_NAMES[k]))}`}</button>`).join("")
+            || `<span class="muted">${t("niet te regelen door VCC")}</span>`}</div>`).join("")}</div>` : ""}</div></div>`;
     } else if (step === "ruimte") {
       line = t("Apparaten in dezelfde ruimte leren samen.");
       const areas = [...(this._areas || [])].sort((a, b) => a.name.localeCompare(b.name));
@@ -876,45 +968,63 @@ class VccPanelDev extends HTMLElement {
         <select data-wiz-field="areaId"><option value="">${t("Kies…")}</option>${areas.map((a) => `<option value="${esc(a.area_id)}" ${w.areaId === a.area_id ? "selected" : ""}>${esc(a.name)}</option>`).join("")}
           <option value="__new__" ${w.areaId === "__new__" ? "selected" : ""}>${t("Nieuwe ruimte…")}</option></select>
         ${w.areaId === "__new__" ? `<input type="text" data-wiz-field="newArea" value="${esc(w.newArea)}" placeholder="${t("Naam van de ruimte")}">` : ""}
-        ${room?.devices?.length ? `<p class="sub">${T`Hier staat al: ${esc([...new Set(room.devices.map((d) => d.name))].join(", "))}.`}</p>` : ""}</div>`;
+        ${room?.devices?.length ? `<p class="sub">${T`Hier staat al: ${esc([...new Set(room.devices.map((d) => d.name))].join(", "))}.`}</p>` : ""}
+        <p class="sub">${t("Een nieuwe ruimte wordt ook in Home Assistant aangemaakt.")}</p></div>`;
     } else if (step === "beginpunt") {
       line = t("Neem instellingen over van een apparaat dat al goed loopt, of begin met de standaard.");
       const devices = (this._rooms || []).flatMap((r) => (r.devices || []).map((d) => ({ ...d, room: r.name })));
-      const unique = [...new Map(devices.map((d) => [d.entry_id, d])).values()];
+      // Alleen apparaten van hetzelfde soort: een kachel met standen en een CV-apparaat hebben
+      // andere instellingen.
+      const sameClass = (d) => (d.backend_kind === "stage") === (w.kind === "stage");
+      const unique = [...new Map(devices.filter(sameClass).map((d) => [d.entry_id, d])).values()];
       const fileTemplate = this._wizardTemplateFromFile(w);
       const keep = canKeepLearned(fileTemplate, w.sources[0], this._wizardAreaName(w));
       body = `${radio("start", "default", t("Standaard"), t("veilig begin, VCC leert eerst mee"))}
-        ${radio("start", "copy", t("Kopie van een apparaat"))}
+        ${radio("start", "copy", t("Kopie van een apparaat"), t("zelfde soort apparaat werkt het best"))}
         ${w.start === "copy" ? `<select data-wiz-field="copyEntry"><option value="">${t("Kies…")}</option>${unique.map((d) => `<option value="${esc(d.entry_id)}" ${w.copyEntry === d.entry_id ? "selected" : ""}>${esc(d.name)} (${esc(d.room)})</option>`).join("")}</select>` : ""}
-        ${radio("start", "file", t("Uit een backupbestand"))}
+        ${radio("start", "file", t("Uit een backupbestand"), t("een backup van één apparaat of van het hele systeem"))}
         ${w.start === "file" ? `<input type="file" accept="application/json" data-wiz-field="file">
           ${w.fileTemplates?.length > 1 ? `<select data-wiz-field="fileIndex">${w.fileTemplates.map((x, i) => `<option value="${i}" ${w.fileIndex === i ? "selected" : ""}>${esc(x.label)}</option>`).join("")}</select>` : ""}
           ${w.fileTemplates?.length === 1 ? `<p class="sub">${esc(w.fileTemplates[0].label)}</p>` : ""}
           ${keep ? check("keepLearned", "1", t("Geleerde waarden meenemen (zelfde apparaat, zelfde ruimte)"), w.keepLearned) : ""}` : ""}`;
     } else if (step === "vermogen") {
-      line = t("Nodig voor de vermogensgrens van huis en ruimte; leeg laten mag.");
+      line = t("Verplicht: hiermee voorkomt VCC dat een groep of de huisaansluiting overbelast raakt. Kijk op het typeplaatje van de kachel en in de meterkast.");
+      const houseMax = Number(this._house?.max_power_watts) || 0;
+      const roomLimit = this._wizardRoomLimit(w);
       body = `<div class="grid wfields">
-        ${numberField("power_high_watts", t("Vermogen op Hoog"), "W", 0, 5000, 50)}
-        ${numberField("power_low", t("Laag, deel van Hoog"), "%", 5, 95, 1, "40")}
-        ${numberField("power_medium", t("Midden, deel van Hoog"), "%", 5, 95, 1, "60")}
-        ${numberField("room_max_power_watts", t("Maximum van de ruimte"), "W", 0, 10000, 100)}</div>`;
+        ${numberField("power_high_watts", `${t("Vermogen op Hoog")} *`, "W", 0, 5000, 50, "", t("Wat de kachel op de hoogste stand trekt (typeplaatje)."))}
+        ${numberField("room_max_power_watts", `${t("Maximum van de ruimte")} *`, "W", 0, 10000, 100, "",
+          roomLimit ? T`Overgenomen van de ruimte (${esc(this._wizardRoomNames(w, true))}). Een wijziging geldt voor alle kachels hier.` : t("Wat de groep of zekering van deze ruimte mag leveren, voor alle kachels samen. Bijvoorbeeld 16 A × 230 V = 3680 W."))}
+        ${houseMax > 0
+          ? `<div class="card wfield"><div class="wlabel"><b>${t("Huismaximum")}</b></div><p class="sub">${t("Al ingesteld; wijzigen kan bij Huis > Instellingen.")}</p><b>${esc(houseMax)} W</b></div>`
+          : numberField("house_max", `${t("Huismaximum")} *`, "W", 0, 50000, 100, "", t("Wat de hele huisaansluiting mag leveren. Bijvoorbeeld 3 × 25 A × 230 V = 17250 W."))}
+        ${numberField("power_low", t("Laag, deel van Hoog"), "%", 5, 95, 1, "40", t("Leeg laten = 40%."))}
+        ${numberField("power_medium", t("Midden, deel van Hoog"), "%", 5, 95, 1, "60", t("Leeg laten = 60%."))}</div>`;
     } else if (step === "temperatuur") {
-      line = t("Een kamersensor maakt de regeling nauwkeuriger. Zonder sensor gebruikt VCC de meting van het apparaat.");
+      line = t("Een kamersensor maakt de regeling nauwkeuriger. Zonder sensor gebruikt VCC de meting van het apparaat. Alleen sensoren in deze ruimte (of zonder ruimte) zijn te kiezen.");
       const used = this._allEntryIds().flatMap((id) => (this._deviceSettings[id]?.room_sensors || []).map((x) => x.entity_id));
       const { inRoom, others } = roomSensorChoices(w.areaId === "__new__" ? null : w.areaId, states, this._hass?.entities, this._hass?.devices, used);
       const list = w.showAll ? [...inRoom, ...others] : inRoom;
       body = `<div class="wiz-list">${list.map((id) => check("sensor", id, `${name(id)} <span class="muted">${esc(states[id]?.state ?? "")}${esc(states[id]?.attributes?.unit_of_measurement ?? "")}</span>`, w.sensors.includes(id))).join("")
           || `<p class="sub">${t("Geen temperatuursensor in deze ruimte gevonden.")}</p>`}</div>
-        ${others.length ? check("showAll", "1", t("Toon alle temperatuursensoren"), w.showAll) : ""}`;
+        ${others.length ? check("showAll", "1", t("Toon ook sensoren zonder ruimte"), w.showAll) : ""}`;
     } else if (step === "regeling") {
-      line = t("Begin veilig: met ingrijpen op 0% leert VCC eerst alleen mee.");
+      line = t("Begin veilig: met de ingrijpfactor op 0% kijkt VCC eerst alleen mee en leert.");
       body = `<div class="grid wfields">
-        ${numberField("target", t("Doeltemperatuur"), "°C", 5, 30, 0.5)}
+        ${numberField("target", t("Doeltemperatuur"), "°C", 5, 30, 0.5, "", this._wizardRoom(w)?.devices?.length
+          ? T`Overgenomen van de ruimte (${esc(this._wizardRoomNames(w))}). Een wijziging geldt voor de hele ruimte.`
+          : t("Geldt voor de hele ruimte."))}
         <div class="card wfield"><div class="wlabel"><b>${t("Werkwijze")}</b></div>
+          <p class="sub">${t("Lerend kijkt vooruit op basis van wat de ruimte nodig had; de band schakelt op vaste drempels.")}</p>
           <select data-wiz-field="strategy">
-            <option value="learning" ${w.strategy === "learning" ? "selected" : ""}>${t("Lerend (aanbevolen)")}</option>
-            <option value="band" ${w.strategy === "band" ? "selected" : ""}>${t("Alleen band")}</option></select></div>
-        ${numberField("intervention", t("Ingrijpen"), "%", 0, 100, 5)}</div>`;
+            <option value="learning" ${w.strategy === "learning" ? "selected" : ""}>${t("Lerende regeling")} (${t("aanbevolen")})</option>
+            <option value="band" ${w.strategy === "band" ? "selected" : ""}>${t("Bandregeling")}</option></select></div>
+        ${numberField("intervention", t("Ingrijpfactor"), "%", 0, 100, 5, "", t("Hoeveel het lerend advies meetelt. Verhoog dit pas als VCC een paar dagen heeft meegekeken."))}
+        ${w.kind === "stage" ? numberField("house_priority", t("House-prioriteit"), "", 0, 9, 1, "", this._wizardRoomStageIds(w).length
+          ? T`Overgenomen van de ruimte (${esc(this._wizardRoomNames(w, true))}). Een wijziging geldt voor alle kachels hier.`
+          : t("Volgorde waarin kachels terugschakelen als de huisaansluiting vol raakt: een lager nummer houdt zijn vermogen het langst.")) : ""}
+        ${this._wizardRoom(w)?.devices?.length ? numberField("room_priority", t("Room-prioriteit"), "", 0, 9, 1, "",
+          T`Volgorde tussen de apparaten in deze ruimte (nu: ${esc(this._wizardRoomNames(w))}): een lager nummer levert eerst.`) : ""}</div>`;
     } else if (step === "controle") {
       line = t("Klopt alles? Dan voegt VCC het apparaat toe.");
       const startLabel = w.start === "copy"
@@ -926,22 +1036,29 @@ class VccPanelDev extends HTMLElement {
         ${row(t("Ruimte"), esc(this._wizardAreaName(w) || ""))}
         ${row(t("Beginpunt"), startLabel)}
         ${w.keepLearned ? row(t("Geleerde waarden"), t("meenemen")) : ""}
-        ${w.kind === "stage" ? row(t("Vermogen op Hoog"), w.power_high_watts ? `${esc(w.power_high_watts)} W` : t("niet ingesteld")) : ""}
+        ${w.kind === "stage" ? row(t("Vermogen op Hoog"), `${esc(w.power_high_watts)} W`) : ""}
+        ${w.kind === "stage" ? row(t("Maximum van de ruimte"), `${esc(w.room_max_power_watts)} W`) : ""}
+        ${w.kind === "stage" ? row(t("Huismaximum"), `${esc(Number(this._house?.max_power_watts) || w.house_max)} W`) : ""}
         ${row(t("Kamersensoren"), w.sensors.length ? w.sensors.map(name).join(", ") : t("geen - meting van het apparaat"))}
         ${row(t("Doeltemperatuur"), `${esc(w.target)} °C`)}
-        ${row(t("Ingrijpen"), `${esc(w.intervention)}%`)}`;
+        ${row(t("Werkwijze"), esc(t(w.strategy === "band" ? "Bandregeling" : "Lerende regeling")))}
+        ${row(t("Ingrijpfactor"), `${esc(w.intervention)}%`)}
+        ${w.kind === "stage" ? row(t("House-prioriteit"), esc(w.house_priority)) : ""}
+        ${this._wizardRoom(w)?.devices?.length ? row(t("Room-prioriteit"), esc(w.room_priority)) : ""}`;
     }
     const pills = steps.map((x, i) => `<span class="wiz-step${i === w.step ? " active" : i < w.step ? " done" : ""}">${i + 1}. ${t(STEP_NAMES[x])}</span>`).join("");
     const last = w.step === steps.length - 1;
+    const blocked = last ? steps.map((x) => this._wizardBlocked(w, x)).find(Boolean) : this._wizardBlocked(w, step);
     return `<div class="card detail-frame"><div class="card wiz-body">${head}
         <div class="wiz-steps">${pills}</div>
-        <p class="sub">${line}</p>
+        <p class="sub wiz-line">${line}</p>
         ${body}
         ${w.error ? `<p class="wiz-error">${esc(w.error)}</p>` : ""}
+        ${blocked && blocked !== w.error ? `<p class="sub wiz-why">${esc(blocked)}</p>` : ""}
         <div class="wiz-buttons">
           <button type="button" class="btn-pill" data-wiz="cancel">${t("Annuleren")}</button>
           ${w.step > 0 ? `<button type="button" class="btn-pill" data-wiz="back">${t("Terug")}</button>` : ""}
-          <button type="button" class="btn-pill primary" data-wiz="${last ? "finish" : "next"}">${last ? t("Toevoegen") : t("Volgende")}</button>
+          <button type="button" class="btn-pill primary" data-wiz="${last ? "finish" : "next"}" ${blocked ? "disabled" : ""}>${last ? t("Toevoegen") : t("Volgende")}</button>
         </div></div></div>`;
   }
 
@@ -2038,6 +2155,7 @@ class VccPanelDev extends HTMLElement {
         <div class="wfields">
           <div class="card wfield"><div class="wlabel"><b>${esc(t(NAME_NL.room_max_power_watts))}</b></div>
             <p class="sub">${esc(t(DESC_NL.room_max_power_watts))} (${esc(spec.min)}-${esc(spec.max)} ${esc(spec.unit)})</p>
+            ${Number(spec.value) > 0 ? "" : `<p class="warn-line">${t("Nog niet ingesteld: VCC bewaakt de groep van deze ruimte nu niet.")}</p>`}
             ${admin
               ? `<input type="number" min="${spec.min}" max="${spec.max}" step="${spec.step}" value="${esc(spec.value ?? "")}" data-room-max-power="${esc(room.key)}">`
               : `<b>${esc(spec.value == null ? "–" : `${spec.value}${spec.unit}`)}</b>`}</div>
@@ -2066,6 +2184,7 @@ class VccPanelDev extends HTMLElement {
     const field = (x) => `<div class="card wfield"><div class="wlabel"><b>${esc(t(NAME_NL[x.key] ?? x.name))}</b></div>
         <p class="sub">${esc(t(DESC_NL[x.key] ?? x.description ?? ""))} (${esc(x.min)}-${esc(x.max)} ${esc(x.unit)})</p>
         ${wattPerStage(x)}
+        ${x.key === "power_high_watts" && !(Number(x.value) > 0) ? `<p class="warn-line">${t("Nog niet ingesteld: deze kachel telt niet mee voor de ruimte- en huisgrens.")}</p>` : ""}
         ${admin
           ? `<input type="number" min="${x.min}" max="${x.max}" step="${x.step}" value="${esc(x.value ?? "")}" data-setting="${esc(entryId)}|${x.key}">`
           : `<b>${esc(x.value == null ? "–" : `${x.value}${x.unit}`)}</b>`}</div>`;
@@ -3387,12 +3506,14 @@ class VccPanelDev extends HTMLElement {
         .house-ov-grid { display: flex; gap: 28px; flex-wrap: wrap; align-items: flex-start; }
         .house-ov-col.single { max-width: 640px; }
         .wiz-open-row { display: flex; justify-content: flex-end; }
-        .wiz-steps { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0 4px; }
+        .wiz-steps { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0 10px; }
+        .wiz-line { margin: 0 0 8px; }
+        .wiz-body { max-width: 880px; }
         .wiz-step { font-size: 0.8em; padding: 3px 10px; border-radius: 12px; border: 1px solid var(--divider-color, #444); color: var(--secondary-text-color); }
         .wiz-step.active { background: var(--primary-color); border-color: var(--primary-color); color: var(--text-primary-color, #fff); }
         .wiz-step.done { color: var(--primary-text-color); }
         .wiz-choice { display: flex; align-items: center; gap: 8px; padding: 5px 0; }
-        .wiz-choice input { width: auto; flex: none; margin: 0; }
+        .wiz-choice input[type] { width: auto; flex: none; margin: 0; }
         .wiz-choice .muted { font-size: 0.85em; }
         .wiz-list { max-height: 240px; overflow: auto; padding-right: 6px; }
         .wiz-body select, .wiz-body input[type=text] { max-width: 360px; width: 100%; }
@@ -3400,6 +3521,11 @@ class VccPanelDev extends HTMLElement {
         .wiz-buttons { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; margin-top: 14px; }
         .wiz-buttons .primary { background: var(--primary-color); color: var(--text-primary-color, #fff); border-color: var(--primary-color); }
         .wiz-error { color: var(--error-color, #db4437); }
+        .wiz-why { text-align: right; margin: 10px 0 0; }
+        .wiz-other { margin-top: 10px; }
+        .wiz-other-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 3px 0; }
+        .wiz-buttons button[disabled] { opacity: 0.4; cursor: not-allowed; }
+        .warn-line { color: var(--warning-color, #ffa600); margin: 4px 0; font-size: 0.9em; }
         .house-ov-col { flex: 1 1 340px; min-width: 300px; }
         .house-ov-head { display: flex; align-items: center; gap: 8px; margin: 0 0 2px; }
         .house-ov-head h3 { margin: 0; font-size: 1.05em; font-weight: 600; color: var(--primary-text-color); }
@@ -4580,14 +4706,51 @@ const EN = {
   "Apparaat": "Device",
   "Beginpunt": "Starting point",
   "Controle": "Check",
-  "Kachel met standen": "Heater with stages",
-  "Thermostaat met setpoint": "Thermostat with a setpoint",
-  "Radiatorkraan (of meer)": "Radiator valve (or more)",
+  "Elektrische kachel (standen)": "Electric heater (stages)",
+  "Radiatorkraan (één of meer)": "Radiator valve (one or more)",
+  "aanbevolen": "recommended",
+  "Past niet bij deze soort:": "Does not fit this kind:", "Toevoegen als {}": "Add as {}", "niet te regelen door VCC": "VCC cannot control this",
+  "Toon ook sensoren zonder ruimte": "Also show sensors without a room",
+  "Kies het soort apparaat en welk Home Assistant-apparaat VCC gaat regelen. Alleen wat bij de soort past staat erbij.": "Choose the kind of device and which Home Assistant device VCC will control. Only what fits the kind is listed.",
+  "Een kamersensor maakt de regeling nauwkeuriger. Zonder sensor gebruikt VCC de meting van het apparaat. Alleen sensoren in deze ruimte (of zonder ruimte) zijn te kiezen.": "A room sensor makes control more accurate. Without one VCC uses the device's own reading. Only sensors in this room (or without a room) can be chosen.",
+  "{} past niet bij deze soort apparaat.": "{} does not fit this kind of device.",
+  "De gekozen kranen hangen in verschillende ruimtes; een zone is één ruimte.": "The chosen valves are in different rooms; a zone is one room.",
+  "Die ruimte bestaat al; kies hem in de lijst.": "That room already exists; pick it from the list.",
+  "{} hangt in Home Assistant in een andere ruimte. Kies die ruimte, of verplaats het apparaat eerst in Home Assistant.": "{} is in another room in Home Assistant. Choose that room, or move the device in Home Assistant first.",
+  "Dit sjabloon is van een ander soort apparaat; kies er een van hetzelfde soort.": "This template is from another kind of device; choose one of the same kind.",
+  "Vul het vermogen op Hoog in (50 tot 5000 W).": "Fill in the power on High (50 to 5000 W).",
+  "Vul het maximum van de ruimte (groep) in (100 tot 10000 W).": "Fill in the room (circuit) maximum (100 to 10000 W).",
+  "Het maximum van de ruimte kan niet hoger zijn dan het huismaximum.": "The room maximum cannot be higher than the house maximum.",
+  "Het vermogen op Hoog is hoger dan het huismaximum.": "The power on High is higher than the house maximum.",
+  "Laag moet tussen 5 en 95% liggen.": "Low must be between 5 and 95%.",
+  "Midden moet tussen 10 en 99% liggen.": "Medium must be between 10 and 99%.",
+  "Laag moet kleiner zijn dan Midden.": "Low must be lower than Medium.",
+  "{} meet niet deze ruimte.": "{} does not measure this room.",
+  "De doeltemperatuur moet tussen 5 en 30 °C liggen.": "The target must be between 5 and 30 °C.",
+  "De ingrijpfactor moet tussen 0 en 100% liggen.": "The intervention factor must be between 0 and 100%.",
+  "Een prioriteit is een heel getal van 0 tot 9.": "A priority is a whole number from 0 to 9.",
+  "Overgenomen van de ruimte ({}). Een wijziging geldt voor alle kachels hier.": "Taken from the room ({}). A change applies to every heater here.",
+  "Overgenomen van de ruimte ({}). Een wijziging geldt voor de hele ruimte.": "Taken from the room ({}). A change applies to the whole room.",
+  "Geldt voor de hele ruimte.": "Applies to the whole room.",
+  "Volgorde waarin kachels terugschakelen als de huisaansluiting vol raakt: een lager nummer houdt zijn vermogen het langst.": "Order in which heaters step down when the house connection is full: a lower number keeps its power longest.",
+  "Volgorde tussen de apparaten in deze ruimte (nu: {}): een lager nummer levert eerst.": "Order between the devices in this room (now: {}): a lower number delivers first.",
+  "Nog niet ingesteld: VCC bewaakt de groep van deze ruimte nu niet.": "Not set yet: VCC does not guard this room's circuit now.",
+  "Nog niet ingesteld: deze kachel telt niet mee voor de ruimte- en huisgrens.": "Not set yet: this heater does not count toward the room and house limit.",
+  "Vul het huismaximum in.": "Fill in the house maximum.",
+  "Verplicht: hiermee voorkomt VCC dat een groep of de huisaansluiting overbelast raakt. Kijk op het typeplaatje van de kachel en in de meterkast.": "Required: this is how VCC keeps a circuit or the house connection from being overloaded. See the heater's rating plate and the fuse box.",
+  "Wat de kachel op de hoogste stand trekt (typeplaatje).": "What the heater draws on its highest stage (rating plate).",
+  "Wat de groep of zekering van deze ruimte mag leveren, voor alle kachels samen. Bijvoorbeeld 16 A × 230 V = 3680 W.": "What this room's circuit or fuse may deliver, for all heaters together. For example 16 A × 230 V = 3680 W.",
+  "Al ingesteld; wijzigen kan bij Huis > Instellingen.": "Already set; change it under House > Settings.",
+  "Wat de hele huisaansluiting mag leveren. Bijvoorbeeld 3 × 25 A × 230 V = 17250 W.": "What the whole house connection may deliver. For example 3 × 25 A × 230 V = 17250 W.",
+  "Leeg laten = 40%.": "Empty = 40%.", "Leeg laten = 60%.": "Empty = 60%.",
+  "Lerend kijkt vooruit op basis van wat de ruimte nodig had; de band schakelt op vaste drempels.": "Learning looks ahead based on what the room needed; the band switches at fixed thresholds.",
+  "Hoeveel het lerend advies meetelt. Verhoog dit pas als VCC een paar dagen heeft meegekeken.": "How much the learning advice counts. Only raise it after VCC has watched for a few days.",
+  "Een nieuwe ruimte wordt ook in Home Assistant aangemaakt.": "A new room is created in Home Assistant too.",
+  "zelfde soort apparaat werkt het best": "the same kind of device works best",
+  "een backup van één apparaat of van het hele systeem": "a backup of one device or of the whole system", "Geen vrij apparaat van dit soort gevonden.": "No free device of this kind found.",
   "Kies het soort apparaat en welk Home Assistant-apparaat VCC gaat regelen.": "Choose the kind of device and which Home Assistant device VCC will control.",
   "Kranen": "Valves",
   "Kies…": "Choose…",
-  "Geen passende apparaten gevonden.": "No matching devices found.",
-  "Toon ook andere klimaat-apparaten": "Also show other climate devices",
   "Apparaten in dezelfde ruimte leren samen.": "Devices in the same room learn together.",
   "Nieuwe ruimte…": "New room…",
   "Naam van de ruimte": "Name of the room",
@@ -4606,13 +4769,9 @@ const EN = {
   "Maximum van de ruimte": "Room maximum",
   "Een kamersensor maakt de regeling nauwkeuriger. Zonder sensor gebruikt VCC de meting van het apparaat.": "A room sensor makes control more accurate. Without one VCC uses the device's own reading.",
   "Geen temperatuursensor in deze ruimte gevonden.": "No temperature sensor found in this room.",
-  "Toon alle temperatuursensoren": "Show all temperature sensors",
-  "Begin veilig: met ingrijpen op 0% leert VCC eerst alleen mee.": "Start safe: with intervention at 0% VCC only learns at first.",
+  "Begin veilig: met de ingrijpfactor op 0% kijkt VCC eerst alleen mee en leert.": "Start safe: with the intervention factor at 0% VCC only watches and learns at first.",
   "Doeltemperatuur": "Target temperature",
   "Werkwijze": "Method",
-  "Lerend (aanbevolen)": "Learning (recommended)",
-  "Alleen band": "Band only",
-  "Ingrijpen": "Intervention",
   "Klopt alles? Dan voegt VCC het apparaat toe.": "All correct? Then VCC adds the device.",
   "Kopie van {}": "Copy of {}",
   "Backup: {}": "Backup: {}",
