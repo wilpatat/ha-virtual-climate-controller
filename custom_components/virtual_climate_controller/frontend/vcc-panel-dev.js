@@ -2086,19 +2086,22 @@ class VccPanelDev extends HTMLElement {
   }
 
   // Een echte kraan aan het eind van de tapwater-aftakking (2026-12-21, op verzoek van
-  // de eigenaar: "teken een echte kraan") - een simpel L-vormig kraantje met een
-  // druppel, in dezelfde tekenstijl (lijnen/vormen, geen afbeelding) als _meterIcon.
+  // de eigenaar: "teken een echte kraan"). Opnieuw getekend 2026-12-22: de eerste versie (een
+  // bolletje met een L-buisje) las als een poppetje. Nu een klassieke kraan: een kraanhuis
+  // vanaf de muur links, een handgreep bovenop, een uitloop die naar beneden buigt, en een
+  // losse druppel eronder - zelfde tekenstijl (lijnen/vormen, geen afbeelding) als _meterIcon.
   _tapIcon(x, topY, size, color) {
-    const pipeX = x + size * 0.28;
-    const bendY = topY + size * 0.42;
-    const spoutY = bendY + size * 0.22;
-    const spoutX = x + size * 0.82;
+    const X = (f) => (x + size * f).toFixed(1);
+    const Y = (f) => (topY + size * f).toFixed(1);
+    const u = (f) => (size * f).toFixed(1);
     return `
-      <circle cx="${pipeX}" cy="${topY + size * 0.1}" r="${size * 0.1}" fill="${color}"/>
-      <rect x="${pipeX - size * 0.09}" y="${topY + size * 0.18}" width="${size * 0.18}" height="${size * 0.26}" rx="${size * 0.05}" fill="${color}"/>
-      <path d="M ${pipeX} ${bendY} Q ${pipeX} ${spoutY} ${pipeX + size * 0.22} ${spoutY} L ${spoutX - size * 0.1} ${spoutY}"
-            fill="none" stroke="${color}" stroke-width="${size * 0.14}" stroke-linecap="round"/>
-      <path d="M ${spoutX} ${spoutY + size * 0.12} Q ${spoutX + size * 0.13} ${spoutY + size * 0.33} ${spoutX} ${spoutY + size * 0.5} Q ${spoutX - size * 0.13} ${spoutY + size * 0.33} ${spoutX} ${spoutY + size * 0.12} Z"
+      <rect x="${X(0.28)}" y="${Y(0.04)}" width="${u(0.36)}" height="${u(0.09)}" rx="${u(0.045)}" fill="${color}"/>
+      <rect x="${X(0.42)}" y="${Y(0.11)}" width="${u(0.08)}" height="${u(0.17)}" fill="${color}"/>
+      <rect x="${X(0.02)}" y="${Y(0.27)}" width="${u(0.08)}" height="${u(0.24)}" rx="${u(0.02)}" fill="${color}"/>
+      <rect x="${X(0.08)}" y="${Y(0.29)}" width="${u(0.62)}" height="${u(0.18)}" rx="${u(0.06)}" fill="${color}"/>
+      <path d="M ${X(0.62)} ${Y(0.38)} H ${X(0.74)} Q ${X(0.84)} ${Y(0.38)} ${X(0.84)} ${Y(0.48)} V ${Y(0.6)}"
+            fill="none" stroke="${color}" stroke-width="${u(0.16)}"/>
+      <path d="M ${X(0.84)} ${Y(0.7)} Q ${X(0.93)} ${Y(0.84)} ${X(0.84)} ${Y(0.94)} Q ${X(0.75)} ${Y(0.84)} ${X(0.84)} ${Y(0.7)} Z"
             fill="${color}"/>`;
   }
 
