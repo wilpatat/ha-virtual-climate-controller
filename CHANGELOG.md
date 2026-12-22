@@ -7,6 +7,7 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
 ## 0.10.0 - Setpoint/CV-zone backends, per-device panel icons (unreleased)
 
 ### Added
+- Wizard "Apparaat toevoegen" (Huis, for admins): adds a heater, CV thermostat or valve(s) to a room in seven short steps - device, room (or a new one), starting point (defaults, a copy of another device or a backup file, learned values only for the same device in the same room), power, room sensors, control and a check. It creates a normal integration entry and applies the settings with the existing backup logic.
 - Backup of the whole system: Huis → Instellingen can download the house settings and every device, with what it learned, in one file, and restore it. Devices that do not exist in this installation are listed by name and room.
 - The Huis page only shows what the house has: without valves, a CV thermostat or boiler sensors there is no CV, tap water or gas part; without electric heaters no electric heating part. Settings stay complete.
 - **New backend types**: alongside the existing fan-mode/stage backend (e.g. a Eurom heater), an
@@ -59,6 +60,8 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
   Low/Medium, lead per stage, heater limit) in the panel.
 
 ### Fixed
+- Restoring a device backup that changes its room sensors no longer answers "Heater not found" while the restore worked (the device reloads at that moment).
+- House priority and Room priority only show where they mean something: House priority for rooms with an electric heater, Room priority in rooms with more than one device. The room power limit is no longer in the house-wide settings (it belongs to a room), and the stage thresholds and the setpoint boost there are only written to the devices they apply to.
 - **Bumped the integration version** so the sidebar panel's JavaScript (`vcc-panel.js`) is no
   longer served from the browser's cache after an update: Home Assistant only re-fetches it when
   the version in its URL changes (`panel.py`'s `module_url`), and this had been left at 0.9.1 for

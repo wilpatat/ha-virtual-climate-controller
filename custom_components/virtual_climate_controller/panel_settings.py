@@ -252,7 +252,10 @@ async def ws_import_settings(hass, connection, msg):
         return
     # import_backup may have reloaded the entry synchronously (no options
     # change): look the controller up again rather than note() a stale one.
-    ctrl = panel_ws._controller(hass, connection, msg) or ctrl
+    # A plain lookup, not panel_ws._controller(): with an options change the
+    # reload is still running, and _controller() would then send "Heater not
+    # found" to the client for a restore that worked.
+    ctrl = hass.data.get(DOMAIN, {}).get(msg["entry_id"]) or ctrl
     panel_ws.decision_log(hass, ctrl).note("Instellingen en geleerde waarden herladen uit backup", _user(connection))
     connection.send_result(msg["id"], {"restored": True})
 

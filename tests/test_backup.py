@@ -198,3 +198,17 @@ async def test_import_persists_the_rooms_shared_learner_to_its_own_store(hass: H
     new_ctrl = hass.data[DOMAIN][entry_id]
     stored = await new_ctrl.room._store.async_load()
     assert stored["samples"] == 5
+
+
+async def test_import_that_changes_the_sensors_answers_success(hass: HomeAssistant, controller, hass_ws_client):
+    """A backup with other room sensors changes the entry's options, so the heater reloads
+    while the command finishes: the answer must still be a success, not "Heater not found"."""
+    hass.states.async_set("sensor.demo_other_room", "19.0", {"device_class": "temperature", "unit_of_measurement": "°C"})
+    backup = export_backup(controller)
+    backup["options"]["room_sensors"] = [{"entity_id": "sensor.demo_other_room"}]
+    admin = await hass_ws_client(hass)
+    msg = await _call(admin, {"type": f"{DOMAIN}/panel/import_settings", "entry_id": controller.entry.entry_id,
+                              "backup": backup})
+    assert msg["success"], msg
+    await hass.async_block_till_done()
+    assert controller.entry.options["room_sensors"] == [{"entity_id": "sensor.demo_other_room"}]
