@@ -681,7 +681,25 @@
     echte namen van de eigenaar), stap 4 kaarten bouwen, stap 5 klikgedrag, stap 6 release
     (checklist, NL/EN, docs, merge-check, test in de echte HA, push/PR/beta/tag na akkoord).
     De vaste ontwerp-checklist in dat plan is bijgewerkt naar de stand van 22 december.
-    Eerstvolgende stap: stap 1, en de antwoorden van de eigenaar op de vragen van stap 1-3.
+    Besluiten van de eigenaar (22-12, als reactie in het plan): onthouden per browser
+    (localStorage), één knoppenkeuze voor alle ruimtes + een aparte voor Huis; ketel- en
+    tapwaterkaart akkoord, gasverdeling CV/tapwater op de ketelkaart, liters tapwater
+    vandaag op de tapwaterkaart (in v1.0); klikgedrag akkoord; v1.0 toont OpenTherm
+    Gateway/SAT alleen (1-op-1), daarna de Eurom-regeling valideren, CV-kranen pas na v1.0.
+  - ✅ **Stap 1 van de route naar v1.0** (2026-12-22): elleboog bij de ketel gebruikt nu
+    dezelfde aanvoer/retour-afstand als de aftakkingen (`branchGap` = 8, gedeeld in
+    `_houseNetwork`); laatste keuze onthouden via localStorage (`vcc-panel.prefs.v1`:
+    view, room, roomBlocks, houseBlocks), zonder keuze opent Huis en staat er niets open;
+    Huis = basisoverzicht (`_houseBasis`: Stroom - P1 nu vs huismaximum - en Aandacht)
+    + knoppenrij Netwerk/Instellingen (`data-house-block`, eigen set
+    `_openHouseBlocks`), de oude Overzicht/Instellingen-keuze (`_houseSubView`) is weg.
+    Bijgevonden: de detailkaart van een ruimte haalde panel/state alleen op als een
+    paneel open stond - nu altijd. 291 tests geslaagd; live getest op 1530x940, 1280x800,
+    375. Let op bij live testen zonder HA-herstart: de browser houdt de oude module vast
+    op dezelfde `?v=`-URL; `fetch(url, {cache: "reload"})` + herladen ververst hem.
+    Eerstvolgende stap: stap 3 (sensoren koppelen met suggesties + mock-OTGW in de
+    test-HA), dan stap 4. Open in het plan: wat het Huis-basisoverzicht verder toont, en
+    of de branduren erbij moeten.
   - ✱ Volgende stap: alles staat lokaal gecommit op `claude/vcc-ui-phase0-dev-panel`, nog
     niets gepusht. Wacht op het akkoord van de eigenaar om te pushen en een PR naar
     `develop` te openen, na dat de eigenaar het zelf in de echte HA heeft getest (niet

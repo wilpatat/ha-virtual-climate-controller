@@ -79,6 +79,14 @@ const DESC_NL = {
 };
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+// Laatste keuze onthouden (2026-12-22, besluit van de eigenaar: per browser, via
+// localStorage): welke ruimte of Huis open stond, en welke panelen in de knoppenrij -
+// één keuze voor alle ruimtes en een aparte voor Huis. Ontbreekt/faalt de opslag
+// (privévenster, geblokkeerd), dan gewoon de standaard: Huis, niets open.
+const PREFS_KEY = "vcc-panel.prefs.v1";
+const loadPrefs = () => {
+  try { return JSON.parse(localStorage.getItem(PREFS_KEY)) || {}; } catch (e) { return {}; }
+};
 const num = (v) => (v === null || v === undefined || Number.isNaN(Number(v)) ? null : Number(v));
 const fmt = (v, digits = 0, unit = "") =>
   v === null || v === undefined || Number.isNaN(Number(v)) ? "–" : `${Number(v).toLocaleString(LOC, { minimumFractionDigits: digits, maximumFractionDigits: digits })}${unit}`;
@@ -96,7 +104,6 @@ class VccPanelDev extends HTMLElement {
     this._view = "rooms";
     // Huis is geen aparte tab meer naast Ruimtes (2026-12-16, derde ronde): het staat als
     // kaartje in het linkermenu en toont rechts een eigen pagina met deze subnavigatie.
-    this._houseSubView = "overzicht";
     this._fetchedAt = null;
     // Welke verdiepingen zijn ingeklapt in het Huis-overzicht (op naam) -- los van <details>
     // bijgehouden, zodat de verticale hoofdleiding (zie _houseNetwork) nooit van een
@@ -106,7 +113,15 @@ class VccPanelDev extends HTMLElement {
     // Sensoren/Instellingen) staan als knoppenrij bovenaan, niet als losse klapkoppen door
     // de pagina -- welke blokken open staan, per ruimte-detail, zelfde idee als de
     // in/uitklapbare verdiepingen hierboven. "Regelpad" staat standaard open.
-    this._openBlocks = new Set(["bediening", "regelpad"]);
+    // Sinds 2026-12-22 standaard niets open (was: Bediening + Regelpad), tenzij er een
+    // eerdere keuze onthouden is - zie loadPrefs(). Huis heeft een eigen set, want het
+    // heeft andere panelen (Netwerk, Instellingen).
+    const prefs = loadPrefs();
+    this._openBlocks = new Set(Array.isArray(prefs.roomBlocks) ? prefs.roomBlocks : []);
+    this._openHouseBlocks = new Set(Array.isArray(prefs.houseBlocks) ? prefs.houseBlocks : []);
+    this._prefRoom = typeof prefs.room === "string" ? prefs.room : null;
+    // Zonder onthouden keuze opent het paneel op Huis (was: altijd de eerste ruimte).
+    this._view = prefs.view === "rooms" ? "rooms" : "house";
     // Welke ruimte nu de kleine thermostaat-keuzelijst onder de wijzerplaat toont (bij
     // meerdere apparaten met een climate-entiteit), of null (2026-12-16, achtste ronde).
     this._thermostatPickerFor = null;
@@ -143,13 +158,18 @@ class VccPanelDev extends HTMLElement {
       const tab = e.target.closest("[data-view]");
       if (tab) {
         this._view = tab.dataset.view;
+        this._savePrefs();
         this._render();
         return;
       }
-      const houseSub = e.target.closest("[data-house-sub]");
-      if (houseSub) {
-        this._houseSubView = houseSub.dataset.houseSub;
-        if (this._houseSubView === "instellingen") this._ensureAllSettings();
+      // Huis-knoppenrij (2026-12-22): zelfde aan/uit-panelen als bij een ruimte, eigen set.
+      const houseBlock = e.target.closest("[data-house-block]");
+      if (houseBlock) {
+        const key = houseBlock.dataset.houseBlock;
+        if (this._openHouseBlocks.has(key)) this._openHouseBlocks.delete(key);
+        else this._openHouseBlocks.add(key);
+        if (key === "instellingen" && this._openHouseBlocks.has(key)) this._ensureAllSettings();
+        this._savePrefs();
         this._render();
         return;
       }
@@ -188,6 +208,7 @@ class VccPanelDev extends HTMLElement {
         if (key === "regelpad" && this._openBlocks.has(key)) this._ensureRoomPath();
         if (this._HISTORY_BLOCKS.has(key) && this._openBlocks.has(key)) { this._ensureDeviceHistories(); this._ensureDeviceForecasts(); }
         if (this._SETTINGS_BLOCKS.has(key) && this._openBlocks.has(key)) this._ensureDeviceSettings();
+        this._savePrefs();
         this._render();
         return;
       }
@@ -303,13 +324,17 @@ class VccPanelDev extends HTMLElement {
       // de ruimte in Ruimtes - zelfde patroon als de oude ruimtebalk al had (navigatie naar
       // componenten werkte hier nog niet, op instructie van de eigenaar 2026-12-16 hersteld).
       this._view = "rooms";
-      if ([...this._openBlocks].some((k) => this._STATE_BLOCKS.has(k))) this._ensureDeviceStates();
+      // De detailkaart (Verwarming/Leren/Sensoren) staat altijd zichtbaar en leest
+      // panel/state - dus altijd ophalen, niet alleen als een paneel open staat (dat ging
+      // toevallig goed zolang Bediening/Regelpad standaard open stonden, tot 2026-12-22).
+      this._ensureDeviceStates();
       if (this._openBlocks.has("regelpad")) this._ensureRoomPath();
       // Grafieken staat sinds de tiende ronde weer achter een knop (zie _roomDetailBlocks) -
       // de historie wordt dus weer pas opgehaald zodra dat paneel voor het eerst open gaat
       // (data-block-toggle-handler hierboven), niet meer onvoorwaardelijk bij elke ruimtewissel.
       if ([...this._openBlocks].some((k) => this._HISTORY_BLOCKS.has(k))) { this._ensureDeviceHistories(); this._ensureDeviceForecasts(); }
       if ([...this._openBlocks].some((k) => this._SETTINGS_BLOCKS.has(k))) this._ensureDeviceSettings();
+      this._savePrefs();
       this._render();
     });
     this.shadowRoot.addEventListener("change", (e) => {
@@ -1031,6 +1056,17 @@ class VccPanelDev extends HTMLElement {
   set narrow(v) { this.toggleAttribute("narrow", !!v); }
   set panel(p) { this._panel = p; }
 
+  _savePrefs() {
+    try {
+      localStorage.setItem(PREFS_KEY, JSON.stringify({
+        view: this._view === "house" ? "house" : "rooms",
+        room: this._selected,
+        roomBlocks: [...this._openBlocks],
+        houseBlocks: [...this._openHouseBlocks],
+      }));
+    } catch (e) { /* geen opslag beschikbaar: dan gewoon niet onthouden */ }
+  }
+
   async _init() {
     this._render();
     try {
@@ -1044,10 +1080,18 @@ class VccPanelDev extends HTMLElement {
       this._house = house;
       this._floors = floors || [];
       this._areas = areas || [];
-      this._selected = this._rooms[0]?.key ?? null;
+      const remembered = this._rooms.find((r) => r.key === this._prefRoom);
+      this._selected = remembered?.key ?? this._rooms[0]?.key ?? null;
+      // Bestaat de onthouden ruimte niet meer, dan Huis i.p.v. een willekeurige ruimte.
+      if (this._view === "rooms" && !remembered) this._view = "house";
       this._fetchedAt = new Date();
-      if ([...this._openBlocks].some((k) => this._STATE_BLOCKS.has(k))) this._ensureDeviceStates();
+      // Data voor panelen die (onthouden) al open staan - de klik die ze normaal ophaalt
+      // is er bij het openen van het paneel niet.
+      this._ensureDeviceStates(); // detailkaart, altijd zichtbaar - zie de ruimte-klik
       if (this._openBlocks.has("regelpad")) this._ensureRoomPath();
+      if ([...this._openBlocks].some((k) => this._HISTORY_BLOCKS.has(k))) { this._ensureDeviceHistories(); this._ensureDeviceForecasts(); }
+      if ([...this._openBlocks].some((k) => this._SETTINGS_BLOCKS.has(k))) this._ensureDeviceSettings();
+      if (this._openHouseBlocks.has("instellingen")) this._ensureAllSettings();
     } catch (err) {
       this._error = err?.message || String(err);
     }
@@ -2075,6 +2119,10 @@ class VccPanelDev extends HTMLElement {
     const colWidth = cardW + colGap;
     const maxCols = 4;
     const riserGap = 16; // tussen aanvoer- en retourlijn van de hoofdleiding
+    // Afstand tussen aanvoer en retour in elke aftakking (horizontaal naar een rij
+    // ruimtes, verticaal naar een ruimtekaart) en sinds 2026-12-22 ook in de elleboog
+    // bij de ketel - op verzoek van de eigenaar overal dezelfde tussenafstand.
+    const branchGap = riserGap / 2;
     const riserX = 14;
     const cardsX = riserX + riserGap + 36;
     const branchY = 20;
@@ -2197,7 +2245,7 @@ class VccPanelDev extends HTMLElement {
       // riserX/width zoals voorheen, geen van die code is aangeraakt.
       const ketelH = cardH + 40;
       const elbowY = cardH + 10; // hoogte van aanvoer's horizontale stuk
-      const retourElbowY = elbowY + riserGap; // retour ligt hier ECHT riserGap lager (niet x-verschoven), anders vallen beide lijnen in het horizontale stuk samen
+      const retourElbowY = elbowY + branchGap; // retour ligt hier ECHT lager (niet x-verschoven), anders vallen beide lijnen in het horizontale stuk samen; zelfde afstand als de aftakkingen naar de ruimtes
       const kx = riserX + 144; // ketelkaart schuift hiermee op, maakt ruimte voor de gaskaart
       const tapCardX = kx + 190 + 16; // vakje voor de kraan rechts van de ketelkaart
       const tapCardW = 120;
@@ -2205,7 +2253,7 @@ class VccPanelDev extends HTMLElement {
         <svg viewBox="0 0 ${width} ${ketelH}" width="100%" style="max-width:${displayWidth}px;display:block">
           <path d="M ${kx} ${cardH} L ${kx} ${elbowY} L ${riserX} ${elbowY} L ${riserX} ${ketelH}"
                 fill="none" stroke="${this._flowColor(0)}" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
-          <path d="M ${kx + riserGap} ${cardH} L ${kx + riserGap} ${retourElbowY} L ${riserX + riserGap} ${retourElbowY} L ${riserX + riserGap} ${ketelH}"
+          <path d="M ${kx + branchGap} ${cardH} L ${kx + branchGap} ${retourElbowY} L ${riserX + riserGap} ${retourElbowY} L ${riserX + riserGap} ${ketelH}"
                 fill="none" stroke="${returnColor}" stroke-width="3" opacity="0.8" stroke-linejoin="round" stroke-linecap="round"/>
           <rect x="${kx - 6}" y="0" width="190" height="${cardH}" rx="10" style="cursor:pointer"
                 data-energy-sensor="gas" fill="var(--card-background-color, #fff)" stroke="${supplyBase}" stroke-width="2"/>
@@ -2257,7 +2305,7 @@ class VccPanelDev extends HTMLElement {
         const n = group.rooms.length;
         let cardsSvg = "";
         let aanvoerPath = `M ${riserX} 0 L ${riserX} ${branchY}`;
-        let retourPath = `M ${riserX + riserGap} 0 L ${riserX + riserGap} ${branchY + 8}`;
+        let retourPath = `M ${riserX + riserGap} 0 L ${riserX + riserGap} ${branchY + branchGap}`;
 
         group.rooms.forEach((r, i) => {
           const subRow = Math.floor(i / maxCols);
@@ -2280,10 +2328,10 @@ class VccPanelDev extends HTMLElement {
               // Eén doorlopend path, inclusief de knik naar de volgende sub-rij kaarten --
               // geen los lijnstuk dat toevallig op dezelfde plek eindigt.
               aanvoerPath += ` L ${riserX} ${rowBranchY}`;
-              retourPath += ` L ${riserX + riserGap} ${rowBranchY + 8}`;
+              retourPath += ` L ${riserX + riserGap} ${rowBranchY + branchGap}`;
             }
             aanvoerPath += ` L ${rowRightX} ${rowBranchY}`;
-            retourPath += ` L ${rowRightX} ${rowBranchY + 8}`;
+            retourPath += ` L ${rowRightX} ${rowBranchY + branchGap}`;
           }
 
           const statusText = waiting
@@ -2298,7 +2346,7 @@ class VccPanelDev extends HTMLElement {
           cardsSvg += `
             <g opacity="${waiting ? 0.65 : 1}" data-room="${esc(r.key)}" style="cursor:pointer">
               <line x1="${x + 8}" y1="${rowBranchY}" x2="${x + 8}" y2="${cardY}" stroke="${incoming}" stroke-width="2.5" ${dash}/>
-              <line x1="${x + 8 + riserGap / 2}" y1="${rowBranchY + 8}" x2="${x + 8 + riserGap / 2}" y2="${cardY}" stroke="${returnColor}" stroke-width="2" opacity="0.7"/>
+              <line x1="${x + 8 + branchGap}" y1="${rowBranchY + branchGap}" x2="${x + 8 + branchGap}" y2="${cardY}" stroke="${returnColor}" stroke-width="2" opacity="0.7"/>
               <rect x="${x}" y="${cardY}" width="${cardW}" height="${cardH}" rx="10"
                     fill="var(--card-background-color, #fff)" stroke="var(--divider-color, #ccc)"/>
               <text x="${x + cardW / 2}" y="${cardY + 18}" text-anchor="middle" fill="var(--primary-text-color)" font-size="12" font-weight="600">${esc(r.name ?? r.key ?? "–")}</text>
@@ -2315,7 +2363,7 @@ class VccPanelDev extends HTMLElement {
         // overgaat in het verbindingsstukje hierna), of tot de laatste aftakking zelf voor
         // de allerlaatste sectie (geen leiding voorbij het laatste apparaat).
         aanvoerPath += ` M ${riserX} ${section.lastBranchY} L ${riserX} ${seg.height}`;
-        retourPath += ` M ${riserX + riserGap} ${section.lastBranchY + 8} L ${riserX + riserGap} ${seg.height}`;
+        retourPath += ` M ${riserX + riserGap} ${section.lastBranchY + branchGap} L ${riserX + riserGap} ${seg.height}`;
 
         rows.push(`<svg viewBox="0 0 ${width} ${section.bodyHeight}" width="100%" style="max-width:${displayWidth}px;display:block">
             <path d="${aanvoerPath}" fill="none" stroke="${floorColor}" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
@@ -2954,16 +3002,76 @@ class VccPanelDev extends HTMLElement {
   // weergave/stand-keuze krijgt een kader, een paneel-tab-strook ook (beide via
   // .blocks-frame) - alleen losse acties/export-chips blijven ongekaderd.
   _housePage() {
-    const sub = this._houseSubView === "instellingen" ? "instellingen" : "overzicht";
+    // 2026-12-22, op verzoek van de eigenaar: Huis werkt nu net als een ruimte - eerst een
+    // eigen basisoverzicht van het hele huis, onderaan een knoppenrij die panelen aan/uit
+    // zet (vaste volgorde, meerdere tegelijk open mag, laatste keuze onthouden). Het
+    // basisoverzicht herhaalt niets uit de huisstatus-header of het CV-schema. Was: een
+    // keuze tussen Overzicht en Instellingen. Ketel/SAT, Tapwater en Grafieken komen er
+    // in stap 4 van het bouwplan bij, zodra die data er is.
+    const BLOCKS = [
+      { key: "netwerk", label: "Netwerk" },
+      { key: "instellingen", label: "Instellingen" },
+    ];
+    const buttons = BLOCKS.map((b) => `
+      <button type="button" class="block-btn${this._openHouseBlocks.has(b.key) ? " active" : ""}" data-house-block="${b.key}">${esc(t(b.label))}</button>`).join("");
+    const panels = BLOCKS.filter((b) => this._openHouseBlocks.has(b.key)).map((b) => b.key === "netwerk"
+      // Het netwerk heeft al een eigen kaart met kop ("Huis-netwerk"), geen tweede kader.
+      ? this._houseOverviewBody()
+      : `<div class="card block-panel"><h3>${esc(t(b.label))}</h3>${this._houseSettingsPage()}</div>`).join("");
     return `
       <div class="card detail-frame">
-        <div class="card blocks-frame">
-          <div class="block-buttons">
-            <span class="block-btn${sub === "overzicht" ? " active" : ""}" data-house-sub="overzicht">${t("Overzicht")}</span>
-            <span class="block-btn${sub === "instellingen" ? " active" : ""}" data-house-sub="instellingen">${t("Instellingen")}</span>
+        ${this._houseBasis()}
+        <div class="card blocks-frame"><div class="block-buttons">${buttons}</div>${panels}</div>
+      </div>`;
+  }
+
+  // Basisoverzicht van het hele huis (2026-12-22): alleen wat nergens anders al staat.
+  // Buiten, CV-vraag, Euroms totaal, kamers op doel en verwarmt nu staan in de header;
+  // de ruimtes per stuk in het linkermenu; ketel/gas/tapwater in het netwerk.
+  _houseBasis() {
+    const rooms = this._rooms || [];
+    const states = this._hass?.states || {};
+    // Stroom: P1-vermogen nu tegenover het ingestelde huismaximum.
+    const p1 = this._house?.energy_snapshot?.p1_power;
+    const p1Unit = states[this._house?.p1_power_sensor]?.attributes?.unit_of_measurement || "W";
+    const max = Number(this._house?.max_power_watts) || 0;
+    const load = p1 != null && max > 0 && p1Unit === "W" ? Math.round((p1 / max) * 100) : null;
+    const stroomRows = !this._house?.p1_power_sensor
+      ? `<p class="sub">${t("Geen P1-meter gekoppeld - koppel die bij Instellingen.")}</p>`
+      : `<div class="detail-row"><span>${t("Nu")}</span><b>${p1 == null ? "–" : `${esc(Math.round(p1))} ${esc(p1Unit)}`}</b></div>
+         <div class="detail-row"><span>${t("Huismaximum")}</span><b>${max > 0 ? `${esc(max)} W` : t("geen grens")}</b></div>
+         ${load == null ? "" : `<div class="detail-row"><span>${t("Belasting")}</span><b>${esc(load)}%</b></div>
+         <div class="detail-progress"><span style="width:${Math.max(0, Math.min(100, load))}%"></span></div>`}`;
+    // Aandacht: ruimtes zonder temperatuur en apparaten die Home Assistant niet bereikt.
+    const items = new Set();
+    for (const r of rooms) {
+      if (r.backend_kind !== "setpoint" && r.current_temperature == null) items.add(T`${esc(r.name)}: temperatuur onbekend`);
+      for (const d of r.devices || []) {
+        if (!d.source) continue;
+        const st = states[d.source];
+        if (!st || st.state === "unavailable") items.add(T`${esc(d.name)} onbereikbaar`);
+      }
+    }
+    const attention = !this._rooms
+      ? `<p class="sub">${t("Laden…")}</p>`
+      : items.size
+        ? [...items].map((i) => `<div class="detail-row"><span>${i}</span></div>`).join("")
+        : `<p class="sub">${t("Alles in orde.")}</p>`;
+    return `<div class="card room-detailkaart">
+        <div class="detail-cols">
+          <div class="detail-col">
+            <div class="detail-section">
+              <div class="detail-heading"><span class="detail-icon">${ICONS_SM.eurom}</span><h4>${t("Stroom")}</h4></div>
+              ${stroomRows}
+            </div>
+          </div>
+          <div class="detail-col">
+            <div class="detail-section">
+              <div class="detail-heading"><span class="detail-icon">${ICONS_SM.target}</span><h4>${t("Aandacht")}</h4></div>
+              ${attention}
+            </div>
           </div>
         </div>
-        ${sub === "instellingen" ? this._houseSettingsPage() : this._houseOverviewBody()}
       </div>`;
   }
 
@@ -3346,6 +3454,14 @@ function renderNav(spec, room) {
 // vcc-panel.js's eigen EN-dictionary: de sleutel is de letterlijke Nederlandse tekst zoals
 // die in dit bestand in t()/T() staat (voor T`` is dat de tekst met {} als plaatshouder).
 const EN = {
+  "Netwerk": "Network",
+  "Huismaximum": "House maximum",
+  "Belasting": "Load",
+  "Aandacht": "Attention",
+  "Alles in orde.": "All good.",
+  "{}: temperatuur onbekend": "{}: temperature unknown",
+  "{} onbereikbaar": "{} unreachable",
+  "Geen P1-meter gekoppeld - koppel die bij Instellingen.": "No P1 meter linked - link one under Settings.",
   // Bedieningsblok: MODE_NAMES/MODE_WHO/MODE_HELP/MANUAL_POWER_LABEL
   "Stroom": "Power",
   "Huis-maximum vermogen": "House power limit",
