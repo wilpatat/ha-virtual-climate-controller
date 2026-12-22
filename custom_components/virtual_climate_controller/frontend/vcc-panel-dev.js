@@ -163,6 +163,13 @@ class VccPanelDev extends HTMLElement {
     this._houseHistory = null;
     // Wizard "Apparaat toevoegen" (bouwplan stap 6a): null = dicht, anders de keuzes tot nu toe.
     this._wizard = null;
+    // Grafieken op hun echte breedte tekenen (2026-12-23, de eigenaar: "x,y as grafiek niet
+    // leesbaar"): met een vaste viewBox van 320 werden de as-labels in een smalle kaart
+    // verkleind tot ~6 px, en in een brede kaart bleef de grafiek klein. Per grafiek de gemeten
+    // breedte van zijn kader, en opnieuw meten als het paneel van grootte verandert.
+    this._chartWidths = {};
+    this._chartRO = typeof ResizeObserver === "function" ? new ResizeObserver(() => this._measureCharts()) : null;
+    this._chartRO?.observe(this);
     // Verwacht-en-gedaan-grafiek (deel 2): forecasts/path per entry_id (controller), niet per
     // device.key - meerdere kleppen van één cv_zone-controller delen dezelfde voorspellingen/
     // beslissingen, dus die hoeven niet dubbel opgehaald te worden.
@@ -1451,7 +1458,7 @@ class VccPanelDev extends HTMLElement {
     const view = this._chartView[id];
     const [t0, t1] = view ? viewBounds(view, h.t0, h.t1) : [h.t0, h.t1];
     const spec = {
-      id, t0, t1, full0: h.t0, full1: h.t1, heating: ser.heating, cw: 320, historyKey: withHistory.key,
+      id, t0, t1, full0: h.t0, full1: h.t1, heating: ser.heating, cw: this._cw(id), historyKey: withHistory.key,
       panels: [
         { height: 170, unit: "°C", label: t("Kamertemperatuur en doel"), series: [
           { key: "room", label: t("Kamer"), color: "var(--vcc-room)", points: ser.room, width: 2, unit: " °C" },
@@ -1480,7 +1487,7 @@ class VccPanelDev extends HTMLElement {
     const view = this._chartView[device.key];
     const [t0, t1] = view ? viewBounds(view, full0, full1) : [full0, full1];
     const spec = {
-      id: device.key, t0, t1, full0, full1, heating: ser.heating, cw: 320, historyKey: device.key,
+      id: device.key, t0, t1, full0, full1, heating: ser.heating, cw: this._cw(device.key), historyKey: device.key,
       panels: [
         { height: 170, unit: "°C", label: t("Temperatuur"), series: [
           { key: "room", label: t("Kamer"), color: "var(--vcc-room)", points: ser.room, width: 2, unit: " °C" },
@@ -1514,7 +1521,7 @@ class VccPanelDev extends HTMLElement {
       .map((r) => ({ t: Date.parse(r.time), v: Number(r.state.decision.requested) }));
     const delivered = ser.heating.map((p) => ({ t: p.t, v: p.on ? (STAGE_PCT[p.fan] ?? 0) : 0 }));
     const spec = {
-      id, t0, t1, full0, full1, heating: ser.heating, cw: 320,
+      id, t0, t1, full0, full1, heating: ser.heating, cw: this._cw(id),
       panels: [
         { height: 140, unit: "°C", label: t("Kamer en verwachting"), series: [
           { key: "room2", label: t("Kamer (echt)"), color: "var(--vcc-room)", points: ser.room, width: 2, unit: " °C" },
@@ -2390,7 +2397,7 @@ class VccPanelDev extends HTMLElement {
         ${bandRows ? `<table class="sensor-table"><tr><th>${t("Buitentemperatuur")}</th><th>${t("Verliesgetal")}</th><th>${t("Periodes")}</th></tr>${bandRows}</table>`
           : `<p class="sub">${t("Nog niets geleerd; VCC gebruikt het startgetal.")}</p>`}
         ${this._skippedTable(L, REASONS)}
-        ${this._lossChart(state)}
+        <div data-chart-box="loss-${esc(room.key)}">${this._lossChart(state, this._cw(`loss-${room.key}`))}</div>
         ${resetBlock}
       </div>`;
   }
@@ -2407,17 +2414,17 @@ class VccPanelDev extends HTMLElement {
   // De verliesgetal-grafiek: letterlijke port van vcc-panel.js's eigen _lossChart - zelfde
   // assen, zelfde stippen-per-band, zelfde "nu"-lijn, maar met een vaste breedte in plaats van
   // this._chartWidth() (de dev-panel-cards zijn smaller dan vcc-panel.js's volle-breedte tabs).
-  _lossChart(s) {
+  _lossChart(s, width = 320) {
     const L = s.learner || {}, sums = L.sums || {}, P = s.powers || {};
     const target = num(s.target) ?? 19, outNow = num(s.measurement?.outdoor_temperature);
     const bands = Object.entries(sums).filter(([k, v]) => k !== "none" && v && v[0] > 0).map(([k, [w, wq]]) => ({ b: Number(k), w, q: wq / w }));
     const tw = bands.reduce((a, x) => a + x.w, 0), tq = bands.reduce((a, x) => a + x.w * x.q, 0);
     const qAll = (tq + 0.5 * 4) / (tw + 0.5);
-    const W = 320, H = 220, Lm = 46, R = 10, Tm = 10, B = 40;
+    const W = Math.max(260, Math.min(560, width)), H = 230, Lm = 48, R = 12, Tm = 10, B = 44;
     const x0 = -6, x1 = 18, x = (v) => Lm + (v - x0) / (x1 - x0) * (W - Lm - R), y = (v) => Tm + (100 - Math.max(0, Math.min(100, v))) / 100 * (H - Tm - B);
     let g = "";
-    for (let v = 0; v <= 100; v += 25) g += `<line x1="${Lm}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--vcc-line, #444)"/><text x="${Lm - 6}" y="${y(v) + 4}" text-anchor="end" style="font-size:9px">${v}%</text>`;
-    for (let v = -6; v <= 18; v += 6) g += `<text x="${x(v)}" y="${y(0) + 14}" text-anchor="middle" style="font-size:9px">${v}°</text>`;
+    for (let v = 0; v <= 100; v += 25) g += `<line x1="${Lm}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--vcc-line, #444)"/><text x="${Lm - 6}" y="${y(v) + 4}" text-anchor="end" style="font-size:11px" fill="currentColor" fill-opacity="0.7">${v}%</text>`;
+    for (let v = -6; v <= 18; v += 6) g += `<text x="${x(v)}" y="${y(0) + 16}" text-anchor="middle" style="font-size:11px" fill="currentColor" fill-opacity="0.7">${v}°</text>`;
     const by = H - 10;
     let cells = "";
     for (let b = -6; b < 18; b += 2) {
@@ -3543,6 +3550,27 @@ class VccPanelDev extends HTMLElement {
            </div>`}
     `;
     this._wireCharts();
+    this._measureCharts();
+  }
+
+  _cw(id) {
+    return this._chartWidths[id] || 320;
+  }
+
+  // Meet elk grafiekkader; is een breedte duidelijk anders dan waarmee getekend is, dan één
+  // keer opnieuw tekenen op de echte breedte.
+  _measureCharts() {
+    if (!this.shadowRoot) return;
+    let changed = false;
+    this.shadowRoot.querySelectorAll("[data-chart-box]").forEach((el) => {
+      const w = Math.round(el.clientWidth);
+      const key = el.dataset.chartBox;
+      if (w > 120 && Math.abs((this._chartWidths[key] || 320) - w) > 12) { this._chartWidths[key] = w; changed = true; }
+    });
+    if (changed && !this._chartRedraw) {
+      this._chartRedraw = true;
+      requestAnimationFrame(() => { this._chartRedraw = false; this._render(); });
+    }
   }
 
   // Interactieve zoom/pan-grafiek (Regelpad-overzicht): na elke render de nav-stroken en de
@@ -3813,7 +3841,7 @@ class VccPanelDev extends HTMLElement {
       if (!panels.length) return `<div class="sensor-device"><h5>${esc(c.title)}</h5><p class="sub">${t("Niets gekoppeld of nog geen metingen - koppel de sensoren bij Instellingen.")}</p></div>`;
       const view = this._chartView[id];
       const [t0, t1] = view ? viewBounds(view, h.t0, h.t1) : [h.t0, h.t1];
-      const spec = { id, t0, t1, full0: h.t0, full1: h.t1, cw: 320, historyKey: HOUSE_HISTORY,
+      const spec = { id, t0, t1, full0: h.t0, full1: h.t1, cw: this._cw(id), historyKey: HOUSE_HISTORY,
         panels: panels.map((p) => ({ ...p, series: p.series.filter((x) => x.points.length) })) };
       this._chartSpecs[id] = spec;
       const navLine = spec.panels[0].series[0].points;
@@ -4434,7 +4462,7 @@ const GENERAL_CV_KEYS = ["anticipation_max"];
 const NOT_GENERAL_KEYS = ["room_priority", "house_priority", "room_max_power_watts"];
 const STAGE_ONLY_KEYS = ["power_low", "power_medium", "power_high_watts", "heater_limit", "lead_low", "lead_medium", "lead_high", "lead_cap", "lead_fade_after", "lag_minutes"];
 const HEATER_KEYS = ["intervention", "power_low", "power_medium", "lead_low", "lead_medium", "lead_high", "lead_cap", "lead_fade_after", "lag_minutes", "heater_limit", "power_high_watts"];
-const CL = 36, CR = 8;
+const CL = 42, CR = 8;
 const HOUSE_HISTORY = "__house";
 
 function viewBounds(view, f0, f1) {
@@ -4462,9 +4490,11 @@ function periodLabel(t0, t1) {
   return `${d(t0)} - ${d(t1)}`;
 }
 
-function niceStep(span) {
+// Zoveel tijdlabels als er naast elkaar passen (een label ~55 px breed), hooguit 7.
+function niceStep(span, cw = 320) {
   const steps = [15, 30, 60, 120, 180, 360, 720, 1440].map((m) => m * 60000);
-  return steps.find((st) => span / st <= 7) || steps[steps.length - 1];
+  const max = Math.max(3, Math.min(7, Math.floor((cw - CL - CR) / 55)));
+  return steps.find((st) => span / st <= max) || steps[steps.length - 1];
 }
 
 // Value at time t: last point at or before t (step) or interpolated (line) - letterlijke port.
@@ -4504,7 +4534,7 @@ function renderTimeChart(spec, hidden, below = "") {
   const now = Date.now();
   let svgs = "";
   spec.panels.forEach((panel, pi) => {
-    const H = panel.height, T = 6, B = pi === spec.panels.length - 1 ? 18 : 4;
+    const H = panel.height, T = 6, B = pi === spec.panels.length - 1 ? 20 : 4;
     const visible = panel.series.filter((ser) => !hidden.has(ser.key));
     let lo = panel.min, hi = panel.max;
     if (lo === undefined || hi === undefined) {
@@ -4534,13 +4564,13 @@ function renderTimeChart(spec, hidden, below = "") {
     const ylabel = (v) => (Math.abs(v) >= 10000 ? `${Math.round(v / 1000)}k` : String(Math.round(v * 100) / 100));
     for (let v = lo; panel.series.length && v <= hi + 1e-9; v += ystep) {
       g += `<line x1="${CL}" x2="${CW - CR}" y1="${y(v)}" y2="${y(v)}" stroke="currentColor" stroke-opacity="0.08"/>
-        <text x="${CL - 5}" y="${y(v) + 3}" text-anchor="end" font-size="9" fill="currentColor" fill-opacity="0.55">${ylabel(v)}${panel.unit === "%" ? "%" : ""}</text>`;
+        <text x="${CL - 5}" y="${y(v) + 3}" text-anchor="end" font-size="11" fill="currentColor" fill-opacity="0.7">${ylabel(v)}${panel.unit === "%" ? "%" : ""}</text>`;
     }
     if (B > 8) {
-      const st = niceStep(span);
+      const st = niceStep(span, CW);
       for (let t = Math.ceil(t0 / st) * st; t <= t1; t += st) {
         g += `<line x1="${x(t)}" x2="${x(t)}" y1="${T}" y2="${H - B}" stroke="currentColor" stroke-opacity="0.05"/>
-          <text x="${x(t)}" y="${H - 5}" text-anchor="middle" font-size="9" fill="currentColor" fill-opacity="0.55">${esc(timeLabel(t, span))}</text>`;
+          <text x="${x(t)}" y="${H - 5}" text-anchor="middle" font-size="11" fill="currentColor" fill-opacity="0.7">${esc(timeLabel(t, span))}</text>`;
       }
     }
     const bands = (panel.bands || []).filter((b) => b.t1 > t0 && b.t0 < t1).map((b) => {
@@ -4559,7 +4589,7 @@ function renderTimeChart(spec, hidden, below = "") {
       <i style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${ser.color};margin-right:3px"></i>${esc(ser.label)}</button>`));
     (panel.bandLegend || []).forEach((b) => legend.push(`<span class="sub"><i style="display:inline-block;width:8px;height:8px;background:${b.color};margin-right:3px"></i>${esc(t(b.label))}</span>`));
   });
-  return `<div class="tchart" data-chart="${esc(spec.id)}" style="position:relative">${svgs}<div class="sel" hidden style="position:absolute;top:0;bottom:0;background:rgba(127,127,127,.2);pointer-events:none"></div><div class="tip" hidden style="position:absolute;top:0;background:var(--card-background-color,#222);border:1px solid currentColor;border-radius:4px;padding:4px 6px;font-size:10px;pointer-events:none;z-index:2"></div></div>${below}
+  return `<div class="tchart" data-chart="${esc(spec.id)}" data-chart-box="${esc(spec.id)}" style="position:relative">${svgs}<div class="sel" hidden style="position:absolute;top:0;bottom:0;background:rgba(127,127,127,.2);pointer-events:none"></div><div class="tip" hidden style="position:absolute;top:0;background:var(--card-background-color,#222);border:1px solid currentColor;border-radius:4px;padding:4px 6px;font-size:12px;pointer-events:none;z-index:2"></div></div>${below}
     <div class="legend" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:2px">${legend.join("")}</div>`;
 }
 
