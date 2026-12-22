@@ -174,3 +174,21 @@ def test_executor_uses_the_heaters_stage_powers():
     ex.stage(40, 0)  # halfway between Low 30 and Medium 50
     assert (ex.plan.lower, ex.plan.upper) == ("low", "medium")
     assert abs(ex.plan.upper_seconds - 15 * 60) < 1
+
+
+def test_no_learning_while_the_room_sits_well_above_its_target():
+    """Real exports (2026-12): a room on a frost target of 7 °C sits steady at 15-17 °C
+    with the heater off. Learning q = 0 from that made the learned base power far too
+    low once the room was heated again; such windows are skipped now."""
+    learner = Learner()
+    for _ in range(4 * 6):  # two hours in 5-minute steps
+        learner.observe(300, power=0, room=16.0, outdoor=6.0, usable=True, target=7.0)
+    assert learner.samples == 0
+    assert learner.last_reason == "room above target"
+    assert learner.skipped.get("room above target")
+
+    # Near the target the same steady room is learned from as before.
+    for _ in range(4 * 6):
+        learner.observe(300, power=20, room=19.2, outdoor=6.0, usable=True, target=19.0)
+    assert learner.samples > 0
+    assert learner.base_power(19.0, 6.0)[0] > 10

@@ -156,6 +156,7 @@ class LearningControl:
             outdoor=self.measurement.outdoor_temperature,
             usable=usable,
             why_not=why,
+            target=self.target,
         )
         if self.learning_active and self.room_temperature is not None:
             saturated = self.decision.get("requested") in (0.0, 100.0)

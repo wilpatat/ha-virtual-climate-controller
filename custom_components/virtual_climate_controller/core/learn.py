@@ -42,6 +42,13 @@ DISTURBANCE_HOLD = 3600   # seconds a disturbance keeps learning paused
 AFTER_OFF_GRACE = 3600    # seconds after switching off in which a rise is not a disturbance
 NO_OUTDOOR = "none"
 OVER_TARGET_MARGIN = 0.3  # °C above target where the learned share stops
+# A steady window with the room this far above its target says nothing about the heat
+# needed to *hold* that target: the heater is off and the room sits warm on heat from
+# elsewhere (neighbours, other rooms). Real exports from 2026-12 showed every such window
+# at a frost target of 7 °C learning q = 0, which pulled the learned base power far below
+# the q measured near target (Woonkamer 1.0 vs 1.5, a hall at 0.0 in every band) and left
+# rooms settling under their target once heated again.
+ABOVE_TARGET_LEARN_MARGIN = 1.0
 FORECAST_TAU_HOURS = 10.0  # room time constant for the rough forecast
 FORECAST_MINUTES = 60
 FORECAST_STEP = 5
@@ -96,7 +103,7 @@ class Learner:
         self._window.clear()
         self._window_seconds = 0.0
 
-    def observe(self, seconds, *, power, room, outdoor, usable, why_not=None):
+    def observe(self, seconds, *, power, room, outdoor, usable, why_not=None, target=None):
         """Feed one interval: the power that ran (percent) and the room temperature."""
         if seconds <= 0 or room is None:
             return
@@ -136,6 +143,9 @@ class Learner:
         self._window_seconds = 0.0
         if abs(trend) > STEADY_TREND:
             self._skip("room not steady")
+            return
+        if target is not None and mean_room > target + ABOVE_TARGET_LEARN_MARGIN:
+            self._skip("room above target")
             return
         if outdoor is None:
             q, band = mean_power, NO_OUTDOOR  # base power itself, without outdoor

@@ -49,6 +49,12 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
   Low/Medium, lead per stage, heater limit) in the panel.
 
 ### Fixed
+- **Learning no longer learns from a room sitting well above its target**: a room on a frost target
+  that stays warm without its heater taught VCC that it needs no heat at all, which left rooms
+  settling below target once heated again.
+- **The control path stores about half as much**: a change of only a number in the status, reason
+  or plan no longer makes an immediate record, and settings that rarely change are stored once
+  instead of in every record (readers and the export still get complete records).
 - **Bumped the integration version** so the sidebar panel's JavaScript (`vcc-panel.js`) is no
   longer served from the browser's cache after an update: Home Assistant only re-fetches it when
   the version in its URL changes (`panel.py`'s `module_url`), and this had been left at 0.9.1 for
