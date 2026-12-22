@@ -13,9 +13,13 @@
   de terugschakelvolgorde van Euroms. De oude ketelverdeling stond nog in `House.allocate()` en
   is bij de review op 22 december uitgezet. De kranen worden later direct aan SAT gekoppeld, in
   plaats van dat VCC zelf een ketelsetpoint bepaalt.
-- **Nog na te kijken:** Grafieken op de Huis-pagina en het klikgedrag van de kaarten (route naar
-  v1.0, stap 4-5); de test in de eigen HA met de echte OpenTherm Gateway en SAT; en vóór fase 6
-  wie de kranen aanstuurt (VCC's CV-zone-backend of SAT, niet allebei).
+- **Daarna gebouwd (22 december, PR #115, #117, #118):** Grafieken op de Huis-pagina, de tabs
+  CV (Ketel + SAT) en Elektrische verwarming, Gas in het basisoverzicht, merkneutrale teksten,
+  het klikgedrag van de kaarten (een kaart opent zijn paneel, met een trend en knoppen naar de
+  ruwe sensoren) en een README die het nieuwe paneel beschrijft. Daarmee zijn stap 4 en 5 van
+  de route naar v1.0 gebouwd.
+- **Nog na te kijken:** de test in de eigen HA met de echte OpenTherm Gateway en SAT; en vóór
+  fase 6 wie de kranen aanstuurt (VCC's CV-zone-backend of SAT, niet allebei).
 
 Hieronder het oorspronkelijke nulpunt van 16 december, ongewijzigd.
 
