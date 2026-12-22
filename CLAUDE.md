@@ -698,8 +698,24 @@
     375. Let op bij live testen zonder HA-herstart: de browser houdt de oude module vast
     op dezelfde `?v=`-URL; `fetch(url, {cache: "reload"})` + herladen ververst hem.
     Eerstvolgende stap: stap 3 (sensoren koppelen met suggesties + mock-OTGW in de
-    test-HA), dan stap 4. Open in het plan: wat het Huis-basisoverzicht verder toont, en
-    of de branduren erbij moeten.
+    test-HA), dan stap 4. (De open vragen uit het plan, V1-V4, zijn inmiddels beantwoord.)
+  - ◐ **Stap 3, eerste deel** (2026-12-22): elke sensorkeuze in het paneel gebruikt nu één
+    gedeelde set regels, `frontend/vcc-sensors.js` (`rankEntities`, pure module, getest in
+    `tests/js/test_vcc_sensors.mjs`, draaien met `~/.local/node/bin/node`; CI draait de
+    JS-tests niet, dus lokaal draaien): past = domein + device_class (zelfde filter als de
+    config-schermen via HA's EntitySelector, dus paneel en config flow tonen standaard
+    hetzelfde); rangorde via de translation_key van de integratie (bv. opentherm_gw's
+    `return_water_temperature`), een algemeen naamfragment, en het platform alleen als
+    tiebreaker (SAT heeft veel temperatuursensoren - live gezien). Nooit een echte
+    entity-id. VCC's eigen entiteiten worden nooit aangeboden (zou zichzelf voeden). Altijd
+    "Toon alle sensoren…" voor een sensor zonder device_class; de huidige keuze blijft altijd
+    zichtbaar. Nieuw huis-veld `water_meter_sensor` (bouwplan V2; backend + test; leeg = VCC
+    telt straks zelf op uit het debiet). `vcc-sensors.js` zit in de cache-hash van panel.py.
+    Let op: de lopende test-HA moet herstart worden voordat het opslaan van de watermeter
+    werkt (nieuw schema-veld). 292 pytest + 9 JS-tests geslaagd; live bekeken.
+    Nog te doen in stap 3: mock-OTGW-entiteiten in de test-HA (verzonnen apparaatnaam), de
+    regels ook voor kamersensoren zodra die in het nieuwe paneel komen. De eigen VCC-sensor
+    "Tapwater vandaag" hoort bij stap 4.
   - ✱ Volgende stap: alles staat lokaal gecommit op `claude/vcc-ui-phase0-dev-panel`, nog
     niets gepusht. Wacht op het akkoord van de eigenaar om te pushen en een PR naar
     `develop` te openen, na dat de eigenaar het zelf in de echte HA heeft getest (niet

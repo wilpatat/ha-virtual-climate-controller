@@ -59,6 +59,7 @@ async def test_house_energy_settings_persist_and_reload(hass):
     await saved.ensure_loaded(hass)
     saved.p1_power_sensor = "sensor.p1_vermogen"
     saved.gas_sensor = "sensor.gasdebiet"
+    saved.water_meter_sensor = "sensor.watermeter"
     saved.gas_per_liter_hot_water = 0.0021
     await saved.save(hass)
 
@@ -66,6 +67,7 @@ async def test_house_energy_settings_persist_and_reload(hass):
     await reloaded.ensure_loaded(hass)
     assert reloaded.p1_power_sensor == "sensor.p1_vermogen"
     assert reloaded.gas_sensor == "sensor.gasdebiet"
+    assert reloaded.water_meter_sensor == "sensor.watermeter"
     assert reloaded.gas_per_liter_hot_water == 0.0021
 
 

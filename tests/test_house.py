@@ -72,3 +72,21 @@ async def test_set_house_max_power_watts_rejects_a_negative_value(hass, eurom, c
     await client.send_json({"id": 1, "type": f"{DOMAIN}/panel/set_house", "max_power_watts": -1})
     msg = await client.receive_json()
     assert not msg["success"]
+
+
+async def test_set_house_water_meter_sensor_persists_and_can_be_cleared(hass, eurom, controller, hass_ws_client):
+    """Bouwplan V2 (2026-12-22): a water meter can be coupled for an exact tapwater
+    daily total, and cleared again (empty = VCC counts from the flow sensor itself)."""
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": f"{DOMAIN}/panel/set_house", "water_meter_sensor": "sensor.watermeter"})
+    msg = await client.receive_json()
+    assert msg["success"]
+    assert msg["result"]["water_meter_sensor"] == "sensor.watermeter"
+
+    await client.send_json({"id": 2, "type": f"{DOMAIN}/panel/house"})
+    msg = await client.receive_json()
+    assert msg["result"]["water_meter_sensor"] == "sensor.watermeter"
+
+    await client.send_json({"id": 3, "type": f"{DOMAIN}/panel/set_house", "water_meter_sensor": ""})
+    msg = await client.receive_json()
+    assert msg["result"]["water_meter_sensor"] is None

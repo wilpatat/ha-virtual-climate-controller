@@ -1,0 +1,83 @@
+// Pure logic for every entity picker in the VCC panel (bouwplan V4, 2026-12-22): one shared
+// set of rules per kind of field, instead of each picker filtering in its own way. No DOM,
+// so it can be unit-tested on its own (see tests/js/test_vcc_sensors.mjs).
+//
+// What a rule may look at - only what Home Assistant itself tells about an entity:
+//   - domain (sensor., weather.) and device_class: decide whether an entity FITS the field.
+//     An entity without a fitting device_class is never in the default list (the same filter
+//     the integration's own config screens use via HA's EntitySelector), only under
+//     "toon alle sensoren".
+//   - the integration it belongs to (entity registry: platform) and that integration's own
+//     fixed entity key (translation_key, e.g. opentherm_gw's "return_water_temperature"),
+//     plus a generic name fragment (e.g. "_return_water_temperature"): these only RANK the
+//     fitting entities, so the most likely one is on top. Never a real entity_id: the part of
+//     an entity_id before such a fragment depends on how the owner added the device.
+// Nothing here couples anything by itself: the person always picks.
+//
+// VCC's own entities (its diagnostic outdoor/room sensors) are never offered: a house source
+// that is VCC's own output would feed VCC with itself.
+const OWN_PLATFORM = "virtual_climate_controller";
+
+const P1_PLATFORMS = ["dsmr", "dsmr_reader", "p1_monitor", "homewizard"];
+const BOILER_PLATFORMS = ["opentherm_gw", "sat"];
+
+export const SENSOR_FIELDS = {
+  outdoor_weather: { domain: "weather", prefer: (st) => (st?.attributes?.temperature != null ? 10 : 0) },
+  outdoor_sensor: { domain: "sensor", deviceClass: ["temperature"], keys: ["outside_temperature"],
+    words: ["buiten", "outdoor", "outside"] },
+  p1_power_sensor: { domain: "sensor", deviceClass: ["power"], platforms: P1_PLATFORMS,
+    words: ["p1", "power_consumption", "electricity_meter"] },
+  gas_sensor: { domain: "sensor", deviceClass: ["gas"], platforms: P1_PLATFORMS, words: ["gas"] },
+  hot_water_flow_sensor: { domain: "sensor", deviceClass: ["volume_flow_rate"], keys: ["hot_water_flow_rate"],
+    platforms: BOILER_PLATFORMS, words: ["hot_water_flow", "tapwater", "dhw"] },
+  water_meter_sensor: { domain: "sensor", deviceClass: ["water"], words: ["water_meter", "watermeter"] },
+  supply_temp_sensor: { domain: "sensor", deviceClass: ["temperature"], keys: ["central_heating_temperature_n"],
+    platforms: BOILER_PLATFORMS, words: ["flow_water_temperature", "aanvoer", "supply"] },
+  return_temp_sensor: { domain: "sensor", deviceClass: ["temperature"], keys: ["return_water_temperature"],
+    platforms: BOILER_PLATFORMS, words: ["return_water_temperature", "retour", "return"] },
+};
+
+// A ranked suggestion counts from this score: a fitting integration, an integration key or a
+// name fragment - not merely having the right device_class.
+export const SUGGEST_SCORE = 10;
+
+function score(rule, id, st, reg) {
+  let s = 0;
+  const platform = reg?.platform;
+  if (rule.keys && reg?.translation_key && rule.keys.includes(reg.translation_key)) {
+    s += !rule.platforms || rule.platforms.includes(platform) ? 100 : 40;
+  }
+  // Only a tie-breaker: one integration (SAT) has many temperature sensors, so belonging
+  // to the right integration alone is no suggestion (seen live, 2026-12-22).
+  if (rule.platforms && platform && rule.platforms.includes(platform)) s += 5;
+  const name = `${id} ${st?.attributes?.friendly_name || ""}`.toLowerCase();
+  if (rule.words && rule.words.some((w) => name.includes(w))) s += 10;
+  if (rule.prefer) s += rule.prefer(st);
+  return s;
+}
+
+// states: hass.states; entities: hass.entities (entity registry display entries, may be
+// undefined). Returns { suggested, fitting, others }, each a list of entity_ids:
+//   suggested - fits and scores >= SUGGEST_SCORE, best first
+//   fitting   - fits but below SUGGEST_SCORE; the right integration first, then by name
+//   others    - right domain but does not fit (only shown with "toon alle sensoren")
+export function rankEntities(field, states, entities) {
+  const rule = SENSOR_FIELDS[field];
+  if (!rule) throw new Error(`unknown sensor field: ${field}`);
+  const label = (id) => (states[id]?.attributes?.friendly_name || id).toLowerCase();
+  const byName = (a, b) => label(a).localeCompare(label(b));
+  const suggested = [];
+  const fitting = [];
+  const others = [];
+  for (const id of Object.keys(states || {})) {
+    if (!id.startsWith(`${rule.domain}.`)) continue;
+    if (entities?.[id]?.platform === OWN_PLATFORM) continue;
+    const st = states[id];
+    const fits = !rule.deviceClass || rule.deviceClass.includes(st?.attributes?.device_class);
+    if (!fits) { others.push(id); continue; }
+    const s = score(rule, id, st, entities?.[id]);
+    (s >= SUGGEST_SCORE ? suggested : fitting).push([id, s]);
+  }
+  const ranked = (list) => list.sort((a, b) => b[1] - a[1] || byName(a[0], b[0])).map(([id]) => id);
+  return { suggested: ranked(suggested), fitting: ranked(fitting), others: others.sort(byName) };
+}

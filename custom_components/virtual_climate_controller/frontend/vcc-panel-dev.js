@@ -3,6 +3,7 @@
 // het bestaande paneel (vcc-panel.js). Geen framework, geen bundler - verdwijnt weer zodra
 // de cutover naar het nieuwe ontwerp klaar is.
 import { buildRiserSegments } from "./vcc-pipes.js";
+import { rankEntities } from "./vcc-sensors.js";
 
 const DOMAIN = "virtual_climate_controller";
 
@@ -122,6 +123,8 @@ class VccPanelDev extends HTMLElement {
     this._prefRoom = typeof prefs.room === "string" ? prefs.room : null;
     // Zonder onthouden keuze opent het paneel op Huis (was: altijd de eerste ruimte).
     this._view = prefs.view === "rooms" ? "rooms" : "house";
+    // V4: velden waarvoor "toon alle sensoren" gekozen is (alleen deze sessie).
+    this._showAllSensors = new Set();
     // Welke ruimte nu de kleine thermostaat-keuzelijst onder de wijzerplaat toont (bij
     // meerdere apparaten met een climate-entiteit), of null (2026-12-16, achtste ronde).
     this._thermostatPickerFor = null;
@@ -345,7 +348,10 @@ class VccPanelDev extends HTMLElement {
         return;
       }
       const outdoor = e.target.closest("[data-house-outdoor]");
-      if (outdoor) this._setHouse(outdoor.dataset.houseOutdoor, outdoor.value);
+      if (outdoor && outdoor.value === "__all__") {
+        this._showAllSensors.add(outdoor.dataset.houseOutdoor);
+        this._render();
+      } else if (outdoor) this._setHouse(outdoor.dataset.houseOutdoor, outdoor.value);
       const housePower = e.target.closest("[data-house-power]");
       if (housePower) this._setHouse("max_power_watts", housePower.value.trim() === "" ? null : Number(housePower.value));
       const general = e.target.closest("[data-general-setting]");
@@ -3210,18 +3216,33 @@ class VccPanelDev extends HTMLElement {
       </div>`;
   }
 
+  // Bouwplan V4 (2026-12-22): elke sensorkeuze gebruikt dezelfde regels (vcc-sensors.js) -
+  // alleen wat bij het veld past, het beste voorstel bovenaan, nooit een vaste entity-id, en
+  // altijd "toon alle sensoren" voor een sensor zonder apparaatklasse. De huidige keuze staat
+  // er altijd in, ook als die niet (meer) aan de regels voldoet.
+  _entityPicker(field, current) {
+    const states = this._hass?.states || {};
+    const { suggested, fitting, others } = rankEntities(field, states, this._hass?.entities);
+    const showAll = this._showAllSensors.has(field);
+    const name = (e) => esc(states[e]?.attributes?.friendly_name || e);
+    const opts = (list) => list.map((e) => `<option value="${esc(e)}" ${e === current ? "selected" : ""}>${name(e)}</option>`).join("");
+    const group = (label, list) => (list.length ? `<optgroup label="${esc(label)}">${opts(list)}</optgroup>` : "");
+    const listed = new Set([...suggested, ...fitting, ...(showAll ? others : [])]);
+    const extra = current && !listed.has(current) ? [current] : [];
+    return `<select data-house-outdoor="${field}"><option value="">${t("Geen")}</option>`
+      + group(t("Huidige keuze"), extra)
+      + group(t("Voorstel"), suggested)
+      + group(suggested.length ? t("Overige passende") : t("Passend"), fitting)
+      + (showAll ? group(t("Alle andere"), others) : (others.length ? `<option value="__all__">${t("Toon alle sensoren\u2026")}</option>` : ""))
+      + `</select>`;
+  }
+
   _houseOutdoorPicker() {
     const admin = this._hass?.user?.is_admin;
     if (!admin) return "";
-    const states = this._hass?.states || {};
-    const weathers = Object.keys(states).filter((id) => id.startsWith("weather."));
-    const temps = Object.keys(states).filter((id) => id.startsWith("sensor.")
-      && (states[id].attributes?.device_class === "temperature" || ["°C", "°F"].includes(states[id].attributes?.unit_of_measurement)));
-    const sel = (id, list, current) => `<select data-house-outdoor="${id}"><option value="">${t("Geen")}</option>${list.map((e) =>
-      `<option value="${esc(e)}" ${e === current ? "selected" : ""}>${esc(states[e]?.attributes?.friendly_name || e)}</option>`).join("")}</select>`;
     return `<div class="wfields">
-        <div class="card wfield"><div class="wlabel"><b>${t("Weerbron (eerst)")}</b></div>${sel("outdoor_weather", weathers, this._house?.outdoor_weather)}</div>
-        <div class="card wfield"><div class="wlabel"><b>${t("Buitensensor (anders)")}</b></div>${sel("outdoor_sensor", temps, this._house?.outdoor_sensor)}</div>
+        <div class="card wfield"><div class="wlabel"><b>${t("Weerbron (eerst)")}</b></div>${this._entityPicker("outdoor_weather", this._house?.outdoor_weather)}</div>
+        <div class="card wfield"><div class="wlabel"><b>${t("Buitensensor (anders)")}</b></div>${this._entityPicker("outdoor_sensor", this._house?.outdoor_sensor)}</div>
       </div>`;
   }
 
@@ -3231,24 +3252,24 @@ class VccPanelDev extends HTMLElement {
   _houseEnergyPicker() {
     const admin = this._hass?.user?.is_admin;
     const states = this._hass?.states || {};
-    const sensors = Object.keys(states).filter((id) => id.startsWith("sensor."));
-    const temps = sensors.filter((id) => states[id].attributes?.device_class === "temperature"
-      || ["°C", "°F"].includes(states[id].attributes?.unit_of_measurement));
+    const fields = [
+      ["p1_power_sensor", t("Vermogen (P1)")],
+      ["gas_sensor", t("Gas")],
+      ["hot_water_flow_sensor", t("Tapwaterdebiet")],
+      ["water_meter_sensor", t("Watermeter")],
+      ["supply_temp_sensor", t("Aanvoertemperatuur")],
+      ["return_temp_sensor", t("Retourtemperatuur")],
+    ];
     if (!admin) {
-      const row = (label, id) => `<div class="detail-row"><span>${label}</span><b>${esc(id ? (states[id]?.attributes?.friendly_name || id) : "–")}</b></div>`;
-      return row(t("Vermogen (P1)"), this._house?.p1_power_sensor) + row(t("Gas"), this._house?.gas_sensor)
-        + row(t("Tapwaterdebiet"), this._house?.hot_water_flow_sensor) + row(t("Aanvoertemperatuur"), this._house?.supply_temp_sensor)
-        + row(t("Retourtemperatuur"), this._house?.return_temp_sensor);
+      return fields.map(([key, label]) => {
+        const id = this._house?.[key];
+        return `<div class="detail-row"><span>${label}</span><b>${esc(id ? (states[id]?.attributes?.friendly_name || id) : "\u2013")}</b></div>`;
+      }).join("");
     }
-    const sel = (id, list, current) => `<select data-house-outdoor="${id}"><option value="">${t("Geen")}</option>${list.map((e) =>
-      `<option value="${esc(e)}" ${e === current ? "selected" : ""}>${esc(states[e]?.attributes?.friendly_name || e)}</option>`).join("")}</select>`;
-    return `<div class="wfields">
-        <div class="card wfield"><div class="wlabel"><b>${t("Vermogen (P1)")}</b></div>${sel("p1_power_sensor", sensors, this._house?.p1_power_sensor)}</div>
-        <div class="card wfield"><div class="wlabel"><b>${t("Gas")}</b></div>${sel("gas_sensor", sensors, this._house?.gas_sensor)}</div>
-        <div class="card wfield"><div class="wlabel"><b>${t("Tapwaterdebiet")}</b></div>${sel("hot_water_flow_sensor", sensors, this._house?.hot_water_flow_sensor)}</div>
-        <div class="card wfield"><div class="wlabel"><b>${t("Aanvoertemperatuur")}</b></div>${sel("supply_temp_sensor", temps, this._house?.supply_temp_sensor)}</div>
-        <div class="card wfield"><div class="wlabel"><b>${t("Retourtemperatuur")}</b></div>${sel("return_temp_sensor", temps, this._house?.return_temp_sensor)}</div>
-      </div>`;
+    return `<div class="wfields">${fields.map(([key, label]) =>
+      `<div class="card wfield"><div class="wlabel"><b>${label}</b></div>${this._entityPicker(key, this._house?.[key])}</div>`).join("")}
+      </div>
+      <p class="sub">${t("Geen watermeter? Dan telt VCC het tapwater per dag zelf op uit het debiet (iets minder nauwkeurig).")}</p>`;
   }
 }
 
@@ -3454,6 +3475,14 @@ function renderNav(spec, room) {
 // vcc-panel.js's eigen EN-dictionary: de sleutel is de letterlijke Nederlandse tekst zoals
 // die in dit bestand in t()/T() staat (voor T`` is dat de tekst met {} als plaatshouder).
 const EN = {
+  "Huidige keuze": "Current choice",
+  "Voorstel": "Suggested",
+  "Overige passende": "Other matching",
+  "Passend": "Matching",
+  "Alle andere": "All others",
+  "Toon alle sensoren\u2026": "Show all sensors\u2026",
+  "Watermeter": "Water meter",
+  "Geen watermeter? Dan telt VCC het tapwater per dag zelf op uit het debiet (iets minder nauwkeurig).": "No water meter? Then VCC adds up the daily hot water use from the flow itself (a little less precise).",
   "Netwerk": "Network",
   "Huismaximum": "House maximum",
   "Belasting": "Load",

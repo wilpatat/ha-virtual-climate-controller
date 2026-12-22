@@ -27,7 +27,7 @@ def _panel_version():
     """Cachebuster: hash the panel's own files, so every edit forces a fresh fetch
     instead of a browser restart alone keeping an old cached vcc-panel-dev.js."""
     try:
-        data = b"".join((FRONTEND_DIR / name).read_bytes() for name in ("vcc-panel-dev.js", "vcc-pipes.js"))
+        data = b"".join((FRONTEND_DIR / name).read_bytes() for name in ("vcc-panel-dev.js", "vcc-pipes.js", "vcc-sensors.js"))
         return hashlib.sha1(data).hexdigest()[:12]
     except OSError:
         return "0"

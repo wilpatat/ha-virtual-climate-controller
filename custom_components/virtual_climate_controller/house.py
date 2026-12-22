@@ -29,6 +29,10 @@ class House:
         self.p1_power_sensor = None  # sensor.* in W, huidig vermogen op de hoofdaansluiting
         self.gas_sensor = None  # sensor.* gasdebiet (m3/h) of cumulatieve meterstand (m3, state_class total/total_increasing - zie _gas_rate); voedt alleen de CV
         self.hot_water_flow_sensor = None  # sensor.* in l/min, huidig warmwaterdebiet
+        # 2026-12-22, op verzoek van de eigenaar (bouwplan V2): een watermeter (cumulatief,
+        # L of m3) voor een exact tapwater-dagtotaal. Leeg = VCC telt later zelf op uit
+        # hot_water_flow_sensor (minder nauwkeurig).
+        self.water_meter_sensor = None
         self.supply_temp_sensor = None  # sensor.* in °C, aanvoertemperatuur CV-hoofdleiding
         self.return_temp_sensor = None  # sensor.* in °C, retourtemperatuur CV-hoofdleiding
         # Kalibratiefactor voor de gasmeter-opsplitsing (m3 gas per liter tapwater), None tot
@@ -59,6 +63,7 @@ class House:
             self.p1_power_sensor = data.get("p1_power_sensor")
             self.gas_sensor = data.get("gas_sensor")
             self.hot_water_flow_sensor = data.get("hot_water_flow_sensor")
+            self.water_meter_sensor = data.get("water_meter_sensor")
             self.supply_temp_sensor = data.get("supply_temp_sensor")
             self.return_temp_sensor = data.get("return_temp_sensor")
             self.gas_per_liter_hot_water = data.get("gas_per_liter_hot_water")
@@ -73,6 +78,7 @@ class House:
             "p1_power_sensor": self.p1_power_sensor,
             "gas_sensor": self.gas_sensor,
             "hot_water_flow_sensor": self.hot_water_flow_sensor,
+            "water_meter_sensor": self.water_meter_sensor,
             "supply_temp_sensor": self.supply_temp_sensor,
             "return_temp_sensor": self.return_temp_sensor,
             "gas_per_liter_hot_water": self.gas_per_liter_hot_water,
