@@ -49,6 +49,9 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
   Low/Medium, lead per stage, heater limit) in the panel.
 
 ### Fixed
+- **Tests and CI**: tests run against Home Assistant 2026.12.2 (`pytest-homeassistant`
+  2026.12.2); `habluetooth` stays below 10, because version 10 removed a function the test
+  package still patches. Dependabot updates now go to `develop` instead of `main`.
 - **Bumped the integration version** so the sidebar panel's JavaScript (`vcc-panel.js`) is no
   longer served from the browser's cache after an update: Home Assistant only re-fetches it when
   the version in its URL changes (`panel.py`'s `module_url`), and this had been left at 0.9.1 for
