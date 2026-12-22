@@ -1992,11 +1992,17 @@ class VccPanelDev extends HTMLElement {
   // de eigenaar: "teken een echte kraan") - een simpel L-vormig kraantje met een
   // druppel, in dezelfde tekenstijl (lijnen/vormen, geen afbeelding) als _meterIcon.
   _tapIcon(x, topY, size, color) {
-    const pipeX = x + size * 0.3, spoutY = topY + size * 0.35, spoutX = x + size * 0.85;
+    const pipeX = x + size * 0.28;
+    const bendY = topY + size * 0.42;
+    const spoutY = bendY + size * 0.22;
+    const spoutX = x + size * 0.82;
     return `
-      <line x1="${pipeX}" y1="${topY}" x2="${pipeX}" y2="${spoutY}" stroke="${color}" stroke-width="3" stroke-linecap="round"/>
-      <line x1="${pipeX}" y1="${spoutY}" x2="${spoutX}" y2="${spoutY}" stroke="${color}" stroke-width="3" stroke-linecap="round"/>
-      <path d="M ${spoutX} ${spoutY + 3} Q ${spoutX + 3.5} ${spoutY + 9} ${spoutX} ${spoutY + 13} Q ${spoutX - 3.5} ${spoutY + 9} ${spoutX} ${spoutY + 3} Z" fill="${color}"/>`;
+      <circle cx="${pipeX}" cy="${topY + size * 0.1}" r="${size * 0.1}" fill="${color}"/>
+      <rect x="${pipeX - size * 0.09}" y="${topY + size * 0.18}" width="${size * 0.18}" height="${size * 0.26}" rx="${size * 0.05}" fill="${color}"/>
+      <path d="M ${pipeX} ${bendY} Q ${pipeX} ${spoutY} ${pipeX + size * 0.22} ${spoutY} L ${spoutX - size * 0.1} ${spoutY}"
+            fill="none" stroke="${color}" stroke-width="${size * 0.14}" stroke-linecap="round"/>
+      <path d="M ${spoutX} ${spoutY + size * 0.12} Q ${spoutX + size * 0.13} ${spoutY + size * 0.33} ${spoutX} ${spoutY + size * 0.5} Q ${spoutX - size * 0.13} ${spoutY + size * 0.33} ${spoutX} ${spoutY + size * 0.12} Z"
+            fill="${color}"/>`;
   }
 
   // Eurom-kaart in het Euroms-schema (_euromNetwork): geen radiator (dat is de CV), een
@@ -2180,8 +2186,9 @@ class VccPanelDev extends HTMLElement {
       // in plaats van de eerdere benadering met een extra ruime afstand. De rest van het
       // Huis-netwerk (elke floor-rij, elke ruimtekaart, buildRiserSegments) gebruikt
       // riserX/width zoals voorheen, geen van die code is aangeraakt.
-      const ketelH = cardH + 26;
-      const elbowY = cardH + 14; // hoogte van de horizontale hoek, voor aanvoer en retour gelijk
+      const ketelH = cardH + 40;
+      const elbowY = cardH + 10; // hoogte van aanvoer's horizontale stuk
+      const retourElbowY = elbowY + riserGap; // retour ligt hier ECHT riserGap lager (niet x-verschoven), anders vallen beide lijnen in het horizontale stuk samen
       const kx = riserX + 144; // ketelkaart schuift hiermee op, maakt ruimte voor de gaskaart
       const tapCardX = kx + 190 + 16; // vakje voor de kraan rechts van de ketelkaart
       const tapCardW = 120;
@@ -2189,7 +2196,7 @@ class VccPanelDev extends HTMLElement {
         <svg viewBox="0 0 ${width} ${ketelH}" width="100%" style="max-width:${displayWidth}px;display:block">
           <path d="M ${kx} ${cardH} L ${kx} ${elbowY} L ${riserX} ${elbowY} L ${riserX} ${ketelH}"
                 fill="none" stroke="${this._flowColor(0)}" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
-          <path d="M ${kx + riserGap} ${cardH} L ${kx + riserGap} ${elbowY} L ${riserX + riserGap} ${elbowY} L ${riserX + riserGap} ${ketelH}"
+          <path d="M ${kx + riserGap} ${cardH} L ${kx + riserGap} ${retourElbowY} L ${riserX + riserGap} ${retourElbowY} L ${riserX + riserGap} ${ketelH}"
                 fill="none" stroke="${returnColor}" stroke-width="3" opacity="0.8" stroke-linejoin="round" stroke-linecap="round"/>
           <rect x="${kx - 6}" y="0" width="190" height="${cardH}" rx="10"
                 fill="var(--card-background-color, #fff)" stroke="${supplyBase}" stroke-width="2"/>
@@ -2201,6 +2208,7 @@ class VccPanelDev extends HTMLElement {
           ${stat(kx + 106, 92, t("Modulatie"), "–")}
           ${stat(kx + 6, 118, t("Aanvoer"), snapshot?.supply_temp == null ? "–" : `${snapshot.supply_temp.toFixed(1)}°`)}
           ${stat(kx + 56, 118, t("Retour"), snapshot?.return_temp == null ? "–" : `${snapshot.return_temp.toFixed(1)}°`)}
+          ${stat(kx + 106, 118, t("Gas (verwarmen)"), snapshot?.gas_split?.gas_for_heating == null ? "–" : `${snapshot.gas_split.gas_for_heating.toFixed(2)} m³/h`)}
           <rect x="8" y="0" width="128" height="${cardH}" rx="10"
                 fill="var(--card-background-color, #fff)" stroke="${gasColor}" stroke-width="2"/>
           <text x="18" y="15" fill="${gasColor}" font-size="9" font-weight="700" letter-spacing="0.03em">${esc(t("GAS-AANSLUITING"))}</text>
@@ -3530,6 +3538,7 @@ const EN = {
   "GAS-AANSLUITING": "GAS CONNECTION",
   "TAPWATER": "HOT WATER",
   "Gas (tapwater)": "Gas (hot water)",
+  "Gas (verwarmen)": "Gas (heating)",
   "ELEKTRA-AANSLUITING": "ELECTRICITY CONNECTION",
   "Overzicht": "Overview",
   "Overzicht en instellingen": "Overview and settings",
