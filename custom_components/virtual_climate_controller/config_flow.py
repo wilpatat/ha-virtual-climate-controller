@@ -18,7 +18,7 @@ from .const import (
 from .sensor_check import sensor_used_elsewhere
 
 
-class EuromVirtualClimateConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
+class VirtualClimateConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     VERSION = 1
 
     def __init__(self):
