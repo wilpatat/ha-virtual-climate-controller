@@ -668,6 +668,20 @@
     (nu: per kaart HA's eigen more-info voor de bijbehorende sensor, wat voor gas/ketel al
     dezelfde sensor/view is). De eigenaar komt hier zelf nog op terug - niet bouwen voor
     dat concrete ontwerp er is.
+  - ✱ **Route naar v1.0 vastgelegd (2026-12-22)** in het bouwplan-artifact "VCC UI-ontwerp (fase
+    4e): gefaseerd bouwplan" (zelfde artifact, herschreven): stap 1 snelle correcties (elleboog
+    bij de ketel krijgt dezelfde aanvoer/retour-afstand als de aftakkingen naar de ruimtes, 8 px
+    i.p.v. 16; laatst gekozen ruimte/Huis onthouden, anders Huis - nu altijd `_rooms[0]`; laatst
+    gekozen panelen onthouden, anders geen - nu standaard Bediening+Regelpad; Huis werkt als een
+    ruimte: basisoverzicht + knoppenrij met panelen i.p.v. Overzicht/Instellingen), stap 2
+    ontwerp ketel/SAT/tapwater/gas/klikgedrag samen met de eigenaar vastleggen (voorstellen +
+    open vragen staan in het plan - niet bouwen voordat de eigenaar heeft gekozen), stap 3
+    sensoren koppelen met suggesties op apparaatklasse/eenheid en de generieke OpenTherm
+    Gateway-naamopbouw + mock-OTGW-entiteiten in de test-HA (verzonnen apparaatnaam, nooit de
+    echte namen van de eigenaar), stap 4 kaarten bouwen, stap 5 klikgedrag, stap 6 release
+    (checklist, NL/EN, docs, merge-check, test in de echte HA, push/PR/beta/tag na akkoord).
+    De vaste ontwerp-checklist in dat plan is bijgewerkt naar de stand van 22 december.
+    Eerstvolgende stap: stap 1, en de antwoorden van de eigenaar op de vragen van stap 1-3.
   - ✱ Volgende stap: alles staat lokaal gecommit op `claude/vcc-ui-phase0-dev-panel`, nog
     niets gepusht. Wacht op het akkoord van de eigenaar om te pushen en een PR naar
     `develop` te openen, na dat de eigenaar het zelf in de echte HA heeft getest (niet
