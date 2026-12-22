@@ -57,6 +57,17 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
   Low/Medium, lead per stage, heater limit) in the panel.
 
 ### Fixed
+- **Power limit, found in the pre-beta review**:
+  - learning control ignored the house and room power limit; only band control applied it. Now
+    both do.
+  - two heaters with the same House priority (the default 0 for all) did not count each other, so
+    each saw the whole budget and both could go to High, over the limit. Every heater now has one
+    fixed place in the step-down order (priority, then entry), and a stage that was just sent but
+    not yet confirmed already counts.
+  - a step-down for the limit no longer waits for the stable-demand delay (60 s by default), and a
+    heater that takes more power makes the other heaters check the limit at once.
+  - changing only the house maximum no longer reloads every device; the heaters check the new
+    limit at once instead.
 - **Tests and CI**: tests run against Home Assistant 2026.12.2 (`pytest-homeassistant`
   2026.12.2); `habluetooth` stays below 10, because version 10 removed a function the test
   package still patches. Dependabot updates now go to `develop` instead of `main`.

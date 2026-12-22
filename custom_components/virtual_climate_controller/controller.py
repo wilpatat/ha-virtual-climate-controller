@@ -554,6 +554,49 @@ class Controller(StageBackend, LearningControl):
         self.advice = advice
         return advice.stage
 
+    @staticmethod
+    def _order_key(device, priority_key):
+        """One fixed place in the step-down order: priority, then entry id."""
+        entry = getattr(device, "entry", None)
+        tie = getattr(entry, "entry_id", None) or getattr(device, "order_id", None) or str(id(device))
+        return (device.values.get(priority_key, 0) or 0, str(tie))
+
+    @staticmethod
+    def _claimed_percent(device):
+        """What a stage device uses or has been told to use (0-100)."""
+        reported = getattr(device, "output_percent", 0) or 0
+        powers = getattr(device, "powers", None)
+        commanded = powers.get(getattr(device, "commanded", None), 0) if isinstance(powers, dict) else 0
+        return max(reported, commanded or 0)
+
+    def _watts_ahead(self, devices, priority_key):
+        """Watts claimed by the stage devices that come before this one."""
+        own = self._order_key(self, priority_key)
+        total = 0.0
+        for other in devices:
+            if other is self or getattr(other, "backend_kind", None) != BACKEND_STAGE:
+                continue
+            if self._order_key(other, priority_key) >= own:
+                continue
+            high = other.values.get("power_high_watts") or None
+            if high is None:
+                continue
+            total += self._claimed_percent(other) / 100.0 * high
+        return total
+
+    def _nudge_power_peers(self):
+        """A stage device that just claimed more power makes the other stage
+        devices check the power limit at once, instead of at their own next
+        evaluation (which in band control can be minutes away)."""
+        if not (self.values.get("power_high_watts") or None):
+            return
+        for other in list(self.hass.data.get(DOMAIN, {}).values()):
+            if other is self or getattr(other, "backend_kind", None) != BACKEND_STAGE:
+                continue
+            if not getattr(other, "_startup_ready", False) or not callable(getattr(other, "evaluate", None)):
+                continue
+            self.hass.async_create_task(other.evaluate())
+
     def _power_capped_stage(self, desired):
         """Stap 3 (Huis-energie, zie docs/design/cv-ketelsturing-opentherm.md's
         Beslissing 10): downgrade de gevraagde stand als dit de huis-brede
@@ -570,6 +613,14 @@ class Controller(StageBackend, LearningControl):
         gelijktijdig in-flight beslissing - dat voorkomt een race tussen
         onafhankelijk evaluerende controllers.
         """
+        # Ties: equal priority (the default 0 for everyone) used to mean "skip
+        # each other", so two heaters at priority 0 both saw the whole budget and
+        # could go to High together - over the limit. Now every device has one
+        # fixed place in the order: (priority, entry id). The lower one goes
+        # first, the other counts it. Found in the pre-beta review (2026-12-23).
+        # A device also claims what it has commanded but not yet confirmed
+        # (max of commanded and reported), so a just-sent High is reserved and
+        # two devices deciding at nearly the same moment cannot both take it.
         # 0 (the default, see const.py) means "not set" for power_high_watts/
         # room_max_power_watts - a NumberEntity cannot be literally blank, so 0 is
         # the same "no limit yet" sentinel as None everywhere a UI value is read here.
@@ -580,33 +631,13 @@ class Controller(StageBackend, LearningControl):
         house = self.hass.data.get(f"{DOMAIN}_house")
         house_budget = None
         if house is not None and house.max_power_watts is not None:
-            own_priority = self.values.get("house_priority", 0)
-            others_watts = 0.0
-            for other in self.hass.data.get(DOMAIN, {}).values():
-                if other is self or getattr(other, "backend_kind", None) != BACKEND_STAGE:
-                    continue
-                if other.values.get("house_priority", 0) >= own_priority:
-                    continue
-                other_high_watts = other.values.get("power_high_watts") or None
-                if other_high_watts is None:
-                    continue
-                others_watts += (other.output_percent or 0) / 100.0 * other_high_watts
+            others_watts = self._watts_ahead(self.hass.data.get(DOMAIN, {}).values(), "house_priority")
             house_budget = max(0.0, house.max_power_watts - others_watts)
 
         room_budget = None
         room_max = self.room.max_power_watts if self.room is not None else None
         if room_max is not None:
-            own_room_priority = self.values.get("room_priority", 0)
-            others_watts = 0.0
-            for sibling in self.room.members:
-                if sibling is self or getattr(sibling, "backend_kind", None) != BACKEND_STAGE:
-                    continue
-                if sibling.values.get("room_priority", 0) >= own_room_priority:
-                    continue
-                sibling_high_watts = sibling.values.get("power_high_watts") or None
-                if sibling_high_watts is None:
-                    continue
-                others_watts += (sibling.output_percent or 0) / 100.0 * sibling_high_watts
+            others_watts = self._watts_ahead(self.room.members, "room_priority")
             room_budget = max(0.0, room_max - others_watts)
 
         if house_budget is None and room_budget is None:
@@ -699,8 +730,11 @@ class Controller(StageBackend, LearningControl):
                     return
                 # Virtual setpoint is internal only; never send it in power-control mode.
                 desired = self._desired(d)
+                power_limited = False
                 if self.backend_kind == BACKEND_STAGE:
-                    desired = self._power_capped_stage(desired)
+                    capped = self._power_capped_stage(desired)
+                    power_limited = capped != desired
+                    desired = capped
                 self.update_decision(desired)
                 self.log(f"Evaluate delta={d:+.2f}, mode={self.mode}, fan={self.fan}, current={self.commanded}, desired={desired}", "debug")
                 if desired == "off":
@@ -714,9 +748,15 @@ class Controller(StageBackend, LearningControl):
                     # Physical fan drift: request a new stable candidate.
                     self.log(f"Physical fan drift: expected {desired}, reported {self.actual_power}", "detail")
                 now = dt_util.utcnow()
+                # Stepping down for the power limit does not wait for a stable
+                # demand: the connection is over its limit now.
+                step_down = power_limited and (stage_percent(desired, self.powers)
+                                               < stage_percent(self.commanded, self.powers))
+                if step_down and self.pending != desired:
+                    self.log(f"Power limit: stepping down to {desired} at once", "detail")
                 if self.pending != desired or self.deadline is None:
                     self.pending = desired
-                    self.deadline = now if self._force_apply else now + timedelta(seconds=self.values["delay"])
+                    self.deadline = now if (self._force_apply or step_down) else now + timedelta(seconds=self.values["delay"])
                     self.log(f"Waiting for {desired}: delta {d:+.2f} C; delay {self.values['delay']:.0f} s", "detail")
                 if now >= self.deadline:
                     self.pending = self.deadline = None
