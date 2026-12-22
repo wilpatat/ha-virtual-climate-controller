@@ -2118,7 +2118,7 @@ class VccPanelDev extends HTMLElement {
     }
     // De ketelrij zelf (gaskaart links, ketelkaart, kraan rechts) heeft op smalle
     // schermen ook ruimte nodig - anders zou de kraan rechts buiten de viewBox vallen.
-    if (ketelRooms.length) width = Math.max(width, riserX + 144 + 190 + 60);
+    if (ketelRooms.length) width = Math.max(width, riserX + 144 + 190 + 16 + 120 + 16);
     // De viewBox zelf (width) blijft de vaste coördinatenruimte voor de kaarten; het
     // rechterpaneel is nu breder dan vroeger (2026-12-16, derde ronde: "piepklein met veel
     // lege ruimte ernaast"), dus displayWidth geeft de SVG's ruimte om evenredig mee te
@@ -2173,24 +2173,23 @@ class VccPanelDev extends HTMLElement {
       // elke andere rij (buildRiserSegments, floor-rijen, ruimtekaarten - niets daarvan is
       // aangeraakt), dus dit korte schuine stuk blijft nodig zolang de ketelkaart opschuift
       // voor de gaskaart links ervan.
-      const ketelH = cardH + 50;
-      // 2026-12-21, op verzoek van de eigenaar: de gasaansluiting-kaart links van de
-      // ketelkaart, de CV-aanvoer/retour zelf ("de leidinggeometrie") ongewijzigd - dus
-      // alleen binnen deze ene rij schuift de ketelkaart op (kx i.p.v. riserX) en lopen
-      // de twee CV-leidingen hier een kort schuin stuk terug naar de echte riserX, vlak
-      // voordat ze de rij verlaten - de rest van het Huis-netwerk (elke floor-rij, elke
-      // ruimtekaart, buildRiserSegments) gebruikt riserX/width zoals voorheen, geen van
-      // die code is aangeraakt.
+      // 2026-12-22, op verzoek van de eigenaar (geschetst in groen: haakse lijnen i.p.v.
+      // schuin, elk in zijn eigen kleur, en de kraan als een echt vakje): de CV-aanvoer/
+      // retour lopen nu met een rechte hoek (omlaag, naar links, omlaag) i.p.v. een schuin
+      // stuk - daardoor blijven ze overal exact riserGap (16) uit elkaar, zelfs in de hoek,
+      // in plaats van de eerdere benadering met een extra ruime afstand. De rest van het
+      // Huis-netwerk (elke floor-rij, elke ruimtekaart, buildRiserSegments) gebruikt
+      // riserX/width zoals voorheen, geen van die code is aangeraakt.
+      const ketelH = cardH + 26;
+      const elbowY = cardH + 14; // hoogte van de horizontale hoek, voor aanvoer en retour gelijk
       const kx = riserX + 144; // ketelkaart schuift hiermee op, maakt ruimte voor de gaskaart
-      // Retour krijgt in het schuine stuk een ruimere horizontale afstand (36) dan de
-      // rechte riserGap (16), en komt daarna precies op riserX + riserGap uit - zie de
-      // toelichting bij ketelH hierboven.
-      const diagonalGap = 36;
+      const tapCardX = kx + 190 + 16; // vakje voor de kraan rechts van de ketelkaart
+      const tapCardW = 120;
       rows.push(`
         <svg viewBox="0 0 ${width} ${ketelH}" width="100%" style="max-width:${displayWidth}px;display:block">
-          <path d="M ${kx} ${cardH} L ${kx} ${cardH + 10} L ${riserX} ${ketelH - 10} L ${riserX} ${ketelH}"
+          <path d="M ${kx} ${cardH} L ${kx} ${elbowY} L ${riserX} ${elbowY} L ${riserX} ${ketelH}"
                 fill="none" stroke="${this._flowColor(0)}" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
-          <path d="M ${kx + diagonalGap} ${cardH} L ${kx + diagonalGap} ${cardH + 10} L ${riserX + riserGap} ${ketelH - 10} L ${riserX + riserGap} ${ketelH}"
+          <path d="M ${kx + riserGap} ${cardH} L ${kx + riserGap} ${elbowY} L ${riserX + riserGap} ${elbowY} L ${riserX + riserGap} ${ketelH}"
                 fill="none" stroke="${returnColor}" stroke-width="3" opacity="0.8" stroke-linejoin="round" stroke-linecap="round"/>
           <rect x="${kx - 6}" y="0" width="190" height="${cardH}" rx="10"
                 fill="var(--card-background-color, #fff)" stroke="${supplyBase}" stroke-width="2"/>
@@ -2202,7 +2201,6 @@ class VccPanelDev extends HTMLElement {
           ${stat(kx + 106, 92, t("Modulatie"), "–")}
           ${stat(kx + 6, 118, t("Aanvoer"), snapshot?.supply_temp == null ? "–" : `${snapshot.supply_temp.toFixed(1)}°`)}
           ${stat(kx + 56, 118, t("Retour"), snapshot?.return_temp == null ? "–" : `${snapshot.return_temp.toFixed(1)}°`)}
-          ${stat(kx + 106, 118, t("Tapwater"), snapshot?.hot_water_flow == null ? "–" : `${snapshot.hot_water_flow.toFixed(1)} ${this._hass?.states?.[this._house?.hot_water_flow_sensor]?.attributes?.unit_of_measurement || "l/min"}`)}
           <rect x="8" y="0" width="128" height="${cardH}" rx="10"
                 fill="var(--card-background-color, #fff)" stroke="${gasColor}" stroke-width="2"/>
           <text x="18" y="15" fill="${gasColor}" font-size="9" font-weight="700" letter-spacing="0.03em">${esc(t("GAS-AANSLUITING"))}</text>
@@ -2210,9 +2208,14 @@ class VccPanelDev extends HTMLElement {
           ${this._meterIcon(18, 38, 36, gasColor)}
           <path d="M 136 60 L ${kx - 6} 60"
                 fill="none" stroke="${gasColor}" stroke-width="4" stroke-linecap="round"/>
-          <path d="M ${kx + 184} 60 L ${kx + 198} 60"
+          <path d="M ${kx + 184} 60 L ${tapCardX} 60"
                 fill="none" stroke="${tapColor}" stroke-width="3" stroke-linecap="round"/>
-          ${this._tapIcon(kx + 198, 48, 24, tapColor)}
+          <rect x="${tapCardX}" y="0" width="${tapCardW}" height="${cardH}" rx="10"
+                fill="var(--card-background-color, #fff)" stroke="${tapColor}" stroke-width="2"/>
+          <text x="${tapCardX + 10}" y="15" fill="${tapColor}" font-size="9" font-weight="700" letter-spacing="0.03em">${esc(t("TAPWATER"))}</text>
+          <text x="${tapCardX + 10}" y="29" fill="var(--secondary-text-color)" font-size="10">${snapshot?.hot_water_flow == null ? esc(t("Nog geen functie - volgt later")) : `${esc(snapshot.hot_water_flow.toFixed(1))} ${esc(this._hass?.states?.[this._house?.hot_water_flow_sensor]?.attributes?.unit_of_measurement || "l/min")}`}</text>
+          ${this._tapIcon(tapCardX + 10, 38, 36, tapColor)}
+          ${stat(tapCardX + 10, 92, t("Gas (tapwater)"), snapshot?.gas_split?.gas_for_hot_water == null ? "–" : `${snapshot.gas_split.gas_for_hot_water.toFixed(2)} m³/h`)}
         </svg>`);
       if (sections.length) rows.push(pipeRow(connectorH, this._flowColor(floorFraction(groups[0]))));
     }
@@ -3525,6 +3528,8 @@ const EN = {
   "Huis-netwerk": "House network",
   "Laatste 24 uur en de komende 12": "Last 24 hours and the next 12",
   "GAS-AANSLUITING": "GAS CONNECTION",
+  "TAPWATER": "HOT WATER",
+  "Gas (tapwater)": "Gas (hot water)",
   "ELEKTRA-AANSLUITING": "ELECTRICITY CONNECTION",
   "Overzicht": "Overview",
   "Overzicht en instellingen": "Overview and settings",
