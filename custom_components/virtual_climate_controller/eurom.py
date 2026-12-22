@@ -82,7 +82,7 @@ class StageBackend:
             self.log("Sent physical ECO preset request (no HVAC AUTO or setpoint command)")
         self.commanded = "unknown"
         self.status = "Eco passthrough"
-        self.reason = "Physical Eurom controls power"
+        self.reason = "Physical heater controls power"
 
     async def _sync_comfort(self, power):
         self._off_retry_at = None

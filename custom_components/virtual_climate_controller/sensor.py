@@ -91,7 +91,7 @@ class Diagnosis(SensorEntity):
                 self._attr_device_class = SensorDeviceClass.TEMPERATURE
             self._attr_suggested_display_precision = 1
         if key == "lead":
-            self._attr_extra_state_attributes = {"description": "How far the Eurom's own reading runs ahead of the room while it heats."}
+            self._attr_extra_state_attributes = {"description": "How far the heater's own reading runs ahead of the room while it heats."}
         if key in PERCENTS:
             self._attr_native_unit_of_measurement = "%"
             self._attr_state_class = SensorStateClass.MEASUREMENT

@@ -771,7 +771,7 @@ class Controller(StageBackend, LearningControl):
                 self.mode = self._mode_before_off or "auto"
                 self._external_off_latched = False
                 await self.save()
-                self.log(f"Eurom switched on at the device; virtual HVAC -> {self.mode}")
+                self.log(f"Heater switched on at the device; virtual HVAC -> {self.mode}")
                 self.notify()
         elif field == "hvac_mode" and value == "off":
             # Only explicit external OFF may change the virtual HVAC mode.
@@ -924,7 +924,7 @@ class Controller(StageBackend, LearningControl):
         if seconds < 60:
             self.log(f"{reason[:1].upper()}{reason[1:]}: VCC waits {seconds:.0f} s, then regulates to {self.target}")
         else:
-            self.log(f"Hand control on the Eurom ({reason}); VCC follows the device until "
+            self.log(f"Hand control on the heater ({reason}); VCC follows the device until "
                      f"{dt_util.as_local(self.hold_until):%H:%M}")
         self.notify()
 
