@@ -53,3 +53,12 @@ def test_segmented_capture_is_well_formed(filename):
     segments = data["segments"]
     assert len(segments) > 0
     _check_anomalies(data.get("anomalies", []), len(segments))
+
+
+def test_learning_windows_capture_is_well_formed():
+    data = json.loads((DATA / "learning_windows_house_b_20261221.json").read_text())
+    assert data["format"] == "derived_windows_v1"
+    assert data["note"]
+    days = data["days"]
+    assert days and all(d["label"] and d["windows"] for d in days)
+    _check_anomalies(data.get("anomalies", []), sum(len(d["windows"]) for d in days))
