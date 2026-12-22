@@ -47,6 +47,9 @@ class House:
         # hot_water_flow_sensor (minder nauwkeurig).
         self.water_meter_sensor = None
         self.boiler = {}  # BOILER_FIELDS -> entity_id (alleen gezette velden)
+        # Bouwplan stap 4 (2026-12-22): de SAT-climate-entiteit (de huisbrede regeling),
+        # alleen lezen - voor het paneel SAT op Huis en het SAT-deel van elke ruimte.
+        self.sat_climate = None
         self.supply_temp_sensor = None  # sensor.* in °C, aanvoertemperatuur CV-hoofdleiding
         self.return_temp_sensor = None  # sensor.* in °C, retourtemperatuur CV-hoofdleiding
         # Kalibratiefactor voor de gasmeter-opsplitsing (m3 gas per liter tapwater), None tot
@@ -79,6 +82,7 @@ class House:
             self.hot_water_flow_sensor = data.get("hot_water_flow_sensor")
             self.water_meter_sensor = data.get("water_meter_sensor")
             self.boiler = {k: v for k, v in (data.get("boiler") or {}).items() if k in BOILER_FIELDS and v}
+            self.sat_climate = data.get("sat_climate")
             self.supply_temp_sensor = data.get("supply_temp_sensor")
             self.return_temp_sensor = data.get("return_temp_sensor")
             self.gas_per_liter_hot_water = data.get("gas_per_liter_hot_water")
@@ -95,6 +99,7 @@ class House:
             "hot_water_flow_sensor": self.hot_water_flow_sensor,
             "water_meter_sensor": self.water_meter_sensor,
             "boiler": dict(self.boiler),
+            "sat_climate": self.sat_climate,
             "supply_temp_sensor": self.supply_temp_sensor,
             "return_temp_sensor": self.return_temp_sensor,
             "gas_per_liter_hot_water": self.gas_per_liter_hot_water,

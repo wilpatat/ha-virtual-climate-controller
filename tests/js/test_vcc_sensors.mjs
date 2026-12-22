@@ -106,4 +106,14 @@ test("boiler binary sensors only offer binary_sensors with the right class", () 
   assert.deepEqual(r.others, ["binary_sensor.deur"]);
 });
 
+test("the SAT climate is recognised by its own attributes, not its name", () => {
+  const states = {
+    "climate.huis": { state: "heat", attributes: { heating_curve: 30, room_errors: {}, friendly_name: "Huis" } },
+    "climate.kraan": { state: "heat", attributes: { friendly_name: "Kraan" } },
+  };
+  const r = rankEntities("sat_climate", states, {});
+  assert.deepEqual(r.suggested, ["climate.huis"]);
+  assert.deepEqual(r.fitting, ["climate.kraan"]);
+});
+
 console.log(`\n${passed} passed`);

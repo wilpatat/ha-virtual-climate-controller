@@ -116,3 +116,14 @@ async def test_set_house_boiler_rejects_an_unknown_field(hass, eurom, controller
     await client.send_json({"id": 1, "type": f"{DOMAIN}/panel/set_house", "boiler": {"onzin": "sensor.x"}})
     msg = await client.receive_json()
     assert not msg["success"]
+
+
+async def test_set_house_sat_climate_persists_and_rejects_a_sensor(hass, eurom, controller, hass_ws_client):
+    """Bouwplan stap 4 (2026-12-22): the SAT climate entity is a climate.*, nothing else."""
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": f"{DOMAIN}/panel/set_house", "sat_climate": "climate.demo_sat"})
+    msg = await client.receive_json()
+    assert msg["result"]["sat_climate"] == "climate.demo_sat"
+    await client.send_json({"id": 2, "type": f"{DOMAIN}/panel/set_house", "sat_climate": "sensor.iets"})
+    msg = await client.receive_json()
+    assert not msg["success"]

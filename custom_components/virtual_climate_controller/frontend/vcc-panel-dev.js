@@ -1431,6 +1431,8 @@ class VccPanelDev extends HTMLElement {
     const BLOCKS = [
       { key: "bediening", label: "Bediening" },
       { key: "regelpad", label: "Regelpad" },
+      // SAT-deel (bouwplan stap 4, V1/V3): alleen een ruimte met een CV-kraan heeft er een.
+      ...((room.devices || []).some((d) => d.backend_kind === "cv_zone") ? [{ key: "sat", label: "SAT" }] : []),
       { key: "grafieken", label: "Grafieken" },
       { key: "optimalisatie", label: "Optimalisatie" },
       { key: "sensoren", label: "Sensoren" },
@@ -1452,6 +1454,7 @@ class VccPanelDev extends HTMLElement {
   // inline getoond i.p.v. in een overlay (zie _roomDetailBlocks hierboven).
   _roomBlockBody(room, key) {
     if (key === "bediening") return this._controlBlock(room);
+    if (key === "sat") return this._roomSatPanel(room);
     if (key === "regelpad") {
       const entryIds = [...new Set((room.devices || []).map((d) => d.entry_id).filter(Boolean))];
       const path = entryIds.length > 1 ? this._roomPath[room.key] : undefined;
@@ -3029,11 +3032,13 @@ class VccPanelDev extends HTMLElement {
     const BLOCKS = [
       { key: "netwerk", label: "Netwerk" },
       { key: "ketel", label: "Ketel" },
+      { key: "sat", label: "SAT" },
       { key: "instellingen", label: "Instellingen" },
     ];
     const buttons = BLOCKS.map((b) => `
       <button type="button" class="block-btn${this._openHouseBlocks.has(b.key) ? " active" : ""}" data-house-block="${b.key}">${esc(t(b.label))}</button>`).join("");
-    const body = (key) => (key === "ketel" ? this._houseBoilerPanel() : this._houseSettingsPage());
+    const body = (key) => (key === "ketel" ? this._houseBoilerPanel()
+      : key === "sat" ? this._houseSatPanel() : this._houseSettingsPage());
     const panels = BLOCKS.filter((b) => this._openHouseBlocks.has(b.key)).map((b) => b.key === "netwerk"
       // Het netwerk heeft al een eigen kaart met kop ("Huis-netwerk"), geen tweede kader.
       ? this._houseOverviewBody()
@@ -3042,6 +3047,116 @@ class VccPanelDev extends HTMLElement {
       <div class="card detail-frame">
         ${this._houseBasis()}
         <div class="card blocks-frame"><div class="block-buttons">${buttons}</div>${panels}</div>
+      </div>`;
+  }
+
+  // Paneel SAT (bouwplan stap 4, 2026-12-22): de huisbrede regeling van SAT, alleen lezen,
+  // in dezelfde opzet als het Huis-basisoverzicht (twee blokken naast elkaar). Leest de
+  // attributen van de gekoppelde SAT-climate; een attribuut dat (na een SAT-update) ontbreekt
+  // geeft "–", nooit een fout. Ketel en SAT zijn bewust twee panelen (bouwplan stap 2).
+  _satState() {
+    const id = this._house?.sat_climate;
+    const st = id ? this._hass?.states?.[id] : null;
+    return st && !["unknown", "unavailable"].includes(st.state) ? st : null;
+  }
+
+  _satRows(pairs) {
+    return pairs.map(([label, value]) => `<div class="detail-row"><span>${label}</span><b>${value}</b></div>`).join("");
+  }
+
+  _houseSatPanel() {
+    if (!this._house?.sat_climate) return `<p class="sub">${t("Nog geen SAT gekoppeld - kies de SAT-regeling bij Instellingen.")}</p>`;
+    const st = this._satState();
+    if (!st) return `<p class="sub">${t("SAT is nu niet bereikbaar.")}</p>`;
+    const a = st.attributes || {};
+    const deg = (v) => (v == null || Number.isNaN(Number(v)) ? "–" : `${esc(Number(v).toFixed(1))} °C`);
+    const num = (v, unit = "") => (v == null || Number.isNaN(Number(v)) ? "–" : `${esc(Math.round(Number(v)))}${unit}`);
+    const yesNo = (v) => (v == null ? "–" : v ? t("ja") : t("nee"));
+    const action = { heating: t("Verwarmt"), idle: t("Rust"), off: t("Uit") }[a.hvac_action] || (a.hvac_action ? esc(a.hvac_action) : "–");
+    const errors = a.room_errors && typeof a.room_errors === "object" ? Object.values(a.room_errors).map(Number) : null;
+    const asking = errors ? errors.filter((e) => e > 0).length : null;
+    const pwm = a.pulse_width_modulation_enabled == null ? "–"
+      : a.pulse_width_modulation_enabled
+        ? `${t("aan")}${a.pulse_width_modulation_duty_cycle != null ? ` (${esc(a.pulse_width_modulation_duty_cycle)})` : ""}`
+        : t("uit");
+    return `<div class="card room-detailkaart">
+        <div class="detail-cols">
+          <div class="detail-col">
+            <div class="detail-section">
+              <div class="detail-heading"><span class="detail-icon">${ICONS_SM.target}</span><h4>${t("Regeling")}</h4></div>
+              ${this._satRows([
+                [t("Status"), action],
+                [t("Gevraagd ketel-setpoint"), deg(a.requested_setpoint)],
+                [t("Ketel-setpoint"), deg(a.setpoint)],
+                [t("Stooklijn"), a.heating_curve == null ? "–" : esc(Number(a.heating_curve).toFixed(1))],
+                [t("Buiten (volgens SAT)"), deg(a.outside_temperature)],
+                [t("Modulatie"), num(a.relative_modulation_value, " %")],
+              ])}
+            </div>
+          </div>
+          <div class="detail-col">
+            <div class="detail-section">
+              <div class="detail-heading"><span class="detail-icon">${ICONS_SM.house}</span><h4>${t("Bijzonderheden")}</h4></div>
+              ${this._satRows([
+                [t("Ruimtes die vragen"), asking == null ? "–" : `${esc(asking)} / ${esc(errors.length)}`],
+                [t("Kranen open"), yesNo(a.valves_open)],
+                [t("Aan/uit-regeling (PWM)"), pwm],
+                [t("Vorstbeveiliging"), yesNo(a.frost_protection_active)],
+                [t("Geblokkeerd door"), a.heating_blocked_by ? esc(a.heating_blocked_by) : t("niets")],
+              ])}
+            </div>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  // SAT-deel van een ruimte (bouwplan stap 4, V1 en V3): hoe SAT deze ruimte ziet, in
+  // dezelfde opzet als het paneel SAT op Huis; alleen lezen in v1.0. SAT sleutelt zijn
+  // room_errors/room_temperatures op de climate-entiteit van VCC's eigen CV-kraan, dus per
+  // kraan van deze ruimte een eigen regel.
+  _roomSatPanel(room) {
+    if (!this._house?.sat_climate) return `<p class="sub">${t("Nog geen SAT gekoppeld - kies de SAT-regeling bij Huis \u2192 Instellingen.")}</p>`;
+    const st = this._satState();
+    if (!st) return `<p class="sub">${t("SAT is nu niet bereikbaar.")}</p>`;
+    const a = st.attributes || {};
+    const errors = a.room_errors || {};
+    const temps = a.room_temperatures || {};
+    // Meerdere kranen kunnen samen één zone (één climate) zijn: één regel, met alle namen.
+    const byZone = new Map();
+    for (const d of room.devices || []) {
+      if (d.backend_kind !== "cv_zone" || !d.climate_entity_id) continue;
+      const z = byZone.get(d.climate_entity_id) || { climate_entity_id: d.climate_entity_id, names: [] };
+      if (!z.names.includes(d.name)) z.names.push(d.name);
+      byZone.set(d.climate_entity_id, z);
+    }
+    const zones = [...byZone.values()].map((z) => ({ ...z, name: z.names.join(" + ") }));
+    const deg = (v) => (v == null || Number.isNaN(Number(v)) ? "–" : `${esc(Number(v).toFixed(1))} °C`);
+    const zoneRows = zones.map((d) => {
+      const err = errors[d.climate_entity_id];
+      const known = err !== undefined;
+      const ask = !known ? "–" : Number(err) > 0 ? T`ja, ${esc(Number(err).toFixed(1))} °C te koud` : t("nee");
+      return `<div class="detail-section">
+          <div class="detail-heading"><span class="detail-icon">${ICONS_SM.flame}</span><h4>${esc(d.name)}</h4></div>
+          ${known ? this._satRows([
+            [t("Temperatuur volgens SAT"), deg(temps[d.climate_entity_id])],
+            [t("Vraagt warmte"), ask],
+          ]) : `<p class="sub">${t("SAT kent deze kraan niet - voeg hem in SAT toe als ruimte.")}</p>`}
+        </div>`;
+    }).join("");
+    return `<div class="card room-detailkaart">
+        <div class="detail-cols">
+          <div class="detail-col">${zoneRows}</div>
+          <div class="detail-col">
+            <div class="detail-section">
+              <div class="detail-heading"><span class="detail-icon">${ICONS_SM.house}</span><h4>${t("SAT voor het huis")}</h4></div>
+              ${this._satRows([
+                [t("Ketel-setpoint"), deg(a.setpoint)],
+                [t("Kranen open"), a.valves_open == null ? "–" : a.valves_open ? t("ja") : t("nee")],
+                [t("Geblokkeerd door"), a.heating_blocked_by ? esc(a.heating_blocked_by) : t("niets")],
+              ])}
+            </div>
+          </div>
+        </div>
       </div>`;
   }
 
@@ -3267,6 +3382,13 @@ class VccPanelDev extends HTMLElement {
         <h3>${t("Ketel (OpenTherm Gateway)")}</h3>
         <p class="sub">${t("Voor het paneel Ketel op Huis. Alleen lezen: VCC stuurt de ketel niet.")}</p>
         ${this._houseBoilerPicker()}
+      </div>
+      <div class="card">
+        <h3>${t("SAT-regeling")}</h3>
+        <p class="sub">${t("Voor het paneel SAT op Huis en het SAT-deel van elke ruimte. Alleen lezen.")}</p>
+        ${this._hass?.user?.is_admin
+          ? `<div class="wfields"><div class="card wfield"><div class="wlabel"><b>${t("SAT-regeling")}</b></div>${this._entityPicker("sat_climate", this._house?.sat_climate)}</div></div>`
+          : `<div class="detail-row"><span>${t("SAT-regeling")}</span><b>${esc(this._house?.sat_climate ? (this._hass?.states?.[this._house.sat_climate]?.attributes?.friendly_name || this._house.sat_climate) : "–")}</b></div>`}
       </div>
       <div class="card">
         <h3>${t("House-prioriteit per ruimte")}</h3>
@@ -3567,6 +3689,30 @@ function renderNav(spec, room) {
 // vcc-panel.js's eigen EN-dictionary: de sleutel is de letterlijke Nederlandse tekst zoals
 // die in dit bestand in t()/T() staat (voor T`` is dat de tekst met {} als plaatshouder).
 const EN = {
+  "Regeling": "Control",
+  "Gevraagd ketel-setpoint": "Requested boiler setpoint",
+  "Ketel-setpoint": "Boiler setpoint",
+  "Stooklijn": "Heating curve",
+  "Buiten (volgens SAT)": "Outside (per SAT)",
+  "Bijzonderheden": "Details",
+  "Ruimtes die vragen": "Rooms asking",
+  "Kranen open": "Valves open",
+  "Aan/uit-regeling (PWM)": "On/off control (PWM)",
+  "Vorstbeveiliging": "Frost protection",
+  "Geblokkeerd door": "Blocked by",
+  "niets": "nothing",
+  "Verwarmt": "Heating",
+  "Uit": "Off",
+  "SAT-regeling": "SAT control",
+  "SAT voor het huis": "SAT for the house",
+  "Temperatuur volgens SAT": "Temperature per SAT",
+  "Vraagt warmte": "Asks for heat",
+  "ja, {} °C te koud": "yes, {} °C too cold",
+  "SAT is nu niet bereikbaar.": "SAT is not reachable right now.",
+  "SAT kent deze kraan niet - voeg hem in SAT toe als ruimte.": "SAT does not know this valve - add it as a room in SAT.",
+  "Nog geen SAT gekoppeld - kies de SAT-regeling bij Instellingen.": "No SAT coupled yet - choose the SAT control under Settings.",
+  "Nog geen SAT gekoppeld - kies de SAT-regeling bij Huis \u2192 Instellingen.": "No SAT coupled yet - choose the SAT control under House \u2192 Settings.",
+  "Voor het paneel SAT op Huis en het SAT-deel van elke ruimte. Alleen lezen.": "For the SAT panel on House and the SAT part of every room. Read-only.",
   "Ketel": "Boiler",
   "Status": "Status",
   "Vlam": "Flame",

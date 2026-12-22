@@ -740,6 +740,19 @@
     controleert dat). 294 pytest + 11 JS-tests; live getest op desktop en mobiel 375.
     Volgende in stap 4: paneel SAT (huis), SAT-deel per ruimte, tapwaterkaart + eigen
     sensor "Tapwater vandaag", Grafieken.
+  - ◐ **Stap 4b, SAT** (2026-12-22): nieuw huis-veld `sat_climate` (climate.*, kaart
+    "SAT-regeling" bij Instellingen; regel herkent SAT op zijn eigen attributen
+    `heating_curve`/`room_errors`). Huis-knoppenrij: Netwerk / Ketel / SAT / Instellingen.
+    `_houseSatPanel()`: Regeling (status, gevraagd en echt ketel-setpoint, stooklijn,
+    buiten volgens SAT, modulatie) en Bijzonderheden (ruimtes die vragen x/y, kranen open,
+    PWM, vorstbeveiliging, geblokkeerd door). `_roomSatPanel(room)`: knop "SAT" alleen bij
+    een ruimte met een cv_zone-apparaat (een ruimte met alleen een Eurom of de
+    CV-thermostaat heeft niets dat SAT kent); per zone (SAT sleutelt `room_errors`/
+    `room_temperatures` op VCC's eigen cv_zone-climate, kranen die één zone delen worden
+    één regel met beide namen) temperatuur volgens SAT en "vraagt warmte"; rechts het
+    huisdeel. Ontbrekend attribuut = "–". 295 pytest + 12 JS-tests; live getest op
+    desktop en mobiel 375. Volgende in stap 4: tapwaterkaart + eigen sensor "Tapwater
+    vandaag", daarna Grafieken.
   - ✱ Volgende stap: alles staat lokaal gecommit op `claude/vcc-ui-phase0-dev-panel`, nog
     niets gepusht. Wacht op het akkoord van de eigenaar om te pushen en een PR naar
     `develop` te openen, na dat de eigenaar het zelf in de echte HA heeft getest (niet

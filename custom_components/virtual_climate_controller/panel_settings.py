@@ -269,6 +269,7 @@ async def ws_house(hass, connection, msg):
         "hot_water_flow_sensor": house.hot_water_flow_sensor,
         "water_meter_sensor": house.water_meter_sensor,
         "boiler": dict(house.boiler),
+        "sat_climate": house.sat_climate,
         "supply_temp_sensor": house.supply_temp_sensor, "return_temp_sensor": house.return_temp_sensor,
         "energy_snapshot": house.energy_snapshot(hass),
     })
@@ -287,6 +288,7 @@ async def ws_house(hass, connection, msg):
     vol.Optional("hot_water_flow_sensor"): vol.Any(None, vol.All(str, vol.Match(r"^(sensor\.[a-z0-9_]+)?$"))),
     vol.Optional("water_meter_sensor"): vol.Any(None, vol.All(str, vol.Match(r"^(sensor\.[a-z0-9_]+)?$"))),
     # Bouwplan stap 4: een of meer ketelvelden tegelijk; leeg/None wist dat veld.
+    vol.Optional("sat_climate"): vol.Any(None, vol.All(str, vol.Match(r"^(climate\.[a-z0-9_]+)?$"))),
     vol.Optional("boiler"): {vol.In(BOILER_FIELDS): vol.Any(None, vol.All(str, vol.Match(r"^((binary_)?sensor\.[a-z0-9_]+)?$")))},
     vol.Optional("supply_temp_sensor"): vol.Any(None, vol.All(str, vol.Match(r"^(sensor\.[a-z0-9_]+)?$"))),
     vol.Optional("return_temp_sensor"): vol.Any(None, vol.All(str, vol.Match(r"^(sensor\.[a-z0-9_]+)?$"))),
@@ -301,7 +303,7 @@ async def ws_set_house(hass, connection, msg):
     if "max_power_watts" in msg:
         house.max_power_watts = msg["max_power_watts"]
     for key in ("p1_power_sensor", "gas_sensor", "hot_water_flow_sensor", "water_meter_sensor",
-                "supply_temp_sensor", "return_temp_sensor"):
+                "supply_temp_sensor", "return_temp_sensor", "sat_climate"):
         if key in msg:
             setattr(house, key, msg[key] or None)
     for key, value in (msg.get("boiler") or {}).items():
@@ -321,6 +323,7 @@ async def ws_set_house(hass, connection, msg):
         "hot_water_flow_sensor": house.hot_water_flow_sensor,
         "water_meter_sensor": house.water_meter_sensor,
         "boiler": dict(house.boiler),
+        "sat_climate": house.sat_climate,
         "supply_temp_sensor": house.supply_temp_sensor, "return_temp_sensor": house.return_temp_sensor,
         "energy_snapshot": house.energy_snapshot(hass),
     })

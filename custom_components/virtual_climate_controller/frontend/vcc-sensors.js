@@ -36,6 +36,10 @@ export const SENSOR_FIELDS = {
     platforms: BOILER_PLATFORMS, words: ["flow_water_temperature", "aanvoer", "supply"] },
   return_temp_sensor: { domain: "sensor", deviceClass: ["temperature"], keys: ["return_water_temperature"],
     platforms: BOILER_PLATFORMS, words: ["return_water_temperature", "retour", "return"] },
+  // SAT-regeling (bouwplan stap 4): een climate met SAT's eigen attributen (stooklijn,
+  // afwijking per ruimte) - op attributen, niet op naam.
+  sat_climate: { domain: "climate", platforms: ["sat"],
+    prefer: (st) => (st?.attributes?.heating_curve !== undefined || st?.attributes?.room_errors !== undefined ? 10 : 0) },
   // Paneel Ketel (bouwplan stap 4). Keys: opentherm_gw's own translation_keys.
   boiler_flame: { domain: "binary_sensor", deviceClass: ["heat"], keys: ["flame"],
     platforms: BOILER_PLATFORMS, words: ["flame", "vlam"] },
