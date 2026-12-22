@@ -1431,8 +1431,9 @@ class VccPanelDev extends HTMLElement {
     const BLOCKS = [
       { key: "bediening", label: "Bediening" },
       { key: "regelpad", label: "Regelpad" },
-      // SAT-deel (bouwplan stap 4, V1/V3): alleen een ruimte met een CV-kraan heeft er een.
-      ...((room.devices || []).some((d) => d.backend_kind === "cv_zone") ? [{ key: "sat", label: "SAT" }] : []),
+      // SAT-deel (bouwplan stap 4, V1/V3): in elke ruimte, voor uniformiteit (de eigenaar,
+      // 2026-12-22) - ook zonder CV-kraan, dan zegt het paneel dat SAT hier niets regelt.
+      { key: "sat", label: "SAT" },
       { key: "grafieken", label: "Grafieken" },
       { key: "optimalisatie", label: "Optimalisatie" },
       { key: "sensoren", label: "Sensoren" },
@@ -1647,13 +1648,13 @@ class VccPanelDev extends HTMLElement {
     const byEntry = new Map();
     for (const d of devices) {
       if (!d.entry_id) continue;
-      if (!byEntry.has(d.entry_id)) byEntry.set(d.entry_id, []);
-      byEntry.get(d.entry_id).push(d.name);
+      if (!byEntry.has(d.entry_id)) byEntry.set(d.entry_id, { names: [], kind: d.backend_kind });
+      byEntry.get(d.entry_id).names.push(d.name);
     }
     return `<div class="block-body">
         ${admin ? "" : `<p class="sub">${t("Alleen een beheerder kan dit wijzigen.")}</p>`}
         ${this._roomMaxPowerCard(room, admin)}
-        <div class="device-cols">${[...byEntry.entries()].map(([entryId, names]) => this._settingsForDevice(entryId, names.join(", "))).join("")}</div>
+        <div class="device-cols">${[...byEntry.entries()].map(([entryId, e]) => this._settingsForDevice(entryId, e.names.join(", "), e.kind)).join("")}</div>
       </div>`;
   }
 
@@ -1682,7 +1683,7 @@ class VccPanelDev extends HTMLElement {
       </div>`;
   }
 
-  _settingsForDevice(entryId, heading) {
+  _settingsForDevice(entryId, heading, kind = "stage") {
     const st = this._deviceSettings[entryId];
     if (!st) return `<div class="sensor-device"><h5>${esc(heading)}</h5><p class="sub">${t("Laden…")}</p></div>`;
     if (st.error) return `<div class="sensor-device"><h5>${esc(heading)}</h5><p class="sub">${T`Niet beschikbaar: ${esc(st.error)}`}</p></div>`;
@@ -1710,7 +1711,14 @@ class VccPanelDev extends HTMLElement {
     // verschilt (HEATER_KEYS) en room_priority (geldt binnen deze ruimte tussen de
     // apparaten hier) - alles wat voor alle kachels tegelijk geldt staat alleen nog
     // op de Huis-tab (_houseSettingsPage), niet meer dubbel hier.
-    const specs = (st.specs || []).filter((x) => HEATER_KEYS.includes(x.key) || x.key === "room_priority");
+    // 2026-12-22, op verzoek van de eigenaar ("daar staan dingen tussen die er niet horen,
+    // zoals 40% en 60%"): een CV-kraan of CV-thermostaat krijgt alleen wat zijn regeling ook
+    // echt leest. Vermogen Low/Medium, vermogen op Hoog, de overmeting per stand, de
+    // tijdsvertraging daarvan en het maximum op de kachelmeting horen alleen bij een
+    // elektrische kachel met standen (controller.py: alleen in de stage-tak, en measuring.py
+    // leert de overmeting per stand - een kraan heeft geen stand).
+    const keys = kind === "stage" ? HEATER_KEYS : HEATER_KEYS.filter((k) => !STAGE_ONLY_KEYS.includes(k));
+    const specs = (st.specs || []).filter((x) => keys.includes(x.key) || x.key === "room_priority");
     // Per categorie gegroepeerd, elke categorie een eigen kader binnen de apparaatkaart - "kaders
     // in het kader" (2026-12-16, tiende ronde), i.p.v. één platte tabel met lege ruimte ernaast.
     const CATS = [
@@ -1735,6 +1743,7 @@ class VccPanelDev extends HTMLElement {
     return `<div class="sensor-device">
         <h5>${esc(heading)}</h5>
         <p class="sub">${t("Instellingen die voor alle kachels gelden staan op de Huis-tab.")}</p>
+        ${kind === "stage" ? "" : `<p class="sub">${t("Een CV-kraan of thermostaat heeft geen standen of eigen vermogen: alleen de instellingen die zijn regeling gebruikt staan hier.")}</p>`}
         ${catCards}
         <p class="sub">${t("Regelpad-export: de huidige stand en beslissing van dit apparaat, als bestand voor diagnose.")}</p>
         <button type="button" class="btn-pill" data-export-regelpad="${esc(entryId)}">${t("Regelpad exporteren")}</button>
@@ -3033,12 +3042,14 @@ class VccPanelDev extends HTMLElement {
       { key: "netwerk", label: "Netwerk" },
       { key: "ketel", label: "Ketel" },
       { key: "sat", label: "SAT" },
+      { key: "tapwater", label: "Tapwater" },
       { key: "instellingen", label: "Instellingen" },
     ];
     const buttons = BLOCKS.map((b) => `
       <button type="button" class="block-btn${this._openHouseBlocks.has(b.key) ? " active" : ""}" data-house-block="${b.key}">${esc(t(b.label))}</button>`).join("");
     const body = (key) => (key === "ketel" ? this._houseBoilerPanel()
-      : key === "sat" ? this._houseSatPanel() : this._houseSettingsPage());
+      : key === "sat" ? this._houseSatPanel()
+      : key === "tapwater" ? this._houseTapPanel() : this._houseSettingsPage());
     const panels = BLOCKS.filter((b) => this._openHouseBlocks.has(b.key)).map((b) => b.key === "netwerk"
       // Het netwerk heeft al een eigen kaart met kop ("Huis-netwerk"), geen tweede kader.
       ? this._houseOverviewBody()
@@ -3047,6 +3058,49 @@ class VccPanelDev extends HTMLElement {
       <div class="card detail-frame">
         ${this._houseBasis()}
         <div class="card blocks-frame"><div class="block-buttons">${buttons}</div>${panels}</div>
+      </div>`;
+  }
+
+  // Paneel Tapwater (bouwplan stap 4 en V2, 2026-12-22): nu (tapt er iemand, debiet, maakt
+  // de ketel tapwater) en vandaag (liters, uit de watermeter of door VCC geteld uit het
+  // debiet - dan met de melding als de dag een gat heeft). Debiet nu en dagtotaal staan los
+  // van elkaar, zoals afgesproken. Geen tapwatertemperatuur: de ketel geeft die niet door.
+  _houseTapPanel() {
+    const snap = this._house?.energy_snapshot || {};
+    const states = this._hass?.states || {};
+    const flowId = this._house?.hot_water_flow_sensor;
+    if (!flowId && !this._house?.water_meter_sensor) {
+      return `<p class="sub">${t("Nog geen tapwaterdebiet of watermeter gekoppeld - koppel die bij Instellingen.")}</p>`;
+    }
+    const flow = snap.hot_water_flow;
+    const dhwId = this._house?.boiler?.dhw_active;
+    const dhw = dhwId && states[dhwId] && !["unknown", "unavailable"].includes(states[dhwId].state) ? states[dhwId].state === "on" : null;
+    const today = snap.hot_water_today;
+    const row = (label, value) => `<div class="detail-row"><span>${label}</span><b>${value}</b></div>`;
+    const flowUnit = states[flowId]?.attributes?.unit_of_measurement || "L/min";
+    const todayText = !today ? "–" : `${esc(Number(today.liters).toFixed(0))} L`;
+    const source = !today ? "–" : today.source === "meter" ? t("watermeter (exact)") : t("geteld uit het debiet");
+    return `<div class="card room-detailkaart">
+        <div class="detail-cols">
+          <div class="detail-col">
+            <div class="detail-section">
+              <div class="detail-heading"><span class="detail-icon">${ICONS_SM.flame}</span><h4>${t("Nu")}</h4></div>
+              ${row(t("Tapt nu"), flow == null ? "–" : flow > 0 ? t("ja") : t("nee"))}
+              ${row(t("Debiet"), flow == null ? "–" : `${esc(Number(flow).toFixed(1))} ${esc(flowUnit)}`)}
+              ${row(t("Ketel maakt tapwater"), dhw == null ? "–" : dhw ? t("ja") : t("nee"))}
+            </div>
+          </div>
+          <div class="detail-col">
+            <div class="detail-section">
+              <div class="detail-heading"><span class="detail-icon">${ICONS_SM.house}</span><h4>${t("Vandaag")}</h4></div>
+              ${row(t("Verbruik"), todayText)}
+              ${row(t("Bron"), source)}
+              ${today && !today.complete ? `<p class="sub">${today.source === "meter"
+                ? t("Onvolledig: de watermeter is vandaag pas later gaan tellen of is teruggesprongen.")
+                : t("Onvolledig: VCC telde vandaag niet de hele dag mee (bijvoorbeeld omdat Home Assistant uit stond). Met een watermeter is het dagtotaal altijd exact.")}</p>` : ""}
+            </div>
+          </div>
+        </div>
       </div>`;
   }
 
@@ -3131,7 +3185,10 @@ class VccPanelDev extends HTMLElement {
     }
     const zones = [...byZone.values()].map((z) => ({ ...z, name: z.names.join(" + ") }));
     const deg = (v) => (v == null || Number.isNaN(Number(v)) ? "–" : `${esc(Number(v).toFixed(1))} °C`);
-    const zoneRows = zones.map((d) => {
+    const zoneRows = !zones.length
+      ? `<div class="detail-section"><div class="detail-heading"><span class="detail-icon">${ICONS_SM.flame}</span><h4>${t("Deze ruimte")}</h4></div>
+          <p class="sub">${t("Geen CV-kraan in deze ruimte: SAT regelt hier niets.")}</p></div>`
+      : zones.map((d) => {
       const err = errors[d.climate_entity_id];
       const known = err !== undefined;
       const ask = !known ? "–" : Number(err) > 0 ? T`ja, ${esc(Number(err).toFixed(1))} °C te koud` : t("nee");
@@ -3540,6 +3597,7 @@ const ICONS_SM = {
 // Instellingen die per kachel verschillen (vermogen, te warm gemeten, ingrijpfactor, grens) -
 // de rest (medium/high/hysterese/kp/ki/.../house_priority) geldt voor alle kachels tegelijk.
 // Letterlijke kopie van vcc-panel.js's HEATER_KEYS.
+const STAGE_ONLY_KEYS = ["power_low", "power_medium", "power_high_watts", "heater_limit", "lead_low", "lead_medium", "lead_high", "lead_cap", "lead_fade_after", "lag_minutes"];
 const HEATER_KEYS = ["intervention", "power_low", "power_medium", "lead_low", "lead_medium", "lead_high", "lead_cap", "lead_fade_after", "lag_minutes", "heater_limit", "power_high_watts"];
 const CL = 36, CR = 8;
 
@@ -3689,6 +3747,21 @@ function renderNav(spec, room) {
 // vcc-panel.js's eigen EN-dictionary: de sleutel is de letterlijke Nederlandse tekst zoals
 // die in dit bestand in t()/T() staat (voor T`` is dat de tekst met {} als plaatshouder).
 const EN = {
+  "Tapwater": "Hot water",
+  "Tapt nu": "Tapping now",
+  "Debiet": "Flow",
+  "Ketel maakt tapwater": "Boiler heating hot water",
+  "Vandaag": "Today",
+  "Verbruik": "Use",
+  "Bron": "Source",
+  "watermeter (exact)": "water meter (exact)",
+  "geteld uit het debiet": "counted from the flow",
+  "Nog geen tapwaterdebiet of watermeter gekoppeld - koppel die bij Instellingen.": "No hot water flow or water meter coupled yet - couple one under Settings.",
+  "Onvolledig: de watermeter is vandaag pas later gaan tellen of is teruggesprongen.": "Incomplete: the water meter started counting later today, or went back.",
+  "Onvolledig: VCC telde vandaag niet de hele dag mee (bijvoorbeeld omdat Home Assistant uit stond). Met een watermeter is het dagtotaal altijd exact.": "Incomplete: VCC did not count all day today (for example because Home Assistant was off). With a water meter the daily total is always exact.",
+  "Deze ruimte": "This room",
+  "Geen CV-kraan in deze ruimte: SAT regelt hier niets.": "No CV valve in this room: SAT controls nothing here.",
+  "Een CV-kraan of thermostaat heeft geen standen of eigen vermogen: alleen de instellingen die zijn regeling gebruikt staan hier.": "A CV valve or thermostat has no stages or power of its own: only the settings its control uses are shown here.",
   "Regeling": "Control",
   "Gevraagd ketel-setpoint": "Requested boiler setpoint",
   "Ketel-setpoint": "Boiler setpoint",

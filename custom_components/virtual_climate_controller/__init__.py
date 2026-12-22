@@ -5,6 +5,7 @@ from homeassistant.helpers import entity_registry as er
 from .const import DOMAIN
 from .controller import Controller
 from .house import async_get_house
+from .sensor import HOT_WATER_HOST
 from .panel_data import room_area
 from .room import Room
 from .sensor_check import clear_issues
@@ -37,7 +38,7 @@ async def async_setup(hass, config):
 
 
 async def async_setup_entry(hass, entry):
-    await async_get_house(hass)  # loaded once, before any device may need its fallback
+    house = await async_get_house(hass)  # loaded once, before any device may need its fallback
     controller = Controller(hass, entry)
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = controller
     _remove_old_entities(hass, controller.source)
@@ -46,6 +47,7 @@ async def async_setup_entry(hass, entry):
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     await async_setup_panel(hass)
     await async_start_heater(hass, controller)
+    house.start_hot_water_tracking(hass)
     entry.async_on_unload(entry.add_update_listener(_options_updated))
     return True
 
@@ -94,6 +96,11 @@ async def async_unload_entry(hass, entry):
         await controller.stop()
         await _sync_rooms(hass)
         await async_unload_heater(hass, entry.entry_id)
+        if not hass.data[DOMAIN]:
+            # Last device gone: stop counting tapwater (a reload starts it again).
+            (await async_get_house(hass)).stop_hot_water_tracking(hass)
+        if hass.data.get(HOT_WATER_HOST) == entry.entry_id:
+            hass.data.pop(HOT_WATER_HOST)
     return ok
 
 

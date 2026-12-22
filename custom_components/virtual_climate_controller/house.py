@@ -10,10 +10,15 @@ can still override" shape Room already uses for its shared Learner.
 """
 from __future__ import annotations
 
+from datetime import timedelta
+
+from homeassistant.core import callback
+from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
+from .core.hot_water import DailyHotWater, liters, liters_per_minute
 
 STORAGE_VERSION = 1
 
@@ -50,6 +55,11 @@ class House:
         # Bouwplan stap 4 (2026-12-22): de SAT-climate-entiteit (de huisbrede regeling),
         # alleen lezen - voor het paneel SAT op Huis en het SAT-deel van elke ruimte.
         self.sat_climate = None
+        # Tapwater vandaag (bouwplan V2): de dagteller, bewaard over herstarts. Telt met de
+        # watermeter als die gekoppeld is, anders uit hot_water_flow_sensor.
+        self.hot_water = DailyHotWater()
+        self._hw_unsubs = []
+        self._hw_listeners = []
         self.supply_temp_sensor = None  # sensor.* in °C, aanvoertemperatuur CV-hoofdleiding
         self.return_temp_sensor = None  # sensor.* in °C, retourtemperatuur CV-hoofdleiding
         # Kalibratiefactor voor de gasmeter-opsplitsing (m3 gas per liter tapwater), None tot
@@ -83,6 +93,7 @@ class House:
             self.water_meter_sensor = data.get("water_meter_sensor")
             self.boiler = {k: v for k, v in (data.get("boiler") or {}).items() if k in BOILER_FIELDS and v}
             self.sat_climate = data.get("sat_climate")
+            self.hot_water = DailyHotWater.from_dict(data.get("hot_water"))
             self.supply_temp_sensor = data.get("supply_temp_sensor")
             self.return_temp_sensor = data.get("return_temp_sensor")
             self.gas_per_liter_hot_water = data.get("gas_per_liter_hot_water")
@@ -91,7 +102,10 @@ class House:
     async def save(self, hass):
         if self._store is None:
             self._store = Store(hass, STORAGE_VERSION, f"{DOMAIN}_house")
-        await self._store.async_save({
+        await self._store.async_save(self._data())
+
+    def _data(self):
+        return {
             "outdoor_weather": self.outdoor_weather,
             "outdoor_sensor": self.outdoor_sensor,
             "p1_power_sensor": self.p1_power_sensor,
@@ -104,7 +118,67 @@ class House:
             "return_temp_sensor": self.return_temp_sensor,
             "gas_per_liter_hot_water": self.gas_per_liter_hot_water,
             "max_power_watts": self.max_power_watts,
-        })
+            "hot_water": self.hot_water.to_dict(),
+        }
+
+    # --- Tapwater vandaag ------------------------------------------------
+    def start_hot_water_tracking(self, hass):
+        """Count today's hot water: every minute, and on every change of the coupled flow
+        sensor or water meter (a short tap would otherwise fall between two minutes).
+        Idempotent; the sensors are read again on each start, so a changed coupling (which
+        reloads every entry, see panel_settings.ws_set_house) is picked up."""
+        if self._hw_unsubs:
+            return
+        # Named @callback functions, not lambdas: Home Assistant runs a plain lambda in a
+        # worker thread, and the counter must run in the event loop.
+        @callback
+        def _on_interval(now):
+            self.hot_water_tick(hass)
+
+        @callback
+        def _on_change(event):
+            self.hot_water_tick(hass)
+
+        self._hw_unsubs.append(async_track_time_interval(hass, _on_interval, timedelta(minutes=1), cancel_on_shutdown=True))
+        watched = [e for e in (self.water_meter_sensor, self.hot_water_flow_sensor) if e]
+        if watched:
+            self._hw_unsubs.append(async_track_state_change_event(hass, watched, _on_change))
+        self.hot_water_tick(hass)
+
+    def stop_hot_water_tracking(self, hass):
+        for unsub in self._hw_unsubs:
+            unsub()
+        self._hw_unsubs = []
+        if self._store is not None:
+            hass.async_create_task(self._store.async_save(self._data()))
+
+    def add_hot_water_listener(self, listener):
+        self._hw_listeners.append(listener)
+        return lambda: self._hw_listeners.remove(listener) if listener in self._hw_listeners else None
+
+    @callback
+    def hot_water_tick(self, hass, now=None):
+        def reading(entity_id, convert):
+            state = hass.states.get(entity_id) if entity_id else None
+            value = self._read(hass, entity_id)
+            return convert(value, state.attributes.get("unit_of_measurement")) if state is not None else None
+        meter = reading(self.water_meter_sensor, liters)
+        flow = None if meter is not None else reading(self.hot_water_flow_sensor, liters_per_minute)
+        if meter is None and flow is None and self.hot_water.source is None:
+            return  # nothing coupled (yet): no counter, no "0 liters" pretending to be a reading
+        self.hot_water.tick(now or dt_util.now(), flow_l_min=flow, meter_l=meter)
+        if self._store is not None:
+            self._store.async_delay_save(self._data, 60)
+        for listener in list(self._hw_listeners):
+            listener()
+
+    def hot_water_today(self):
+        """Today's liters for the panel, or None when nothing was ever counted."""
+        if self.hot_water.source is None:
+            return None
+        if self.hot_water.day != dt_util.now().date().isoformat():
+            return {"day": dt_util.now().date().isoformat(), "liters": 0.0, "complete": False, "source": self.hot_water.source}
+        return self.hot_water.snapshot()
 
     def _read(self, hass, entity_id):
         """A configured sensor's current numeric value, or None if unset/unavailable -
@@ -138,6 +212,7 @@ class House:
             "supply_temp": supply_temp,
             "return_temp": return_temp,
             "gas_split": split_gas_for_hot_water(gas_rate, hot_water_flow, self.gas_per_liter_hot_water),
+            "hot_water_today": self.hot_water_today(),
         }
 
     def _gas_rate(self, hass):

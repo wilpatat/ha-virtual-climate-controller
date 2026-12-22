@@ -18,6 +18,7 @@ async def test_snapshot_is_all_none_without_any_sensor_configured(hass):
         "supply_temp": None,
         "return_temp": None,
         "gas_split": None,
+        "hot_water_today": None,
     }
 
 
@@ -119,3 +120,26 @@ async def test_max_power_watts_persists_and_reloads(hass):
     reloaded = House()
     await reloaded.ensure_loaded(hass)
     assert reloaded.max_power_watts == 5750.0
+
+
+async def test_hot_water_today_counts_the_flow_sensor_and_prefers_a_meter(hass):
+    """Bouwplan V2 (2026-12-22): House feeds the daily counter from the coupled sensors,
+    with their own units; a coupled water meter wins over adding up the flow."""
+    house = await async_get_house(hass)
+    assert house.energy_snapshot(hass)["hot_water_today"] is None  # nothing coupled
+    house.hot_water_flow_sensor = "sensor.tapdebiet"
+    now = dt_util.now().replace(hour=10, minute=0, second=0, microsecond=0)
+    hass.states.async_set("sensor.tapdebiet", "0.36", {"unit_of_measurement": "m³/h"})  # 6 L/min
+    house.hot_water_tick(hass, now)
+    hass.states.async_set("sensor.tapdebiet", "0", {"unit_of_measurement": "m³/h"})
+    house.hot_water_tick(hass, now + timedelta(minutes=2))
+    assert house.hot_water.snapshot()["liters"] == 12.0
+    assert house.hot_water.snapshot()["source"] == "flow"
+
+    house.water_meter_sensor = "sensor.watermeter"
+    hass.states.async_set("sensor.watermeter", "1.5", {"unit_of_measurement": "m³"})
+    house.hot_water_tick(hass, now + timedelta(minutes=3))
+    hass.states.async_set("sensor.watermeter", "1.51", {"unit_of_measurement": "m³"})
+    snap = house.hot_water_tick(hass, now + timedelta(minutes=4)) or house.hot_water.snapshot()
+    assert house.hot_water.snapshot()["source"] == "meter"
+    assert house.hot_water.snapshot()["liters"] == 22.0  # the 12 L so far, plus 10 L on the meter
