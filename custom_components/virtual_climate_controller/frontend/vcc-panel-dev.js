@@ -199,6 +199,15 @@ class VccPanelDev extends HTMLElement {
       // Temperatuurwijzerplaat opent de thermostaat van het echte apparaat (2026-12-16,
       // achtste ronde): bij precies één apparaat met een climate-entiteit meteen HA's eigen
       // more-info-venster erop, bij meerdere eerst een kleine keuzelijst (toggle, zelfde rij).
+      const energySensor = e.target.closest("[data-energy-sensor]");
+      if (energySensor) {
+        const key = energySensor.dataset.energySensor === "hot_water" ? "hot_water_flow_sensor" : "gas_sensor";
+        const entityId = this._house?.[key];
+        if (entityId) {
+          this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId }, bubbles: true, composed: true }));
+        }
+        return;
+      }
       const dialPick = e.target.closest("[data-thermostat-pick]");
       if (dialPick) {
         this.dispatchEvent(new CustomEvent("hass-more-info", {
@@ -2198,8 +2207,8 @@ class VccPanelDev extends HTMLElement {
                 fill="none" stroke="${this._flowColor(0)}" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
           <path d="M ${kx + riserGap} ${cardH} L ${kx + riserGap} ${retourElbowY} L ${riserX + riserGap} ${retourElbowY} L ${riserX + riserGap} ${ketelH}"
                 fill="none" stroke="${returnColor}" stroke-width="3" opacity="0.8" stroke-linejoin="round" stroke-linecap="round"/>
-          <rect x="${kx - 6}" y="0" width="190" height="${cardH}" rx="10"
-                fill="var(--card-background-color, #fff)" stroke="${supplyBase}" stroke-width="2"/>
+          <rect x="${kx - 6}" y="0" width="190" height="${cardH}" rx="10" style="cursor:pointer"
+                data-energy-sensor="gas" fill="var(--card-background-color, #fff)" stroke="${supplyBase}" stroke-width="2"/>
           <text x="${kx + 6}" y="15" fill="${supplyBase}" font-size="9" font-weight="700" letter-spacing="0.03em">${esc(t("CV-KETEL + REGELAAR"))}</text>
           <text x="${kx + 6}" y="29" fill="var(--primary-text-color)" font-size="12" font-weight="600">${esc(kr.name ?? "–")}</text>
           ${this._ketelIcon(kx + 6, 36, 170, 38, kr.target_temperature, on)}
@@ -2209,8 +2218,8 @@ class VccPanelDev extends HTMLElement {
           ${stat(kx + 6, 118, t("Aanvoer"), snapshot?.supply_temp == null ? "–" : `${snapshot.supply_temp.toFixed(1)}°`)}
           ${stat(kx + 56, 118, t("Retour"), snapshot?.return_temp == null ? "–" : `${snapshot.return_temp.toFixed(1)}°`)}
           ${stat(kx + 106, 118, t("Gas (verwarmen)"), snapshot?.gas_split?.gas_for_heating == null ? "–" : `${snapshot.gas_split.gas_for_heating.toFixed(2)} m³/h`)}
-          <rect x="8" y="0" width="128" height="${cardH}" rx="10"
-                fill="var(--card-background-color, #fff)" stroke="${gasColor}" stroke-width="2"/>
+          <rect x="8" y="0" width="128" height="${cardH}" rx="10" style="cursor:pointer"
+                data-energy-sensor="gas" fill="var(--card-background-color, #fff)" stroke="${gasColor}" stroke-width="2"/>
           <text x="18" y="15" fill="${gasColor}" font-size="9" font-weight="700" letter-spacing="0.03em">${esc(t("GAS-AANSLUITING"))}</text>
           <text x="18" y="29" fill="var(--secondary-text-color)" font-size="10">${snapshot?.gas_rate == null ? esc(t("Nog geen functie - volgt later")) : `${esc(snapshot.gas_rate.toFixed(2))} ${esc(this._hass?.states?.[this._house?.gas_sensor]?.attributes?.unit_of_measurement || "")}`}</text>
           ${this._meterIcon(18, 38, 36, gasColor)}
@@ -2218,8 +2227,8 @@ class VccPanelDev extends HTMLElement {
                 fill="none" stroke="${gasColor}" stroke-width="4" stroke-linecap="round"/>
           <path d="M ${kx + 184} 60 L ${tapCardX} 60"
                 fill="none" stroke="${tapColor}" stroke-width="3" stroke-linecap="round"/>
-          <rect x="${tapCardX}" y="0" width="${tapCardW}" height="${cardH}" rx="10"
-                fill="var(--card-background-color, #fff)" stroke="${tapColor}" stroke-width="2"/>
+          <rect x="${tapCardX}" y="0" width="${tapCardW}" height="${cardH}" rx="10" style="cursor:pointer"
+                data-energy-sensor="hot_water" fill="var(--card-background-color, #fff)" stroke="${tapColor}" stroke-width="2"/>
           <text x="${tapCardX + 10}" y="15" fill="${tapColor}" font-size="9" font-weight="700" letter-spacing="0.03em">${esc(t("TAPWATER"))}</text>
           <text x="${tapCardX + 10}" y="29" fill="var(--secondary-text-color)" font-size="10">${snapshot?.hot_water_flow == null ? esc(t("Nog geen functie - volgt later")) : `${esc(snapshot.hot_water_flow.toFixed(1))} ${esc(this._hass?.states?.[this._house?.hot_water_flow_sensor]?.attributes?.unit_of_measurement || "l/min")}`}</text>
           ${this._tapIcon(tapCardX + 10, 38, 36, tapColor)}
