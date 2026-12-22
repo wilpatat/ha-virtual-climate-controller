@@ -8,6 +8,10 @@ Room.seed_from_members the room started empty and learning control lost its
 advice. These tests start from a 0.9.1-shaped store, the way a HACS update
 leaves it.
 """
+import json
+from pathlib import Path
+
+import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
 from pytest_homeassistant.common import MockConfigEntry
@@ -101,3 +105,38 @@ async def test_a_reset_in_the_room_is_not_undone(hass: HomeAssistant, eurom: Fak
 
     ctrl = hass.data[DOMAIN][entry.entry_id]
     assert ctrl.learner.samples == 0
+
+
+REAL_BACKUPS = json.loads((Path(__file__).parent / "data" / "backups_09x_two_houses_20261222.json").read_text())["backups"]
+
+
+@pytest.mark.parametrize("item", REAL_BACKUPS, ids=[b["label"] for b in REAL_BACKUPS])
+async def test_a_real_09x_backup_restores_into_a_room(hass: HomeAssistant, eurom: FakeEurom,
+                                                      hass_storage, hass_ws_client, item):
+    """Real backups made on the 0.9.x release (sanitized, tests/data): they pass validation
+    with the current code, the settings come back, and the learned data becomes the room's."""
+    backup = item["backup"]
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_HEATER_ENTITY: PHYSICAL}, title="Virtual Eurom")
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    await _put_in_area(hass, hass_ws_client, entry)
+
+    client = await hass_ws_client(hass)
+    msg = await _call(client, {"type": f"{DOMAIN}/panel/import_settings", "entry_id": entry.entry_id,
+                               "backup": backup}, 5)
+    assert msg["success"], msg
+    await hass.async_block_till_done()
+
+    ctrl = hass.data[DOMAIN][entry.entry_id]
+    learned = backup["learned"]
+    assert ctrl.room is not None
+    assert ctrl.learner is ctrl.room.learner
+    assert ctrl.learner.samples == learned["samples"]
+    assert ctrl.learner.sums == {k: list(v) for k, v in learned["sums"].items()}
+    assert ctrl.target == backup["settings"]["target"]
+    assert ctrl.values["intervention"] == backup["settings"]["intervention"]
+    # Settings that did not exist in 0.9.x get their defaults.
+    assert "room_priority" in ctrl.values and "house_priority" in ctrl.values
+    stored = await ctrl.room._store.async_load()
+    assert stored["samples"] == learned["samples"]
