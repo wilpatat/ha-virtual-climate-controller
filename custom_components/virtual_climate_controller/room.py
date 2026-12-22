@@ -48,6 +48,10 @@ class Room:
         self.learner = Learner()
         self._store = None
         self._loaded = False
+        # True while this room has never stored a learner of its own (see
+        # seed_from_members): after an upgrade from 0.9.x, when a device only
+        # had its own learned data, or for a room that was just created.
+        self._unseeded = False
 
     def add(self, controller):
         if controller not in self.members:
@@ -76,10 +80,41 @@ class Room:
             data = await self._store.async_load()
             if data:
                 self.learner = Learner.from_dict(data)
+            else:
+                self._unseeded = True
         except Exception:  # broken learned data never breaks control
             self.learner = Learner()
         for member in self.members:
             member.learner = self.learner
+
+    async def seed_from_members(self, hass):
+        """A room without stored learned data of its own starts from what its
+        members already learned, instead of from nothing.
+
+        Upgrading from 0.9.x is the case this exists for: then every device
+        only had its own learned loss numbers, and the room's store did not
+        exist yet, so the room started empty and learning control at an
+        intervention factor above 0 silently lost its advice. The member with
+        the most learned samples wins (a copy, so the device's own backup
+        stays its own). Only while the room has learned nothing itself and
+        never saved: a deliberate reset saves an empty learner, and that
+        stays empty.
+        """
+        if not self._unseeded:
+            return
+        if self.learner.samples:
+            self._unseeded = False
+            return
+        own = [m._own_learner for m in self.members
+               if getattr(m, "_own_learner", None) is not None and m._own_learner.samples]
+        if not own:
+            return  # nothing to take over yet; a member that joins later may have some
+        best = max(own, key=lambda learner: learner.samples)
+        self.learner = Learner.from_dict(best.to_dict())
+        for member in self.members:
+            member.learner = self.learner
+        self._unseeded = False
+        await self.save_learner(hass)
 
     async def save_learner(self, hass):
         if self._store is None:

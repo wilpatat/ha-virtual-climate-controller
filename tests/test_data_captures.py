@@ -53,3 +53,12 @@ def test_segmented_capture_is_well_formed(filename):
     segments = data["segments"]
     assert len(segments) > 0
     _check_anomalies(data.get("anomalies", []), len(segments))
+
+
+def test_sanitized_backups_capture_is_well_formed():
+    data = json.loads((DATA / "backups_09x_two_houses_20261222.json").read_text())
+    assert data["format"] == "sanitized_backups_v1"
+    assert data["note"]
+    backups = data["backups"]
+    assert backups and all(b["label"] and b["backup"]["learned"]["sums"] for b in backups)
+    _check_anomalies(data.get("anomalies", []), len(backups))
