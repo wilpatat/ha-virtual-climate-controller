@@ -133,7 +133,11 @@ async def test_a_real_09x_backup_restores_into_a_room(hass: HomeAssistant, eurom
     assert ctrl.room is not None
     assert ctrl.learner is ctrl.room.learner
     assert ctrl.learner.samples == learned["samples"]
-    assert ctrl.learner.sums == {k: list(v) for k, v in learned["sums"].items()}
+    # Bands with real values come back as they were; a band with nothing but q = 0 may be
+    # cleared once on load (learned on a frost target with the heater off).
+    real = {k: list(v) for k, v in learned["sums"].items() if v[1] != 0}
+    assert {k: v for k, v in ctrl.learner.sums.items() if v[1] != 0} == real
+    assert set(ctrl.learner.sums) <= set(learned["sums"])
     assert ctrl.target == backup["settings"]["target"]
     assert ctrl.values["intervention"] == backup["settings"]["intervention"]
     # Settings that did not exist in 0.9.x get their defaults.
