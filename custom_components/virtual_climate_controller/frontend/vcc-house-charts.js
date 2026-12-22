@@ -1,0 +1,130 @@
+// Huis-grafieken (bouwplan stap 4, 2026-12-22): welke HA-reeksen de Huis-pagina in zijn
+// paneel Grafieken toont, en hoe die uit history/history_during_period worden gelezen.
+// Puur en zonder DOM, zodat het los te testen is (tests/js/test_vcc_house_charts.mjs),
+// net als vcc-pipes.js en vcc-sensors.js. Geen eigen opslag: alles komt uit HA's eigen
+// geschiedenis van sensoren die bij Huis → Instellingen gekoppeld zijn, of die VCC al maakt.
+
+const DOMAIN = "virtual_climate_controller";
+// Zelfde ondergrens als core/gas_rate.py: een bijna-nul interval (snelle poll, een HA-herstart
+// die de laatste stand opnieuw meldt) zou een wild debiet geven - liever geen debiet dan een fout.
+export const MIN_RATE_INTERVAL_S = 30;
+
+const tsOf = (r) => ((r.lu ?? r.lc) != null ? (r.lu ?? r.lc) * 1000 : Date.parse(r.last_updated || r.last_changed));
+const attrsOf = (r) => r.a || r.attributes || {};
+const stateOf = (r) => r.s ?? r.state;
+
+// Getallenreeks uit een lijst history-regels; pick(row) kiest de waarde (standaard de state).
+// Onbekend/unavailable/geen getal valt weg in plaats van als 0 getekend te worden.
+export function numericPoints(rows, pick = stateOf) {
+  return (rows || [])
+    .map((r) => ({ t: tsOf(r), v: pick(r) }))
+    .filter((p) => p.v !== null && p.v !== undefined && p.v !== "" && Number.isFinite(Number(p.v)) && Number.isFinite(p.t))
+    .map((p) => ({ t: p.t, v: Number(p.v) }));
+}
+
+// m³/h uit een cumulatieve gasmeterstand: tussen twee opeenvolgende standen het verschil per
+// uur, als trap vanaf de eerste stand. Zelfde regels als core/gas_rate.py: een te kort interval
+// wordt samengenomen met het volgende, en een meter die terugloopt (reset, vervanging) geeft
+// geen negatief debiet maar begint opnieuw.
+export function meterRatePoints(points, minIntervalS = MIN_RATE_INTERVAL_S) {
+  const out = [];
+  let prev = null;
+  for (const p of points) {
+    if (!prev) { prev = p; continue; }
+    if (p.v < prev.v) { prev = p; continue; }
+    const seconds = (p.t - prev.t) / 1000;
+    if (seconds < minIntervalS) continue;
+    out.push({ t: prev.t, v: Math.round(((p.v - prev.v) / seconds) * 3600 * 10000) / 10000 });
+    prev = p;
+  }
+  // Na de laatste stand: nog geen nieuwe stand betekent nog geen verbruik gemeten.
+  if (prev && out.length) out.push({ t: prev.t, v: 0 });
+  return out;
+}
+
+// Is een gassensor een meterstand (m³, total/total_increasing) of al een debiet (m³/h)?
+// Zelfde onderscheid als House._gas_rate in house.py.
+export function gasIsMeter(attrs) {
+  const unit = String(attrs?.unit_of_measurement || "").toLowerCase().replace("³", "3");
+  const sc = attrs?.state_class;
+  if (unit.includes("/h")) return false;
+  return sc === "total" || sc === "total_increasing" || unit === "m3";
+}
+
+// Per ruimte de sensor "Requested power percent" van haar eerste VCC-apparaat: die is gelijk
+// aan room.demand_percent (de ruimte deelt één geleerd model, zie room.py), en heeft wél een
+// HA-geschiedenis. Gevonden via het HA-apparaat van die sensor en zijn config entry, niet via
+// de entity-id (die hangt af van de naam en kan hernoemd zijn).
+export function roomDemandSensors(rooms, hassEntities, hassDevices) {
+  const byEntry = {};
+  for (const e of Object.values(hassEntities || {})) {
+    if (e.platform !== DOMAIN || !/requested_power_percent/.test(e.entity_id)) continue;
+    const dev = hassDevices?.[e.device_id];
+    for (const entry of dev?.config_entries || []) byEntry[entry] ??= e.entity_id;
+  }
+  const out = [];
+  for (const room of rooms || []) {
+    const entry = (room.devices || []).map((d) => d.entry_id).find((id) => id && byEntry[id]);
+    if (entry) out.push({ room: room.key, name: room.name ?? room.key, entity_id: byEntry[entry] });
+  }
+  return out;
+}
+
+// De eigen VCC-sensor "Tapwater vandaag": op het apparaat met identifier (DOMAIN, "house").
+export function hotWaterTodayEntity(hassEntities, hassDevices) {
+  for (const e of Object.values(hassEntities || {})) {
+    if (e.platform !== DOMAIN) continue;
+    const dev = hassDevices?.[e.device_id];
+    if ((dev?.identifiers || []).some(([d, id]) => d === DOMAIN && id === "house") && /tapwater|hot_water/.test(e.entity_id)) return e.entity_id;
+  }
+  return null;
+}
+
+// Alle entity-id's die de Huis-grafieken nodig hebben, met waar elk voor dient. Alleen wat
+// gekoppeld is; niets gekoppeld geeft een lege lijst en het paneel zegt dat.
+export function houseChartSources(house, rooms, hassEntities, hassDevices) {
+  const h = house || {};
+  const b = h.boiler || {};
+  return {
+    weather: h.outdoor_weather || null,
+    outdoor: h.outdoor_sensor || null,
+    p1: h.p1_power_sensor || null,
+    gas: h.gas_sensor || null,
+    supply: h.supply_temp_sensor || null,
+    ret: h.return_temp_sensor || null,
+    modulation: b.modulation || null,
+    sat: h.sat_climate || null,
+    flow: h.hot_water_flow_sensor || null,
+    today: hotWaterTodayEntity(hassEntities, hassDevices),
+    demand: roomDemandSensors(rooms, hassEntities, hassDevices),
+  };
+}
+
+export function sourceIds(src) {
+  const ids = [src.weather, src.outdoor, src.p1, src.gas, src.supply, src.ret, src.modulation, src.sat, src.flow, src.today, ...src.demand.map((d) => d.entity_id)];
+  return [...new Set(ids.filter(Boolean))];
+}
+
+// De reeksen zelf, uit de history-respons (data[entity_id] = regels).
+export function houseChartSeries(data, src) {
+  const rows = (id) => (id ? data[id] || [] : []);
+  // Buiten: het weer gaat voor, de buitensensor is de reserve - dezelfde volgorde als
+  // VCC zelf aanhoudt (measuring.py).
+  let outdoor = numericPoints(rows(src.weather), (r) => attrsOf(r).temperature);
+  if (!outdoor.length) outdoor = numericPoints(rows(src.outdoor));
+  const gasRows = rows(src.gas);
+  const gasAttrs = gasRows.length ? attrsOf(gasRows[gasRows.length - 1]) : {};
+  const gasRaw = numericPoints(gasRows);
+  return {
+    outdoor,
+    demand: src.demand.map((d) => ({ ...d, points: numericPoints(rows(d.entity_id)) })),
+    p1: numericPoints(rows(src.p1)),
+    gas: gasIsMeter(gasAttrs) ? meterRatePoints(gasRaw) : gasRaw,
+    supply: numericPoints(rows(src.supply)),
+    ret: numericPoints(rows(src.ret)),
+    modulation: numericPoints(rows(src.modulation)),
+    satSetpoint: numericPoints(rows(src.sat), (r) => attrsOf(r).setpoint),
+    flow: numericPoints(rows(src.flow)),
+    today: numericPoints(rows(src.today)),
+  };
+}
