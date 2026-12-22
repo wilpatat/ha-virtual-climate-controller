@@ -42,6 +42,10 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
   "show all sensors" option. No fixed entity ids.
 
 ### Changed
+- **README** describes the current sidebar panel (House page and room pages) with new
+  screenshots; the old tab-by-tab tour is gone.
+- **Brand-neutral log texts**: decision reasons and the lead sensor's description say "heater"
+  instead of "Eurom"; the config flow class is `VirtualClimateConfigFlow`.
 - **Brand-neutral wording**: visible panel texts say "electric heating" or "electric heaters"
   instead of "Euroms"; Eurom remains only where it names the heater type itself.
 - **House priority no longer divides the boiler between rooms** (Beslissing 10 in
