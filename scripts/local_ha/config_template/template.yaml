@@ -13,3 +13,28 @@
       unit_of_measurement: "°C"
       device_class: temperature
       state: "{{ states('input_number.mock_outdoor_temp') }}"
+    # Mock OpenTherm Gateway, see input_number.yaml: real name endings, made-up device.
+    - name: "Demo ketel Boiler flow water temperature"
+      unique_id: demo_ketel_boiler_flow_water_temperature
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state_class: measurement
+      state: "{{ states('input_number.mock_otgw_flow_temp') }}"
+    - name: "Demo ketel Return water temperature"
+      unique_id: demo_ketel_return_water_temperature
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state_class: measurement
+      state: "{{ states('input_number.mock_otgw_return_temp') }}"
+    - name: "Demo ketel Hot water flow rate"
+      unique_id: demo_ketel_hot_water_flow_rate
+      unit_of_measurement: "L/min"
+      device_class: volume_flow_rate
+      state_class: measurement
+      state: "{{ states('input_number.mock_otgw_dhw_flow') }}"
+    - name: "Demo ketel Burner operation hours"
+      unique_id: demo_ketel_burner_operation_hours
+      unit_of_measurement: "h"
+      device_class: duration
+      state_class: total_increasing
+      state: "1234"

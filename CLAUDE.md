@@ -711,11 +711,19 @@
     "Toon alle sensoren…" voor een sensor zonder device_class; de huidige keuze blijft altijd
     zichtbaar. Nieuw huis-veld `water_meter_sensor` (bouwplan V2; backend + test; leeg = VCC
     telt straks zelf op uit het debiet). `vcc-sensors.js` zit in de cache-hash van panel.py.
-    Let op: de lopende test-HA moet herstart worden voordat het opslaan van de watermeter
-    werkt (nieuw schema-veld). 292 pytest + 9 JS-tests geslaagd; live bekeken.
-    Nog te doen in stap 3: mock-OTGW-entiteiten in de test-HA (verzonnen apparaatnaam), de
-    regels ook voor kamersensoren zodra die in het nieuwe paneel komen. De eigen VCC-sensor
-    "Tapwater vandaag" hoort bij stap 4.
+    292 pytest + 9 JS-tests geslaagd.
+  - ✅ **Stap 3, tweede deel** (2026-12-22): mock-OpenTherm Gateway in de test-HA
+    (`config_template/input_number.yaml` + `template.yaml`, apparaatnaam "Demo ketel",
+    echte opentherm_gw-eindnamen: boiler flow/return water temperature, hot water flow rate,
+    burner operation hours; aanvoer/retour/debiet via `input_number.mock_otgw_*`). Na een
+    herstart van de test-HA (backup eerst in `.local_ha/backups/`) live gecontroleerd: de
+    voorstellen kiezen precies deze drie sensoren, watermeter opslaan/lezen/wissen werkt,
+    en met aanvoer/retour gekoppeld kleurt de CV-leiding rood/blauw. De mocks zijn template-
+    sensoren, dus zonder opentherm_gw-registersleutel: live is alleen het naamdeel getest,
+    de registersleutel-route zit in de JS-tests. Stap 3 is daarmee klaar, op één restpunt
+    na: dezelfde regels voor de kamersensoren zodra die in het nieuwe paneel te kiezen zijn.
+    Eerstvolgende stap: stap 4 (panelen Ketel en SAT, SAT-deel per ruimte, tapwaterkaart
+    met de eigen VCC-sensor "Tapwater vandaag", Grafieken).
   - ✱ Volgende stap: alles staat lokaal gecommit op `claude/vcc-ui-phase0-dev-panel`, nog
     niets gepusht. Wacht op het akkoord van de eigenaar om te pushen en een PR naar
     `develop` te openen, na dat de eigenaar het zelf in de echte HA heeft getest (niet

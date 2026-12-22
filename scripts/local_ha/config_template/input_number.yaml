@@ -92,3 +92,33 @@ mock_room_temp_slaapkamer:
   unit_of_measurement: "°C"
   initial: 18.0
   icon: mdi:home-thermometer
+
+# Mock OpenTherm Gateway (bouwplan stap 3, 2026-12-22): same name ending as the real
+# opentherm_gw integration's entities, under a made-up device name ("Demo ketel"), so the
+# panel's sensor suggestions (vcc-sensors.js) can be tried without any real name in git.
+mock_otgw_flow_temp:
+  name: Mock ketel aanvoer
+  min: 10
+  max: 90
+  step: 0.5
+  unit_of_measurement: "°C"
+  initial: 55.0
+  icon: mdi:thermometer-high
+
+mock_otgw_return_temp:
+  name: Mock ketel retour
+  min: 10
+  max: 90
+  step: 0.5
+  unit_of_measurement: "°C"
+  initial: 45.0
+  icon: mdi:thermometer-low
+
+mock_otgw_dhw_flow:
+  name: Mock tapwaterdebiet
+  min: 0
+  max: 15
+  step: 0.1
+  unit_of_measurement: "L/min"
+  initial: 0.0
+  icon: mdi:water-pump
