@@ -74,7 +74,7 @@ const DESC_NL = {
   lead_fade_after: "Vangnet: zit de kachelmeting al op het doel maar de schatting niet, en stookt de kachel al zo lang achter elkaar, dan bouwt VCC de correctie in 30 minuten af naar 0. Na 30 minuten uit geldt de gewone correctie weer. 0 zet het vangnet uit.",
   manual_expiry: "Zo lang duren een handmatige stand en handbediening op de kachel voordat VCC weer regelt (standaard 120 minuten, net als een handmatige wijziging in Smart Heating Control). 0 houdt een handmatige stand vast tot je hem wijzigt; handbediening duurt dan 120 minuten.",
   room_priority: "Geldt voor de hele ruimte: bij een tekort krijgt het apparaat met de hoogste prioriteit in deze ruimte voorrang.",
-  house_priority: "Huisbrede prioriteit: de volgorde waarin Euroms terugschakelen als de huisaansluiting vol raakt. Een lager nummer houdt zijn vermogen het langst.",
+  house_priority: "Huisbrede prioriteit: de volgorde waarin elektrische kachels terugschakelen als de huisaansluiting vol raakt. Een lager nummer houdt zijn vermogen het langst.",
   anticipation_max: "Hoeveel het doel hooguit vooruit mag lopen om een koude start eerder te verwarmen.",
   power_high_watts: "Het eigen vermogen van deze kachel op High, in Watt. Low en Medium (bij Vermogen hierboven) worden hier automatisch uit teruggerekend. 0 laat het open: dan geldt geen huis- of ruimtegrens voor deze kachel.",
   room_max_power_watts: "Maximaal gecombineerd vermogen, in Watt, dat de groep/zekering van deze ruimte mag trekken. 0 betekent geen grens.",
@@ -2616,9 +2616,9 @@ class VccPanelDev extends HTMLElement {
       this._houseSegment(ICONS_SM.ketel, t("CV"),
         ketel ? fmt(ketel.demand_percent, 0, "%") : "–",
         ketel ? ((Number(ketel.demand_percent) || 0) > 0 ? t("vraagt warmte") : t("geen vraag")) : t("geen ketel/regelaar gevonden")),
-      this._houseSegment(ICONS_SM.eurom, t("Euroms totaal"),
+      this._houseSegment(ICONS_SM.eurom, t("Elektrische verwarming"),
         stageDevices.length ? `${stageOn.length}/${stageDevices.length}` : "–",
-        stageDevices.length ? T`${fmt(stageAvgPct, 0, "%")} gemiddeld vermogen` : t("geen Euroms")),
+        stageDevices.length ? T`${fmt(stageAvgPct, 0, "%")} gemiddeld vermogen` : t("geen elektrische kachels")),
       this._houseSegment(ICONS_SM.outdoor, t("Buiten"),
         this._outdoorShort(), outdoorSource ? esc(outdoorSource) : t("geen bron")),
       this._houseSegment(ICONS_SM.target, t("Kamers op doel"),
@@ -2637,7 +2637,7 @@ class VccPanelDev extends HTMLElement {
         <span class="hb-head-icon">${ICONS_SM.house}</span>
         <h2>${t("Woning")}</h2>
         <span class="hb-status-group">
-          ${stageOn.length ? `<span class="hb-status-dot hb-status-dot-elec" title="${t("Eén of meer Euroms aan")}">${ICONS_SM.elecHeat}</span>` : ""}
+          ${stageOn.length ? `<span class="hb-status-dot hb-status-dot-elec" title="${t("Elektrische verwarming staat aan")}">${ICONS_SM.elecHeat}</span>` : ""}
           <span class="hb-status-dot${heating ? " hot" : ""}" title="${heating ? t("Verwarmt") : t("Rustig")}">${ICONS_SM.flame}</span>
         </span>
       </div>
@@ -3135,7 +3135,7 @@ class VccPanelDev extends HTMLElement {
         <div class="detail-cols">
           <div class="detail-col"><div class="detail-section">
             <div class="detail-heading"><span class="detail-icon">${ICONS_SM.elecHeat}</span><h4>${t("Nu")}</h4></div>
-            <div class="detail-row"><span>${t("Euroms samen (geschat)")}</span><b>${loading ? t("Laden…") : w(total)}</b></div>
+            <div class="detail-row"><span>${t("Elektrische verwarming samen (geschat)")}</span><b>${loading ? t("Laden…") : w(total)}</b></div>
             <div class="detail-row"><span>${t("Hele huis (P1)")}</span><b>${p1 == null ? "–" : w(p1)}</b></div>
             <div class="detail-row"><span>${t("Huismaximum")}</span><b>${max > 0 ? w(max) : t("geen grens")}</b></div>
           </div></div>
@@ -3589,7 +3589,7 @@ class VccPanelDev extends HTMLElement {
           </div>
           <div class="house-ov-col">
             <div class="house-ov-head">
-              <span class="house-ov-icon">${ICONS_SM.eurom}</span><h3>${t("Euroms")}</h3>
+              <span class="house-ov-icon">${ICONS_SM.eurom}</span><h3>${t("Elektrische verwarming")}</h3>
             </div>
             <p class="sub">${t("Elektrische kachels in huis")}</p>
             ${this._rooms ? this._euromNetwork(sharedWidth) : `<p class="sub">${t("Laden…")}</p>`}
@@ -3675,7 +3675,7 @@ class VccPanelDev extends HTMLElement {
       </div>
       <div class="card">
         <h3>${t("House-prioriteit per ruimte")}</h3>
-        <p class="sub">${t("De volgorde waarin de Euroms terugschakelen als de huisaansluiting vol raakt: een lager nummer houdt zijn vermogen het langst. Werkt pas met een huismaximum (hierboven) en Vermogen op Hoog per Eurom. Het verdelen van de CV-ketel over de ruimtes doet SAT.")} ${t("Dit is de enige plek om dit te wijzigen.")}</p>
+        <p class="sub">${t("De volgorde waarin de elektrische kachels terugschakelen als de huisaansluiting vol raakt: een lager nummer houdt zijn vermogen het langst. Werkt pas met een huismaximum (hierboven) en Vermogen op Hoog per kachel. Het verdelen van de CV-ketel over de ruimtes doet SAT.")} ${t("Dit is de enige plek om dit te wijzigen.")}</p>
         <p class="sub">${t("Anders dan Room-prioriteit (bij Instellingen per apparaat): dat bepaalt de volgorde tussen apparaten binnen één ruimte, dit bepaalt de volgorde tussen ruimtes.")}</p>
         ${priorityRows}
       </div>
@@ -3982,9 +3982,13 @@ function renderNav(spec, room) {
 // vcc-panel.js's eigen EN-dictionary: de sleutel is de letterlijke Nederlandse tekst zoals
 // die in dit bestand in t()/T() staat (voor T`` is dat de tekst met {} als plaatshouder).
 const EN = {
+  "De volgorde waarin de elektrische kachels terugschakelen als de huisaansluiting vol raakt: een lager nummer houdt zijn vermogen het langst. Werkt pas met een huismaximum (hierboven) en Vermogen op Hoog per kachel. Het verdelen van de CV-ketel over de ruimtes doet SAT.": "The order in which the electric heaters step down when the house connection runs full: a lower number keeps its power longest. Only works once a house maximum (above) and Power on High per heater are set. Dividing the boiler over the rooms is SAT's job.",
+  "Huisbrede prioriteit: de volgorde waarin elektrische kachels terugschakelen als de huisaansluiting vol raakt. Een lager nummer houdt zijn vermogen het langst.": "House-wide priority: the order in which electric heaters step down when the house connection runs full. A lower number keeps its power longest.",
+  "Elektrische verwarming samen (geschat)": "Electric heating together (estimated)",
+  "Elektrische verwarming staat aan": "Electric heating is on",
+  "geen elektrische kachels": "no electric heaters",
   "Elektrische verwarming": "Electric heating",
   "Geen elektrische kachels in het huis.": "No electric heaters in the house.",
-  "Euroms samen (geschat)": "Euroms together (estimated)",
   "Hele huis (P1)": "Whole house (P1)",
   "Terugschakelen": "Stepping down",
   "Komt het huis boven het maximum, dan schakelt eerst de kachel onderaan de lijst terug (hoogste House-prioriteit). Bovenaan houdt zijn vermogen het langst.": "When the house goes over its maximum, the heater at the bottom of the list steps down first (highest House priority). The top one keeps its power longest.",
@@ -4010,7 +4014,6 @@ const EN = {
   "Tapwater vandaag": "Hot water today",
   "Niets gekoppeld of nog geen metingen - koppel de sensoren bij Instellingen.": "Nothing coupled or no readings yet - couple the sensors under Settings.",
   "De laatste 24 uur van wat bij Instellingen gekoppeld is. Sleep over een grafiek om in te zoomen; klik op een naam in de legenda om die lijn te verbergen.": "The last 24 hours of what is coupled under Settings. Drag across a chart to zoom in; click a name in the legend to hide that line.",
-  "De volgorde waarin de Euroms terugschakelen als de huisaansluiting vol raakt: een lager nummer houdt zijn vermogen het langst. Werkt pas met een huismaximum (hierboven) en Vermogen op Hoog per Eurom. Het verdelen van de CV-ketel over de ruimtes doet SAT.": "The order in which the Euroms step down when the house connection runs full: a lower number keeps its power longest. Only works once a house maximum (above) and Power on High per Eurom are set. Dividing the boiler over the rooms is SAT's job.",
   "Tapwater": "Hot water",
   "Tapt nu": "Tapping now",
   "Debiet": "Flow",
@@ -4159,8 +4162,6 @@ const EN = {
     "A manual stage and hand control on the heater last this long before VCC takes over again (default 120 minutes, same as a manual change in Smart Heating Control). 0 keeps a manual stage until you change it; hand control then still lasts 120 minutes.",
   "Geldt voor de hele ruimte: bij een tekort krijgt het apparaat met de hoogste prioriteit in deze ruimte voorrang.":
     "Applies to the whole room: when there's a shortfall, the device with the highest priority in this room goes first.",
-  "Huisbrede prioriteit: de volgorde waarin Euroms terugschakelen als de huisaansluiting vol raakt. Een lager nummer houdt zijn vermogen het langst.":
-    "House-wide priority: the order in which Euroms step down when the house connection runs full. A lower number keeps its power longest.",
   "Hoeveel het doel hooguit vooruit mag lopen om een koude start eerder te verwarmen.": "How far the target may run ahead at most, to heat a cold start earlier.",
   // Namen van de blokknoppen (_roomDetailBlocks) en backend_kind (_deviceKindLabel)
   "Bediening": "Control", "Regelpad": "Control path", "Optimalisatie": "Optimization", "Sensoren": "Sensors", "Grafieken": "Charts", "Instellingen": "Settings",
@@ -4170,14 +4171,12 @@ const EN = {
   "Verwarmt": "Heating",
   "Rustig": "Idle",
   "CV": "Boiler",
-  "Euroms totaal": "Heaters total",
   "Kamers op doel": "Rooms on target",
   "Verwarmt nu": "Heating now",
   "vraagt warmte": "requesting heat",
   "geen vraag": "no demand",
   "geen ketel/regelaar gevonden": "no boiler/controller found",
   "{} gemiddeld vermogen": "{} average power",
-  "geen Euroms": "no heaters",
   "geen bron": "no source",
   "binnen 0,3°": "within 0.3°",
   "nergens": "nowhere",
@@ -4259,8 +4258,6 @@ const EN = {
   "Het vangnet is nu actief: de kachelmeting zit al op het doel.": "The safety net is active now: the heater reading is already at the target.",
   "Elektra · volgt nog": "Electricity · coming later",
   "Elektrische kachels in huis": "Electric heaters in the house",
-  "Eén of meer Euroms aan": "One or more Euroms are on",
-  "Euroms": "Euroms",
   "Gas · volgt nog": "Gas · coming later",
   "House-prioriteit": "House priority",
   "House-prioriteit per ruimte": "House priority per room",
