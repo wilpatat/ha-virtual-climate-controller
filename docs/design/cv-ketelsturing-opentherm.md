@@ -204,6 +204,18 @@ adapterbordje + herflash) en viel om die reden ook af.
 7. Ingebouwde SAT (OTGW-firmware) valt af wegens te weinig zone-slots; Alexwijn/SAT (HACS) voegt
    de zones samen tot één ketelsetpoint.
 8. Regeltype is setpoint-temperatuuraansturing, niet percentage/klepstand-aansturing.
+9. **SAT-zone-model, bevestigd (2026-12-21)**: geen verzonnen hoofdruimte. Elke échte ruimte
+   krijgt zijn eigen SAT-Area/climate-entiteit. VCC bepaalt nog steeds zelf per ruimte het doel
+   (eigen leren/prioriteit via `room.py`); het samenvoegen van alle ruimte-vragen tot één
+   ketelsetpoint laat je aan SAT over (geen harde limiet op aantal ruimtes in SAT's eigen code).
+10. **`house_priority` krijgt een nieuwe betekenis (bevestigd 2026-12-21)**: niet langer "welke
+    ruimte krijgt de Eurom" - die aanname is vervallen, elke Eurom staat fysiek vast in zijn
+    eigen ruimte en verwarmt alleen die ruimte, geen gedeeld/verplaatsbaar apparaat. De nieuwe
+    betekenis: de rangorde waarin Euroms terugschakelen zodra de totale huisaansluiting (gemeten
+    via de P1-meter) richting zijn maximale stroom/vermogen gaat. `House.allocate()` (house.py)
+    blijft dus bestaan, maar regelt straks stroom-afregeling tussen Euroms, niet meer CV-ketel-
+    fairness tussen ruimtes (dat wordt SAT's eigen taak, zie punt 9) - dit moet nog gebouwd worden,
+    zie "Nog openstaand" hieronder.
 
 ## Nog openstaand
 
@@ -213,6 +225,60 @@ adapterbordje + herflash) en viel om die reden ook af.
   warmtegedrag).
 - Exacte SAT-configuratie (Comfort/Eco, welke kamer/kraan de hoofdthermostaat is) wordt bij de
   implementatie uitgezocht.
+- **Vermogensmeting per kachel ontbreekt nog** (nodig voor punt 10's stroom-afregeling via de
+  P1-meter): vandaag kent de code alleen `power_low`/`power_medium` als percentage van High
+  (`const.py`/`number.py`), met Watt-waarden voor de Alutherm 2000 (800/1200/2000 W) alleen als
+  voorbeeldtekst in de omschrijving - geen echt configureerbaar of gemeten Watt-veld per
+  apparaat. Voor een echte stroom-afregeling (gevraagd vermogen per ruimte óf een losse meter
+  per kachel/ruimte, tenzij alleen de P1-totaalmeting beschikbaar is) moet dit nog worden
+  uitgewerkt - alleen gedocumenteerd hier, nog niet gebouwd.
+
+## Huis-energie: bouwvolgorde-voorkeur van de eigenaar (2026-12-21)
+
+Nog niet gebouwd, alleen vastgelegd als richting voor de volgende stappen:
+
+1. **Eerst SAT op huisniveau** (niet "buisniveau" - gecorrigeerd door de eigenaar
+   2026-12-21: dit is de huisbrede/ketel-kant van het ontwerp, zie `House.allocate()`/punt
+   9 hierboven, vóór verdere per-ruimte-detaillering), de Eurom-meting ook als max-vermogen
+   via de P1-meter (zie punt 10 en het vermogensmeting-punt hierboven), **en meteen ook de
+   gasmeter-opsplitsing erbij** (bevestigd door de eigenaar 2026-12-21: "ja gas erop" - dus
+   niet pas in een latere stap, zie punt 2 hieronder, die hiermee samenvalt).
+2. **Gasmeter-opsplitsing (onderdeel van stap 1, niet een latere stap)**: met
+   aanvoer/retour-temperatuur, tapwater en de gasmeter is een echte warmtebalans te maken.
+   De gasmeter van de eigenaar voedt alleen de CV (niet een los fornuis/kooktoestel), dus het
+   gasverbruik is cijfermatig op te splitsen in "voor tapwater" en "voor verwarmen" zonder
+   een aparte warmtewater-gasmeter nodig te hebben.
+3. **Stroomverdeling (Euroms, punt 10 hierboven)**: bekend via het straks per ruimte gevraagde
+   vermogen, verdeeld door wat de P1-meter als totaal toelaat - tenzij er alsnog een meter per
+   kachel of per ruimte komt (dan is die de eerste bron, de P1-verdeling de fallback, zelfde
+   "eigen waarde wint, anders de gedeelde fallback"-vorm als `House`'s buitentemperatuur
+   vandaag al heeft).
+
+## Huis-overzicht-tekening: gas/tapwater + stroom (UI-input van de eigenaar, 2026-12-21)
+
+Nog niet gebouwd. Vastgelegd zodat dit niet verloren gaat voordat de uitwerking klaar is:
+
+- **Gas**: de gasmeter staat in het echt links van het huis, dus de CV-"Huis-netwerk"-kaart
+  (`vcc-pipes.js`/`_houseOverviewBody`) krijgt daar een gasmeter-aansluiting, met een
+  leiding naar de ketelkaart - spiegelbeeld van hoe de CV-aanvoer/retour er nu in staat, niet
+  een letterlijke kopie van het meegestuurde voorbeeldplaatje (dat was alleen een idee, geen
+  pixel-voor-pixel sjabloon).
+- **Ketelkaart**: uitgebreid met een infoblok zoals het meegestuurde OpenTherm Gateway-
+  voorbeeld (stand-by/modulatie/aanvoer/retour/druk, tapwater-temperatuur), maar in VCC's
+  eigen beeldtaal (dezelfde kaart-/kleurstijl als de bestaande CV- en Eurom-kaarten), niet
+  het voorbeeldplaatje zijn eigen vormgeving.
+- **Stroom (Euroms)**: zelfde soort aansluiting als gas, maar zonder tapwater-aftakking (een
+  Eurom heeft geen warmwaterkant). De huidige gele leidingkleur wordt een andere kleur die
+  bij stroom past, niet dezelfde gele kleur als de CV-aanvoerleiding. De eigenaar leverde een
+  kleurentabel als richtlijn (nog te kiezen welke exact, zie open vraag hieronder):
+  - Stroomverbruik (afname): paars `#8B5CF6` of amber/oranje `#F59E0B`
+  - Teruglevering/zon: groen `#10B981`
+  - Gasverbruik: rood/roze `#EF4444`
+  - Waterverbruik (indien ooit relevant): blauw `#3B82F6`
+
+**Open vraag naar de eigenaar**: amber/oranje of paars voor de stroomleiding? Zodra dat
+vaststaat, kan de leiding-logica (`vcc-pipes.js`, pure/geteste functie net als de bestaande
+CV-leidingen) en de kaartopmaak gebouwd en eerst in de test-HA getoond worden.
 
 ## Niet in scope van dit voorstel
 
@@ -226,3 +292,63 @@ adapterbordje + herflash) en viel om die reden ook af.
 Zie [`docs/ROADMAP.md`](../ROADMAP.md) voor waar dit als toekomstige richting staat. Dit document
 beschrijft een future request: er wordt pas op een eigen implementatie-branch gebouwd zodra dit
 expliciet wordt opgepakt.
+
+## Ketelsturing via SAT op huisniveau: wat VCC doorgeeft (ontwerp, nog niet gebouwd)
+
+Uitwerking van punt 9 hierboven (geen verzonnen hoofdruimte, elke échte ruimte zijn eigen
+SAT-Area/climate-entiteit), aangevuld met de gasmeter-opsplitsing uit de "Huis-energie"-sectie.
+Dit is alleen ontwerp: geen code die iets aanstuurt, geen configurable velden, geen UI.
+
+### Wat VCC per ruimte aan SAT doorgeeft
+
+- Per ruimte precies één waarde: de door VCC bepaalde ruimte-target (dezelfde target die de
+  bestaande kachel-/klep-backends al krijgen), gezet via `climate.set_temperature` op die
+  ruimte's eigen SAT-zone-climate-entiteit - 1:1 doorgezet, geen anticipatie/leren in deze
+  eerste stap (zelfde principe als punt 5 hierboven, nu toegepast op de CV-zone-backend in
+  plaats van de kachel).
+- VCC bepaalt dat doel zelf, met de bestaande ruimte-logica (`room.py`: geleerd gedrag,
+  prioriteit, `Room.allocate()`) - SAT ziet alleen het resultaat per ruimte, niet hoe VCC
+  daaraan komt. VCC telt geen gas/stroom/tapwater mee in die per-ruimte-target: de
+  gasmeter-opsplitsing en de P1-gebaseerde stroomverdeling (zie "Huis-energie" hierboven)
+  blijven huis-brede/informatieve lagen, niet een input voor de ruimte-target zelf.
+- Het samenvoegen van alle ruimte-targets tot één ketelsetpoint blijft, zoals al vastgelegd in
+  punt 9, volledig aan SAT zelf - VCC stuurt geen ketel-setpoint rechtstreeks aan en leest geen
+  "hoeveel procent vraagt de ketel" terug om zijn eigen target bij te stellen.
+
+### Bij sensoruitval
+
+- **Ruimte-sensor (de thermostaatsensor waar VCC zijn target op baseert) valt uit**: geen nieuw
+  gedrag nodig - dit is al de bestaande sensor-dropout-afhandeling van `Learner`/`Controller`
+  voor elke backend, de CV-zone-backend volgt gewoon dezelfde regels als kachel/klep vandaag.
+- **De SAT-zone-climate-entiteit zelf wordt `unavailable`**: nog een open punt (zie hieronder) -
+  waarschijnlijk dezelfde vorm als de bestaande heater-unavailable-afhandeling (loggen, niet
+  crashen, geen setpoint sturen zolang de entiteit weg is, hervatten zodra hij terugkomt), maar
+  dit moet nog echt uitgewerkt en getest worden tegen hoe SAT zich in de praktijk gedraagt bij
+  een tijdelijk weggevallen zone.
+- **De OTGW-gateway zelf valt uit** (geen gateway = geen enkele zone meer aanstuurbaar): dit
+  staat al als risico hierboven ("Hardwarelaag (OTGW) is een los, fysiek punt van falen") en
+  hoort in de hardware-checklist (`docs/TESTING.md`), niet opnieuw per-ruimte opgelost.
+
+### Nog openstaande vragen voor de eigenaar
+
+- Welk gedrag is gewenst als een SAT-zone tijdelijk `unavailable` is: ruimte op de laatst bekende
+  target laten staan, of een veilige terugvalwaarde versturen zodra de zone terugkomt?
+- Heeft SAT's eigen regellogica (PID/weersafhankelijke curve, voor zover aanwezig) invloed op hoe
+  snel een door VCC gezette target echt effect heeft op de ruimte - en moet VCC daar in een
+  latere fase rekening mee houden (vergelijkbaar met de bestaande `lag_minutes`/lead-correctie
+  voor de kachel)?
+- Blijft de gasmeter-opsplitsing (tapwater vs. verwarmen) een puur informatieve/CV-overzicht-laag,
+  of moet die later ook meewegen in een ruimte-target (bijvoorbeeld: minder ruimte geven tijdens
+  een actieve tapwatervraag)? Vandaag aangenomen: puur informatief, geen invloed op targets.
+- Elke-ruimte-eigen-zone (punt 9) is bevestigd, maar de exacte SAT-configuratie per zone (Comfort
+  vs. Eco, welke modus VCC moet zetten) staat nog open - zie "Nog openstaand" hierboven, dit
+  wordt pas bij de implementatie met de eigenaar uitgezocht, niet hier al verondersteld.
+- **Comfort vs. Eco, voorlopige richting (2026-12-21, nog te verifieren bij de echte koppeling)**:
+  volgens SAT's eigen documentatie bepaalt deze instelling, bij een multiroom-opstelling, alleen
+  welke ruimte's afwijking meetelt voor SAT's eigen ketelsturing - niet een temperatuur-override
+  van wat VCC per ruimte zet. Comfort laat alle ruimtes meetellen (de grootste afwijking wint),
+  Eco alleen de hoofdruimte. Voor VCC's opzet (elke ruimte vraagt zijn eigen, voor SAT gelijkwaardige
+  zone aan) is Comfort dus vermoedelijk de juiste stand, zodat geen ruimte structureel wordt
+  genegeerd - dit is niet in SAT's documentatie expliciet bevestigd voor een externe
+  `climate.set_temperature`-aanroep per zone, dus pas bij de echte OpenTherm/SAT-koppeling
+  definitief te verifieren, niet als aanname in te bouwen.

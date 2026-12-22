@@ -85,9 +85,9 @@ async def test_decision_dict_is_passed_through(hass: HomeAssistant, controller, 
 
 
 def _calls_for(register, url_path):
-    """Calls to async_register_panel for one frontend_url_path, out of however many
-    panels async_setup_panel registers (today: "vcc" plus the temporary "vcc_new"
-    dev panel for the fase 4e UI redesign - see panel.py's _DEV_PANEL_DONE)."""
+    """Calls to async_register_panel for one frontend_url_path (today just "vcc":
+    the fase 4e UI redesign's dev panel was cut over to be the only panel, see
+    panel.py's _panel_version/async_setup_panel)."""
     return [c for c in register.call_args_list if c.kwargs["frontend_url_path"] == url_path]
 
 
@@ -103,7 +103,7 @@ async def test_panel_registered_once_and_removed_with_last_heater(hass: HomeAssi
         kwargs = vcc_calls[0].kwargs
         assert kwargs["frontend_url_path"] == "vcc"
         assert kwargs["require_admin"] is False
-        assert kwargs["module_url"].startswith("/virtual_climate_controller_panel/vcc-panel.js?v=")
+        assert kwargs["module_url"].startswith("/virtual_climate_controller_panel/vcc-panel-dev.js?v=")
         await hass.config_entries.async_unload(controller.entry.entry_id)
         remove.assert_any_call(hass, "vcc", warn_if_unknown=False)
 

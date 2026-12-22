@@ -43,3 +43,87 @@ async def test_set_house_websocket_persists_and_reloads(hass, eurom, controller,
     await client.send_json({"id": 2, "type": f"{DOMAIN}/panel/house"})
     msg = await client.receive_json()
     assert msg["result"]["outdoor_weather"] == "weather.knmi"
+
+
+async def test_set_house_max_power_watts_websocket_persists_and_reloads(hass, eurom, controller, hass_ws_client):
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": f"{DOMAIN}/panel/set_house", "max_power_watts": 5750})
+    msg = await client.receive_json()
+    assert msg["success"]
+    assert msg["result"]["max_power_watts"] == 5750
+
+    await client.send_json({"id": 2, "type": f"{DOMAIN}/panel/house"})
+    msg = await client.receive_json()
+    assert msg["result"]["max_power_watts"] == 5750
+
+
+async def test_set_house_max_power_watts_back_to_none_clears_the_limit(hass, eurom, controller, hass_ws_client):
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": f"{DOMAIN}/panel/set_house", "max_power_watts": 5750})
+    await client.receive_json()
+    await client.send_json({"id": 2, "type": f"{DOMAIN}/panel/set_house", "max_power_watts": None})
+    msg = await client.receive_json()
+    assert msg["success"]
+    assert msg["result"]["max_power_watts"] is None
+
+
+async def test_set_house_max_power_watts_rejects_a_negative_value(hass, eurom, controller, hass_ws_client):
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": f"{DOMAIN}/panel/set_house", "max_power_watts": -1})
+    msg = await client.receive_json()
+    assert not msg["success"]
+
+
+async def test_set_house_water_meter_sensor_persists_and_can_be_cleared(hass, eurom, controller, hass_ws_client):
+    """Bouwplan V2 (2026-12-22): a water meter can be coupled for an exact tapwater
+    daily total, and cleared again (empty = VCC counts from the flow sensor itself)."""
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": f"{DOMAIN}/panel/set_house", "water_meter_sensor": "sensor.watermeter"})
+    msg = await client.receive_json()
+    assert msg["success"]
+    assert msg["result"]["water_meter_sensor"] == "sensor.watermeter"
+
+    await client.send_json({"id": 2, "type": f"{DOMAIN}/panel/house"})
+    msg = await client.receive_json()
+    assert msg["result"]["water_meter_sensor"] == "sensor.watermeter"
+
+    await client.send_json({"id": 3, "type": f"{DOMAIN}/panel/set_house", "water_meter_sensor": ""})
+    msg = await client.receive_json()
+    assert msg["result"]["water_meter_sensor"] is None
+
+
+async def test_set_house_boiler_fields_persist_and_clear_one_at_a_time(hass, eurom, controller, hass_ws_client):
+    """Bouwplan stap 4 (2026-12-22): the Ketel panel's entities are stored per field;
+    setting one leaves the others alone, and an empty value clears only that field."""
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": f"{DOMAIN}/panel/set_house",
+                            "boiler": {"flame": "binary_sensor.demo_vlam", "modulation": "sensor.demo_modulatie"}})
+    msg = await client.receive_json()
+    assert msg["success"]
+    assert msg["result"]["boiler"] == {"flame": "binary_sensor.demo_vlam", "modulation": "sensor.demo_modulatie"}
+
+    await client.send_json({"id": 2, "type": f"{DOMAIN}/panel/set_house", "boiler": {"flame": ""}})
+    msg = await client.receive_json()
+    assert msg["result"]["boiler"] == {"modulation": "sensor.demo_modulatie"}
+
+    await client.send_json({"id": 3, "type": f"{DOMAIN}/panel/house"})
+    msg = await client.receive_json()
+    assert msg["result"]["boiler"] == {"modulation": "sensor.demo_modulatie"}
+
+
+async def test_set_house_boiler_rejects_an_unknown_field(hass, eurom, controller, hass_ws_client):
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": f"{DOMAIN}/panel/set_house", "boiler": {"onzin": "sensor.x"}})
+    msg = await client.receive_json()
+    assert not msg["success"]
+
+
+async def test_set_house_sat_climate_persists_and_rejects_a_sensor(hass, eurom, controller, hass_ws_client):
+    """Bouwplan stap 4 (2026-12-22): the SAT climate entity is a climate.*, nothing else."""
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": f"{DOMAIN}/panel/set_house", "sat_climate": "climate.demo_sat"})
+    msg = await client.receive_json()
+    assert msg["result"]["sat_climate"] == "climate.demo_sat"
+    await client.send_json({"id": 2, "type": f"{DOMAIN}/panel/set_house", "sat_climate": "sensor.iets"})
+    msg = await client.receive_json()
+    assert not msg["success"]

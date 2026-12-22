@@ -7,7 +7,7 @@ from homeassistant.core import callback, CoreState
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import dt as dt_util
 from .const import BACKEND_CV_ZONE, BACKEND_SETPOINT, BACKEND_STAGE, CONF_BACKEND_TYPE, CONF_HEATER_ENTITY, CONF_ZONE_ENTITIES, DEFAULTS, DOMAIN, OLD_LEAD_DEFAULTS, TUNING
-from .core.band import BandSettings, band_advice
+from .core.band import BandSettings, band_advice, stage_percent
 from .measuring import Measurement
 from .feedback import FeedbackMonitor, PENDING_GRACE_SECONDS
 from .eurom import StageBackend
@@ -21,6 +21,18 @@ _LOGGER = logging.getLogger(__name__)
 LEVELS = {"basis": 0, "detail": 1, "debug": 2}
 OPERATING_MODES = ("learning", "band", "eco", "passthrough")
 MANUAL_POWERS = ("auto", "off", "low", "medium", "high")
+
+
+def manual_power_options(backend_kind):
+    """Which Manual power stages make sense for a backend_kind - 2026-12-21, the owner
+    pointed out a thermostatic valve (cv_zone) has no Low/Medium/High (those only exist
+    for backend_kind "stage", see output_percent/_power_capped_stage below). Off still
+    works for every backend_kind (self.fan == "off" is checked unconditionally in
+    _evaluate), so it - and Auto - stay available everywhere.
+    """
+    if backend_kind == BACKEND_STAGE:
+        return MANUAL_POWERS
+    return ("auto", "off")
 
 
 def public_mode(value):
@@ -340,12 +352,11 @@ class Controller(StageBackend, LearningControl):
 
     @property
     def house_allocated_demand_percent(self):
-        """allocated_demand_percent, reduced again by what a higher house-
-        priority room or standalone device is already delivering (fase 4d,
-        see house.py's allocate()). Without a House set up, or without a
-        priority set anywhere, this is just allocated_demand_percent
-        unchanged - the same "no-op unless deliberately configured" shape
-        as fase 4c's room-level allocation.
+        """allocated_demand_percent as the house passes it on. Since 2026-12-22
+        (Beslissing 10) House.allocate() no longer reduces it: boiler fairness
+        between rooms is SAT's job, and house_priority only orders the Euroms'
+        step-down on a full house connection (_power_capped_stage). Kept as its
+        own property so the decision log and its callers stay unchanged.
         """
         demand = self.allocated_demand_percent
         house = self.hass.data.get(f"{DOMAIN}_house")
@@ -473,10 +484,9 @@ class Controller(StageBackend, LearningControl):
         catching up before the room actually falls behind.
 
         Uses house_allocated_demand_percent, not the raw demand_percent: a
-        higher-priority sibling in the same room (fase 4c) or a higher
-        house-priority room elsewhere in the house (fase 4d) already
-        covering the room reduces this. Without any priority set, the two
-        are identical. A stage backend turns its own allocated share into a
+        higher-priority sibling in the same room (fase 4c) already covering
+        the room reduces this (no longer other rooms, see House.allocate()).
+        Without any priority set, the two are identical. A stage backend turns its own allocated share into a
         stage via the Executor the same way; demand_percent itself already
         comes from the room's shared, learned loss model when this device
         belongs to a room (see room.py); anticipation_max is the one fixed
@@ -543,6 +553,73 @@ class Controller(StageBackend, LearningControl):
         advice = band_advice(d, self.commanded, self.fan, BandSettings.from_values(self.values), self.powers)
         self.advice = advice
         return advice.stage
+
+    def _power_capped_stage(self, desired):
+        """Stap 3 (Huis-energie, zie docs/design/cv-ketelsturing-opentherm.md's
+        Beslissing 10): downgrade de gevraagde stand als dit de huis-brede
+        stroombegrenzing zou overschrijden. Volledig inactief (geeft `desired`
+        ongewijzigd terug) tenzij dit apparaat's `power_high_watts` en minstens
+        een van `House.max_power_watts`/dit apparaat's ruimte's
+        `Room.max_power_watts` ingesteld zijn - alle drie zijn standaard None.
+        Beide grenzen (huis en ruimte-groep/zekering) gelden tegelijk: de
+        strengste wint.
+
+        Zelfde patroon als Room.allocate()/House.allocate(): telt wat
+        hoger-geprioriteerde siblings al leveren (`output_percent`, gemeten en
+        stabiel) mee als al bezet vermogen, nooit hun eigen, mogelijk nog
+        gelijktijdig in-flight beslissing - dat voorkomt een race tussen
+        onafhankelijk evaluerende controllers.
+        """
+        # 0 (the default, see const.py) means "not set" for power_high_watts/
+        # room_max_power_watts - a NumberEntity cannot be literally blank, so 0 is
+        # the same "no limit yet" sentinel as None everywhere a UI value is read here.
+        high_watts = self.values.get("power_high_watts") or None
+        if high_watts is None:
+            return desired
+
+        house = self.hass.data.get(f"{DOMAIN}_house")
+        house_budget = None
+        if house is not None and house.max_power_watts is not None:
+            own_priority = self.values.get("house_priority", 0)
+            others_watts = 0.0
+            for other in self.hass.data.get(DOMAIN, {}).values():
+                if other is self or getattr(other, "backend_kind", None) != BACKEND_STAGE:
+                    continue
+                if other.values.get("house_priority", 0) >= own_priority:
+                    continue
+                other_high_watts = other.values.get("power_high_watts") or None
+                if other_high_watts is None:
+                    continue
+                others_watts += (other.output_percent or 0) / 100.0 * other_high_watts
+            house_budget = max(0.0, house.max_power_watts - others_watts)
+
+        room_budget = None
+        room_max = self.room.max_power_watts if self.room is not None else None
+        if room_max is not None:
+            own_room_priority = self.values.get("room_priority", 0)
+            others_watts = 0.0
+            for sibling in self.room.members:
+                if sibling is self or getattr(sibling, "backend_kind", None) != BACKEND_STAGE:
+                    continue
+                if sibling.values.get("room_priority", 0) >= own_room_priority:
+                    continue
+                sibling_high_watts = sibling.values.get("power_high_watts") or None
+                if sibling_high_watts is None:
+                    continue
+                others_watts += (sibling.output_percent or 0) / 100.0 * sibling_high_watts
+            room_budget = max(0.0, room_max - others_watts)
+
+        if house_budget is None and room_budget is None:
+            return desired
+        budget = min(b for b in (house_budget, room_budget) if b is not None)
+
+        desired_watts = stage_percent(desired, self.powers) / 100.0 * high_watts
+        if desired_watts <= budget + 1e-9:
+            return desired
+        for stage in ("high", "medium", "low", "off"):
+            if stage_percent(stage, self.powers) / 100.0 * high_watts <= budget + 1e-9:
+                return stage
+        return "off"
 
     async def evaluate(self):
         if not self._startup_ready:
@@ -622,6 +699,8 @@ class Controller(StageBackend, LearningControl):
                     return
                 # Virtual setpoint is internal only; never send it in power-control mode.
                 desired = self._desired(d)
+                if self.backend_kind == BACKEND_STAGE:
+                    desired = self._power_capped_stage(desired)
                 self.update_decision(desired)
                 self.log(f"Evaluate delta={d:+.2f}, mode={self.mode}, fan={self.fan}, current={self.commanded}, desired={desired}", "debug")
                 if desired == "off":

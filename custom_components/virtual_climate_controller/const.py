@@ -11,8 +11,13 @@ DEFAULTS = {"medium": 2.0, "high": 3.0, "hysteresis": 0.5, "delay": 60.0, "max_o
             "lead_cap": 1.0, "lead_fade_after": 90.0,
             "anticipation_max": 2.0,  # setpoint/cv_zone only: safety ceiling on the setpoint boost, see controller.py's _anticipation_boost
             "room_priority": 0.0,  # fase 4c: lower goes first; equal (the default, 0 for everyone) is a no-op, see room.py's allocate()
-            "house_priority": 0.0}  # fase 4d: same idea, one level up, across rooms sharing the boiler; see house.py's allocate()
-TUNING = ("kp", "ki", "lead_low", "lead_medium", "lead_high", "lag_minutes", "power_low", "power_medium", "lead_cap", "lead_fade_after", "anticipation_max", "room_priority", "house_priority")
+            "house_priority": 0.0,  # fase 4d: same idea, one level up, across rooms sharing the boiler; see house.py's allocate()
+            # Huis-energie stap 3 (zie docs/design/cv-ketelsturing-opentherm.md's Beslissing 10):
+            # 0.0 means "not set" - no house/room power cap applies to this heater, the same
+            # safe-until-configured default as House.max_power_watts/Room.max_power_watts.
+            "power_high_watts": 0.0,  # this heater's own Watt on High (Alutherm 2000: 2000 W)
+            "room_max_power_watts": 0.0}  # this room's own group/fuse limit in Watt; 0 = no limit
+TUNING = ("kp", "ki", "lead_low", "lead_medium", "lead_high", "lag_minutes", "power_low", "power_medium", "lead_cap", "lead_fade_after", "anticipation_max", "room_priority", "house_priority", "power_high_watts", "room_max_power_watts")
 CONF_ROOM_SENSORS = "room_sensors"
 CONF_OUTDOOR_WEATHER = "outdoor_weather"
 CONF_OUTDOOR_SENSOR = "outdoor_sensor"

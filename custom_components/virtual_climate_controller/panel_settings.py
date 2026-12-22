@@ -14,6 +14,7 @@ from homeassistant.helpers import area_registry as ar, device_registry as dr
 
 from .backup import export_backup, import_backup
 from .house import async_get_house
+from .house import BOILER_FIELDS
 from .sensor_check import sensor_used_elsewhere
 from .const import CONF_OUTDOOR_SENSOR, CONF_OUTDOOR_WEATHER, CONF_ROOM_SENSORS, DOMAIN
 from .controller import OPERATING_MODES
@@ -256,9 +257,22 @@ async def ws_import_settings(hass, connection, msg):
 @websocket_api.websocket_command({vol.Required("type"): WS_HOUSE})
 @websocket_api.async_response
 async def ws_house(hass, connection, msg):
-    """Fase 4d: the house's own outdoor fallback, used by any device that sets none itself."""
+    """Fase 4d: the house's own outdoor fallback, used by any device that sets none itself.
+    Plus the huis-energie sensors (2026-12-21, UI-koppeling van wat sinds "Huis-energie
+    stap 1-2" al in House/energy_snapshot() bestaat) and a live energy_snapshot() so the
+    Huis-netwerk-tekening kan tonen wat echt gemeten wordt, in plaats van te verzinnen."""
     house = await async_get_house(hass)
-    connection.send_result(msg["id"], {"outdoor_weather": house.outdoor_weather, "outdoor_sensor": house.outdoor_sensor})
+    connection.send_result(msg["id"], {
+        "outdoor_weather": house.outdoor_weather, "outdoor_sensor": house.outdoor_sensor,
+        "max_power_watts": house.max_power_watts,
+        "p1_power_sensor": house.p1_power_sensor, "gas_sensor": house.gas_sensor,
+        "hot_water_flow_sensor": house.hot_water_flow_sensor,
+        "water_meter_sensor": house.water_meter_sensor,
+        "boiler": dict(house.boiler),
+        "sat_climate": house.sat_climate,
+        "supply_temp_sensor": house.supply_temp_sensor, "return_temp_sensor": house.return_temp_sensor,
+        "energy_snapshot": house.energy_snapshot(hass),
+    })
 
 
 @websocket_api.require_admin
@@ -266,6 +280,18 @@ async def ws_house(hass, connection, msg):
     vol.Required("type"): WS_SET_HOUSE,
     vol.Optional("outdoor_weather"): vol.Any(None, vol.All(str, vol.Match(r"^(weather\.[a-z0-9_]+)?$"))),
     vol.Optional("outdoor_sensor"): vol.Any(None, vol.All(str, vol.Match(r"^(sensor\.[a-z0-9_]+)?$"))),
+    # Huis-energie stap 3 (zie Beslissing 10): None (leeg) blijft "geen begrenzing" -
+    # nooit een geraden ampere-/wattagewaarde, zie house.py.
+    vol.Optional("max_power_watts"): vol.Any(None, vol.All(vol.Coerce(float), vol.Range(min=0))),
+    vol.Optional("p1_power_sensor"): vol.Any(None, vol.All(str, vol.Match(r"^(sensor\.[a-z0-9_]+)?$"))),
+    vol.Optional("gas_sensor"): vol.Any(None, vol.All(str, vol.Match(r"^(sensor\.[a-z0-9_]+)?$"))),
+    vol.Optional("hot_water_flow_sensor"): vol.Any(None, vol.All(str, vol.Match(r"^(sensor\.[a-z0-9_]+)?$"))),
+    vol.Optional("water_meter_sensor"): vol.Any(None, vol.All(str, vol.Match(r"^(sensor\.[a-z0-9_]+)?$"))),
+    # Bouwplan stap 4: een of meer ketelvelden tegelijk; leeg/None wist dat veld.
+    vol.Optional("sat_climate"): vol.Any(None, vol.All(str, vol.Match(r"^(climate\.[a-z0-9_]+)?$"))),
+    vol.Optional("boiler"): {vol.In(BOILER_FIELDS): vol.Any(None, vol.All(str, vol.Match(r"^((binary_)?sensor\.[a-z0-9_]+)?$")))},
+    vol.Optional("supply_temp_sensor"): vol.Any(None, vol.All(str, vol.Match(r"^(sensor\.[a-z0-9_]+)?$"))),
+    vol.Optional("return_temp_sensor"): vol.Any(None, vol.All(str, vol.Match(r"^(sensor\.[a-z0-9_]+)?$"))),
 })
 @websocket_api.async_response
 async def ws_set_house(hass, connection, msg):
@@ -274,9 +300,30 @@ async def ws_set_house(hass, connection, msg):
         house.outdoor_weather = msg["outdoor_weather"] or None
     if "outdoor_sensor" in msg:
         house.outdoor_sensor = msg["outdoor_sensor"] or None
+    if "max_power_watts" in msg:
+        house.max_power_watts = msg["max_power_watts"]
+    for key in ("p1_power_sensor", "gas_sensor", "hot_water_flow_sensor", "water_meter_sensor",
+                "supply_temp_sensor", "return_temp_sensor", "sat_climate"):
+        if key in msg:
+            setattr(house, key, msg[key] or None)
+    for key, value in (msg.get("boiler") or {}).items():
+        if value:
+            house.boiler[key] = value
+        else:
+            house.boiler.pop(key, None)
     await house.save(hass)
     # Every device may read the house's fallback (measuring.py): reload them
     # all, the same way a single device's own options change reloads it.
     for entry_id in list(hass.data.get(DOMAIN, {})):
         await hass.config_entries.async_reload(entry_id)
-    connection.send_result(msg["id"], {"outdoor_weather": house.outdoor_weather, "outdoor_sensor": house.outdoor_sensor})
+    connection.send_result(msg["id"], {
+        "outdoor_weather": house.outdoor_weather, "outdoor_sensor": house.outdoor_sensor,
+        "max_power_watts": house.max_power_watts,
+        "p1_power_sensor": house.p1_power_sensor, "gas_sensor": house.gas_sensor,
+        "hot_water_flow_sensor": house.hot_water_flow_sensor,
+        "water_meter_sensor": house.water_meter_sensor,
+        "boiler": dict(house.boiler),
+        "sat_climate": house.sat_climate,
+        "supply_temp_sensor": house.supply_temp_sensor, "return_temp_sensor": house.return_temp_sensor,
+        "energy_snapshot": house.energy_snapshot(hass),
+    })

@@ -1,6 +1,7 @@
-"""Fase 4d: distributing one shared resource (the boiler) across rooms (and
-standalone devices), the same priority/output idea as Room.allocate() (fase
-4c, see test_room.py), one level up. See house.py's House.allocate().
+"""House.allocate(): fase 4d's boiler fairness between rooms, switched off on
+2026-12-22 per Beslissing 10 (docs/design/cv-ketelsturing-opentherm.md) - SAT divides
+the boiler, and house_priority only orders the Euroms' step-down on a full house
+connection (see test_power_capped_stage.py). Room.allocate() (fase 4c) is unchanged.
 """
 from custom_components.virtual_climate_controller.const import DOMAIN
 from custom_components.virtual_climate_controller.house import House
@@ -22,54 +23,30 @@ class _FakeController:
         self.room = room
 
 
-def test_a_lower_priority_room_is_reduced_by_a_higher_priority_rooms_output(hass):
+def test_other_rooms_no_longer_reduce_a_devices_demand(hass):
+    """Beslissing 10 (2026-12-22): boiler fairness between rooms is SAT's job, so a
+    higher-numbered room is no longer asked less because lower-numbered rooms deliver.
+    Before, a radiator valve's anticipation in one room could switch a Eurom in another
+    room down (found in the pre-push review)."""
     primary = _FakeRoom(house_priority=0, output_percent=70)
     secondary_ctrl = _FakeController(house_priority=1)
     hass.data[f"{DOMAIN}_rooms"] = {"a": primary}
     hass.data[DOMAIN] = {"b": secondary_ctrl}
     house = House()
-    assert house.allocate(hass, secondary_ctrl, 90) == 20  # 90 - 70 already used by the primary room
+    assert house.allocate(hass, secondary_ctrl, 90) == 90
 
 
-def test_never_goes_below_zero(hass):
-    primary = _FakeRoom(house_priority=0, output_percent=100)
-    secondary_ctrl = _FakeController(house_priority=1)
-    hass.data[f"{DOMAIN}_rooms"] = {"a": primary}
-    hass.data[DOMAIN] = {"b": secondary_ctrl}
-    house = House()
-    assert house.allocate(hass, secondary_ctrl, 40) == 0.0
-
-
-def test_equal_priority_is_a_no_op(hass):
-    """The default (0 for every room): nothing changes unless a priority is
-    deliberately set, see House.allocate()."""
-    a = _FakeRoom(house_priority=0, output_percent=100)
-    b_ctrl = _FakeController(house_priority=0)
-    hass.data[f"{DOMAIN}_rooms"] = {"a": a}
-    hass.data[DOMAIN] = {"b": b_ctrl}
-    house = House()
-    assert house.allocate(hass, b_ctrl, 60) == 60
-
-
-def test_a_standalone_device_can_also_be_a_higher_priority_user(hass):
+def test_standalone_devices_no_longer_reduce_each_other(hass):
     primary_ctrl = _FakeController(house_priority=0, output_percent=50)
     secondary_ctrl = _FakeController(house_priority=1)
     hass.data[f"{DOMAIN}_rooms"] = {}
     hass.data[DOMAIN] = {"a": primary_ctrl, "b": secondary_ctrl}
     house = House()
-    assert house.allocate(hass, secondary_ctrl, 80) == 30  # 80 - 50
+    assert house.allocate(hass, secondary_ctrl, 80) == 80
 
 
-def test_a_rooms_own_other_members_are_not_double_counted(hass):
-    """The room a controller belongs to is excluded entirely (its own
-    output is already folded into Room.output_percent, see room.py), never
-    subtracted from itself again through another route."""
-    own_room = _FakeRoom(house_priority=0, output_percent=100)
-    ctrl = _FakeController(house_priority=0, room=own_room)
-    hass.data[f"{DOMAIN}_rooms"] = {"a": own_room}
-    hass.data[DOMAIN] = {"x": ctrl}
-    house = House()
-    assert house.allocate(hass, ctrl, 60) == 60  # own room's priority (0) isn't lower than its own (0): no-op anyway
+def test_none_stays_none(hass):
+    assert House().allocate(hass, _FakeController(), None) is None
 
 
 async def test_house_allocated_demand_percent_without_a_house_is_unchanged(hass, hass_ws_client):
@@ -80,3 +57,19 @@ async def test_house_allocated_demand_percent_without_a_house_is_unchanged(hass,
     stage.decision = {"requested": 60}
     assert stage.house_allocated_demand_percent == stage.allocated_demand_percent == 60
 
+
+
+def test_room_max_power_watts_is_none_by_default():
+    from custom_components.virtual_climate_controller.room import Room
+    room = Room("a")
+    room.members = [_FakeController()]
+    assert room.max_power_watts is None
+
+
+def test_room_max_power_watts_reads_the_first_members_setting():
+    from custom_components.virtual_climate_controller.room import Room
+    room = Room("a")
+    first = _FakeController()
+    first.values["room_max_power_watts"] = 1500.0
+    room.members = [first, _FakeController()]
+    assert room.max_power_watts == 1500.0

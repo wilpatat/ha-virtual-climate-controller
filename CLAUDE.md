@@ -7,12 +7,29 @@
   open, non-blocking points (two worth watching as the integration grows: `House.allocate()`
   recomputes fresh every tick with no caching, and `vcc-panel.js` keeps growing - see the plan for
   the full performance note). Fase 6 (OpenTherm/SAT on real hardware) is the one after fase 4e.
-- **Fase 4e (definitive UI design, in progress)**: a new, separate dev panel ("VCC (nieuw)",
+- **OpenTherm/SAT-ontwerp, twee beslissingen bevestigd (2026-12-21)**, vastgelegd in
+  [docs/design/cv-ketelsturing-opentherm.md](docs/design/cv-ketelsturing-opentherm.md)
+  (Beslissingen 9-10 en "Nog openstaand"): (1) geen verzonnen hoofdruimte - elke echte ruimte
+  krijgt straks zijn eigen SAT-Area, VCC bepaalt per ruimte het doel, SAT voegt ze samen tot een
+  ketelsetpoint; (2) `house_priority`/`House.allocate()` betekent niet meer "welke ruimte krijgt
+  de Eurom" (Euroms staan vast per ruimte), maar wordt de terugschakelvolgorde van Euroms bij
+  P1-stroomoverbelasting - nog te bouwen, en vermogensmeting per kachel ontbreekt daar nog voor
+  (alleen een percentage-verhouding power_low/power_medium t.o.v. High, geen Watt-veld). Zelfde
+  document, nieuwe sectie "Huis-energie": bouwvolgorde-voorkeur van de eigenaar (eerst SAT op
+  buisniveau + Eurom-max-vermogen via P1, dan het CV-overzicht uitbreiden met aanvoer/retour +
+  tapwater + gasmeter-opsplitsing, dan pas de stroomverdeling). Nog niets van gebouwd.
+- **Hardware-beschikbaarheid, lees dit eerst**:
+  [docs/design/hardware-beschikbaarheid.md](docs/design/hardware-beschikbaarheid.md) houdt bij
+  wat op de eigenaar's echte installatie (OpenTherm Gateway, SAT, P1-meter) al bevestigd
+  beschikbaar is - lees dit bij elke sessie die aan OpenTherm/SAT/huis-energie werkt, voor je
+  er opnieuw naar vraagt.
+- **Fase 4e (definitive UI design) + fase 7 (cutover): done (2026-12-17)**. Was a new, separate dev panel ("VCC (nieuw)",
   `vcc-panel-dev.js` + `vcc-pipes.js`), built step by step on branch
   `claude/vcc-ui-phase0-dev-panel` entirely in the local test Home Assistant - the owner's own HA
   and the existing `vcc-panel.js` are left untouched for now (that panel disappears once the
-  cutover happens; it stays as a working backup until then). Nothing on this branch is pushed yet;
-  no PR until the owner explicitly says to push. See the Claude Doc "UI-ontwerp VCC-paneel (fase
+  cutover happens; it stays as a working backup until then). Up to 2026-12-17 merged into
+  `develop` as #111; everything after that went up for review on 2026-12-22 as a follow-up PR
+  (the owner said to push). See the Claude Doc "UI-ontwerp VCC-paneel (fase
   4e)" for the full design and the step-by-step plan. Status per step, so this stays current
   instead of needing to be re-derived from git log:
   - ✅ Fase 0 (lege shell) - ✅ Fase 1 (ruimtelijst per verdieping + ruimte-detail)
@@ -564,10 +581,191 @@
     december 2026) - per onderdeel, met testplan en een expliciete "wat deze PR niet
     doet"-sectie (geen cutover, geen release/tag, fase 5 losgelaten). Alleen gebruiken
     zodra de eigenaar akkoord geeft om te pushen/een PR te openen.
-  - ✱ Volgende stap: wacht op het akkoord van de eigenaar om te pushen en een PR te
-    openen (branch is schoon mergebaar met `develop`, zie de mergecheck hierboven).
-    Daarna verder volgens `docs/design/ui-status.md`'s vervolg-sectie (pariteit
-    afronden, Huis-energie, pas daarna fase 6/7 na akkoord).
+  - ✅ **Pariteit afgerond** (2026-12-17): de laatste 3 echte gaten gebouwd en live getest
+    (Regelpad van de hele ruimte bij >1 kachel, de Overgeslagen-periodes-tabel, de
+    "Integratie-instellingen openen"-knop) plus 2 tabelrijen gecorrigeerd die al gebouwd
+    bleken (Regelpad-export, Geleerde waarden wissen) - zie `docs/design/dashboard-pariteit.md`.
+    Nog 4 ❌-items over, alle al eerder bewust uitgesteld/lage prioriteit (instellingen-wizard,
+    de ingrijpfactor-tabel, sensor toevoegen/verwijderen, toegankelijkheid van het
+    ruimteplaatje) - geen daarvan blokkeert de cutover.
+  - ✅ **Fase 7, de cutover** (2026-12-17): `panel.py` registreert nu alleen nog
+    `vcc-panel-dev.js`, op de gewone "vcc"-sidebar-URL met titel "VCC" - geen aparte
+    "VCC (nieuw)"-ingang meer. Het oude `vcc-panel.js` blijft in de repo als
+    referentie/backup maar wordt niet meer geregistreerd/geladen. Volledige testsuite
+    groen (245 passed); live getest in de lokale test-HA: één "VCC"-ingang in de sidebar,
+    opent het herontworpen paneel op `/vcc`, geen JS-fouten.
+  - ✅ **Stroom-instellingen gebouwd** (2026-12-21, na akkoord van de eigenaar): een eigen
+    “Stroom”-sectie (vermogen op Hoog in Watt per kachel, terug-berekende Low/Medium-Watt
+    getoond, ruimte-maximum vermogen, huis-maximum vermogen op de Huis-tab) in beide panelen
+    (`vcc-panel-dev.js`, het live paneel na de cutover, en `vcc-panel.js` als referentie),
+    backend via `power_high_watts`/`room_max_power_watts` (NumberEntity, 0 = geen grens) en
+    `House.max_power_watts` via de bestaande `panel/set_house`-websocket. Getest in de
+    test-HA (opslaan, herladen, NL+EN).
+  - ✅ **Ruimte-maximum vermogen hoort bij de ruimte, niet bij het apparaat** (2026-12-21,
+    na akkoord): `room_max_power_watts` zit niet meer bij de per-apparaat "Stroom"-kaart
+    in `vcc-panel-dev.js` (wel nog bij `power_high_watts`, die blijft per kachel), maar in
+    een losse ruimte-kaart die eenmaal per ruimte verschijnt (alleen als de ruimte een
+    `backend_kind: "stage"`-apparaat heeft) en de waarde naar elk stage-apparaat in die
+    ruimte wegschrijft (zelfde "schrijf naar elk lid"-patroon als `house_priority`).
+    `vcc-panel.js` (referentie, niet actief) bewust niet aangepast.
+  - ✅ **Vermogensveld voor niet-elektrische apparaten gefixt** (2026-12-21, door de eigenaar
+    zelf gevonden): een thermostaatkraan (backend_kind `cv_zone`) kreeg ten onrechte
+    `power_high_watts`/`room_max_power_watts`-velden. `number.py` maakt deze nu alleen nog
+    aan voor `backend_kind == BACKEND_STAGE` (nieuwe pure `applicable_keys()`, eigen test
+    `tests/test_number_power_fields.py`). Dezelfde controle leverde een tweede, verwante
+    fout op: "Handmatige stand" bij Bediening toonde Laag/Midden/Hoog voor elk apparaat,
+    ook voor cv_zone/setpoint - nu alleen bij `backend_kind: "stage"` (frontend-only, de
+    backend-entiteit zelf hoeft niet te wijzigen omdat Uit al overal echt werkt).
+  - ✅ **Huis-overzichttekening: gas/tapwater/stroom** (2026-12-21, op basis van het
+    voorbeeld en de kleurentabel van de eigenaar - "een idee, niet een-op-een over te
+    nemen"): elektra-leiding paars (`#8B5CF6`, vervangt geel), gasaansluiting-kaart solide
+    amber en echt verbonden met de ketelkaart (leiding loopt onderlangs naar het midden
+    van de ketel en gaat daar omhoog in), een eigen tapwater-aftakking (lichtblauw
+    `#3B82F6`) ernaast. Ketelkaart heeft een infoblok in VCC's eigen stijl (OpenTherm
+    Gateway-voorbeeld als inspiratie, geen letterlijke kopie): Status, Doel, Modulatie,
+    Aanvoer, Retour, Tapwater.
+  - ✅ **Huis-energiesensoren echt gekoppeld** (2026-12-21): `House`/`energy_snapshot()`
+    kende de sensorvelden (`p1_power_sensor`, `gas_sensor`, `hot_water_flow_sensor`,
+    `supply_temp_sensor`, `return_temp_sensor`) al sinds "Huis-energie stap 1-2", maar er
+    was nog geen scherm om ze te koppelen. Nu: een "Huis-energiesensoren"-kaart bij
+    Instellingen > Huis, `panel/house` en `panel/set_house` geven/accepteren ze plus een
+    live `energy_snapshot()`, het ketel-infoblok en de gaskaart tonen de echte meting
+    (in de eigen eenheid van de gekoppelde sensor, nooit aangenomen) i.p.v. "–", het
+    Euroms-schema toont het echte P1-vermogen, en de CV-aanvoer/retourleidingen kleuren
+    overal in het Huis-netwerk op de echte temperatuur - grijs zolang er geen
+    sensor/meting is, niet de vaste rood/blauwe placeholderkleur. Geometrie ongewijzigd.
+  - ✅ **Gasdebiet uit een cumulatieve meterstand afgeleid** (2026-12-21, door de
+    eigenaar zelf rechtstreeks bevestigd - zijn testgasmeter bleek `state_class:
+    total_increasing` met eenheid m³ te zijn, geen m³/h): `House._gas_rate()` leest
+    `gas_sensor`'s eigen `state_class`; is die `total`/`total_increasing`, dan wordt het
+    debiet afgeleid uit twee opeenvolgende metingen (nieuwe pure `core/gas_rate.py`,
+    `derive_gas_rate_m3_per_hour`, met een ondergrens van 30s tussen metingen en afwijzing
+    bij een meterreset/-wissel) - anders wordt de meting zoals voorheen direct vertrouwd.
+    Eigen tests: `tests/test_gas_rate.py` + twee gevallen in `tests/test_house_energy.py`.
+    Live geverifieerd in de test-HA (eerste call na herstart: geen meting, een latere
+    `callWS` levert een echt afgeleid debiet).
+  - ✅ **Gaskaart links van de ketelkaart, haakse CV-elleboog, kraan als eigen vakje**
+    (2026-12-21/22, meerdere rondes op direct, herhaald verzoek van de eigenaar, met
+    schetsen): de gasaansluiting-kaart staat links van de ketelkaart (gas komt recht de
+    linkerkant van de ketel binnen, geen omweg meer); de CV-aanvoer/retour maakt binnen de
+    ketelrij een rechte haakse hoek (omlaag, naar links, omlaag) in plaats van een schuin
+    stuk, en komt daarna weer precies op dezelfde `riserX`/`riserGap` uit als elke andere
+    rij - de rest van het Huis-netwerk (`buildRiserSegments`, elke floor-rij, elke
+    ruimtekaart) is niet aangeraakt. Eerdere versies van deze elleboog hadden een echte
+    bug (retour kreeg in het horizontale stuk een x- i.p.v. y-verschuiving, waardoor de
+    lijnen bijna samenvielen) - gefixt, door de eigenaar zelf op een screenshot gezien en
+    bevestigd dat het nu klopt. De kraan is geen los icoon meer maar een eigen
+    "TAPWATER"-vakje rechts van de ketelkaart (zelfde kaartstijl als gas/ketel), met een
+    herkenbaarder kraan-icoon (`_tapIcon()`, knop + gebogen tuit + druppel) en de echte
+    data: debiet in de eenheid van de gekoppelde sensor, en het gas-aandeel voor tapwater
+    uit `House.energy_snapshot().gas_split` ("–" zolang er geen meting is). De ketelkaart
+    toont nu ook zijn eigen deel van die splitsing (Gas verwarmen). Klikken op de gas-,
+    ketel- of tapwaterkaart opent HA's eigen more-info/geschiedenisvenster voor de
+    bijbehorende sensor (gas en ketel delen bewust dezelfde sensor/trend, op verzoek van
+    de eigenaar: "dat mag wel een en dezelfde view zijn").
+  - ✱ **Nog open, wacht op ontwerp-input van de eigenaar** (2026-12-22): een dagtotaal in
+    liters voor tapwater (opgeteld uit het debiet, over herstarten heen bewaard) en of de
+    klik-naar-trend voor gas/ketel/tapwater een werkelijk gezamenlijke weergave moet worden
+    (nu: per kaart HA's eigen more-info voor de bijbehorende sensor, wat voor gas/ketel al
+    dezelfde sensor/view is). De eigenaar komt hier zelf nog op terug - niet bouwen voor
+    dat concrete ontwerp er is.
+  - ✱ **Route naar v1.0 vastgelegd (2026-12-22)** in het bouwplan-artifact "VCC UI-ontwerp (fase
+    4e): gefaseerd bouwplan" (zelfde artifact, herschreven): stap 1 snelle correcties (elleboog
+    bij de ketel krijgt dezelfde aanvoer/retour-afstand als de aftakkingen naar de ruimtes, 8 px
+    i.p.v. 16; laatst gekozen ruimte/Huis onthouden, anders Huis - nu altijd `_rooms[0]`; laatst
+    gekozen panelen onthouden, anders geen - nu standaard Bediening+Regelpad; Huis werkt als een
+    ruimte: basisoverzicht + knoppenrij met panelen i.p.v. Overzicht/Instellingen), stap 2
+    ontwerp ketel/SAT/tapwater/gas/klikgedrag samen met de eigenaar vastleggen (voorstellen +
+    open vragen staan in het plan - niet bouwen voordat de eigenaar heeft gekozen), stap 3
+    sensoren koppelen met suggesties op apparaatklasse/eenheid en de generieke OpenTherm
+    Gateway-naamopbouw + mock-OTGW-entiteiten in de test-HA (verzonnen apparaatnaam, nooit de
+    echte namen van de eigenaar), stap 4 kaarten bouwen, stap 5 klikgedrag, stap 6 release
+    (checklist, NL/EN, docs, merge-check, test in de echte HA, push/PR/beta/tag na akkoord).
+    De vaste ontwerp-checklist in dat plan is bijgewerkt naar de stand van 22 december.
+    Besluiten van de eigenaar (22-12, als reactie in het plan): onthouden per browser
+    (localStorage), één knoppenkeuze voor alle ruimtes + een aparte voor Huis; ketel- en
+    tapwaterkaart akkoord, gasverdeling CV/tapwater op de ketelkaart, liters tapwater
+    vandaag op de tapwaterkaart (in v1.0); klikgedrag akkoord; v1.0 toont OpenTherm
+    Gateway/SAT alleen (1-op-1), daarna de Eurom-regeling valideren, CV-kranen pas na v1.0.
+  - ✅ **Stap 1 van de route naar v1.0** (2026-12-22): elleboog bij de ketel gebruikt nu
+    dezelfde aanvoer/retour-afstand als de aftakkingen (`branchGap` = 8, gedeeld in
+    `_houseNetwork`); laatste keuze onthouden via localStorage (`vcc-panel.prefs.v1`:
+    view, room, roomBlocks, houseBlocks), zonder keuze opent Huis en staat er niets open;
+    Huis = basisoverzicht (`_houseBasis`: Stroom - P1 nu vs huismaximum - en Aandacht)
+    + knoppenrij Netwerk/Instellingen (`data-house-block`, eigen set
+    `_openHouseBlocks`), de oude Overzicht/Instellingen-keuze (`_houseSubView`) is weg.
+    Bijgevonden: de detailkaart van een ruimte haalde panel/state alleen op als een
+    paneel open stond - nu altijd. 291 tests geslaagd; live getest op 1530x940, 1280x800,
+    375. Let op bij live testen zonder HA-herstart: de browser houdt de oude module vast
+    op dezelfde `?v=`-URL; `fetch(url, {cache: "reload"})` + herladen ververst hem.
+    Eerstvolgende stap: stap 3 (sensoren koppelen met suggesties + mock-OTGW in de
+    test-HA), dan stap 4. (De open vragen uit het plan, V1-V4, zijn inmiddels beantwoord.)
+  - ◐ **Stap 3, eerste deel** (2026-12-22): elke sensorkeuze in het paneel gebruikt nu één
+    gedeelde set regels, `frontend/vcc-sensors.js` (`rankEntities`, pure module, getest in
+    `tests/js/test_vcc_sensors.mjs`, draaien met `~/.local/node/bin/node`; CI draait de
+    JS-tests niet, dus lokaal draaien): past = domein + device_class (zelfde filter als de
+    config-schermen via HA's EntitySelector, dus paneel en config flow tonen standaard
+    hetzelfde); rangorde via de translation_key van de integratie (bv. opentherm_gw's
+    `return_water_temperature`), een algemeen naamfragment, en het platform alleen als
+    tiebreaker (SAT heeft veel temperatuursensoren - live gezien). Nooit een echte
+    entity-id. VCC's eigen entiteiten worden nooit aangeboden (zou zichzelf voeden). Altijd
+    "Toon alle sensoren…" voor een sensor zonder device_class; de huidige keuze blijft altijd
+    zichtbaar. Nieuw huis-veld `water_meter_sensor` (bouwplan V2; backend + test; leeg = VCC
+    telt straks zelf op uit het debiet). `vcc-sensors.js` zit in de cache-hash van panel.py.
+    292 pytest + 9 JS-tests geslaagd.
+  - ✅ **Stap 3, tweede deel** (2026-12-22): mock-OpenTherm Gateway in de test-HA
+    (`config_template/input_number.yaml` + `template.yaml`, apparaatnaam "Demo ketel",
+    echte opentherm_gw-eindnamen: boiler flow/return water temperature, hot water flow rate,
+    burner operation hours; aanvoer/retour/debiet via `input_number.mock_otgw_*`). Na een
+    herstart van de test-HA (backup eerst in `.local_ha/backups/`) live gecontroleerd: de
+    voorstellen kiezen precies deze drie sensoren, watermeter opslaan/lezen/wissen werkt,
+    en met aanvoer/retour gekoppeld kleurt de CV-leiding rood/blauw. De mocks zijn template-
+    sensoren, dus zonder opentherm_gw-registersleutel: live is alleen het naamdeel getest,
+    de registersleutel-route zit in de JS-tests. Stap 3 is daarmee klaar, op één restpunt
+    na: dezelfde regels voor de kamersensoren zodra die in het nieuwe paneel te kiezen zijn.
+    Eerstvolgende stap: stap 4 (panelen Ketel en SAT, SAT-deel per ruimte, tapwaterkaart
+    met de eigen VCC-sensor "Tapwater vandaag", Grafieken).
+  - ◐ **Stap 4a, paneel Ketel** (2026-12-22): Huis-knoppenrij is nu Netwerk / Ketel /
+    Instellingen. `_houseBoilerPanel()` toont, alleen lezen, Nu (status: storing > tapwater >
+    CV > brander aan > rust, vlam, modulatie, aanvoer, retour, ΔT) en Ketel (waterdruk,
+    branduren, storing); leest direct uit hass.states, "–" als niets gekoppeld of
+    onbeschikbaar. Backend: `house.boiler` (dict, velden in `house.BOILER_FIELDS`: flame,
+    ch_active, dhw_active, fault, modulation, pressure, burner_hours), via
+    `panel/set_house {"boiler": {veld: entity_id|null}}` per veld te zetten/wissen.
+    Koppelkaart "Ketel (OpenTherm Gateway)" bij Instellingen, met de gedeelde regels
+    (`boiler_*` in vcc-sensors.js; modulatie past op eenheid "%", want opentherm_gw geeft
+    die geen device_class). Mock-OTGW uitgebreid met vlam/CV/tapwater/storing
+    (binary_sensor) en modulatie/waterdruk (`input_number.mock_otgw_modulation`).
+    Ook: na "Toon alle sensoren…" krijgt de nieuwe lijst focus en probeert `showPicker()`
+    hem open te klappen (live niet zichtbaar te maken in het browservenster; de eigenaar
+    controleert dat). 294 pytest + 11 JS-tests; live getest op desktop en mobiel 375.
+    Volgende in stap 4: paneel SAT (huis), SAT-deel per ruimte, tapwaterkaart + eigen
+    sensor "Tapwater vandaag", Grafieken.
+  - ◐ **Stap 4b, SAT** (2026-12-22): nieuw huis-veld `sat_climate` (climate.*, kaart
+    "SAT-regeling" bij Instellingen; regel herkent SAT op zijn eigen attributen
+    `heating_curve`/`room_errors`). Huis-knoppenrij: Netwerk / Ketel / SAT / Instellingen.
+    `_houseSatPanel()`: Regeling (status, gevraagd en echt ketel-setpoint, stooklijn,
+    buiten volgens SAT, modulatie) en Bijzonderheden (ruimtes die vragen x/y, kranen open,
+    PWM, vorstbeveiliging, geblokkeerd door). `_roomSatPanel(room)`: knop "SAT" alleen bij
+    een ruimte met een cv_zone-apparaat (een ruimte met alleen een Eurom of de
+    CV-thermostaat heeft niets dat SAT kent); per zone (SAT sleutelt `room_errors`/
+    `room_temperatures` op VCC's eigen cv_zone-climate, kranen die één zone delen worden
+    één regel met beide namen) temperatuur volgens SAT en "vraagt warmte"; rechts het
+    huisdeel. Ontbrekend attribuut = "–". 295 pytest + 12 JS-tests; live getest op
+    desktop en mobiel 375. Volgende in stap 4: tapwaterkaart + eigen sensor "Tapwater
+    vandaag", daarna Grafieken.
+  - ✅ **Stap 4c + review (2026-12-22)**: dagteller "Tapwater vandaag" (`core/hot_water.py`;
+    watermeter exact, anders opgeteld uit het debiet met een "onvolledig"-markering bij een gat;
+    bewaard in de House-store; HA-sensor onder het apparaat "VCC Huis", gehost door de eerste
+    entry die opstart, `sensor.HOT_WATER_HOST`), paneel Tapwater op Huis, SAT-knop in elke
+    ruimte, en een CV-kraan/-thermostaat toont bij Instellingen alleen ingrijpfactor en
+    ruimteprioriteit (`STAGE_ONLY_KEYS`). Review vóór het pushen: `House.allocate()` deed nog de
+    oude ketelverdeling (botste met Beslissing 10 en raakte via `learning.py` ook de Eurom-stand)
+    - uitgezet, geeft de vraag nu ongewijzigd door. 302 pytest + 18 JS-tests groen.
+  - ✱ Volgende stap: de vervolg-PR naar `develop` (na #111) laten reviewen en CI groen krijgen.
+    Daarna, nog in de route naar v1.0: Grafieken op Huis, klikgedrag (stap 5), en de test in de
+    eigen HA met de echte OpenTherm Gateway en SAT. Vóór fase 6: ontwerpen wie de kranen
+    aanstuurt (VCC's CV-zone-backend of SAT, niet allebei).
   - **Werkwijze-afspraak** (herbevestigd 2026-12-15, stond eerder al in het ontwerpdocument maar
     was hier niet terug te vinden): bij elke fase een status-checklist bijhouden (zoals hierboven),
     dit bestand na elke fase bijwerken met de status en de eerstvolgende stap, en pas een PR openen

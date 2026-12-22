@@ -15,6 +15,30 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
 - **Sidebar panel**: each backend type now gets its own picture (Eurom-style tower, a round
   thermostat dial, a radiator-with-valve for a zone, with a `×N` badge for multiple valves),
   instead of every device showing the same icon.
+- **Sidebar panel, House page**: a basic overview (power now against the house maximum, what
+  needs attention) with panels for the network diagram, the boiler (OpenTherm Gateway, read-only),
+  SAT (read-only, also per room), hot water and settings. The panel remembers the last room and
+  open panels per browser.
+- **House energy (measuring only)**: P1 power, gas (a flow sensor or a cumulative meter, turned
+  into m³/h), hot water flow, supply and return temperature, and the gas split between heating
+  and hot water. The CV pipes in the diagram colour on the measured supply/return.
+- **Power limit for Euroms**: power on High per Eurom, a room (fuse group) maximum and a house
+  maximum; above it Euroms step down in House priority order. Off by default.
+- **"Tapwater vandaag" sensor**: litres of hot water today, exact from a coupled water meter, or
+  added up by VCC from the flow (then marked incomplete when Home Assistant was off part of the
+  day). Resets at midnight.
+- **Sensor pickers**: every entity picker in the panel shows matching entities only (domain and
+  device class), with a suggestion on top from the integration's own entity key, and always a
+  "show all sensors" option. No fixed entity ids.
+
+### Changed
+- **House priority no longer divides the boiler between rooms** (Beslissing 10 in
+  `docs/design/cv-ketelsturing-opentherm.md`): SAT divides the boiler, and House priority only
+  orders which Euroms step down first when the house connection runs full. The old boiler
+  fairness was still active and could switch a Eurom in one room down because a radiator valve in
+  another room was using its anticipation margin. Room priority (within one room) is unchanged.
+- **CV valves and CV thermostats** no longer show the stage heater's settings (power on
+  Low/Medium, lead per stage, heater limit) in the panel.
 
 ### Fixed
 - **Bumped the integration version** so the sidebar panel's JavaScript (`vcc-panel.js`) is no

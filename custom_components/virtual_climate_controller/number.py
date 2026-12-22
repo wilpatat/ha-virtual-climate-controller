@@ -1,6 +1,6 @@
 from homeassistant.components.number import NumberEntity
 from homeassistant.core import callback
-from .const import DOMAIN, TUNING
+from .const import BACKEND_STAGE, DOMAIN, TUNING
 
 SPECS = {
     "medium": ("Medium threshold", 0.5, 10, 0.5, "°C"),
@@ -25,6 +25,8 @@ SPECS = {
     "anticipation_max": ("Maximum setpoint boost", 0, 5, 0.1, "°C"),
     "room_priority": ("Room priority", 0, 9, 1, ""),
     "house_priority": ("House priority", 0, 9, 1, ""),
+    "power_high_watts": ("Power on High", 0, 5000, 50, "W"),
+    "room_max_power_watts": ("Room power limit", 0, 10000, 100, "W"),
 }
 DESCRIPTIONS = {
     "medium": "Temperature difference at which medium heating power becomes eligible. Hysteresis and stability delay also apply.",
@@ -48,12 +50,24 @@ DESCRIPTIONS = {
     "manual_expiry": "How long a manual power stage (Low, Medium, High, Off) and hand control on the heater last before VCC regulates again (default 120 minutes, the same as Smart Heating Control's manual change). 0 keeps a manual stage until changed; hand control then lasts 120 minutes.",
     "anticipation_max": "Setpoint and valve backends only: hard ceiling on how far above the virtual target VCC may push the physical setpoint, to anticipate the room falling behind (see controller.py's demand-based anticipation). Always capped here regardless of what is learned.",
     "room_priority": "Only matters with another device in the same room (see room.py). A lower number goes first: that device gets the room's full demand, and a higher-numbered sibling only gets what is left once it is already delivering. Equal numbers (the default, 0 for every device) change nothing.",
-    "house_priority": "Only matters with another room (or standalone device) in the house (see house.py). A lower number goes first: that room gets its full demand, and a higher-numbered room only gets what the boiler has left once the lower-numbered rooms are already using it. Equal numbers (the default, 0 for every room) change nothing.",
+    "house_priority": "The order in which Euroms step down when the whole house connection (P1) runs towards its maximum: a lower number keeps its power longest (see controller.py's _power_capped_stage). Only matters once the house maximum and this heater's power on High are set. Dividing the boiler over rooms is SAT's job, not this setting's (Beslissing 10, docs/design/cv-ketelsturing-opentherm.md).",
+    "power_high_watts": "This heater’s own power on High, in Watt (Alutherm 2000: 2000 W). Low and Medium (set above as a percent of High) are worked out from this automatically. 0 leaves it unset: no house or room power limit applies to this heater.",
+    "room_max_power_watts": "Maximum combined power, in Watt, this room’s own group or fuse may draw (see house.py’s allocate_power()). 0 means no limit. Only matters once a heater in this room also has its own power on High set.",
 }
+
+# power_high_watts/room_max_power_watts are a Watt-based power limit for an
+# electrical stage heater (see controller.py's _power_capped_stage, only called
+# for BACKEND_STAGE) - a thermostatic valve/CV-zone has no wattage of its own, so it
+# gets no power-limit entities at all (a pure function so this is unit-testable
+# without a full config-entry setup).
+def applicable_keys(backend_kind):
+    if backend_kind == BACKEND_STAGE:
+        return list(SPECS)
+    return [k for k in SPECS if k not in ("power_high_watts", "room_max_power_watts")]
 
 async def async_setup_entry(hass, entry, async_add_entities):
     ctrl = hass.data[DOMAIN][entry.entry_id]
-    async_add_entities([Setting(ctrl, key) for key in SPECS])
+    async_add_entities([Setting(ctrl, key) for key in applicable_keys(ctrl.backend_kind)])
 
 class Setting(NumberEntity):
     _attr_should_poll = False
