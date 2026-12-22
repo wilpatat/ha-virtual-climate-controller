@@ -1,9 +1,9 @@
 # VCC-paneel na de cutover: huis-energie, ketel, SAT, tapwater (17-22 december)
 
 Vervolg op #111. Die PR was deze branch tot en met 17 december als één commit (de inhoud is
-identiek aan commit `4f1c1da`); deze PR bevat alleen wat daarna kwam. `develop` is in de branch
-samengevoegd met een merge die onze inhoud houdt, zodat de diff hieronder alleen het nieuwe
-werk toont. Alles is gebouwd en getest in de lokale test-Home Assistant, niet in de HA van de
+identiek aan commit `4f1c1da`); deze PR bevat alleen wat daarna kwam. De commits van na
+17 december zijn op `develop` gerebased (nieuwe branch `claude/vcc-ui-after-cutover`), zodat de
+diff alleen het nieuwe werk toont. Alles is gebouwd en getest in de lokale test-Home Assistant, niet in de HA van de
 eigenaar.
 
 ## Wat dit toevoegt
@@ -99,3 +99,4 @@ bij de HA-instelling is aangepast.
 - Vóór fase 6: als SAT de kranen direct gaat aansturen, mag VCC's CV-zone-backend ze niet ook
   nog aansturen. Dat moet dan eerst ontworpen worden.
 - Geen versiewijziging, geen release, geen tag.
+
