@@ -7,6 +7,10 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
 ## 0.10.0 - Setpoint/CV-zone backends, per-device panel icons (unreleased)
 
 ### Added
+
+- Panel: the intervention factor now has a short table of what 0, 25, 50, 75 and 100 % do (as `mix` in `core/learn.py` really works), with the current value marked, in the device settings and in the wizard.
+- Panel: room sensors can be added and removed under Sensoren (admins), with the same rules as the wizard: only temperature sensors from that room or without a room, no outdoor/supply/return temperature, none already used by another device. The device reloads briefly after a change.
+- Panel accessibility: room cards (list and network schema) and the Huis card work with the keyboard (Tab, Enter/space), have a screen-reader label (room, temperature, target, what is heating), mark the selected room, and keep their focus when the panel redraws; the pipe of a room still waiting for data is dimmed, its text no longer.
 - **Change or remove a device** (House, next to "+ Add device"): "✎ Change device" opens the same
   wizard with the device's current values filled in (room, power, room sensors, control,
   priorities) and the same checks; a room sensor that stays keeps its own weight and correction.
