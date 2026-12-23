@@ -8,6 +8,10 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
 
 ### Added
 
+- Panel styling (bouwplan 6d): rings around the room temperature in the room list and on the room's main dial - an arc over 5-30 °C with a dot on the target; a room heated by central heating and electric heaters gets two rings, central heating red outside and electric purple inside, full while that source heats and tinted while it does not. A coloured dot in front of each room's line says on target, too cold, device unreachable or no reading.
+- Panel: all colours come from one module, `frontend/vcc-colors.js`, one colour per meaning (central heating supply red, return blue, electricity purple, gas amber, hot water light blue, statuses), set as CSS variables and overridable per theme with `--vcc-color-<name>`. Electric heating is purple everywhere now (list icon, house bar, heater drawing, schema, P1 line, stage strip) instead of yellow/amber; "off/frozen" buttons keep their own amber; the forecast line is teal so purple only means electricity. Tested in `tests/js/test_vcc_colors.mjs`.
+- Panel: buttons have an icon and a label (add, change, download, restore, open in Home Assistant, remove); "Apparaat toevoegen" is the filled primary button. Short plain-language lines under the room's Vraag, Levert, Doorleren and expected demand.
+
 - Panel: the intervention factor now has a short table of what 0, 25, 50, 75 and 100 % do (as `mix` in `core/learn.py` really works), with the current value marked, in the device settings and in the wizard.
 - Panel: room sensors can be added and removed under Sensoren (admins), with the same rules as the wizard: only temperature sensors from that room or without a room, no outdoor/supply/return temperature, none already used by another device. The device reloads briefly after a change.
 - Panel accessibility: room cards (list and network schema) and the Huis card work with the keyboard (Tab, Enter/space), have a screen-reader label (room, temperature, target, what is heating), mark the selected room, and keep their focus when the panel redraws; the pipe of a room still waiting for data is dimmed, its text no longer.
@@ -69,6 +73,8 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
   Low/Medium, lead per stage, heater limit) in the panel.
 
 ### Fixed
+
+- CI now runs the panel's JS module tests too (`tests/test_js_modules.py` runs each `tests/js/*.mjs` with node); before, they only ran locally.
 - **Removing a device left its files behind**: its settings, learned data, forecasts, decision log
   (often several MB) and SHC log stayed in `.storage`. They are now removed with the device; the
   room's shared learning stays.

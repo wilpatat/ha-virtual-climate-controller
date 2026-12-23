@@ -5,6 +5,7 @@
 import { buildRiserSegments } from "./vcc-pipes.js";
 import { rankEntities } from "./vcc-sensors.js";
 import { KINDS, wizardSteps, editSteps, keptSensors, candidateEntities, roomSensorChoices, templatesFromFile, canKeepLearned, buildBackup, wizardProblem, templateClass, fittingKinds } from "./vcc-wizard.js";
+import { colorVars, colorVar, roomStatus, ringSvg } from "./vcc-colors.js";
 import { houseChartSources, sourceIds, houseChartSeries, gasIsMeter, numericPoints, houseHeatKinds } from "./vcc-house-charts.js";
 
 const DOMAIN = "virtual_climate_controller";
@@ -110,6 +111,20 @@ function interventionTable(value) {
   const near = Number.isFinite(v) ? INTERVENTION_ROWS.reduce((a, b) => (Math.abs(b[0] - v) < Math.abs(a[0] - v) ? b : a))[0] : null;
   return `<table class="sensor-table intervention-table"><tr><th>${t("Ingrijpfactor")}</th><th>${t("Wat VCC doet")}</th></tr>
     ${INTERVENTION_ROWS.map(([pct, text]) => `<tr${pct === near ? ' class="current"' : ""}><td>${pct}%</td><td>${esc(t(text))}</td></tr>`).join("")}</table>`;
+}
+
+// Stap 6d: knoppen met icoon en label. Kleine lijn-iconen in currentColor, zodat ze de
+// tekstkleur van de knop volgen.
+const BTN_ICONS = {
+  add: '<path d="M12 5v14M5 12h14"/>',
+  edit: '<path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M14 6l4 4"/>',
+  download: '<path d="M12 4v11M7 10l5 5 5-5"/><path d="M5 20h14"/>',
+  upload: '<path d="M12 20V9M7 14l5-5 5 5"/><path d="M5 4h14"/>',
+  external: '<path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v6H4V6h6"/>',
+  trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
+};
+function btnIcon(name) {
+  return `<svg class="btn-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${BTN_ICONS[name]}</svg>`;
 }
 
 class VccPanelDev extends HTMLElement {
@@ -736,8 +751,8 @@ class VccPanelDev extends HTMLElement {
       <div class="card">
         <h3>${t("Backup van het hele systeem")}</h3>
         <p class="sub">${t("Huis-instellingen en alle apparaten, met hun geleerde waarden, in één bestand.")}</p>
-        <button type="button" class="btn-pill" data-export-system>${t("Alles downloaden")}</button>
-        <button type="button" class="btn-pill" data-import-system>${t("Alles terugzetten")}</button>
+        <button type="button" class="btn-pill" data-export-system>${btnIcon("download")}${t("Alles downloaden")}</button>
+        <button type="button" class="btn-pill" data-import-system>${btnIcon("upload")}${t("Alles terugzetten")}</button>
         <input type="file" accept="application/json" hidden data-system-file>
         ${result}
       </div>`;
@@ -1141,12 +1156,12 @@ class VccPanelDev extends HTMLElement {
           ${others.length ? `<p class="sub">${T`Wat ${esc(room?.name || "")} samen heeft geleerd blijft bewaard voor ${esc(this._wizardRoomNames(w))}.`}</p>` : ""}
           <p><b>${t("Dit is niet terug te draaien.")}</b> ${t("Download eerst een backup als je het later wilt terugzetten.")}</p>
           <div class="wiz-buttons">
-            <button type="button" class="btn-pill" data-wiz="backup">${w.backupDone ? t("Backup gedownload ✓") : t("Backup downloaden")}</button>
+            <button type="button" class="btn-pill" data-wiz="backup">${btnIcon("download")}${w.backupDone ? t("Backup gedownload ✓") : t("Backup downloaden")}</button>
           </div></div>
         ${w.error ? `<p class="wiz-error">${esc(w.error)}</p>` : ""}
         <div class="wiz-buttons">
           <button type="button" class="btn-pill" data-wiz="nodelete">${t("Niet verwijderen")}</button>
-          <button type="button" class="btn-pill danger" data-wiz="delete">${t("Ja, verwijderen")}</button>
+          <button type="button" class="btn-pill danger" data-wiz="delete">${btnIcon("trash")}${t("Ja, verwijderen")}</button>
         </div></div></div>`;
     }
     if (step === "kiezen") {
@@ -1167,7 +1182,7 @@ class VccPanelDev extends HTMLElement {
           ${w.entryId ? `<p class="sub">${esc(t(KIND_NAMES[w.kind]))} · ${w.sources.map(name).join(", ")}</p>` : ""}</div>
         ${w.entryId ? `<div class="card wfield"><div class="wlabel"><b>${t("Verwijderen")}</b></div>
           <p class="sub">${t("Haalt het apparaat uit VCC. Het apparaat zelf blijft in Home Assistant.")}</p>
-          <button type="button" class="btn-pill danger" data-wiz="askdelete">${t("Uit VCC verwijderen…")}</button></div>` : ""}</div>`;
+          <button type="button" class="btn-pill danger" data-wiz="askdelete">${btnIcon("trash")}${t("Uit VCC verwijderen…")}</button></div>` : ""}</div>`;
     } else if (step === "apparaat") {
       line = t("Kies het soort apparaat en welk Home Assistant-apparaat VCC gaat regelen. Alleen wat bij de soort past staat erbij.");
       const { suggested, others } = candidateEntities(w.kind, states, this._hass?.entities, usedSources);
@@ -1741,12 +1756,12 @@ class VccPanelDev extends HTMLElement {
       panels: [
         { height: 140, unit: "°C", label: t("Kamer en verwachting"), series: [
           { key: "room2", label: t("Kamer (echt)"), color: "var(--vcc-room)", points: ser.room, width: 2, unit: " °C" },
-          { key: "forecast", label: t("Verwachting nu"), color: "var(--vcc-forecast, #9c6bd6)", points: latest ? line(latest, "forecast") : [], width: 1.6, unit: " °C", future: true },
-          { key: "without", label: t("Zonder ingreep"), color: "var(--vcc-without, #888)", points: latest ? line(latest, "forecast_without") : [], dash: "2 4", width: 1.4, unit: " °C", future: true },
+          { key: "forecast", label: t("Verwachting nu"), color: "var(--vcc-forecast)", points: latest ? line(latest, "forecast") : [], width: 1.6, unit: " °C", future: true },
+          { key: "without", label: t("Zonder ingreep"), color: "var(--vcc-without)", points: latest ? line(latest, "forecast_without") : [], dash: "2 4", width: 1.4, unit: " °C", future: true },
         ] },
         { height: 70, min: 0, max: 100, unit: "%", label: t("Vermogen"), series: [
-          { key: "requested", label: t("Gevraagd vermogen"), color: "var(--vcc-requested, #c9803e)", points: requested, step: true, dash: "5 3", width: 1.4, unit: "%", digits: 0 },
-          { key: "delivered", label: t("Geleverde stand"), color: "var(--vcc-delivered, #4caf50)", points: delivered, step: true, width: 1.8, unit: "%", digits: 0 },
+          { key: "requested", label: t("Gevraagd vermogen"), color: "var(--vcc-requested)", points: requested, step: true, dash: "5 3", width: 1.4, unit: "%", digits: 0 },
+          { key: "delivered", label: t("Geleverde stand"), color: "var(--vcc-delivered)", points: delivered, step: true, width: 1.8, unit: "%", digits: 0 },
         ] },
       ],
     };
@@ -1905,6 +1920,23 @@ class VccPanelDev extends HTMLElement {
     const attr = [...(el.attributes || [])].find((a) => a.name.startsWith("data-"));
     if (!attr) return null;
     return `${el.tagName.toLowerCase()}[${attr.name}="${CSS.escape(attr.value)}"]`;
+  }
+
+  // Stap 6d: ringen rond de temperatuur. Welke bronnen een ruimte heeft (CV: kraan of
+  // CV-thermostaat; elektrisch: kachel met standen) bepaalt de ringen, buitenste eerst; of
+  // die bron nu verwarmt, bepaalt of de ring vol of getint staat.
+  _roomRings(r) {
+    const devs = r.devices || [];
+    const rings = [];
+    if (devs.some((d) => d.backend_kind === "setpoint" || d.backend_kind === "cv_zone")) rings.push({ color: "supply", on: this._roomCvOn(r) });
+    if (devs.some((d) => d.backend_kind === "stage")) rings.push({ color: "power", on: this._roomElecOn(r) });
+    return rings;
+  }
+
+  _roomStatusDot(r) {
+    const status = roomStatus(r.current_temperature, r.target_temperature, (r.devices || []).some((d) => d.available === false));
+    const label = t({ onTarget: "op doel", tooCold: "te koud", fault: "apparaat onbereikbaar", noReading: "geen meting" }[status]);
+    return `<span class="status-dot" style="background:${colorVar(status)}" title="${esc(label)}"></span>`;
   }
 
   // Stap 6c, toegankelijkheid: wat een schermlezer bij een ruimtekaart voorleest - naam,
@@ -2097,10 +2129,8 @@ class VccPanelDev extends HTMLElement {
     const outputs = devices.map((d) => Number(d.output_percent)).filter((n) => !Number.isNaN(n));
     const avgOutput = outputs.length ? outputs.reduce((a, b) => a + b, 0) / outputs.length : null;
     const learningOn = devices.some((d) => d.entry_id && this._deviceStates[d.entry_id]?.learning_active);
-    // Ring/vlam-kleur volgt wie er écht verwarmt (twaalfde ronde): CV-rood heeft
-    // voorrang (zelfde kleur als de vlam), anders amber als alleen de Eurom aan staat -
-    // niet meer simpelweg "er is vraag" (room.demand_percent), dat gold voor elk type.
-    const dialClass = cvOn ? " hot" : elecOn ? " elec-hot" : "";
+    // Ringen (stap 6d, zie _roomRings): CV rood buiten, elektrisch paars binnen; vol als die
+    // bron nu verwarmt, getint als niet.
     return `<div class="card room-hoofdkaart">
         <div class="room-hoofd-head">
           <h2>${esc(room.name ?? room.key ?? "–")}</h2>
@@ -2111,22 +2141,28 @@ class VccPanelDev extends HTMLElement {
         ${(room.devices || []).some((d) => d.backend_kind === "stage") ? `<p class="sub room-hoofd-sub">${t("House-prioriteit")}: ${this._housePriorityField(room)}</p>` : ""}
         <div class="room-hoofd-body">
           <div class="room-dial-wrap">
-            <div class="room-dial-big${dialClass}" data-dial-thermostat="${esc(room.key)}" title="${esc(t("Open de thermostaat"))}">
+            <div class="room-dial-big ring-dial" data-dial-thermostat="${esc(room.key)}" title="${esc(t("Open de thermostaat"))}">
+              ${ringSvg({ size: 120, current: room.current_temperature, target: room.target_temperature, rings: this._roomRings(room) })}
               <div class="room-dial-big-temp">${room.current_temperature == null ? "–" : fmt(room.current_temperature, 1, "°")}</div>
-              <div class="room-dial-big-target">${this._roomTargetStepper(room)}</div>
+              <div class="room-dial-big-sub">${T`doel ${fmt(room.target_temperature, 1, "°")}`}</div>
             </div>
+            <div class="room-dial-big-target">${this._roomTargetStepper(room)}</div>
             ${this._thermostatPickerFor === room.key ? this._thermostatPicker(room) : ""}
           </div>
           <div class="room-hoofd-stats">
             <div class="room-stat-block">
               <div class="room-stat-label">${t("Nu")}</div>
               <div class="room-stat-row"><span>${t("Vraag")}</span><b>${fmt(demand, 0, "%")}</b></div>
+              <div class="room-stat-hint">${t("zoveel warmte heeft de ruimte nu nodig")}</div>
               <div class="room-stat-row"><span>${t("Levert")}</span><b>${avgOutput == null ? "–" : fmt(avgOutput, 0, "%")}</b></div>
+              <div class="room-stat-hint">${t("zoveel geven de apparaten nu")}</div>
               <div class="room-stat-row"><span>${t("Doorleren")}</span><b>${devices.length ? (learningOn ? t("Aan") : t("Uit")) : "–"}</b></div>
+              <div class="room-stat-hint">${t("VCC blijft bijleren wat de ruimte nodig heeft")}</div>
             </div>
             <div class="room-stat-block">
               <div class="room-stat-label">${t("Verwacht komend uur")}</div>
               <div class="room-stat-row"><span>${t("Vraag")}</span><b>${fmt(room.expected_demand_percent, 0, "%")}</b></div>
+              <div class="room-stat-hint">${t("zoveel is er straks nodig, volgens het weer en wat VCC leerde")}</div>
             </div>
           </div>
         </div>
@@ -2475,12 +2511,12 @@ class VccPanelDev extends HTMLElement {
         ${kind === "stage" ? "" : `<p class="sub">${t("Een CV-kraan of thermostaat heeft geen standen of eigen vermogen: alleen de instellingen die zijn regeling gebruikt staan hier.")}</p>`}
         ${catCards}
         <p class="sub">${t("Regelpad-export: de huidige stand en beslissing van dit apparaat, als bestand voor diagnose.")}</p>
-        <button type="button" class="btn-pill" data-export-regelpad="${esc(entryId)}">${t("Regelpad exporteren")}</button>
+        <button type="button" class="btn-pill" data-export-regelpad="${esc(entryId)}">${btnIcon("download")}${t("Regelpad exporteren")}</button>
         ${admin ? `
           <p class="sub">${t("Instellingen-backup: de instellingen en geleerde waarden van dit apparaat in één bestand.")}
             ${t("Herstellen vervangt de huidige instellingen en geleerde data door die uit het bestand.")}</p>
-          <button type="button" class="btn-pill" data-export-backup="${esc(entryId)}">${t("Backup downloaden")}</button>
-          <button type="button" class="btn-pill" data-import-backup="${esc(entryId)}">${t("Backup herstellen")}</button>
+          <button type="button" class="btn-pill" data-export-backup="${esc(entryId)}">${btnIcon("download")}${t("Backup downloaden")}</button>
+          <button type="button" class="btn-pill" data-import-backup="${esc(entryId)}">${btnIcon("upload")}${t("Backup herstellen")}</button>
           <input type="file" accept="application/json" hidden data-backup-file="${esc(entryId)}">`
           : `<p class="sub">${t("Instellingen en geleerde data herstellen uit een backup kan alleen een beheerder.")}</p>`}
       </div>`;
@@ -2664,11 +2700,11 @@ class VccPanelDev extends HTMLElement {
     let cells = "";
     for (let b = -6; b < 18; b += 2) {
       const n = sums[String(b)]?.[0] || 0;
-      cells += `<rect x="${x(b) + 1}" y="${by - 7}" width="${x(b + 2) - x(b) - 2}" height="12" rx="2" fill="${n > 0.05 ? `color-mix(in srgb, var(--vcc-delivered, #4caf50) ${Math.round(Math.min(100, 25 + n * 12))}%, transparent)` : "var(--vcc-line, #444)"}"/>`;
+      cells += `<rect x="${x(b) + 1}" y="${by - 7}" width="${x(b + 2) - x(b) - 2}" height="12" rx="2" fill="${n > 0.05 ? `color-mix(in srgb, var(--vcc-delivered) ${Math.round(Math.min(100, 25 + n * 12))}%, transparent)` : "var(--vcc-line, #444)"}"/>`;
     }
     const need = (q, v) => q * (target - v);
     const low = num(P.low) ?? 40;
-    const dots = bands.map((d) => `<circle cx="${x(d.b + 1)}" cy="${y(need(d.q, d.b + 1))}" r="${3 + Math.min(5, d.w)}" fill="var(--vcc-delivered, #4caf50)" fill-opacity=".85" stroke="var(--card-background-color, #1b1b1b)" stroke-width="1.5"><title>${esc(T`${d.b} tot ${d.b + 2} °C buiten: ${fmt(d.q, 2)} %/°C uit ${fmt(d.w, 1)} periodes`)}</title></circle>`).join("");
+    const dots = bands.map((d) => `<circle cx="${x(d.b + 1)}" cy="${y(need(d.q, d.b + 1))}" r="${3 + Math.min(5, d.w)}" fill="var(--vcc-delivered)" fill-opacity=".85" stroke="var(--card-background-color, #1b1b1b)" stroke-width="1.5"><title>${esc(T`${d.b} tot ${d.b + 2} °C buiten: ${fmt(d.q, 2)} %/°C uit ${fmt(d.w, 1)} periodes`)}</title></circle>`).join("");
     const nowDot = outNow === null ? "" : `<line x1="${x(outNow)}" x2="${x(outNow)}" y1="${y(need(qAll, outNow))}" y2="${y(0)}" stroke="var(--vcc-room)" stroke-dasharray="3 3"/>
       <circle cx="${x(outNow)}" cy="${y(need(qAll, outNow))}" r="5" fill="var(--vcc-room)" stroke="var(--card-background-color, #1b1b1b)" stroke-width="1.5"/>`;
     return `<svg width="100%" viewBox="0 0 ${W} ${H}" style="max-width:${W}px;display:block" role="img" aria-label="${esc(t("Vermogen nodig per buitentemperatuur"))}">${g}${cells}
@@ -2699,7 +2735,7 @@ class VccPanelDev extends HTMLElement {
         <div class="device-stack">${[...byEntry.entries()].map(([entryId, names]) => this._sensorsForDevice(entryId, names.join(", "))).join("")}</div>
         ${admin ? `<div class="card settings-cat">
           <p class="sub">${t("Elke wijziging hier wordt meteen opgeslagen in de integratie-instellingen (dezelfde als via Configureren) en blijft bewaard na een herstart. De kachel herlaadt kort.")}</p>
-          <button type="button" class="btn-pill" data-open-integration>${t("Integratie-instellingen openen")}</button>
+          <button type="button" class="btn-pill" data-open-integration>${btnIcon("external")}${t("Integratie-instellingen openen")}</button>
         </div>` : ""}
       </div>`;
   }
@@ -2741,7 +2777,7 @@ class VccPanelDev extends HTMLElement {
             ${inRoom.length ? `<optgroup label="${esc(t("In deze ruimte"))}">${options(inRoom)}</optgroup>` : ""}
             ${others.length ? `<optgroup label="${esc(t("Zonder ruimte"))}">${options(others)}</optgroup>` : ""}
           </select>
-          <button type="button" class="btn-pill" data-sensor-add="${esc(entryId)}" ${dis}>+ ${t("Sensor toevoegen")}</button></div>`
+          <button type="button" class="btn-pill" data-sensor-add="${esc(entryId)}" ${dis}>${btnIcon("add")}${t("Sensor toevoegen")}</button></div>`
           : `<p class="sub">${t("Geen andere temperatuursensor in deze ruimte of zonder ruimte gevonden.")}</p>`}
         <p class="sub">${this._sensorBusy === entryId ? t("Opslaan, het apparaat herlaadt…")
           : t("Alleen temperatuursensoren uit deze ruimte of zonder ruimte. Na een wijziging herlaadt het apparaat kort.")}</p>
@@ -2845,7 +2881,7 @@ class VccPanelDev extends HTMLElement {
     const dialCx = x + boilerW + 10 + (w - boilerW - 10) / 2;
     const dialCy = topY + h / 2;
     const dialR = Math.min(w - boilerW - 10, h) / 2 - 2;
-    const flameColor = on ? "var(--error-color, #c62828)" : "var(--disabled-text-color, #888)";
+    const flameColor = on ? colorVar("supply") : "var(--disabled-text-color, #888)";
     return `
       <rect x="${x}" y="${topY}" width="${boilerW}" height="${h}" rx="6" fill="${on ? "#5b5f66" : "#6b6e73"}" stroke="#3d4147"/>
       <g transform="translate(${x + boilerW / 2 - 9}, ${topY + h / 2 - 11}) scale(0.75)">
@@ -2900,12 +2936,12 @@ class VccPanelDev extends HTMLElement {
     // blijft gereserveerd voor de echte elektra-aansluiting/-leiding). Zelfde tekening
     // als ICONS_SM.elecHeat, hier als losse paden omdat dit stuk al in een eigen
     // viewBox/transform tekent i.p.v. een los <svg>-element.
-    const heatColor = on ? "#e0a800" : "#aaa";
+    const heatColor = on ? colorVar("power") : "#aaa";
     const scale = (Math.min(bw, bh) / 24) * 0.5;
     const iconX = bx + bw / 2 - 12 * scale, iconY = by + bh / 2 - 12 * scale;
     return `
       <rect x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="6" fill="${on ? "#5b5f66" : "#6b6e73"}" stroke="#3d4147"/>
-      ${frac > 0 ? `<rect x="${bx}" y="${by + bh - fillH}" width="${bw}" height="${fillH}" rx="6" fill="#e0a800" fill-opacity=".45"/>` : ""}
+      ${frac > 0 ? `<rect x="${bx}" y="${by + bh - fillH}" width="${bw}" height="${fillH}" rx="6" fill="${colorVar("power")}" fill-opacity=".45"/>` : ""}
       <g transform="translate(${iconX},${iconY}) scale(${scale})">
         <path fill="none" stroke="${heatColor}" stroke-width="2" stroke-linecap="round" d="M6 20v-8a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v8M5 20h14M8 11V8M12 11V8M16 11V8"/>
         <path fill="none" stroke="${heatColor}" stroke-width="1.8" stroke-linecap="round" d="M7 5.5c.7-.8.7-1.7 0-2.5M12 5.5c.7-.8.7-1.7 0-2.5M17 5.5c.7-.8.7-1.7 0-2.5"/>
@@ -2975,7 +3011,7 @@ class VccPanelDev extends HTMLElement {
     const returnColor = pipeTempColor(snapshot?.return_temp, 210); // blauw-hue
     // Geel/amber voor gas (vrijgekomen nu de stroomleiding paars is, zie
     // _euromNetwork) - bevestigd kleurenschema van de eigenaar, 2026-12-21.
-    const gasColor = "#e0a800";
+    const gasColor = colorVar("gas");
     // Lichtblauw voor de tapwater-aftakking (bevestigd kleurenschema, "Waterverbruik:
     // Blauw" uit de tabel van de eigenaar, 2026-12-21).
     const tapColor = "#3B82F6";
@@ -3238,7 +3274,7 @@ class VccPanelDev extends HTMLElement {
     // Paars i.p.v. geel (bevestigd door de eigenaar 2026-12-21): onderscheidt zich van
     // zowel de rode CV-aanvoer als de toekomstige gele gasleiding (zie
     // docs/design/cv-ketelsturing-opentherm.md, "Huis-overzicht-tekening").
-    const elecColor = "#8B5CF6";
+    const elecColor = colorVar("power");
     const barH = 6;
 
     const groups = this._houseGroups()
@@ -3471,14 +3507,13 @@ class VccPanelDev extends HTMLElement {
     const roomCard = (r) => {
       const on = this._roomCvOn(r);
       const elecOn = this._roomElecOn(r);
-      const dialClass = on ? " hot" : elecOn ? " elec-hot" : "";
       const sel = this._view !== "house" && r.key === this._selected;
       return `<div class="room-card${sel ? " selected" : ""}" data-room="${esc(r.key)}" role="button" tabindex="0"
           aria-label="${esc(this._roomSpoken(r))}"${sel ? ' aria-current="page"' : ""}>
-          <span class="room-dial${dialClass}">${fmt(r.current_temperature, 0, "°")}</span>
+          <span class="room-dial ring-dial">${ringSvg({ size: 40, current: r.current_temperature, target: r.target_temperature, rings: this._roomRings(r) })}<span>${fmt(r.current_temperature, 0, "°")}</span></span>
           <div class="room-card-info">
             <div class="room-card-name">${esc(r.name ?? r.key ?? "–")}</div>
-            <div class="room-card-sub">${T`Doel ${fmt(r.target_temperature, 0, "°")} · ${fmt(r.demand_percent, 0, "%")} vraag`}</div>
+            <div class="room-card-sub">${this._roomStatusDot(r)}${T`Doel ${fmt(r.target_temperature, 0, "°")} · ${fmt(r.demand_percent, 0, "%")} vraag`}</div>
           </div>
           ${on ? `<span class="room-card-flame" title="${esc(t("CV verwarmt"))}">${ICONS_SM.flame}</span>` : ""}
           ${elecOn ? `<span class="room-card-elec" title="${esc(t("Elektrische kachel verwarmt"))}">${ICONS_SM.elecHeat}</span>` : ""}
@@ -3531,9 +3566,11 @@ class VccPanelDev extends HTMLElement {
            amber als de rest van het paneel (--e0a800, huisheader/Euroms-netwerk), doel blijft
            blauw, accent cyaan (--primary-color, elders al gezet). Vastgelegd in
            docs/dashboard-richtlijnen.md. */
-        :host { --vcc-room: var(--vcc-color-room, #e0893f); --vcc-eurom: var(--vcc-color-eurom, #e0a800);
-          --vcc-target: var(--vcc-color-target, #4d96d9); --vcc-low: rgba(230, 160, 90, 0.28);
-          --vcc-medium: rgba(225, 130, 70, 0.45); --vcc-high: rgba(215, 95, 55, 0.65); }
+        :host { ${colorVars()}
+          --vcc-eurom: var(--vcc-color-eurom, var(--vcc-power));
+          --vcc-low: color-mix(in srgb, var(--vcc-power) 28%, transparent);
+          --vcc-medium: color-mix(in srgb, var(--vcc-power) 50%, transparent);
+          --vcc-high: color-mix(in srgb, var(--vcc-power) 75%, transparent); }
         :host { display: block; padding: 16px 24px; font-family: var(--paper-font-body1_-_font-family, Roboto, sans-serif); color: var(--primary-text-color); }
         /* Defensief (2026-12-16, vierde ronde): box-sizing:border-box overal, zodat padding
            nooit een element breder dan zijn eigen kolom kan maken - de gemelde afkapping aan
@@ -3573,16 +3610,14 @@ class VccPanelDev extends HTMLElement {
         .room-dial { width: 36px; height: 36px; border-radius: 50%; flex: none; display: flex; align-items: center;
           justify-content: center; font-size: 0.72em; font-weight: 600; border: 2px solid var(--divider-color, #555);
           color: var(--primary-text-color); }
-        .room-dial.hot { border-color: var(--error-color, #c62828); color: var(--error-color, #c62828); }
         /* Amber ring als alleen een Eurom (geen CV) de ruimte verwarmt (twaalfde ronde) -
            CV-rood blijft voorrang houden wanneer beide spelen. */
-        .room-dial.elec-hot { border-color: var(--vcc-eurom); color: var(--vcc-eurom); }
         .room-dial.house-dial { opacity: .85; }
         .room-card-info { flex: 1; min-width: 0; }
         .room-card-name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .room-card-sub { font-size: 0.75em; color: var(--secondary-text-color); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .room-card-flame { color: var(--error-color, #c62828); display: flex; flex: none; }
-        .room-card-elec { color: #e0a800; display: flex; flex: none; }
+        .room-card-flame { color: var(--vcc-supply); display: flex; flex: none; }
+        .room-card-elec { color: var(--vcc-power); display: flex; flex: none; }
         .room-card-chevron { color: var(--secondary-text-color); display: flex; flex: none; opacity: .7; }
         .detail { min-width: 240px; flex: 1 1 480px; }
         dl { margin: 0; }
@@ -3608,8 +3643,6 @@ class VccPanelDev extends HTMLElement {
           border-radius: 8px; padding: 6px; min-width: 150px; }
         .room-dial-big { cursor: pointer; width: 110px; height: 110px; border-radius: 50%; flex: none; display: flex; flex-direction: column;
           align-items: center; justify-content: center; gap: 4px; border: 3px solid var(--divider-color, #555); }
-        .room-dial-big.hot { border-color: var(--error-color, #c62828); }
-        .room-dial-big.elec-hot { border-color: var(--vcc-eurom); }
         .room-dial-big-temp { font-size: 1.6em; font-weight: 300; }
         .room-dial-big-target { font-size: 0.78em; }
         .room-hoofd-stats { display: flex; gap: 24px; flex-wrap: wrap; flex: 1; min-width: 200px;
@@ -3644,18 +3677,18 @@ class VccPanelDev extends HTMLElement {
         .chip[aria-pressed="true"] { color: var(--primary-text-color, #fff); border-color: var(--primary-color, #03a9f4);
           background: color-mix(in srgb, var(--primary-color, #03a9f4) 20%, transparent); }
         .chip:disabled, .btn-pill:disabled { opacity: 0.4; cursor: default; border-color: var(--divider-color, #666); background: transparent; box-shadow: none; }
-        .chip-amber[aria-pressed="true"] { border-color: var(--vcc-eurom, #e0a800);
-          background: color-mix(in srgb, var(--vcc-eurom, #e0a800) 20%, transparent); }
-        .chip-good[aria-pressed="true"] { border-color: var(--vcc-delivered, #4caf50);
-          background: color-mix(in srgb, var(--vcc-delivered, #4caf50) 20%, transparent); }
+        .chip-amber[aria-pressed="true"] { border-color: var(--vcc-attention);
+          background: color-mix(in srgb, var(--vcc-attention) 20%, transparent); }
+        .chip-good[aria-pressed="true"] { border-color: var(--vcc-delivered);
+          background: color-mix(in srgb, var(--vcc-delivered) 20%, transparent); }
         /* Losstaande actieknoppen: altijd hun eigen kleur, niet pas na een toggle. */
         .chip-action { border-width: 1.5px; color: var(--primary-text-color, #fff); }
-        .chip-action.amber { border-color: var(--vcc-eurom, #e0a800); background: color-mix(in srgb, var(--vcc-eurom, #e0a800) 18%, transparent); }
-        .chip-action.amber:hover { background: color-mix(in srgb, var(--vcc-eurom, #e0a800) 28%, transparent); }
+        .chip-action.amber { border-color: var(--vcc-attention); background: color-mix(in srgb, var(--vcc-attention) 18%, transparent); }
+        .chip-action.amber:hover { background: color-mix(in srgb, var(--vcc-attention) 28%, transparent); }
         .chip-action.danger { border-color: var(--error-color, #c62828); background: color-mix(in srgb, var(--error-color, #c62828) 18%, transparent); }
         .chip-action.danger:hover { background: color-mix(in srgb, var(--error-color, #c62828) 28%, transparent); }
-        .chip-action.good { border-color: var(--vcc-delivered, #4caf50); background: color-mix(in srgb, var(--vcc-delivered, #4caf50) 18%, transparent); }
-        .chip-action.good:hover { background: color-mix(in srgb, var(--vcc-delivered, #4caf50) 28%, transparent); }
+        .chip-action.good { border-color: var(--vcc-delivered); background: color-mix(in srgb, var(--vcc-delivered) 18%, transparent); }
+        .chip-action.good:hover { background: color-mix(in srgb, var(--vcc-delivered) 28%, transparent); }
         .reset-row { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--divider-color, #444); }
         .custom-range-form { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 4px 0 8px; font-size: 0.85em; }
         .custom-range-form label { display: flex; align-items: center; gap: 6px; color: var(--secondary-text-color); }
@@ -3801,8 +3834,8 @@ class VccPanelDev extends HTMLElement {
         .hb-status-dot { display: flex; align-items: center; justify-content: center;
           width: 30px; height: 30px; border-radius: 50%; background: color-mix(in srgb, var(--secondary-text-color) 15%, transparent);
           color: var(--disabled-text-color, #888); flex: none; }
-        .hb-status-dot.hot { background: color-mix(in srgb, var(--error-color, #c62828) 18%, transparent); color: var(--error-color, #c62828); }
-        .hb-status-dot-elec { background: color-mix(in srgb, #e0a800 22%, transparent); color: #e0a800; }
+        .hb-status-dot.hot { background: color-mix(in srgb, var(--vcc-supply) 18%, transparent); color: var(--vcc-supply); }
+        .hb-status-dot-elec { background: color-mix(in srgb, var(--vcc-power) 22%, transparent); color: var(--vcc-power); }
         .hb-segs { display: flex; flex-wrap: wrap; gap: 0; }
         .hb-seg { flex: 0 1 auto; max-width: 220px; padding: 2px 14px; border-left: 1px solid var(--divider-color, #444); }
         .hb-seg:first-child { border-left: none; padding-left: 0; }
@@ -3810,7 +3843,7 @@ class VccPanelDev extends HTMLElement {
           letter-spacing: .02em; color: var(--secondary-text-color); white-space: nowrap; }
         .hb-icon { display: flex; opacity: .8; }
         .hb-big { font-size: 1.4em; font-weight: 300; line-height: 1.3; overflow-wrap: anywhere; }
-        .hb-seg.hot .hb-big { color: var(--error-color, #c62828); }
+        .hb-seg.hot .hb-big { color: var(--vcc-supply); }
         .hb-sub { font-size: 0.75em; color: var(--secondary-text-color); overflow-wrap: anywhere; }
         /* Telefoon: een echt raster van twee kolommen, scheidingslijn alleen tussen de kolommen
            (de oude regel zette de lijn links van de linkerkolom, en een breed segment kreeg
@@ -3864,6 +3897,21 @@ class VccPanelDev extends HTMLElement {
         .room-card:focus-visible{outline:2px solid var(--primary-color,#03a9f4);outline-offset:1px}
         g.svg-room{outline:none}
         g.svg-room:focus-visible > rect{stroke:var(--primary-color,#03a9f4);stroke-width:2.5}
+        .btn-pill { display: inline-flex; align-items: center; gap: 6px;
+          border-color: color-mix(in srgb, var(--primary-color, #03a9f4) 55%, var(--divider-color, #555)); }
+        .btn-pill.primary { background: var(--primary-color, #03a9f4); border-color: var(--primary-color, #03a9f4);
+          color: var(--text-primary-color, #fff); }
+        .btn-pill.primary:hover { background: color-mix(in srgb, var(--primary-color, #03a9f4) 85%, #000); }
+        .btn-icon { flex: none; }
+        .ring-dial { position: relative; border: 0 !important; }
+        .ring-dial > svg.ring { position: absolute; inset: 0; margin: auto; pointer-events: none; }
+        .ring-dial > :not(svg) { position: relative; }
+        .room-dial.ring-dial { width: 40px; height: 40px; }
+        .room-dial-big.ring-dial { width: 120px; height: 120px; }
+        .status-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; vertical-align: 1px; }
+        .room-stat-hint { font-size: 0.72em; color: var(--secondary-text-color); margin: -2px 0 4px; }
+        .room-dial-big-sub { font-size: 0.75em; color: var(--secondary-text-color); }
+        .room-dial-wrap > .room-dial-big-target { display: flex; justify-content: center; margin-top: 4px; }
         .warn-line { color: var(--warning-color, #ffa600); margin: 4px 0; font-size: 0.9em; }
         .house-ov-col { flex: 1 1 340px; min-width: 300px; }
         .house-ov-head { display: flex; align-items: center; gap: 8px; margin: 0 0 2px; }
@@ -3962,8 +4010,8 @@ class VccPanelDev extends HTMLElement {
     return `
       <div class="card detail-frame">
         ${this._hass?.user?.is_admin ? `<div class="wiz-open-row">
-          ${this._allEntryIds().length ? `<button type="button" class="btn-pill" data-wiz="edit">✎ ${t("Apparaat wijzigen")}</button>` : ""}
-          <button type="button" class="btn-pill" data-wiz="open">${t("+ Apparaat toevoegen")}</button></div>` : ""}
+          ${this._allEntryIds().length ? `<button type="button" class="btn-pill" data-wiz="edit">${btnIcon("edit")}${t("Apparaat wijzigen")}</button>` : ""}
+          <button type="button" class="btn-pill primary" data-wiz="open">${btnIcon("add")}${t("Apparaat toevoegen")}</button></div>` : ""}
         ${this._houseBasis()}
         <div class="card blocks-frame"><div class="block-buttons">${buttons}</div>${panels}</div>
       </div>`;
@@ -4135,35 +4183,35 @@ class VccPanelDev extends HTMLElement {
     return [
       { id: "huis-buiten", title: t("Buiten en warmtevraag"), panels: [
         { height: 120, unit: "°C", label: t("Buitentemperatuur"), series: [
-          { key: "h-outdoor", label: t("Buiten"), color: "var(--vcc-outdoor, #78909c)", points: ser.outdoor, width: 2, unit: " °C" },
+          { key: "h-outdoor", label: t("Buiten"), color: "var(--vcc-outdoor)", points: ser.outdoor, width: 2, unit: " °C" },
         ] },
         { height: 120, min: 0, max: 100, unit: "%", label: t("Vraag per ruimte"), series: ser.demand.map((d, i) => (
           { key: `h-demand-${d.room}`, label: d.name, color: DEMAND_COLORS[i % DEMAND_COLORS.length], points: d.points, step: true, width: 1.5, unit: "%", digits: 0 })) },
       ] },
       { id: "huis-energie", title: t("Energie"), panels: [
         { height: 110, min: 0, unit: "W", label: t("Stroom (P1)"), ystep: 0, series: [
-          { key: "h-p1", label: t("Stroom (P1)"), color: "var(--vcc-power, #9c6bd6)", points: ser.p1, step: true, width: 1.6, unit: " W", digits: 0 },
+          { key: "h-p1", label: t("Stroom (P1)"), color: "var(--vcc-power)", points: ser.p1, step: true, width: 1.6, unit: " W", digits: 0 },
         ] },
         { height: 110, min: 0, unit: "m³/h", label: t("Gas"), pad: 0.05, minSpan: 0.5, series: [
-          { key: "h-gas", label: t("Gas"), color: "var(--vcc-gas, #e0a030)", points: ser.gas, step: true, width: 1.6, unit: " m³/h", digits: 2 },
+          { key: "h-gas", label: t("Gas"), color: "var(--vcc-gas)", points: ser.gas, step: true, width: 1.6, unit: " m³/h", digits: 2 },
         ] },
       ] },
       { id: "huis-ketel", title: t("Ketel"), panels: [
         { height: 130, unit: "°C", label: t("Aanvoer, retour en setpoint"), series: [
-          { key: "h-supply", label: t("Aanvoer"), color: "var(--vcc-supply, #d32f2f)", points: ser.supply, width: 2, unit: " °C" },
-          { key: "h-return", label: t("Retour"), color: "var(--vcc-return, #1976d2)", points: ser.ret, width: 2, unit: " °C" },
+          { key: "h-supply", label: t("Aanvoer"), color: "var(--vcc-supply)", points: ser.supply, width: 2, unit: " °C" },
+          { key: "h-return", label: t("Retour"), color: "var(--vcc-return)", points: ser.ret, width: 2, unit: " °C" },
           { key: "h-satsp", label: t("Setpoint (SAT)"), color: "var(--vcc-target)", points: ser.satSetpoint, step: true, dash: "6 4", width: 1.4, unit: " °C" },
         ] },
         { height: 80, min: 0, max: 100, unit: "%", label: t("Modulatie"), series: [
-          { key: "h-mod", label: t("Modulatie"), color: "var(--vcc-mod, #ef6c00)", points: ser.modulation, step: true, width: 1.5, unit: "%", digits: 0 },
+          { key: "h-mod", label: t("Modulatie"), color: "var(--vcc-mod)", points: ser.modulation, step: true, width: 1.5, unit: "%", digits: 0 },
         ] },
       ] },
       { id: "huis-tapwater", title: t("Tapwater"), panels: [
         { height: 100, min: 0, unit: "L/min", label: t("Debiet"), pad: 0.5, series: [
-          { key: "h-flow", label: t("Debiet"), color: "var(--vcc-tap, #4fc3f7)", points: ser.flow, step: true, width: 1.6, unit: " L/min" },
+          { key: "h-flow", label: t("Debiet"), color: "var(--vcc-tap)", points: ser.flow, step: true, width: 1.6, unit: " L/min" },
         ] },
         { height: 100, min: 0, unit: "L", label: t("Tapwater vandaag"), pad: 1, series: [
-          { key: "h-today", label: t("Tapwater vandaag"), color: "var(--vcc-tap-today, #0288d1)", points: ser.today, step: true, width: 1.6, unit: " L" },
+          { key: "h-today", label: t("Tapwater vandaag"), color: "var(--vcc-tap-today)", points: ser.today, step: true, width: 1.6, unit: " L" },
         ] },
       ] },
     ];
@@ -4757,7 +4805,7 @@ function chartSeries(data, heater) {
   return { eurom, target, room, heating };
 }
 
-const STAGE_FILL = { low: "var(--vcc-low, #7fa8c9)", medium: "var(--vcc-medium, #d9a441)", high: "var(--vcc-high, #c0392b)" };
+const STAGE_FILL = { low: "var(--vcc-low)", medium: "var(--vcc-medium)", high: "var(--vcc-high)" };
 
 const STAGE_LEGEND = ["low", "medium", "high"].map((k) => ({ color: STAGE_FILL[k], label: MANUAL_POWER_LABEL[k] }));
 const STAGE_PCT = { off: 0, low: 40, medium: 60, high: 100 };
@@ -4776,7 +4824,7 @@ const ICONS_SM = {
   // golvende warmtelijntjes erboven - zelfde lijndikte/stijl als de vlam, eigen tekening
   // (geen kopie van een referentiebeeld), 2026-12-16 op verzoek van de eigenaar.
   elecHeat: `<svg viewBox="0 0 24 24" width="14" height="14"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="M6 20v-8a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v8M5 20h14M8 11V8M12 11V8M16 11V8"/><path fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" d="M7 5.5c.7-.8.7-1.7 0-2.5M12 5.5c.7-.8.7-1.7 0-2.5M17 5.5c.7-.8.7-1.7 0-2.5"/></svg>`,
-  flameBig: `<svg width="22" height="22" viewBox="0 0 24 24"><path fill="var(--error-color, #c62828)"
+  flameBig: `<svg width="22" height="22" viewBox="0 0 24 24"><path fill="var(--vcc-supply)"
     d="M12 2c1 3-2 4-2 7a3 3 0 0 0 6 0c0-1-.5-2-.5-2 1 .5 2 2 2 4a5.5 5.5 0 0 1-11 0c0-3 2-4 3-6 .5-1 .5-2 .5-3z"/></svg>`,
   network: `<svg viewBox="0 0 24 24" width="14" height="14"><path fill="none" stroke="currentColor" stroke-width="1.6"
     d="M4 6h5v4H4zM15 6h5v4h-5zM9.5 8h5M12 10v4M4 14h5v4H4zM15 14h5v4h-5zM9.5 16h5"/></svg>`,
@@ -5551,6 +5599,15 @@ const EN = {
   "verwarmt met CV en elektrisch": "heating with central heating and electric",
   "verwarmt niet": "not heating",
   "{}: {}, doel {}, {}": "{}: {}, target {}, {}",
+  "op doel": "on target",
+  "te koud": "too cold",
+  "apparaat onbereikbaar": "device unreachable",
+  "geen meting": "no reading",
+  "zoveel warmte heeft de ruimte nu nodig": "how much heat the room needs now",
+  "zoveel geven de apparaten nu": "what the devices give now",
+  "VCC blijft bijleren wat de ruimte nodig heeft": "VCC keeps learning what the room needs",
+  "zoveel is er straks nodig, volgens het weer en wat VCC leerde": "what will be needed soon, from the weather and what VCC learned",
+  "doel {}": "target {}",
 };
 
 customElements.define("vcc-panel-dev", VccPanelDev);
