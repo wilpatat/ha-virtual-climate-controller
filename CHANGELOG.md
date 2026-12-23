@@ -73,6 +73,11 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
 - Chart axis labels in the new panel were hard to read: every chart was drawn at a fixed 320 wide and then scaled, so in a narrow card the labels shrank to about 6 px and in a wide card the chart stayed small. Charts are now drawn at the measured width of their card (redrawn when the panel resizes), with 11 px labels and as many time labels as fit.
 - Restoring a device backup that changes its room sensors no longer answers "Heater not found" while the restore worked (the device reloads at that moment).
 - House priority and Room priority only show where they mean something: House priority for rooms with an electric heater, Room priority in rooms with more than one device. The room power limit is no longer in the house-wide settings (it belongs to a room), and the stage thresholds and the setpoint boost there are only written to the devices they apply to.
+- **Upgrading from 0.9.x keeps the learned data**: a room (new in 0.10.0) without learned data of
+  its own now starts from what its heaters already learned, instead of from nothing.
+- **Tests and CI**: tests run against Home Assistant 2026.12.2 (`pytest-homeassistant`
+  2026.12.2); `habluetooth` stays below 10, because version 10 removed a function the test
+  package still patches. Dependabot updates now go to `develop` instead of `main`.
 - **Bumped the integration version** so the sidebar panel's JavaScript (`vcc-panel.js`) is no
   longer served from the browser's cache after an update: Home Assistant only re-fetches it when
   the version in its URL changes (`panel.py`'s `module_url`), and this had been left at 0.9.1 for
