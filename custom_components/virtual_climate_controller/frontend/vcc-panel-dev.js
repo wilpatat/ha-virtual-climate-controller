@@ -1863,7 +1863,7 @@ class VccPanelDev extends HTMLElement {
       "other heat source": t("andere warmtebron"), "room not steady": t("kamer niet stabiel"), "too warm outside": t("te warm buiten"),
       "thermostat off": t("thermostaat uit"), "manual stage": t("handmatige stand"), "heater unavailable": t("kachel onbereikbaar"),
       "learning paused": t("doorleren staat uit"), "VCC does not choose the stage": t("VCC kiest de stand niet"),
-      "hand control on the heater": t("handbediening op de kachel") };
+      "hand control on the heater": t("handbediening op de kachel"), "room above target": t("kamer ruim boven het doel") };
     // Eén gedeelde Learner per ruimte (2026-12-16, tiende ronde correctie): room.py geeft
     // elk apparaat in dezelfde ruimte letterlijk hetzelfde Learner-object (zie Room.learner),
     // dus state.learner (periodes/verliesgetal/kp/ki) was tot nu toe per apparaat verdubbeld
@@ -4471,6 +4471,7 @@ const EN = {
   "handmatige stand": "manual stage",
   "VCC kiest de stand niet": "VCC does not choose the stage",
   "handbediening op de kachel": "hand control on the heater",
+  "kamer ruim boven het doel": "room well above target",
   "Overgeslagen periodes": "Skipped periods",
   "Elke wijziging hier wordt meteen opgeslagen in de integratie-instellingen (dezelfde als via Configureren) en blijft bewaard na een herstart. De kachel herlaadt kort.":
     "Any change here is saved straight to the integration settings (the same as via Configure) and kept after a restart. The heater reloads briefly.",
