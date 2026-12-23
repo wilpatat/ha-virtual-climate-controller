@@ -346,6 +346,7 @@ async def ws_house(hass, connection, msg):
     connection.send_result(msg["id"], {
         "outdoor_weather": house.outdoor_weather, "outdoor_sensor": house.outdoor_sensor,
         "max_power_watts": house.max_power_watts,
+        "gas_max_m3h": house.gas_max_m3h,
         "p1_power_sensor": house.p1_power_sensor, "gas_sensor": house.gas_sensor,
         "hot_water_flow_sensor": house.hot_water_flow_sensor,
         "water_meter_sensor": house.water_meter_sensor,
@@ -364,6 +365,7 @@ async def ws_house(hass, connection, msg):
     # Huis-energie stap 3 (zie Beslissing 10): None (leeg) blijft "geen begrenzing" -
     # nooit een geraden ampere-/wattagewaarde, zie house.py.
     vol.Optional("max_power_watts"): vol.Any(None, vol.All(vol.Coerce(float), vol.Range(min=0))),
+    vol.Optional("gas_max_m3h"): vol.Any(None, vol.All(vol.Coerce(float), vol.Range(min=0, max=20))),
     vol.Optional("p1_power_sensor"): vol.Any(None, vol.All(str, vol.Match(r"^(sensor\.[a-z0-9_]+)?$"))),
     vol.Optional("gas_sensor"): vol.Any(None, vol.All(str, vol.Match(r"^(sensor\.[a-z0-9_]+)?$"))),
     vol.Optional("hot_water_flow_sensor"): vol.Any(None, vol.All(str, vol.Match(r"^(sensor\.[a-z0-9_]+)?$"))),
@@ -411,6 +413,7 @@ async def ws_set_house(hass, connection, msg):
     connection.send_result(msg["id"], {
         "outdoor_weather": house.outdoor_weather, "outdoor_sensor": house.outdoor_sensor,
         "max_power_watts": house.max_power_watts,
+        "gas_max_m3h": house.gas_max_m3h,
         "p1_power_sensor": house.p1_power_sensor, "gas_sensor": house.gas_sensor,
         "hot_water_flow_sensor": house.hot_water_flow_sensor,
         "water_meter_sensor": house.water_meter_sensor,
