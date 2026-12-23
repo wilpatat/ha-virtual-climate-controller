@@ -124,22 +124,42 @@ export function canKeepLearned(template, source, areaName) {
   return !template.area_name || !areaName || template.area_name === areaName;
 }
 
+// De instellingen van een ruimte (room_settings.py): de ruimte bewaart ze één keer, niet elk
+// apparaat. Een backup draagt ze als eigen blok "room" (sinds 0.10).
+export const ROOM_KEYS = ["intervention", "house_priority", "room_max_power_watts", "strategy", "keep_learning", "room_sensors"];
+
+// Het ruimteblok van een backup: zijn "room", of - een oudere backup - dezelfde waarden uit
+// "settings" en "options". Alleen de sleutels die erin staan.
+export function roomOf(backup) {
+  if (backup?.room && typeof backup.room === "object") return { ...backup.room };
+  const settings = backup?.settings || {};
+  const out = {};
+  for (const key of ROOM_KEYS) if (key in settings) out[key] = settings[key];
+  if (backup?.options && "room_sensors" in backup.options) out.room_sensors = backup.options.room_sensors;
+  return out;
+}
+
 // Het backupobject dat de wizard aan panel/import_settings geeft: het sjabloon met de keuzes
-// uit de wizard erin. Zonder vinkje gaat de geleerde data er niet in mee, en het huis wordt
-// nooit overschreven (dat is geen eigenschap van één apparaat).
-export function buildBackup(template, choice) {
+// uit de wizard erin. De ruimte-instellingen gaan in het blok "room" (bovenop roomSettings:
+// wat de ruimte nu al heeft, als er al apparaten staan). Zonder vinkje gaat de geleerde data
+// er niet in mee, en het huis wordt nooit overschreven (dat is geen eigenschap van één apparaat).
+export function buildBackup(template, choice, roomSettings = null) {
   const base = JSON.parse(JSON.stringify(template || {}));
   delete base.area_name;
   delete base.backend_kind;
   base.house = null;
   base.heater_entity = choice.source;
   if (choice.name) base.name = choice.name;
-  base.options = { ...(base.options || {}), room_sensors: (choice.sensors || []).map((entity_id) => ({ entity_id })) };
+  const room = { ...roomOf(base), ...(roomSettings || {}) };
   base.settings = { ...(base.settings || {}) };
-  for (const key of ["target", "strategy", "intervention", "power_high_watts", "power_low", "power_medium", "room_max_power_watts",
-    "house_priority", "room_priority"]) {
-    if (choice[key] !== undefined && choice[key] !== null && choice[key] !== "") base.settings[key] = choice[key];
-  }
+  for (const key of ROOM_KEYS) delete base.settings[key];
+  base.options = { ...(base.options || {}) };
+  delete base.options.room_sensors;
+  room.room_sensors = choice.sensorList || (choice.sensors || []).map((entity_id) => ({ entity_id }));
+  const set = (key) => choice[key] !== undefined && choice[key] !== null && choice[key] !== "";
+  for (const key of ["strategy", "intervention", "room_max_power_watts", "house_priority"]) if (set(key)) room[key] = choice[key];
+  for (const key of ["target", "power_high_watts", "power_low", "power_medium", "room_priority"]) if (set(key)) base.settings[key] = choice[key];
+  base.room = room;
   if (!choice.keepLearned) delete base.learned;
   return base;
 }

@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import {
   wizardSteps, candidateEntities, roomSensorChoices, templatesFromFile, canKeepLearned, buildBackup,
-  deviceFits, wizardProblem, templateClass, editSteps, keptSensors, roomPowerNotice,
+  deviceFits, wizardProblem, templateClass, editSteps, keptSensors, roomPowerNotice, roomOf,
 } from "../../custom_components/virtual_climate_controller/frontend/vcc-wizard.js";
 
 let passed = 0;
@@ -96,14 +96,33 @@ test("buildBackup: wizard choices win, learned only with the tick, the house is 
   assert.equal(b.house, null);
   assert.equal(b.learned, undefined);
   assert.equal(b.area_name, undefined);
-  assert.deepEqual(b.options.room_sensors, [{ entity_id: "sensor.demo_room_t" }]);
+  // The room's settings travel in their own "room" block (room_settings.py), not in settings/options.
+  assert.deepEqual(b.room.room_sensors, [{ entity_id: "sensor.demo_room_t" }]);
+  assert.equal(b.options.room_sensors, undefined);
   assert.equal(b.settings.target, 20);
-  assert.equal(b.settings.intervention, 0);
+  assert.equal(b.room.intervention, 0);
+  assert.equal(b.settings.intervention, undefined);
   assert.equal(b.settings.power_high_watts, 2000);
   assert.equal(b.settings.power_low, 40, "an empty field keeps the template's value");
-  assert.equal(b.settings.strategy, "learning");
+  assert.equal(b.room.strategy, "learning", "an older template's room values move into the room block");
   assert.equal(single.settings.target, 19, "the template itself is not changed");
   assert.deepEqual(buildBackup(single, { source: "climate.demo_heater", keepLearned: true }).learned, single.learned);
+});
+
+test("buildBackup: what the room already has counts, the wizard's own choices on top", () => {
+  const roomNow = { intervention: 60, strategy: "band", keep_learning: false, house_priority: 2,
+    room_max_power_watts: 3000, room_sensors: [{ entity_id: "sensor.demo_room_t", weight: 2 }] };
+  const b = buildBackup(single, { source: "climate.new_heater", intervention: 60, keepLearned: false,
+    sensorList: [{ entity_id: "sensor.demo_room_t", weight: 2 }] }, roomNow);
+  assert.equal(b.room.keep_learning, false, "a room value the wizard does not show stays the room's");
+  assert.equal(b.room.strategy, "band");
+  assert.deepEqual(b.room.room_sensors, [{ entity_id: "sensor.demo_room_t", weight: 2 }]);
+});
+
+test("roomOf: the room block, or an older backup's room values from settings and options", () => {
+  assert.deepEqual(roomOf({ room: { intervention: 5 } }), { intervention: 5 });
+  assert.deepEqual(roomOf(single), { strategy: "learning", intervention: 40, room_sensors: [{ entity_id: "sensor.x" }] });
+  assert.deepEqual(roomOf(null), {});
 });
 
 test("deviceFits: a heater with stages is never a thermostat or valve, and the other way round", () => {

@@ -66,10 +66,9 @@ def test_room_max_power_watts_is_none_by_default():
     assert room.max_power_watts is None
 
 
-def test_room_max_power_watts_reads_the_first_members_setting():
+def test_room_max_power_watts_is_the_rooms_own_setting():
     from custom_components.virtual_climate_controller.room import Room
     room = Room("a")
-    first = _FakeController()
-    first.values["room_max_power_watts"] = 1500.0
-    room.members = [first, _FakeController()]
+    room.settings["room_max_power_watts"] = 1500.0
+    room.members = [_FakeController(), _FakeController()]
     assert room.max_power_watts == 1500.0
