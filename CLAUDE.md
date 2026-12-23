@@ -1,16 +1,15 @@
 # Notes for Claude
 
 - **Status (2026-12-23), lees dit eerst**: bouwplan "VCC UI-ontwerp (fase 4e): gefaseerd
-  bouwplan" (Claude artifact van de eigenaar) is gebouwd tot en met stap 6d. Drie open PR's naar
-  `develop` vormen samen de eerste beta (0.10.0b1): #121 (leren + regelpad, simulatie twee
-  huizen), #123 (vermogensgrens; stap 6b P1-meting in `core/house_load.py`), #122 (wizard,
-  systeembackup, stap 6c en 6d: `frontend/vcc-colors.js` is de enige plek voor kleuren - nooit een
-  losse kleurcode in het paneel; paars = stroom). Mergen doet de eigenaar; de conflicten
-  tussen de drie zitten alleen in CHANGELOG.md (beide kanten houden). Docs (README, ROADMAP,
-  KNOWN_ISSUES, TESTING, ui-status) beschrijven die gecombineerde beta. Nog open: de test in de
-  eigen HA en de vragen aan de eigenaar (P1-parameters, gedeelde kamersensor in één ruimte,
-  oude docs/plaatjes, `vcc-panel.js` weghalen). `tests/test_js_modules.py` laat CI ook de
-  JS-tests draaien.
+  bouwplan" (Claude artifact van de eigenaar) is gebouwd tot en met stap 6d, en alles is gemerged
+  naar `develop` (#121 leren + regelpad, #123 vermogensgrens met P1 in `core/house_load.py`, #122
+  wizard, systeembackup, stap 6c en 6d). `frontend/vcc-colors.js` is de enige plek voor kleuren -
+  nooit een losse kleurcode in het paneel; paars = stroom. Beta: `v0.10.0b1` is per ongeluk
+  gemaakt vóór #122 en is onvolledig; 0.10.0b2 (vanaf develop, alles erin) is de beta om te
+  testen. Les: een versie-PR pas openen of laten mergen als alle feature-PR's van die beta binnen
+  zijn - de Release-workflow maakt de release bij de merge van de versie, niet later. Open punten
+  en vragen (V11 en verder) staan in het bouwplan; daarna de test in de eigen HA, dan 0.10.0 naar
+  `main`. `tests/test_js_modules.py` laat CI ook de JS-tests draaien.
 - **Status (2026-12-15)**: the functional work is done through fase 5 (CV-overzicht), 4c (smart
   allocation within a room) and 4d (one house-wide outdoor temperature, and the CV-ketel divided
   across rooms by priority). A full system review and a check against real measurement data found
