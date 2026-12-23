@@ -8,6 +8,7 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
 
 ### Added
 
+- The Mushroom style of the generated dashboard is checked with Mushroom 5.5.0 (`mushroom_checked`): every card type it uses renders, and the target buttons work. Mushroom 5.5.0 itself needs Home Assistant 2026.9 or later; on an older Home Assistant, stay on Mushroom 5.4.0 (VCC still accepts 5.0.0 and newer).
 - **Detail window on a click** (bouwplan V22): a card in the CV diagram (boiler, gas, hot water, electricity connection), a segment in the house bar (CV, electric heating, outdoor, rooms on target, heating now) and the Details button on the Gas and Electric heating overview open a small window first: the main figures, buttons to Home Assistant's own window for the linked entities (SAT, the thermostat, the meters), and "More" to the panel on the House page. Rooms in it open with one click. Escape or a click beside it closes it. Before this, a click jumped straight to the panel, and the gas card straight to the chart.
 - Panel: the target dot is on every ring now, also on the inner (electric) ring of a room with both central heating and electric heaters, at the same angle.
 - Wizard, Power step (also when changing a device): when the heaters already in the room plus this one add up to more than the room maximum, a notice says so with the names and watts. It does not block: when they all want to heat, the room priority shares the power and the group stays under its maximum (bouwplan V12).
