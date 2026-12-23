@@ -35,10 +35,15 @@ const two = ringSvg({ size: 36, current: 18, target: 20, rings: [{ color: "suppl
 const strokes = [...two.matchAll(/stroke="(var\(--vcc-[a-z-]+\))"/g)].map((m) => m[1]);
 assert.deepEqual(strokes, ["var(--vcc-supply)", "var(--vcc-power)"]);
 assert.match(two, /opacity="0.45"/, "een bron die nu niet verwarmt is getint");
-assert.equal((two.match(/<circle/g) || []).length, 1, "één doelstip");
+assert.equal((two.match(/<circle/g) || []).length, 2, "een doelstip op elke ring");
+const dots = [...two.matchAll(/<circle cx="([\d.]+)" cy="([\d.]+)"/g)].map((m) => [Number(m[1]) - 18, Number(m[2]) - 18]);
+const angle = ([x, y]) => Math.atan2(y, x);
+assert.ok(Math.abs(angle(dots[0]) - angle(dots[1])) < 0.01, "beide stippen op dezelfde hoek");
+assert.ok(Math.hypot(...dots[1]) < Math.hypot(...dots[0]), "de tweede stip op de binnenring");
 const none = ringSvg({ size: 36, current: null, target: null, rings: [] });
 assert.ok(!none.includes("var(--vcc-"), "zonder meting alleen de grijze baan");
 assert.equal((none.match(/<path/g) || []).length, 1);
 const grey = ringSvg({ size: 36, current: 18, target: 18, rings: [] });
 assert.ok(grey.includes("var(--vcc-no-reading)"));
+assert.equal((grey.match(/<circle/g) || []).length, 1, "één ring, één stip");
 console.log("vcc-colors: alle tests geslaagd");

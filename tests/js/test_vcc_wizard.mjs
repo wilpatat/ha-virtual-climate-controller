@@ -3,7 +3,8 @@
 import assert from "node:assert/strict";
 import {
   wizardSteps, candidateEntities, roomSensorChoices, templatesFromFile, canKeepLearned, buildBackup,
-  deviceFits, wizardProblem, templateClass, editSteps, keptSensors, roomOf } from "../../custom_components/virtual_climate_controller/frontend/vcc-wizard.js";
+  deviceFits, wizardProblem, templateClass, editSteps, keptSensors, roomPowerNotice, roomOf,
+} from "../../custom_components/virtual_climate_controller/frontend/vcc-wizard.js";
 
 let passed = 0;
 function test(name, fn) {
@@ -189,6 +190,18 @@ test("keptSensors: a sensor that stays keeps its own weight and correction", () 
   out[0].weight = 9;
   assert.equal(existing[0].weight, 2);  // a copy, the original is untouched
   assert.deepEqual(keptSensors([], existing), []);
+});
+
+test("roomPowerNotice: the room's heaters together over the room maximum is a notice, not a block", () => {
+  const w = { power_high_watts: 2000, room_max_power_watts: 3680 };
+  assert.equal(roomPowerNotice(w, []), null, "alone in the room: nothing to add up");
+  assert.equal(roomPowerNotice(w, [{ name: "Demo kachel", watts: 1500 }]), null, "3500 W fits");
+  const over = roomPowerNotice(w, [{ name: "Demo kachel", watts: 2000 }, { name: "Nog een", watts: 0 }]);
+  assert.deepEqual(over, { total: 4000, room: 3680, others: [{ name: "Demo kachel", watts: 2000 }] },
+    "a heater without power set does not count");
+  assert.equal(roomPowerNotice({ power_high_watts: "", room_max_power_watts: 3680 }, [{ name: "x", watts: 3000 }]), null);
+  assert.equal(wizardProblem("vermogen", { ...w, house_max: 17250, power_low: "", power_medium: "" }, {}), null,
+    "the step itself stays open");
 });
 
 console.log(`\n${passed} tests passed`);

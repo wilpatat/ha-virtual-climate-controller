@@ -159,8 +159,8 @@ class LearningControl:
             target=self.target,
         )
         if self.learning_active and self.room_temperature is not None:
-            saturated = self.decision.get("requested") in (0.0, 100.0)
-            self.advisor.integrate(seconds, self.target - self.room_temperature, saturated)
+            shortfall = self.target - self.room_temperature
+            self.advisor.integrate(seconds, shortfall, self._integrator_saturated(shortfall))
         else:
             self.advisor.slow = 0.0
         self._since_save += seconds
@@ -170,6 +170,24 @@ class LearningControl:
         self.update_decision()
         if self.learning_active and self._startup_ready:
             self.hass.async_create_task(self.evaluate())
+
+    def _integrator_saturated(self, shortfall):
+        """Whether more slow correction could change anything right now (anti-windup).
+
+        Not only a request at 0 or 100 %: the learned advice itself can be clamped at
+        100 % while the request is lower (at an intervention factor of 50 % the band
+        keeps the other half, so 0.5 x 60 + 0.5 x 100 = 80 %), and the house or room
+        power limit can hold the stage below what was asked. In both cases the room
+        stays short whatever the slow correction adds, and adding it anyway winds up a
+        demand that overshoots once the heater is free again (bouwplan V11,
+        "regelkringen tijdens een blokkade", 2026-12-23).
+        """
+        if self.decision.get("requested") in (0.0, 100.0):
+            return True
+        learned = self.decision.get("learned")
+        if learned is not None and ((learned >= 100.0 and shortfall > 0) or (learned <= 0.0 and shortfall < 0)):
+            return True
+        return bool(getattr(self, "power_limit", None)) and shortfall > 0
 
     def update_decision(self, stage=None):
         """Compute every step of the advice, for diagnostics and the sidebar."""
