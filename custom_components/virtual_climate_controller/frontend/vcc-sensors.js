@@ -29,8 +29,10 @@ export const SENSOR_FIELDS = {
   p1_power_sensor: { domain: "sensor", deviceClass: ["power"], platforms: P1_PLATFORMS,
     words: ["p1", "power_consumption", "electricity_meter"] },
   gas_sensor: { domain: "sensor", deviceClass: ["gas"], platforms: P1_PLATFORMS, words: ["gas"] },
-  hot_water_flow_sensor: { domain: "sensor", deviceClass: ["volume_flow_rate"], keys: ["hot_water_flow_rate"],
-    platforms: BOILER_PLATFORMS, words: ["hot_water_flow", "tapwater", "dhw"] },
+  // Tapwaterdebiet is litres per minute. Op de eenheid gecontroleerd (bouwplan, bevinding 9):
+  // SAT's "DHW gas consumption" heeft ook een volume_flow_rate-klasse, maar in m³/h.
+  hot_water_flow_sensor: { domain: "sensor", deviceClass: ["volume_flow_rate"], units: ["L/min", "l/min", "L/s", "L/h"],
+    keys: ["hot_water_flow_rate"], platforms: BOILER_PLATFORMS, words: ["hot_water_flow", "tapwater", "dhw"] },
   water_meter_sensor: { domain: "sensor", deviceClass: ["water"], words: ["water_meter", "watermeter"] },
   supply_temp_sensor: { domain: "sensor", deviceClass: ["temperature"], keys: ["central_heating_temperature_n"],
     platforms: BOILER_PLATFORMS, words: ["flow_water_temperature", "aanvoer", "supply"] },
