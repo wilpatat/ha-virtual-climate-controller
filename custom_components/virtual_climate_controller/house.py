@@ -77,6 +77,9 @@ class House:
         # begrenzing - een geraden ampèragewaarde is hier riskanter dan gewoon niets
         # doen totdat de eigenaar het echte getal instelt.
         self.max_power_watts = None
+        # Gasmax van de ketel in m3 per uur, van het typeplaatje (een gewone cv-ketel ligt rond 2,5 tot 3,0).
+        # None tot de eigenaar het invult: de naald van de gasmeter blijft dan leeg.
+        self.gas_max_m3h = None
         # Bouwplan stap 6b (2026-12-23): with a P1 meter the power limit also counts the rest
         # of the house (an oven, a charging car), not only VCC's own heaters. See
         # core/house_load.py; a stale or missing P1 reading falls back to the heaters alone.
@@ -118,6 +121,7 @@ class House:
                 self.return_temp_sensor = data.get("return_temp_sensor")
                 self.gas_per_liter_hot_water = data.get("gas_per_liter_hot_water")
                 self.max_power_watts = data.get("max_power_watts")
+                self.gas_max_m3h = data.get("gas_max_m3h")
 
     async def save(self, hass):
         if self._store is None:
@@ -138,6 +142,7 @@ class House:
             "return_temp_sensor": self.return_temp_sensor,
             "gas_per_liter_hot_water": self.gas_per_liter_hot_water,
             "max_power_watts": self.max_power_watts,
+            "gas_max_m3h": self.gas_max_m3h,
             "hot_water": self.hot_water.to_dict(),
         }
 

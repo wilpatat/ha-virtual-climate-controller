@@ -589,6 +589,12 @@ class VccPanelDev extends HTMLElement {
         const field = outdoor.dataset.houseOutdoor;
         this._stage(outdoor, "data-house-outdoor", field, () => this._setHouse(field, raw));
       }
+      const houseGas = e.target.closest("[data-house-gas-max]");
+      if (houseGas) {
+        const raw = houseGas.value;
+        this._stage(houseGas, "data-house-gas-max", "", () => this._setHouse("gas_max_m3h", raw.trim() === "" ? null : Number(raw)));
+        return;
+      }
       const housePower = e.target.closest("[data-house-power]");
       if (housePower) {
         const raw = housePower.value;
@@ -3558,7 +3564,7 @@ class VccPanelDev extends HTMLElement {
                 data-house-open="gas" fill="var(--card-background-color, #fff)" stroke="${gasColor}" stroke-width="2"><title>${esc(t("Details"))}</title></rect>
           <text x="18" y="15" fill="${gasColor}" font-size="9" font-weight="700" letter-spacing="0.03em">${esc(t("GAS-AANSLUITING"))}</text>
           <text x="18" y="29" fill="var(--secondary-text-color)" font-size="10">${snapshot?.gas_rate == null ? esc(this._house?.gas_sensor ? "–" : t("Niet gekoppeld")) : `${esc(snapshot.gas_rate.toFixed(2))} ${esc(this._hass?.states?.[this._house?.gas_sensor]?.attributes?.unit_of_measurement || "")}`}</text>
-          ${this._meterIcon(18, 38, 36, gasColor)}
+          ${this._meterIcon(18, 38, 36, gasColor, meterFraction(snapshot?.gas_rate, this._house?.gas_max_m3h))}
           <path d="M 136 60 L ${kx - 6} 60"
                 fill="none" stroke="${gasColor}" stroke-width="4" stroke-linecap="round"/>
           <path d="M ${kx + 184} 60 L ${tapCardX} 60"
@@ -5396,6 +5402,10 @@ ${!this._rooms || rooms.length ? `      <div class="card">
             ${admin
               ? `<input type="number" min="0" step="50" data-house-power value="${esc(this._house?.max_power_watts ?? "")}" placeholder="${t("geen grens")}"> <span class="muted">W</span>`
               : (this._house?.max_power_watts ? `<b>${esc(this._house.max_power_watts)}</b> <span class="muted">W</span>` : `<span class="muted">${t("geen grens")}</span>`)}</div>
+          <div class="card wfield"><div class="wlabel"><b>${t("Ketel-maximum gas")}</b></div>
+            ${admin
+              ? `<input type="number" min="0" step="0.1" data-house-gas-max value="${esc(this._house?.gas_max_m3h ?? "")}" placeholder="${t("niet ingesteld")}"> <span class="muted">m³/${t("uur")}</span>`
+              : (this._house?.gas_max_m3h ? `<b>${esc(this._house.gas_max_m3h)}</b> <span class="muted">m³/${t("uur")}</span>` : `<span class="muted">${t("niet ingesteld")}</span>`)}</div>
         </div>
         <p class="sub">${t("Vermogen op Hoog per kachel en het ruimte-maximum (groep/zekering) staan bij elke kachel, bij Instellingen.")}</p>
       </div>`;
