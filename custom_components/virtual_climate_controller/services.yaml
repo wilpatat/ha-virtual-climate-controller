@@ -9,3 +9,32 @@ generate_dashboard:
           options:
             - standard
             - mushroom
+
+set_room_setting:
+  fields:
+    area_id:
+      required: false
+      selector:
+        area:
+    entity_id:
+      required: false
+      selector:
+        entity:
+          integration: virtual_climate_controller
+          domain: climate
+    setting:
+      required: true
+      selector:
+        select:
+          translation_key: room_setting
+          options:
+            - intervention
+            - strategy
+            - keep_learning
+            - house_priority
+            - room_max_power_watts
+            - room_sensors
+    value:
+      required: true
+      selector:
+        object:

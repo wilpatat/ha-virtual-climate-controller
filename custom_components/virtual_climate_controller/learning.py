@@ -18,7 +18,6 @@ SAVE_EVERY = 600  # seconds
 
 class LearningControl:
     def init_learning(self):
-        self.strategy = "learning"
         # The room this device may belong to shares one Learner across its
         # members (see room.py); _own_learner is this device's private
         # fallback, used standalone and restored if it ever leaves its room.
@@ -112,7 +111,7 @@ class LearningControl:
 
     @property
     def intervention(self):
-        return max(0.0, min(1.0, self.values.get("intervention", 0.0) / 100.0))
+        return max(0.0, min(1.0, (self.room_settings.get("intervention") or 0.0) / 100.0))
 
     @property
     def learning_active(self):
