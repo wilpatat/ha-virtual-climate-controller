@@ -63,6 +63,12 @@ Regels voor elke wijziging aan het zijpaneel (`frontend/vcc-panel.js`). Zo blijf
   geleerde data blijven wel behouden en moeten volledig worden overgezet. Zie
   `docs/design/dashboard-pariteit.md` voor de volledige pariteitsinventaris. Zet dit niet als
   "fout" terug zonder een nieuw akkoord van de eigenaar.
+  **Bijgewerkt 23-12 (V32, nieuw akkoord van de eigenaar):** het Regelpad krijgt de twee lagen
+  terug: *Ruimte* eenmaal met Meten en Beslissen, en per apparaat Mengen, Uitvoeren en Effect. Elke
+  stap is ingeklapt één regel met de kerngetallen en uitklapbaar, in NL en EN. Dat vervangt de
+  uitzondering voor de "Rekenpad nu"-lagen; de Beslissingen-tijdlijn blijft wel vervallen.
+  Kleuren per laag komen uit `vcc-colors.js`: meten blauw, beslissen groenblauw, mengen oranje,
+  uitvoeren groen, effect rood. Paars blijft stroom en komt in het Regelpad niet voor.
 
 ## 11. Testen en plaatjes
 - Test in de demo met nepdata: NL en EN, telefoon (390 px) en laptop (1100 px), licht en donker, zonder fouten in de console en zonder horizontaal scrollen.
