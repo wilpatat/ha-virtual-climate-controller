@@ -140,3 +140,75 @@ def test_room_max_power_watts_property_treats_zero_as_no_limit():
     first.values["room_max_power_watts"] = 0.0  # the default, see const.py
     room.members = [first]
     assert room.max_power_watts is None
+
+
+class _OrderedSibling(_FakeSibling):
+    def __init__(self, order_id, house_priority, power_high_watts, output_percent, commanded=None):
+        super().__init__(house_priority, power_high_watts, output_percent)
+        self.order_id = order_id
+        self.powers = {"off": 0, "low": 40, "medium": 60, "high": 100}
+        self.commanded = commanded
+
+
+async def test_equal_priority_devices_do_not_both_take_the_whole_budget(hass, controller):
+    """Pre-beta review 2026-12-23: two heaters at the default priority 0 each
+    saw the full house budget and went to High together, over the limit."""
+    house = await async_get_house(hass)
+    house.max_power_watts = 3680.0
+    controller.values["power_high_watts"] = 2000.0
+    own_id = controller.entry.entry_id
+    # One sibling just before this controller in the fixed order, one just after.
+    before = _OrderedSibling("0", 0, 2000.0, output_percent=100)  # "0" sorts before any entry id
+    after = _OrderedSibling(own_id + "z", 0, 2000.0, output_percent=100)
+    hass.data[DOMAIN]["before"] = before
+    hass.data[DOMAIN]["after"] = after
+    # Only 'before' counts: 3680 - 2000 = 1680 W left, High (2000 W) does not fit.
+    assert controller._power_capped_stage("high") == "medium"  # 60% = 1200 W
+
+
+async def test_a_commanded_but_unconfirmed_stage_is_reserved(hass, controller):
+    house = await async_get_house(hass)
+    house.max_power_watts = 3000.0
+    controller.values["power_high_watts"] = 2000.0
+    controller.values["house_priority"] = 1
+    # Sent High a moment ago, the device still reports off.
+    sibling = _OrderedSibling("x", 0, 2000.0, output_percent=0, commanded="high")
+    hass.data[DOMAIN]["sibling"] = sibling
+    assert controller._power_capped_stage("high") == "low"  # 1000 W left: low = 800 W
+
+
+async def test_band_control_steps_down_for_the_power_limit_at_once(hass, eurom, controller, freezer):
+    """A step-down for the power limit does not wait for the stable-demand delay."""
+    from datetime import timedelta
+
+    from homeassistant.util import dt as dt_util
+    from pytest_homeassistant.common import async_fire_time_changed
+
+    controller.values["power_high_watts"] = 2000.0
+    await controller.set_climate_request(hvac_mode="heat", temperature=26)
+    for _ in range(12):
+        freezer.tick(timedelta(seconds=10))
+        async_fire_time_changed(hass, dt_util.utcnow())
+        await hass.async_block_till_done()
+    assert controller.commanded == "high"
+    house = await async_get_house(hass)
+    house.max_power_watts = 1000.0
+    await controller.evaluate()
+    await hass.async_block_till_done()
+    assert controller.commanded == "low"
+
+
+async def test_claiming_more_power_makes_the_other_heaters_check_at_once(hass, controller):
+    calls = []
+
+    class _Peer(_OrderedSibling):
+        _startup_ready = True
+
+        async def evaluate(self):
+            calls.append(self.order_id)
+
+    hass.data[DOMAIN]["peer"] = _Peer("p", 0, 2000.0, output_percent=0)
+    controller.values["power_high_watts"] = 2000.0
+    controller._nudge_power_peers()
+    await hass.async_block_till_done()
+    assert calls == ["p"]

@@ -131,3 +131,15 @@ mock_otgw_modulation:
   unit_of_measurement: "%"
   initial: 40
   icon: mdi:fire
+
+# Mock P1 meter (bouwplan stap 6b, 2026-12-23): what the rest of the house uses besides the
+# mock Eurom (an oven, a charging car). sensor.demo_meter_power_consumption adds the mock
+# Eurom's own draw at 2000 W on High to this, as a real P1 meter would.
+mock_p1_rest_power:
+  name: Mock rest van het huis (P1)
+  min: 0
+  max: 12000
+  step: 50
+  unit_of_measurement: "W"
+  initial: 300
+  icon: mdi:flash

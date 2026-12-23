@@ -312,10 +312,19 @@ async def ws_set_house(hass, connection, msg):
         else:
             house.boiler.pop(key, None)
     await house.save(hass)
-    # Every device may read the house's fallback (measuring.py): reload them
-    # all, the same way a single device's own options change reloads it.
-    for entry_id in list(hass.data.get(DOMAIN, {})):
-        await hass.config_entries.async_reload(entry_id)
+    changed = set(msg) - {"id", "type"}
+    if changed == {"max_power_watts"}:
+        # Only the power limit: nothing to reload, but every heater checks the
+        # new limit at once (a lower limit steps down now, not after a reload
+        # and the next measuring round).
+        for ctrl in list(hass.data.get(DOMAIN, {}).values()):
+            if getattr(ctrl, "_startup_ready", False) and callable(getattr(ctrl, "evaluate", None)):
+                hass.async_create_task(ctrl.evaluate())
+    else:
+        # Every device may read the house's fallback (measuring.py): reload them
+        # all, the same way a single device's own options change reloads it.
+        for entry_id in list(hass.data.get(DOMAIN, {})):
+            await hass.config_entries.async_reload(entry_id)
     connection.send_result(msg["id"], {
         "outdoor_weather": house.outdoor_weather, "outdoor_sensor": house.outdoor_sensor,
         "max_power_watts": house.max_power_watts,

@@ -68,3 +68,20 @@
       unique_id: demo_ketel_fault_indication
       device_class: problem
       state: "false"
+# Mock P1 meter (see input_number.yaml): trigger-based so it reports every 10 s like a real
+# meter (a reading that stops arriving goes stale in VCC after 2 minutes).
+- trigger:
+    - trigger: time_pattern
+      seconds: "/10"
+    - trigger: state
+      entity_id: [input_number.mock_p1_rest_power, climate.mock_eurom_kachel]
+  sensor:
+    - name: "Demo meter Power consumption"
+      unique_id: demo_meter_power_consumption
+      unit_of_measurement: "W"
+      device_class: power
+      state_class: measurement
+      state: >
+        {% set f = {'off': 0, 'low': 0.4, 'medium': 0.6, 'high': 1.0} %}
+        {% set fan = state_attr('climate.mock_eurom_kachel', 'fan_mode') if not is_state('climate.mock_eurom_kachel', 'off') else 'off' %}
+        {{ (states('input_number.mock_p1_rest_power') | float(0) + 2000 * f.get(fan, 0)) | round(0) }}
