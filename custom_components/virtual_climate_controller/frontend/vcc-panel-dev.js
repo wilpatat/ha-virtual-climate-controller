@@ -289,6 +289,11 @@ class VccPanelDev extends HTMLElement {
         this._render();
         return;
       }
+      const backToRoom = e.target.closest("[data-back-to-room]");
+      if (backToRoom) {
+        this._backToRoom(backToRoom.dataset.backToRoom);
+        return;
+      }
       const stepper = e.target.closest("[data-room-target]");
       if (stepper) {
         this._stepRoomTarget(Number(stepper.dataset.roomTarget));
@@ -1371,6 +1376,19 @@ class VccPanelDev extends HTMLElement {
     }
   }
 
+  async _backToRoom(entity) {
+    const room = (this._rooms || []).find((r) => r.key === this._selected);
+    const t0 = Number(room?.target_temperature);
+    if (!entity || !Number.isFinite(t0)) return;
+    try {
+      await this._hass.callService("climate", "set_temperature", { entity_id: entity, temperature: t0 });
+      await this._refetchRooms();
+    } catch (err) {
+      this._error = err?.message || String(err);
+      this._render();
+    }
+  }
+
   async _refetchRooms() {
     const rooms = await this._hass.callWS({ type: `${DOMAIN}/panel/rooms` });
     this._rooms = rooms.rooms || [];
@@ -1975,8 +1993,11 @@ class VccPanelDev extends HTMLElement {
   _roomRings(r) {
     const devs = r.devices || [];
     const rings = [];
-    if (devs.some((d) => d.backend_kind === "setpoint" || d.backend_kind === "cv_zone")) rings.push({ color: "supply", on: this._roomCvOn(r) });
-    if (devs.some((d) => d.backend_kind === "stage")) rings.push({ color: "power", on: this._roomElecOn(r) });
+    // V27: a device set by hand on the device itself has its own target; its ring's dot
+    // shows that one, so the CV and electric dots can stand apart.
+    const own = (kinds) => devs.find((d) => kinds.includes(d.backend_kind) && d.deviating && d.target != null)?.target;
+    if (devs.some((d) => d.backend_kind === "setpoint" || d.backend_kind === "cv_zone")) rings.push({ color: "supply", on: this._roomCvOn(r), target: own(["setpoint", "cv_zone"]) });
+    if (devs.some((d) => d.backend_kind === "stage")) rings.push({ color: "power", on: this._roomElecOn(r), target: own(["stage"]) });
     return rings;
   }
 
@@ -2060,11 +2081,22 @@ class VccPanelDev extends HTMLElement {
         <div class="device-name" title="${esc(d.name ?? "–")}">${esc(d.name ?? "–")}</div>
         <div class="device-kind">${esc(this._deviceKindLabel(d.backend_kind))}</div>
         ${visual}
+        ${this._deviationNote(d, room)}
         <dl class="device-meta">
           <dt>${t("Levert")}</dt><dd>${output}</dd>
           ${this._roomHasSiblings(room) ? `<dt>${t("Prioriteit")}</dt><dd>${priority}</dd>` : ""}
         </dl>
       </div>`;
+  }
+
+  // V27: met de hand op het apparaat zelf gezet geldt alleen voor dit apparaat. De kaart zegt
+  // het, met een knop terug naar het ruimtedoel (zelfde VCC-entiteit als SHC gebruikt: een
+  // doel daarop is weer het ruimtedoel, Controller.set_climate_request).
+  _deviationNote(d, room) {
+    if (!d.deviating || d.target == null) return "";
+    const back = this._hass?.user?.is_admin && d.climate_entity_id && room?.target_temperature != null
+      ? `<button type="button" class="chip" data-back-to-room="${esc(d.climate_entity_id)}">${t("Terug naar de ruimte")}</button>` : "";
+    return `<p class="sub device-note deviation-note">${T`Met de hand op het apparaat gezet: doel ${fmt(d.target, 1, "°")}, de ruimte ${fmt(room?.target_temperature, 1, "°")}. De andere apparaten regelen bij; een nieuw ruimtedoel zet dit terug.`}</p>${back}`;
   }
 
   // Stage-apparaat (Eurom-achtig): golfjes-icoon + stand-stippen, zelfde beeldtaal als
@@ -3897,6 +3929,7 @@ class VccPanelDev extends HTMLElement {
         .device-cards { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
         .device-card { width: 128px; background: var(--card-background-color); border: 1px solid var(--divider-color, #444); border-radius: 8px; padding: 8px; display: flex; flex-direction: column; align-items: center; text-align: center; }
         .device-card[data-thermostat-pick] { cursor: pointer; }
+        .deviation-note { color: var(--warning-color, #ffa600); }
         .device-card[data-thermostat-pick]:hover { border-color: var(--primary-color, #03a9f4); }
         .device-name { font-weight: 600; font-size: 0.82em; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .device-kind { color: var(--secondary-text-color); font-size: 0.72em; margin: 0 0 4px; }
@@ -5883,6 +5916,8 @@ const EN = {
   "VCC stopt met regelen en wist de instellingen, het geleerde en het regelpad van dit apparaat. Het apparaat zelf blijft in Home Assistant.": "VCC stops controlling it and deletes this device's settings, learned data and decision log. The device itself stays in Home Assistant.",
   "Wat {} samen heeft geleerd blijft bewaard voor {}.": "What {} learned together is kept for {}.",
   "Dit is niet terug te draaien.": "This cannot be undone.",
+  "Terug naar de ruimte": "Back to the room",
+  "Met de hand op het apparaat gezet: doel {}, de ruimte {}. De andere apparaten regelen bij; een nieuw ruimtedoel zet dit terug.": "Set by hand on the device: target {}, the room {}. The other devices make up for it; a new room target sets it back.",
   "Download eerst een backup als je het later wilt terugzetten.": "Download a backup first if you may want to restore it later.",
   "Backup gedownload ✓": "Backup downloaded ✓",
   "Niet verwijderen": "Don't remove",
