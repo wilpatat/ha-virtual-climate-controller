@@ -6,6 +6,7 @@ import { buildRiserSegments } from "./vcc-pipes.js";
 import { rankEntities, fitsField, SENSOR_FIELDS } from "./vcc-sensors.js";
 import { KINDS, wizardSteps, editSteps, keptSensors, candidateEntities, roomSensorChoices, templatesFromFile, canKeepLearned, buildBackup, roomOf, wizardProblem, templateClass, fittingKinds, roomPowerNotice } from "./vcc-wizard.js";
 import { colorVars, colorVar, roomStatus, ringSvg } from "./vcc-colors.js";
+import { roomLayers, deviceLayers, firstDecision } from "./vcc-regelpad.js";
 import { encodeAddress, decodeAddress } from "./vcc-address.js";
 import { houseChartSources, sourceIds, houseChartSeries, gasIsMeter, numericPoints, houseHeatKinds, cvRooms, boilerSummary } from "./vcc-house-charts.js";
 
@@ -153,6 +154,8 @@ class VccPanelDev extends HTMLElement {
     // bijgehouden, zodat de verticale hoofdleiding (zie _houseNetwork) nooit van een
     // meekrimpend element afhangt en dus overeind blijft, in- of uitgeklapt.
     this._collapsedFloors = new Set();
+    // V32: welke stappen van het Regelpad open staan (sleutel "<ruimte of apparaat>/<stap>").
+    this._openLayers = new Set();
     // Fase 3 (bouwplan): de vaste blokken van een ruimte-detail (Regelpad/Optimalisatie/
     // Sensoren/Instellingen) staan als knoppenrij bovenaan, niet als losse klapkoppen door
     // de pagina -- welke blokken open staan, per ruimte-detail, zelfde idee als de
@@ -337,6 +340,14 @@ class VccPanelDev extends HTMLElement {
       // _openBlocks, meerdere tegelijk open mag, de volgorde ligt vast in _roomDetailBlocks'
       // BLOCKS-array (niet de klikvolgorde). _openBlocks is dus weer zowel zichtbaarheid als
       // het lazy-load-spoor, zoals vóór het (losgelaten) dialoogsysteem.
+      const layerToggle = e.target.closest("[data-layer-toggle]");
+      if (layerToggle) {
+        const key = layerToggle.dataset.layerToggle;
+        if (this._openLayers.has(key)) this._openLayers.delete(key);
+        else this._openLayers.add(key);
+        this._render();
+        return;
+      }
       const blockToggle = e.target.closest("[data-block-toggle]");
       if (blockToggle) {
         const key = blockToggle.dataset.blockToggle;
@@ -2623,11 +2634,11 @@ class VccPanelDev extends HTMLElement {
     return this._sensorRows(state);
   }
 
-  // Stap B (bewust beperkt tot dit, in overleg met de eigenaar: de volledige live
-  // tijdlijn met uitklapbare rekenlagen en zoom-grafiek is een eigen, latere stap -
-  // "optie 1 de volledige tijdlijn is mogelijk wat overkill komen we later op terug").
-  // "Rekenpad nu" + laatste beslissing per apparaat, uit panel/state - dezelfde velden als
-  // vcc-panel.js's _heaterSum/calcSum (decision.requested, actual_power, status, reason).
+  // V32 (bouwplan, besloten 23-12 door de eigenaar, "compact"): het rekenpad in twee lagen. De
+  // ruimte één keer (Meten en Beslissen: de ruimte leert ook), daaronder per apparaat (Mengen,
+  // Uitvoeren, Effect). Elke stap is ingeklapt één regel met de kerngetallen; uitklappen op
+  // verzoek (_openLayers). De getallen komen uit learning.py's update_decision via
+  // vcc-regelpad.js. Ontbreekt er één, dan staat er "–": nooit iets verzinnen.
   _pathBlock(room) {
     const devices = room.devices || [];
     if (!devices.length) return "";
@@ -2637,27 +2648,98 @@ class VccPanelDev extends HTMLElement {
       if (!byEntry.has(d.entry_id)) byEntry.set(d.entry_id, []);
       byEntry.get(d.entry_id).push(d.name);
     }
+    const entries = [...byEntry.keys()];
+    const M = roomLayers(firstDecision(entries.map((id) => this._deviceStates[id])));
+    const SOURCE = {
+      sensor_group: t("kamersensoren"),
+      heater_minus_lead: t("kachelmeting, min te warm gemeten"),
+      heater_reading: t("kachelmeting, nog zonder correctie"),
+      none: t("geen meting"),
+    };
     const STAGE_LABEL = { off: t("Uit"), low: "Low", medium: "Medium", high: "High" };
-    const rows = [...byEntry.entries()].map(([entryId, names]) => {
-      const heading = names.join(", ");
+    const APPLIED = { learning: t("geleerd advies"), band: t("bandadvies") };
+    const meten = M.meten;
+    const beslissen = M.beslissen;
+    const roomSteps = `
+        ${this._layerStep(`${room.key}/meten`, "meten", t("Meten"),
+          `${t("kamer")} ${fmt(meten.room, 1, "°")} · ${t("doel")} ${fmt(meten.target, 1, "°")} · ${t("tekort")} ${fmt(meten.shortfall, 1, "°")}`,
+          [
+            [t("Kamer"), fmt(meten.room, 1, "°")],
+            [t("Bron van de kamertemperatuur"), meten.roomSource ? esc(SOURCE[meten.roomSource] ?? meten.roomSource) : "–"],
+            [t("Buiten"), fmt(meten.outdoor, 1, "°")],
+            [t("Doel"), fmt(meten.target, 1, "°")],
+            [t("Tekort"), fmt(meten.shortfall, 1, "°")],
+          ])}
+        ${this._layerStep(`${room.key}/beslissen`, "beslissen", t("Beslissen"),
+          `${t("band")} ${fmt(beslissen.band, 0, "%")} · ${t("geleerd")} ${fmt(beslissen.learned, 0, "%")}`,
+          [
+            [t("Bandadvies"), `${esc(STAGE_LABEL[beslissen.bandStage] ?? beslissen.bandStage ?? "–")} · ${fmt(beslissen.band, 0, "%")}`],
+            [t("Bandadvies, waarom"), beslissen.bandReason ? bandReasonText(beslissen.bandReason, STAGE_LABEL) : "–"],
+            [t("Geleerd advies"), fmt(beslissen.learned, 1, "%")],
+            [t("Basis (geleerd vermogen bij dit doel)"), `${fmt(beslissen.base, 1, "%")}${beslissen.baseSource ? ` · ${esc(beslissen.baseSource)}` : ""}`],
+            [t("Correctie op het tekort"), fmt(beslissen.correction, 1, "%")],
+            [t("Trage correctie"), fmt(beslissen.slow, 1, "%")],
+          ])}`;
+    const deviceBlocks = entries.map((entryId) => {
+      const heading = esc(byEntry.get(entryId).join(", "));
       const state = this._deviceStates[entryId];
-      if (!state) return `<div class="sensor-device"><h5>${esc(heading)}</h5><p class="sub">${t("Laden…")}</p></div>`;
-      if (state.error) return `<div class="sensor-device"><h5>${esc(heading)}</h5><p class="sub">${T`Niet beschikbaar: ${esc(state.error)}`}</p></div>`;
-      const d = state.decision || {};
+      if (!state) return `<div class="sensor-device"><h5>${heading}</h5><p class="sub">${t("Laden…")}</p></div>`;
+      if (state.error) return `<div class="sensor-device"><h5>${heading}</h5><p class="sub">${T`Niet beschikbaar: ${esc(state.error)}`}</p></div>`;
+      const L = deviceLayers(state.decision, state);
       const staged = devices.some((x) => x.entry_id === entryId && x.backend_kind === "stage");
-      const stand = STAGE_LABEL[state.actual_power] ?? state.commanded ?? "–";
-      const calcSum = [d.requested != null ? T`gevraagd ${fmt(d.requested, 0, "%")}` : null, staged ? T`stand ${esc(stand)}` : null].filter(Boolean).join(" · ");
-      const last = state.reason || state.last_action || state.status || "–";
-      const limit = staged && d.power_limit ? `<p class="sub limit-note">${esc(powerLimitText(d.power_limit, STAGE_LABEL))}</p>` : "";
-      return `<div class="sensor-device">
-          <h5>${esc(heading)}</h5>
-          <div class="detail-cols">
-            <p class="sub">${esc(calcSum)}</p>
-            <p class="sub">${esc(T`Laatste keuze: ${last}`)}</p>
-          </div>${limit}
+      const stand = staged ? (STAGE_LABEL[L.uitvoeren.stage] ?? L.uitvoeren.stage ?? "–") : "–";
+      const applied = L.uitvoeren.applied ? (APPLIED[L.uitvoeren.applied] ?? L.uitvoeren.applied) : "–";
+      const limit = L.uitvoeren.powerLimit ? `<p class="sub limit-note">${esc(powerLimitText(L.uitvoeren.powerLimit, STAGE_LABEL))}</p>` : "";
+      const last = L.effect.lastAction ?? "–";
+      return `<div class="sensor-device layer-device">
+          <h5>${heading}</h5>
+          ${this._layerStep(`${entryId}/mengen`, "mengen", t("Mengen"),
+            `${t("ingreep")} ${fmt(L.mengen.intervention, 0, "%")} · ${t("gevraagd")} ${fmt(L.mengen.requested, 0, "%")}`,
+            [
+              [t("Bandadvies"), fmt(L.mengen.band, 0, "%")],
+              [t("Geleerd advies"), fmt(L.mengen.learned, 0, "%")],
+              [t("Ingrijpfactor"), fmt(L.mengen.intervention, 0, "%")],
+              [t("Gevraagd"), fmt(L.mengen.requested, 0, "%")],
+              [t("Toelichting"), L.mengen.mixReason ? mixReasonText(L.mengen.mixReason) : "–"],
+            ])}
+          ${this._layerStep(`${entryId}/uitvoeren`, "uitvoeren", t("Uitvoeren"),
+            `${staged ? `${t("stand")} ${esc(stand)} · ` : ""}${esc(applied)}`,
+            [
+              ...(staged ? [[t("Stand"), esc(stand)]] : []),
+              [t("Toegepast"), esc(applied)],
+              [t("Plan"), L.uitvoeren.plan ? esc(L.uitvoeren.plan) : "–"],
+              [t("Wachttijd"), L.uitvoeren.restSeconds == null ? "–" : fmt(L.uitvoeren.restSeconds, 0, " s")],
+            ])}${limit}
+          ${this._layerStep(`${entryId}/effect`, "effect", t("Effect"),
+            esc(last),
+            [
+              [t("Toegewezen vraag"), fmt(L.effect.allocated, 0, "%")],
+              [t("Verdeling over het huis"), fmt(L.effect.houseAllocated, 0, "%")],
+              [t("Laatste actie"), esc(last)],
+            ])}
         </div>`;
     }).join("");
-    return `<div class="device-stack">${rows}</div>`;
+    return `<div class="device-stack layers">
+        <div class="sensor-device layer-room"><h5>${esc(t("Ruimte"))}</h5>${roomSteps}</div>
+        ${deviceBlocks}
+      </div>`;
+  }
+
+  // Eén stap van het rekenpad (V32): een kopregel met de naam en één regel met de kerngetallen,
+  // en uitgeklapt de losse waarden. rows: [label, waarde-als-HTML]; de aanroeper zet dynamische
+  // tekst door esc(). Standaard ingeklapt; _openLayers onthoudt wat open staat.
+  _layerStep(key, layer, title, summaryHtml, rows) {
+    const open = this._openLayers.has(key);
+    const body = open
+      ? `<dl class="layer-body">${rows.map(([label, value]) => `<dt>${esc(label)}</dt><dd>${value}</dd>`).join("")}</dl>`
+      : "";
+    return `<div class="layer-step layer-${layer}${open ? " open" : ""}">
+        <button type="button" class="layer-head" data-layer-toggle="${esc(key)}" aria-expanded="${open ? "true" : "false"}">
+          <span class="layer-title">${esc(title)}</span>
+          <span class="layer-sum">${summaryHtml}</span>
+          <span class="layer-chev" aria-hidden="true">${open ? "▾" : "▸"}</span>
+        </button>${body}
+      </div>`;
   }
 
   // Stap D: per apparaat (weer gegroepeerd op entry_id, dezelfde reden als bij Sensoren/
@@ -4145,6 +4227,23 @@ class VccPanelDev extends HTMLElement {
         .device-visual svg { flex: none; }
         .stage-label { font-size: 0.78em; font-weight: 600; }
         .limit-note{color:var(--warning-color,#e8b23c);margin-top:2px}
+        /* V32: de twee lagen van het Regelpad. Elke laag een eigen kleur uit vcc-colors.js
+           (paars is stroom en blijft dat: die komt hier niet voor). */
+        .layer-step { border-bottom: 1px solid var(--divider-color, #333); border-left: 3px solid transparent; padding-left: 8px; }
+        .layer-step:last-child { border-bottom: 0; }
+        .layer-meten { border-left-color: var(--vcc-target); }
+        .layer-beslissen { border-left-color: var(--vcc-forecast); }
+        .layer-mengen { border-left-color: var(--vcc-requested); }
+        .layer-uitvoeren { border-left-color: var(--vcc-delivered); }
+        .layer-effect { border-left-color: var(--vcc-supply); }
+        .layer-head { display: grid; grid-template-columns: minmax(70px, auto) minmax(0, 1fr) auto; gap: 8px; align-items: baseline;
+          width: 100%; background: none; border: 0; padding: 6px 0; color: var(--primary-text-color); font: inherit; text-align: left; cursor: pointer; }
+        .layer-title { font-weight: 600; font-size: 0.9em; }
+        .layer-sum { color: var(--secondary-text-color); font-size: 0.85em; overflow-wrap: anywhere; }
+        .layer-chev { color: var(--secondary-text-color); }
+        .layer-body { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(0, auto); gap: 4px 12px; align-items: baseline; margin: 2px 0 8px; font-size: 0.88em; }
+        .layer-body dt { margin: 0; padding: 0; color: var(--secondary-text-color); line-height: 1.4; }
+        .layer-body dd { margin: 0; padding: 0; text-align: right; line-height: 1.4; overflow-wrap: anywhere; }
         .elec-table .limit-note{white-space:normal;min-width:180px;max-width:260px}
       .device-note { color: var(--secondary-text-color); font-size: 0.68em; margin: 3px 0 0; line-height: 1.25; }
         .boost-scale .t { margin-top: 4px; height: 6px; background: var(--divider-color, #ddd); border-radius: 3px; overflow: hidden; }
@@ -5383,6 +5482,28 @@ const ROOM_KEYS = ["intervention", "house_priority", "room_max_power_watts"];
 const STAGE_ONLY_KEYS = ["power_low", "power_medium", "power_high_watts", "heater_limit", "lead_low", "lead_medium", "lead_high", "lead_cap", "lead_fade_after", "lag_minutes"];
 // Stap 6b: één zin waarom de vermogensgrens een kachel lager houdt (kachelkaart, tab
 // Elektrische verwarming, regelpad) - zelfde tekst op elke plek.
+// De redenen van de bandadvies en de ingrijpfactor (vcc-regelpad.js) in NL en EN. Een reden die
+// niet herkend wordt, staat als ruwe tekst (ontbreekt de vertaling, dan blijft het Engels).
+function bandReasonText(r, labels) {
+  const stage = (s) => labels?.[s] ?? s;
+  switch (r.code) {
+    case "atTarget": return t("op of boven het doel");
+    case "restart": return T`tekort ${fmt(r.delta, 2, " °C")}, onder de herstartgrens van ${fmt(r.hysteresis, 2, " °C")}`;
+    case "thresholds": return T`tekort ${fmt(r.delta, 2, " °C")}; drempels medium ${fmt(r.medium, 2, " °C")}, high ${fmt(r.high, 2, " °C")}, hysterese ${fmt(r.hysteresis, 2, " °C")}; was ${stage(r.was)}`;
+    case "manual": return T`handmatige stand ${stage(r.stage)}`;
+    default: return esc(r.text);
+  }
+}
+
+function mixReasonText(r) {
+  switch (r.code) {
+    case "mixed": return t("gemengd: band en geleerd advies samen");
+    case "bandOffLearned": return t("band zegt uit; het geleerde deel loopt door tot net boven het doel");
+    case "bandOffStays": return t("band zegt uit; uit blijft uit");
+    default: return esc(r.text);
+  }
+}
+
 function powerLimitText(limit, labels) {
   const want = labels?.[limit.desired] ?? limit.desired;
   return limit.by === "house" ? T`Teruggeschakeld: huisaansluiting vol (wil ${want}).`
@@ -6104,7 +6225,6 @@ const EN = {
   "Nu vraagt deze ruimte {} van het vermogen.": "This room now demands {} of the power.",
   "gevraagd {}": "requested {}",
   "stand {}": "stage {}",
-  "Laatste keuze: {}": "Last choice: {}",
   "{} tot {}°C buiten": "{} to {}°C outside",
   "{} periodes": "{} periods",
   "{} bruikbare periodes geleerd": "{} usable periods learned",
@@ -6210,6 +6330,45 @@ const EN = {
   "VCC blijft bijleren wat de ruimte nodig heeft": "VCC keeps learning what the room needs",
   "zoveel is er straks nodig, volgens het weer en wat VCC leerde": "what will be needed soon, from the weather and what VCC learned",
   "doel {}": "target {}",
+  "Meten": "Measure",
+  "Beslissen": "Decide",
+  "Mengen": "Mix",
+  "Uitvoeren": "Carry out",
+  "Effect": "Effect",
+  "kamer": "room",
+  "doel": "target",
+  "tekort": "shortfall",
+  "band": "band",
+  "ingreep": "intervention",
+  "gevraagd": "requested",
+  "kamersensoren": "room sensors",
+  "kachelmeting, min te warm gemeten": "heater reading minus the reads-too-warm value",
+  "kachelmeting, nog zonder correctie": "heater reading, not yet corrected",
+  "Bron van de kamertemperatuur": "Source of the room temperature",
+  "Tekort": "Shortfall",
+  "Bandadvies": "Band advice",
+  "Bandadvies, waarom": "Band advice, why",
+  "Geleerd advies": "Learned advice",
+  "Basis (geleerd vermogen bij dit doel)": "Base (learned power at this target)",
+  "Correctie op het tekort": "Correction for the shortfall",
+  "Trage correctie": "Slow correction",
+  "Gevraagd": "Requested",
+  "Toelichting": "Explanation",
+  "Toegepast": "Applied",
+  "geleerd advies": "learned advice",
+  "bandadvies": "band advice",
+  "Plan": "Plan",
+  "Wachttijd": "Wait time",
+  "Toegewezen vraag": "Allocated demand",
+  "Verdeling over het huis": "Share of the house",
+  "Laatste actie": "Last action",
+  "op of boven het doel": "at or above target",
+  "tekort {}, onder de herstartgrens van {}": "shortfall {}, below the restart threshold of {}",
+  "tekort {}; drempels medium {}, high {}, hysterese {}; was {}": "shortfall {}; thresholds medium {}, high {}, hysteresis {}; was {}",
+  "handmatige stand {}": "manual stage {}",
+  "gemengd: band en geleerd advies samen": "mixed: band and learned advice together",
+  "band zegt uit; het geleerde deel loopt door tot net boven het doel": "band says off; the learned part continues until just above the target",
+  "band zegt uit; uit blijft uit": "band says off; off stays off",
 };
 
 // Een tab die openstaat tijdens een herstart na een update laadt het nieuwe bestand in een
