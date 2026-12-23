@@ -93,13 +93,6 @@ const num = (v) => (v === null || v === undefined || Number.isNaN(Number(v)) ? n
 const fmt = (v, digits = 0, unit = "") =>
   v === null || v === undefined || Number.isNaN(Number(v)) ? "–" : `${Number(v).toLocaleString(LOC, { minimumFractionDigits: digits, maximumFractionDigits: digits })}${unit}`;
 
-// Stap 6b: één zin waarom de vermogensgrens een kachel lager houdt (kachelkaart, tab
-// Elektrische verwarming, regelpad) - zelfde tekst op elke plek.
-function powerLimitText(limit, labels) {
-  const want = labels?.[limit.desired] ?? limit.desired;
-  return limit.by === "house" ? T`Teruggeschakeld: huisaansluiting vol (wil ${want}).`
-    : T`Teruggeschakeld: groep van de ruimte vol (wil ${want}).`;
-}
 
 class VccPanelDev extends HTMLElement {
   constructor() {
@@ -3941,6 +3934,14 @@ const ICONS_SM = {
 // de rest (medium/high/hysterese/kp/ki/.../house_priority) geldt voor alle kachels tegelijk.
 // Letterlijke kopie van vcc-panel.js's HEATER_KEYS.
 const STAGE_ONLY_KEYS = ["power_low", "power_medium", "power_high_watts", "heater_limit", "lead_low", "lead_medium", "lead_high", "lead_cap", "lead_fade_after", "lag_minutes"];
+// Stap 6b: één zin waarom de vermogensgrens een kachel lager houdt (kachelkaart, tab
+// Elektrische verwarming, regelpad) - zelfde tekst op elke plek.
+function powerLimitText(limit, labels) {
+  const want = labels?.[limit.desired] ?? limit.desired;
+  return limit.by === "house" ? T`Teruggeschakeld: huisaansluiting vol (wil ${want}).`
+    : T`Teruggeschakeld: groep van de ruimte vol (wil ${want}).`;
+}
+
 const HEATER_KEYS = ["intervention", "power_low", "power_medium", "lead_low", "lead_medium", "lead_high", "lead_cap", "lead_fade_after", "lag_minutes", "heater_limit", "power_high_watts"];
 const CL = 36, CR = 8;
 const HOUSE_HISTORY = "__house";
