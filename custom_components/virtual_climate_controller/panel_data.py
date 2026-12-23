@@ -185,6 +185,10 @@ def _device_rows(hass, ctrl):
         "actual_power": getattr(ctrl, "actual_power", None) if backend_kind == "stage" else None,
         "power_low": json_safe(values.get("power_low")) if backend_kind == "stage" else None,
         "power_medium": json_safe(values.get("power_medium")) if backend_kind == "stage" else None,
+        # V34 (bouwplan, 23-12): this heater's own power on High in Watt, for the Huis-kaart
+        # "Elektrische verwarming" (kachels aan, vermogen nu, totaal). 0 or unset is None, which
+        # the panel shows as unknown; VCC never estimates a Watt figure for it.
+        "power_high_watts": (json_safe(values.get("power_high_watts")) or None) if backend_kind == "stage" else None,
         # Setpoint/cv_zone only: the boost ceiling the target may be raised by, for the
         # boost-schaal (see Controller.output_percent and ._anticipation_boost).
         "anticipation_max": json_safe(values.get("anticipation_max")) if backend_kind != "stage" else None,
