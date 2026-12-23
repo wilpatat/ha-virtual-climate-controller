@@ -52,3 +52,11 @@ async def test_no_deprecated_device_or_climate_calls(hass: HomeAssistant, contro
     state = hass.states.get("climate.virtual_eurom")
     assert state.attributes.get("current_temperature") is not None or "current_temperature" in state.attributes
     assert state.attributes["temperature"] == controller.target
+
+
+def test_panel_registers_its_element_only_once():
+    """A page left open during the restart after an update loads the new panel file into a
+    page that already defined the element; defining it again throws (seen in the test HA)."""
+    panel = (COMPONENT / "frontend" / "vcc-panel-dev.js").read_text(encoding="utf-8")
+    assert 'if (!customElements.get("vcc-panel-dev")) customElements.define("vcc-panel-dev", VccPanelDev);' in panel
+    assert panel.count("customElements.define(") == 1

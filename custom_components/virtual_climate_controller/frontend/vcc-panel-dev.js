@@ -11,7 +11,8 @@ import { houseChartSources, sourceIds, houseChartSeries, gasIsMeter, numericPoin
 const DOMAIN = "virtual_climate_controller";
 // The version this panel file belongs to; equal to manifest.json's (tests/test_panel_version.py
 // checks that). After an update the files are new straight away but the backend only after a
-// restart: the panel then says so instead of failing on calls the old backend does not know.
+// restart, and a page left open keeps the old panel until it is reloaded: when the two differ
+// the panel says so instead of failing on calls the other side does not know.
 const VCC_VERSION = "0.10.0b3";
 
 // Taal: volgt de taal van de Home Assistant-gebruiker, net als vcc-panel.js. Nederlands is
@@ -4030,7 +4031,7 @@ class VccPanelDev extends HTMLElement {
       </style>
       ${this._houseBar()}
       ${this._backendVersion && this._backendVersion !== VCC_VERSION
-        ? `<p class="warn-line restart-needed" role="alert">${T`VCC is bijgewerkt (${esc(VCC_VERSION)}), maar Home Assistant draait nog versie ${esc(this._backendVersion)}. Herstart Home Assistant om de update af te maken; tot dan kan het paneel fouten geven.`}</p>`
+        ? `<p class="warn-line restart-needed" role="alert">${T`Dit paneel is VCC ${esc(VCC_VERSION)}, Home Assistant draait VCC ${esc(this._backendVersion)}. Net bijgewerkt? Herstart dan Home Assistant en herlaad daarna deze pagina; tot dan kan het paneel fouten geven.`}</p>`
         : ""}
       ${this._error
         ? `<p class="error">${T`Ophalen is mislukt: ${esc(this._error)}`}</p>`
@@ -5760,7 +5761,7 @@ const EN = {
   "VCC kiest de stand, met de werkwijze van de ruimte: {}. Die stel je in bij Instellingen > Ruimte-instellingen.": "VCC picks the stage, with the room's way of working: {}. Set it under Settings > Room settings.",
   "Hoe VCC de stand kiest, voor elk apparaat hier dat op \"VCC regelt\" staat (Bediening).": "How VCC picks the stage, for every device here set to \"VCC controls\" (Control).",
   "Of de ruimte blijft leren. Uit bevriest wat ze geleerd heeft; VCC regelt gewoon door met wat er al is.": "Whether the room keeps learning. Off freezes what it has learned; VCC keeps controlling with what is there.",
-  "VCC is bijgewerkt ({}), maar Home Assistant draait nog versie {}. Herstart Home Assistant om de update af te maken; tot dan kan het paneel fouten geven.": "VCC has been updated ({}), but Home Assistant still runs version {}. Restart Home Assistant to finish the update; until then the panel can show errors.",
+  "Dit paneel is VCC {}, Home Assistant draait VCC {}. Net bijgewerkt? Herstart dan Home Assistant en herlaad daarna deze pagina; tot dan kan het paneel fouten geven.": "This panel is VCC {}, Home Assistant runs VCC {}. Just updated? Then restart Home Assistant and reload this page afterwards; until then the panel can show errors.",
   "Uitzoomen": "Zoom out",
   "VCC leert per apparaat hoeveel vermogen deze ruimte nodig heeft bij elke buitentemperatuur, uit rustige periodes van een half uur waarin de kamer stabiel is en er geen andere warmtebron is. Kp bepaalt hoe sterk een tekort meteen bijstuurt; ki corrigeert trager na verloop van tijd.":
     "VCC learns per device how much power this room needs at every outdoor temperature, from quiet half-hour periods in which the room is steady and there is no other heat source. Kp determines how strongly a shortfall corrects immediately; ki corrects more slowly over time.",
@@ -5925,4 +5926,7 @@ const EN = {
   "doel {}": "target {}",
 };
 
-customElements.define("vcc-panel-dev", VccPanelDev);
+// Een tab die openstaat tijdens een herstart na een update laadt het nieuwe bestand in een
+// pagina die de oude versie al registreerde: dan niet opnieuw registreren (dat geeft een fout
+// in de log); de melding over de versie vraagt om de pagina te herladen.
+if (!customElements.get("vcc-panel-dev")) customElements.define("vcc-panel-dev", VccPanelDev);
