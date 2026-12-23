@@ -187,3 +187,56 @@ async def test_changing_only_the_power_limit_re_evaluates_without_a_reload(hass,
     assert msg["success"]
     reload.assert_not_called()
     assert calls
+
+
+async def test_house_loads_once_for_devices_that_set_up_together(hass, hass_storage, monkeypatch):
+    """After a restart every device sets up at the same time. A second device used to get
+    the house while the first was still loading it - empty - and the outdoor-source move
+    then saved that empty house over the stored one (seen upgrading to 0.10.0b3: P1
+    sensor, power limit, boiler and SAT gone)."""
+    import asyncio
+
+    from pytest_homeassistant.common import MockConfigEntry
+
+    from custom_components.virtual_climate_controller.const import (
+        CONF_OUTDOOR_SENSOR,
+        CONF_OUTDOOR_WEATHER,
+    )
+    from custom_components.virtual_climate_controller.house import adopt_device_outdoor, async_get_house
+
+    hass_storage[f"{DOMAIN}_house"] = {"version": 1, "minor_version": 1, "key": f"{DOMAIN}_house", "data": {
+        "outdoor_weather": "weather.home", "outdoor_sensor": "sensor.outdoor",
+        "p1_power_sensor": "sensor.p1_power", "max_power_watts": 22000.0, "sat_climate": "climate.sat",
+    }}
+    from homeassistant.helpers.storage import Store
+
+    real_load = Store.async_load
+
+    async def slow_load(self):
+        await asyncio.sleep(0.05)  # a real disk read yields; the test storage does not
+        return await real_load(self)
+
+    monkeypatch.setattr(Store, "async_load", slow_load)
+    entries = []
+    for own in ({CONF_OUTDOOR_SENSOR: "sensor.outdoor", CONF_OUTDOOR_WEATHER: None},
+                {CONF_OUTDOOR_SENSOR: "sensor.other", CONF_OUTDOOR_WEATHER: None}):
+        entry = MockConfigEntry(domain=DOMAIN, data={}, options=own, title="device")
+        entry.add_to_hass(hass)
+        entries.append(entry)
+
+    async def set_up(entry):
+        house = await async_get_house(hass)
+        return await adopt_device_outdoor(hass, entry, house)
+
+    results = await asyncio.gather(*(set_up(entry) for entry in entries))
+    await hass.async_block_till_done()
+
+    house = await async_get_house(hass)
+    assert results == ["dropped", "dropped"]  # the house already had a source: nothing adopted
+    assert (house.outdoor_weather, house.outdoor_sensor) == ("weather.home", "sensor.outdoor")
+    assert house.p1_power_sensor == "sensor.p1_power"
+    assert house.max_power_watts == 22000.0
+    stored = hass_storage[f"{DOMAIN}_house"]["data"]
+    assert stored["p1_power_sensor"] == "sensor.p1_power"
+    assert stored["max_power_watts"] == 22000.0
+    assert stored["sat_climate"] == "climate.sat"
