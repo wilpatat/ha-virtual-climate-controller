@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import {
   wizardSteps, candidateEntities, roomSensorChoices, templatesFromFile, canKeepLearned, buildBackup,
-  deviceFits, wizardProblem, templateClass,
+  deviceFits, wizardProblem, templateClass, editSteps, keptSensors,
 } from "../../custom_components/virtual_climate_controller/frontend/vcc-wizard.js";
 
 let passed = 0;
@@ -144,12 +144,33 @@ test("wizardProblem: power is required and must add up", () => {
   assert.equal(problem("vermogen", { house_max: "" }, { ...ctx, houseMax: 17250 }), null);
   assert.match(problem("vermogen", { room_max_power_watts: 9000, house_max: 5000 }), /niet hoger/);
   assert.match(problem("vermogen", { power_low: 70, power_medium: 60 }), /kleiner/);
+  assert.match(problem("vermogen", { power_high_watts: 3000, room_max_power_watts: 2000 }), /maximum van de ruimte/);
 });
 
 test("templateClass: known kind, else from the device itself", () => {
   assert.equal(templateClass({ backend_kind: "cv_zone" }, states), "cv");
   assert.equal(templateClass({ heater_entity: "climate.demo_heater" }, states), "stage");
   assert.equal(templateClass({ heater_entity: "climate.gone" }, states), null);
+});
+
+test("editSteps: the device and its kind are fixed, so no device or starting-point step", () => {
+  assert.deepEqual(editSteps("stage"), ["kiezen", "ruimte", "vermogen", "temperatuur", "regeling", "controle"]);
+  assert.deepEqual(editSteps("cv_zone"), ["kiezen", "ruimte", "temperatuur", "regeling", "controle"]);
+});
+
+test("wizardProblem kiezen: a device must be chosen and its settings loaded", () => {
+  assert.match(wizardProblem("kiezen", { sources: [] }, {})[0], /Kies eerst/);
+  assert.match(wizardProblem("kiezen", { entryId: "e1", sources: [] }, {})[0], /niet te laden/);
+  assert.equal(wizardProblem("kiezen", { entryId: "e1", template: {}, sources: [] }, {}), null);
+});
+
+test("keptSensors: a sensor that stays keeps its own weight and correction", () => {
+  const existing = [{ entity_id: "sensor.a", weight: 2, correction: -0.5, include: false }, { entity_id: "sensor.b" }];
+  const out = keptSensors(["sensor.a", "sensor.c"], existing);
+  assert.deepEqual(out, [{ entity_id: "sensor.a", weight: 2, correction: -0.5, include: false }, { entity_id: "sensor.c" }]);
+  out[0].weight = 9;
+  assert.equal(existing[0].weight, 2);  // a copy, the original is untouched
+  assert.deepEqual(keptSensors([], existing), []);
 });
 
 console.log(`\n${passed} tests passed`);

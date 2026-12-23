@@ -17,6 +17,20 @@ export function wizardSteps(kind) {
   return ["apparaat", "ruimte", "beginpunt", ...(kind === "stage" ? ["vermogen"] : []), "temperatuur", "regeling", "controle"];
 }
 
+// Apparaat wijzigen (bouwplan stap 6c, de eigenaar 2026-12-23): het apparaat en zijn soort
+// liggen vast, dus geen stap Apparaat en geen Beginpunt. Eerst kies je welk apparaat; daar
+// staat ook "uit VCC verwijderen".
+export function editSteps(kind) {
+  return ["kiezen", "ruimte", ...(kind === "stage" ? ["vermogen"] : []), "temperatuur", "regeling", "controle"];
+}
+
+// De kamersensoren na het wijzigen: een sensor die blijft, houdt zijn eigen instellingen
+// (meetellen, gewicht, correctie); een nieuwe begint met de standaard.
+export function keptSensors(chosen, existing) {
+  const old = new Map((existing || []).map((s) => [s.entity_id, s]));
+  return (chosen || []).map((id) => (old.has(id) ? { ...old.get(id) } : { entity_id: id }));
+}
+
 // Past een climate-entiteit bij een soort? Een kachel met standen moet standen hebben
 // (fan_modes: daarmee schakelt VCC hem). Een CV-thermostaat of kraan moet een doeltemperatuur
 // kunnen krijgen en heeft geen standen: een apparaat met standen is een elektrische kachel,
@@ -151,6 +165,10 @@ const inRange = (v, min, max, whole = false) => v !== "" && v !== null && v !== 
 export function wizardProblem(step, w, ctx) {
   const { states = {}, entities = {}, devices = {} } = ctx;
   const name = (id) => states[id]?.attributes?.friendly_name || id;
+  if (step === "kiezen") {
+    if (!w.entryId) return ["Kies eerst een apparaat."];
+    if (!w.template) return ["De huidige instellingen van dit apparaat zijn niet te laden."];
+  }
   if (step === "apparaat") {
     if (!w.sources.length) return ["Kies eerst een apparaat."];
     const bad = w.sources.find((id) => !deviceFits(w.kind, states[id]));
@@ -189,6 +207,7 @@ export function wizardProblem(step, w, ctx) {
     if (!(house > 0)) return ["Vul het huismaximum in."];
     if (room > house) return ["Het maximum van de ruimte kan niet hoger zijn dan het huismaximum."];
     if (high > house) return ["Het vermogen op Hoog is hoger dan het huismaximum."];
+    if (high > room) return ["Het vermogen op Hoog is hoger dan het maximum van de ruimte."];
     if (w.power_low !== "" && !inRange(w.power_low, 5, 95, true)) return ["Laag moet tussen 5 en 95% liggen."];
     if (w.power_medium !== "" && !inRange(w.power_medium, 10, 99, true)) return ["Midden moet tussen 10 en 99% liggen."];
     const low = w.power_low === "" ? 40 : Number(w.power_low);

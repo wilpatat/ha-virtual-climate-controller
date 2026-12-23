@@ -4,7 +4,7 @@
 // de cutover naar het nieuwe ontwerp klaar is.
 import { buildRiserSegments } from "./vcc-pipes.js";
 import { rankEntities } from "./vcc-sensors.js";
-import { KINDS, wizardSteps, candidateEntities, roomSensorChoices, templatesFromFile, canKeepLearned, buildBackup, wizardProblem, templateClass, fittingKinds } from "./vcc-wizard.js";
+import { KINDS, wizardSteps, editSteps, keptSensors, candidateEntities, roomSensorChoices, templatesFromFile, canKeepLearned, buildBackup, wizardProblem, templateClass, fittingKinds } from "./vcc-wizard.js";
 import { houseChartSources, sourceIds, houseChartSeries, gasIsMeter, numericPoints, houseHeatKinds } from "./vcc-house-charts.js";
 
 const DOMAIN = "virtual_climate_controller";
@@ -375,7 +375,7 @@ class VccPanelDev extends HTMLElement {
       const w = this._wizard;
       const name = el.dataset.wizField;
       w[name] = el.type === "number" ? (el.value === "" ? "" : Number(el.value)) : el.value;
-      const steps = wizardSteps(w.kind);
+      const steps = this._wizardSteps(w);
       const last = w.step === steps.length - 1;
       const blocked = last ? steps.map((x) => this._wizardBlocked(w, x)).find(Boolean) : this._wizardBlocked(w, steps[w.step]);
       const btn = this.shadowRoot.querySelector("[data-wiz=next], [data-wiz=finish]");
@@ -707,6 +707,48 @@ class VccPanelDev extends HTMLElement {
   // hooguit één regel. De pure logica staat in vcc-wizard.js. Aanmaken gaat via de gewone
   // config flow van VCC (HA's eigen REST-route, net als Instellingen > Integraties), daarna
   // ruimte (panel/set_area) en het sjabloon (panel/import_settings).
+  _wizardSteps(w) {
+    return w.mode === "edit" ? editSteps(w.kind) : wizardSteps(w.kind);
+  }
+
+  // Apparaat wijzigen: dezelfde wizard, met de huidige waarden van het gekozen apparaat.
+  _wizardOpenEdit() {
+    this._wizardOpen();
+    Object.assign(this._wizard, { mode: "edit", entryId: "", origAreaId: "", name: "", confirmDelete: false });
+    this._render();
+  }
+
+  // De huidige waarden van een apparaat in de wizard zetten (uit zijn eigen export, dezelfde
+  // bron als een backup, zodat wat je ziet ook is wat er bewaard wordt).
+  async _wizardLoadDevice(w, entryId) {
+    Object.assign(w, { entryId, template: null, confirmDelete: false, error: null });
+    if (!entryId) return;
+    const rows = (this._rooms || []).flatMap((r) => (r.devices || []).map((d) => ({ ...d, roomKey: r.key })));
+    const mine = rows.filter((d) => d.entry_id === entryId);
+    const device = mine[0];
+    if (!device) return;
+    w.kind = device.backend_kind;
+    w.sources = w.kind === "cv_zone" ? mine.map((d) => String(d.key || "").split(":")[1]).filter(Boolean) : [device.source];
+    w.areaId = w.origAreaId = device.roomKey || "";
+    w.name = device.name;
+    try {
+      w.template = (await this._hass.callWS({ type: `${DOMAIN}/panel/export_settings`, entry_id: entryId })).backup;
+    } catch (err) { w.error = err?.message || String(err); return; }
+    const s = w.template?.settings || {};
+    const pick = (key, fallback) => (s[key] !== undefined && s[key] !== null ? s[key] : fallback);
+    w.target = pick("target", 20);
+    w.strategy = pick("strategy", "learning");
+    w.intervention = pick("intervention", 0);
+    // 0 betekent "niet ingesteld": in de wizard is dat een leeg, verplicht veld.
+    w.power_high_watts = Number(s.power_high_watts) > 0 ? s.power_high_watts : "";
+    w.room_max_power_watts = Number(s.room_max_power_watts) > 0 ? s.room_max_power_watts : "";
+    w.power_low = pick("power_low", "");
+    w.power_medium = pick("power_medium", "");
+    w.house_priority = pick("house_priority", 0);
+    w.room_priority = pick("room_priority", 0);
+    w.sensors = (w.template?.options?.room_sensors || []).map((x) => x.entity_id);
+  }
+
   _wizardOpen() {
     this._wizard = { step: 0, kind: "stage", sources: [], areaId: "", newArea: "", start: "default", copyEntry: "",
       fileTemplates: null, fileIndex: 0, keepLearned: false, sensors: [], showAll: false,
@@ -734,6 +776,7 @@ class VccPanelDev extends HTMLElement {
     // tekenen: dat zou bij het verlaten van het veld de volgende klik (een ander veld, of
     // Volgende) laten verdwijnen.
     if (el.type === "number" || el.type === "text") { w[name] = el.type === "number" ? num(el.value) : el.value; return; }
+    if (name === "entryId") { w.busy = t("Laden…"); this._render(); await this._wizardLoadDevice(w, el.value); w.busy = null; this._render(); return; }
     if (name === "kind") { w.kind = el.value; w.sources = []; }
     else if (name === "source") w.sources = el.value ? [el.value] : [];
     else if (name === "zone") w.sources = el.checked ? [...new Set([...w.sources, el.value])] : w.sources.filter((x) => x !== el.value);
@@ -772,12 +815,17 @@ class VccPanelDev extends HTMLElement {
 
   async _wizardAction(action, el = null) {
     if (action === "open") { this._wizardOpen(); return; }
+    if (action === "edit") { this._wizardOpenEdit(); return; }
     const w = this._wizard;
     if (!w) return;
-    const steps = wizardSteps(w.kind);
+    const steps = this._wizardSteps(w);
     if (action === "cancel") { this._wizard = null; this._render(); return; }
     if (action === "back") { w.step = Math.max(0, w.step - 1); w.error = null; this._render(); return; }
-    if (action === "again") { this._wizardOpen(); return; }
+    if (action === "again") { if (w.mode === "edit") this._wizardOpenEdit(); else this._wizardOpen(); return; }
+    if (action === "askdelete") { w.confirmDelete = true; this._render(); return; }
+    if (action === "nodelete") { w.confirmDelete = false; this._render(); return; }
+    if (action === "backup") { await this._exportBackup(w.entryId); w.backupDone = true; this._render(); return; }
+    if (action === "delete") { await this._wizardDelete(); return; }
     if (action === "askind") { w.kind = el?.dataset.kind || w.kind; w.sources = el?.dataset.source ? [el.dataset.source] : []; w.error = null; this._render(); return; }
     if (action === "goto") {
       await this._refetchRooms();
@@ -799,8 +847,86 @@ class VccPanelDev extends HTMLElement {
     if (action === "finish") {
       const blocked = steps.map((x) => this._wizardBlocked(w, x)).find(Boolean);
       if (blocked) { w.error = blocked; this._render(); return; }
-      await this._wizardFinish();
+      if (w.mode === "edit") await this._wizardSave();
+      else await this._wizardFinish();
     }
+  }
+
+  // Apparaat wijzigen, opslaan: ruimte (als die anders is), dan de instellingen via dezelfde
+  // weg als een backup terugzetten, met het eigen geleerde erin (het is hetzelfde apparaat).
+  async _wizardSave() {
+    const w = this._wizard;
+    const say = (text) => { w.busy = text; this._render(); };
+    try {
+      const entryId = w.entryId;
+      let areaId = w.areaId;
+      if (areaId !== w.origAreaId) {
+        say(t("In de ruimte zetten…"));
+        if (areaId === "__new__") areaId = (await this._hass.callWS({ type: "config/area_registry/create", name: w.newArea.trim() })).area_id;
+        await this._hass.callWS({ type: `${DOMAIN}/panel/set_area`, entry_id: entryId, area_id: areaId });
+      }
+      say(t("Instellingen opslaan…"));
+      const backup = buildBackup(w.template, { ...w, source: w.template?.heater_entity, name: null,
+        power_high_watts: w.kind === "stage" ? (w.power_high_watts === "" ? 0 : w.power_high_watts) : undefined,
+        room_max_power_watts: w.kind === "stage" ? (w.room_max_power_watts === "" ? 0 : w.room_max_power_watts) : undefined,
+        house_priority: w.kind === "stage" ? Number(w.house_priority) || 0 : undefined,
+        room_priority: Number(w.room_priority) || 0,
+        keepLearned: true });
+      backup.options.room_sensors = keptSensors(w.sensors, w.template?.options?.room_sensors);
+      await this._hass.callWS({ type: `${DOMAIN}/panel/import_settings`, entry_id: entryId, backup });
+      await this._wizardApplyRoomWide(w, entryId, areaId);
+      delete this._deviceSettings[entryId];
+      delete this._deviceStates[entryId];
+      await this._wizardWaitForRooms((rooms) => rooms.some((r) => r.key === areaId && (r.devices || []).some((d) => d.entry_id === entryId)));
+      w.busy = null;
+      w.done = { entryId, name: w.name, area: this._wizardAreaName(w), edited: true };
+    } catch (err) {
+      w.busy = null;
+      w.error = err?.body?.message || err?.message || String(err);
+    }
+    this._render();
+  }
+
+  // Uit VCC verwijderen: het integratie-item weg, zoals onder Instellingen > Integraties. Het
+  // apparaat zelf blijft in Home Assistant; VCC ruimt zijn eigen opslag op (__init__.py).
+  async _wizardDelete() {
+    const w = this._wizard;
+    w.busy = t("Verwijderen…");
+    this._render();
+    try {
+      await this._hass.callApi("DELETE", `config/config_entries/entry/${w.entryId}`);
+      delete this._deviceSettings[w.entryId];
+      delete this._deviceStates[w.entryId];
+      await this._wizardWaitForRooms((rooms) => !rooms.some((r) => (r.devices || []).some((d) => d.entry_id === w.entryId)));
+      w.busy = null;
+      w.done = { name: w.name, removed: true };
+    } catch (err) {
+      w.busy = null;
+      w.error = err?.body?.message || err?.message || String(err);
+    }
+    this._render();
+  }
+
+  async _wizardWaitForRooms(ok) {
+    for (let i = 0; i < 20; i += 1) {
+      await this._refetchRooms();
+      if (ok(this._rooms || [])) return;
+      await new Promise((r) => setTimeout(r, 500));
+    }
+  }
+
+  // Wat voor de hele ruimte geldt, ook naar de andere elektrische kachels daar (net als bij
+  // toevoegen): House-prioriteit en het ruimte-maximum. En het huismaximum als dat nog niet
+  // was ingesteld.
+  async _wizardApplyRoomWide(w, entryId, areaId) {
+    if (w.kind !== "stage") return;
+    const setValue = (id, key, value) => this._hass.callWS({ type: `${DOMAIN}/panel/set_value`, entry_id: id, key, value });
+    const room = (this._rooms || []).find((r) => r.key === areaId);
+    const others = [...new Set((room?.devices || []).filter((d) => d.backend_kind === "stage" && d.entry_id && d.entry_id !== entryId).map((d) => d.entry_id))];
+    await Promise.all(others.map((id) => setValue(id, "house_priority", Number(w.house_priority) || 0)));
+    await Promise.all(others.map((id) => setValue(id, "room_max_power_watts", Number(w.room_max_power_watts))));
+    others.forEach((id) => { delete this._deviceSettings[id]; });
+    if (!(Number(this._house?.max_power_watts) > 0) && Number(w.house_max) > 0) await this._setHouse("max_power_watts", Number(w.house_max));
   }
 
   // Na de stap Beginpunt: de waarden van het sjabloon worden de startwaarden van de
@@ -830,7 +956,7 @@ class VccPanelDev extends HTMLElement {
     // Wat voor de hele ruimte geldt, komt van de ruimte zelf als daar al apparaten staan: het
     // doel (de ruimte deelt één doel) en de House-prioriteit (de ruimte schakelt als geheel terug).
     const room = this._wizardRoom(w);
-    if (room?.devices?.length && room.target_temperature != null) w.target = room.target_temperature;
+    if (this._wizardRoomOthers(w).length && room?.target_temperature != null) w.target = room.target_temperature;
     if (this._wizardRoomStageIds(w).length && room?.house_priority != null) w.house_priority = room.house_priority;
     w.sensors = [];
     if (!canKeepLearned(w.template, w.sources[0], this._wizardAreaName(w))) w.keepLearned = false;
@@ -840,14 +966,19 @@ class VccPanelDev extends HTMLElement {
     return (this._rooms || []).find((r) => r.key === w.areaId) || null;
   }
 
+  // De ANDERE apparaten in de gekozen ruimte (bij wijzigen telt het apparaat zelf niet mee).
+  _wizardRoomOthers(w) {
+    return (this._wizardRoom(w)?.devices || []).filter((d) => !w.entryId || d.entry_id !== w.entryId);
+  }
+
   // De elektrische kachels die al in de gekozen ruimte staan (entry_ids).
   _wizardRoomStageIds(w) {
-    return [...new Set((this._wizardRoom(w)?.devices || []).filter((d) => d.backend_kind === "stage" && d.entry_id).map((d) => d.entry_id))];
+    return [...new Set(this._wizardRoomOthers(w).filter((d) => d.backend_kind === "stage" && d.entry_id).map((d) => d.entry_id))];
   }
 
   // De namen van wat er al in de gekozen ruimte staat, voor "overgenomen van ..." in de uitleg.
   _wizardRoomNames(w, stageOnly = false) {
-    return [...new Set((this._wizardRoom(w)?.devices || []).filter((d) => !stageOnly || d.backend_kind === "stage").map((d) => d.name))].join(", ");
+    return [...new Set(this._wizardRoomOthers(w).filter((d) => !stageOnly || d.backend_kind === "stage").map((d) => d.name))].join(", ");
   }
 
   // Het ruimte-maximum dat de gekozen ruimte al heeft (van zijn elektrische kachels), of null.
@@ -926,21 +1057,28 @@ class VccPanelDev extends HTMLElement {
     const w = this._wizard;
     const states = this._hass?.states || {};
     const name = (id) => esc(states[id]?.attributes?.friendly_name || id);
-    const steps = wizardSteps(w.kind);
+    const steps = this._wizardSteps(w);
     const step = steps[w.step];
-    const STEP_NAMES = { apparaat: "Apparaat", ruimte: "Ruimte", beginpunt: "Beginpunt", vermogen: "Vermogen",
+    const edit = w.mode === "edit";
+    const STEP_NAMES = { kiezen: "Apparaat", apparaat: "Apparaat", ruimte: "Ruimte", beginpunt: "Beginpunt", vermogen: "Vermogen",
       temperatuur: "Temperatuur", regeling: "Regeling", controle: "Controle" };
     // Dezelfde namen als elders in het paneel (_deviceKindLabel), niet een eigen variant.
     const KIND_NAMES = { stage: "Elektrische kachel (standen)", setpoint: "CV-thermostaat", cv_zone: "Radiatorkraan (één of meer)" };
-    const head = `<h3>${t("Apparaat toevoegen")}</h3>
+    const head = edit
+      ? `<h3>${t("Apparaat wijzigen")}</h3>
+      <p class="sub">${t("Pas een apparaat aan dat VCC al regelt, of haal het uit VCC.")}</p>`
+      : `<h3>${t("Apparaat toevoegen")}</h3>
       <p class="sub">${t("Voegt een kachel of kraan toe aan een ruimte en stelt hem in één keer goed in.")}</p>`;
     if (w.busy) return `<div class="card detail-frame"><div class="card">${head}<p>${esc(w.busy)}</p></div></div>`;
     if (w.done) {
+      const area = w.done.area ? ` - ${esc(w.done.area)}` : "";
+      const message = w.done.removed ? T`Verwijderd uit VCC: ${esc(w.done.name)}.`
+        : w.done.edited ? T`Opgeslagen: ${esc(w.done.name)}${area}.` : T`Toegevoegd: ${esc(w.done.name)}${area}.`;
       return `<div class="card detail-frame"><div class="card">${head}
-        <p>${T`Toegevoegd: ${esc(w.done.name)}${w.done.area ? ` - ${esc(w.done.area)}` : ""}.`}</p>
+        <p>${message}</p>
         <div class="wiz-buttons">
-          <button type="button" class="btn-pill" data-wiz="again">${t("Nog een toevoegen")}</button>
-          <button type="button" class="btn-pill primary" data-wiz="goto">${t("Naar de ruimte")}</button>
+          <button type="button" class="btn-pill" data-wiz="${w.done.removed ? "cancel" : "again"}">${w.done.removed ? t("Sluiten") : edit ? t("Nog een wijzigen") : t("Nog een toevoegen")}</button>
+          ${w.done.removed ? "" : `<button type="button" class="btn-pill primary" data-wiz="goto">${t("Naar de ruimte")}</button>`}
         </div></div></div>`;
     }
     const radio = (field, value, label, note = "") => `<label class="wiz-choice"><input type="radio" name="wiz-${field}" data-wiz-field="${field}" value="${esc(value)}" ${w[field] === value ? "checked" : ""}> <span>${label}</span>${note ? ` <span class="muted">${note}</span>` : ""}</label>`;
@@ -953,7 +1091,43 @@ class VccPanelDev extends HTMLElement {
     const usedSources = (this._rooms || []).flatMap((r) => (r.devices || []).flatMap((d) => [d.source, String(d.key || "").split(":")[1]])).filter(Boolean);
     let line = "";
     let body = "";
-    if (step === "apparaat") {
+    if (step === "kiezen" && w.confirmDelete) {
+      const room = this._wizardRoom(w);
+      const others = this._wizardRoomOthers(w);
+      return `<div class="card detail-frame"><div class="card wiz-body">${head}
+        <div class="card wfield wiz-danger"><div class="wlabel"><b>${T`${esc(w.name)} uit VCC verwijderen?`}</b></div>
+          <p>${t("VCC stopt met regelen en wist de instellingen, het geleerde en het regelpad van dit apparaat. Het apparaat zelf blijft in Home Assistant.")}</p>
+          ${others.length ? `<p class="sub">${T`Wat ${esc(room?.name || "")} samen heeft geleerd blijft bewaard voor ${esc(this._wizardRoomNames(w))}.`}</p>` : ""}
+          <p><b>${t("Dit is niet terug te draaien.")}</b> ${t("Download eerst een backup als je het later wilt terugzetten.")}</p>
+          <div class="wiz-buttons">
+            <button type="button" class="btn-pill" data-wiz="backup">${w.backupDone ? t("Backup gedownload ✓") : t("Backup downloaden")}</button>
+          </div></div>
+        ${w.error ? `<p class="wiz-error">${esc(w.error)}</p>` : ""}
+        <div class="wiz-buttons">
+          <button type="button" class="btn-pill" data-wiz="nodelete">${t("Niet verwijderen")}</button>
+          <button type="button" class="btn-pill danger" data-wiz="delete">${t("Ja, verwijderen")}</button>
+        </div></div></div>`;
+    }
+    if (step === "kiezen") {
+      line = t("Kies het apparaat. Daarna loop je dezelfde stappen door als bij toevoegen, met de huidige waarden al ingevuld.");
+      const byEntry = new Map();
+      for (const r of this._rooms || []) {
+        for (const d of r.devices || []) {
+          if (!d.entry_id) continue;
+          const seen = byEntry.get(d.entry_id);
+          if (seen) seen.name = `${seen.name}, ${d.name}`;  // een zone met meer kranen
+          else byEntry.set(d.entry_id, { ...d, room: r.name });
+        }
+      }
+      const devices = [...byEntry.values()].sort((a, b) => `${a.room} ${a.name}`.localeCompare(`${b.room} ${b.name}`));
+      body = `<div class="grid wfields">
+        <div class="card wfield"><div class="wlabel"><b>${t("Apparaat")}</b></div>
+          <select data-wiz-field="entryId"><option value="">${t("Kies…")}</option>${devices.map((d) => `<option value="${esc(d.entry_id)}" ${w.entryId === d.entry_id ? "selected" : ""}>${esc(d.name)} (${esc(d.room)})</option>`).join("")}</select>
+          ${w.entryId ? `<p class="sub">${esc(t(KIND_NAMES[w.kind]))} · ${w.sources.map(name).join(", ")}</p>` : ""}</div>
+        ${w.entryId ? `<div class="card wfield"><div class="wlabel"><b>${t("Verwijderen")}</b></div>
+          <p class="sub">${t("Haalt het apparaat uit VCC. Het apparaat zelf blijft in Home Assistant.")}</p>
+          <button type="button" class="btn-pill danger" data-wiz="askdelete">${t("Uit VCC verwijderen…")}</button></div>` : ""}</div>`;
+    } else if (step === "apparaat") {
       line = t("Kies het soort apparaat en welk Home Assistant-apparaat VCC gaat regelen. Alleen wat bij de soort past staat erbij.");
       const { suggested, others } = candidateEntities(w.kind, states, this._hass?.entities, usedSources);
       const list = suggested;
@@ -970,12 +1144,12 @@ class VccPanelDev extends HTMLElement {
     } else if (step === "ruimte") {
       line = t("Apparaten in dezelfde ruimte leren samen.");
       const areas = [...(this._areas || [])].sort((a, b) => a.name.localeCompare(b.name));
-      const room = (this._rooms || []).find((r) => r.key === w.areaId);
+      const others = this._wizardRoomOthers(w);
       body = `<div class="card wfield"><div class="wlabel"><b>${t("Ruimte")}</b></div>
         <select data-wiz-field="areaId"><option value="">${t("Kies…")}</option>${areas.map((a) => `<option value="${esc(a.area_id)}" ${w.areaId === a.area_id ? "selected" : ""}>${esc(a.name)}</option>`).join("")}
           <option value="__new__" ${w.areaId === "__new__" ? "selected" : ""}>${t("Nieuwe ruimte…")}</option></select>
         ${w.areaId === "__new__" ? `<input type="text" data-wiz-field="newArea" value="${esc(w.newArea)}" placeholder="${t("Naam van de ruimte")}">` : ""}
-        ${room?.devices?.length ? `<p class="sub">${T`Hier staat al: ${esc([...new Set(room.devices.map((d) => d.name))].join(", "))}.`}</p>` : ""}
+        ${others.length ? `<p class="sub">${T`Hier staat al: ${esc([...new Set(others.map((d) => d.name))].join(", "))}.`}</p>` : ""}
         ${w.areaId === "__new__" ? `<p class="sub">${t("Een nieuwe ruimte wordt ook in Home Assistant aangemaakt.")}</p>` : ""}</div>`;
     } else if (step === "beginpunt") {
       line = t("Neem instellingen over van een apparaat dat al goed loopt, of begin met de standaard.");
@@ -1010,16 +1184,17 @@ class VccPanelDev extends HTMLElement {
         ${numberField("power_medium", t("Midden, deel van Hoog"), "%", 5, 95, 1, "60", t("Leeg laten = 60%."))}</div>`;
     } else if (step === "temperatuur") {
       line = t("Een kamersensor maakt de regeling nauwkeuriger. Zonder sensor gebruikt VCC de meting van het apparaat. Alleen sensoren in deze ruimte (of zonder ruimte) zijn te kiezen.");
-      const used = this._allEntryIds().flatMap((id) => (this._deviceSettings[id]?.room_sensors || []).map((x) => x.entity_id));
+      const used = this._allEntryIds().filter((id) => id !== w.entryId).flatMap((id) => (this._deviceSettings[id]?.room_sensors || []).map((x) => x.entity_id));
       const { inRoom, others } = roomSensorChoices(w.areaId === "__new__" ? null : w.areaId, states, this._hass?.entities, this._hass?.devices, used);
-      const list = w.showAll ? [...inRoom, ...others] : inRoom;
+      const list = [...new Set([...(w.showAll ? [...inRoom, ...others] : inRoom), ...w.sensors.filter((id) => states[id])])];
       body = `<div class="card wfield"><div class="wlabel"><b>${t("Kamersensoren")}</b></div><div class="wiz-list">${list.map((id) => check("sensor", id, `${name(id)} <span class="muted">${esc(states[id]?.state ?? "")}${esc(states[id]?.attributes?.unit_of_measurement ?? "")}</span>`, w.sensors.includes(id))).join("")
           || `<p class="sub">${t("Geen temperatuursensor in deze ruimte gevonden.")}</p>`}</div>
         ${others.length ? check("showAll", "1", t("Toon ook sensoren zonder ruimte"), w.showAll) : ""}</div>`;
     } else if (step === "regeling") {
-      line = t("Begin veilig: met de ingrijpfactor op 0% kijkt VCC eerst alleen mee en leert.");
+      line = edit ? t("Hoe VCC dit apparaat regelt. Een hogere ingrijpfactor laat het geleerde meer meesturen.")
+        : t("Begin veilig: met de ingrijpfactor op 0% kijkt VCC eerst alleen mee en leert.");
       body = `<div class="grid wfields">
-        ${numberField("target", t("Doeltemperatuur"), "°C", 5, 30, 0.5, "", this._wizardRoom(w)?.devices?.length
+        ${numberField("target", t("Doeltemperatuur"), "°C", 5, 30, 0.5, "", this._wizardRoomOthers(w).length
           ? T`Overgenomen van de ruimte (${esc(this._wizardRoomNames(w))}). Een wijziging geldt voor de hele ruimte.`
           : t("Geldt voor de hele ruimte."))}
         <div class="card wfield"><div class="wlabel"><b>${t("Werkwijze")}</b></div>
@@ -1031,10 +1206,10 @@ class VccPanelDev extends HTMLElement {
         ${w.kind === "stage" ? numberField("house_priority", t("House-prioriteit"), "", 0, 9, 1, "", this._wizardRoomStageIds(w).length
           ? T`Overgenomen van de ruimte (${esc(this._wizardRoomNames(w, true))}). Een wijziging geldt voor alle kachels hier.`
           : t("Volgorde waarin kachels terugschakelen als de huisaansluiting vol raakt: een lager nummer houdt zijn vermogen het langst.")) : ""}
-        ${this._wizardRoom(w)?.devices?.length ? numberField("room_priority", t("Room-prioriteit"), "", 0, 9, 1, "",
+        ${this._wizardRoomOthers(w).length ? numberField("room_priority", t("Room-prioriteit"), "", 0, 9, 1, "",
           T`Volgorde tussen de apparaten in deze ruimte (nu: ${esc(this._wizardRoomNames(w))}): een lager nummer levert eerst.`) : ""}</div>`;
     } else if (step === "controle") {
-      line = t("Klopt alles? Dan voegt VCC het apparaat toe.");
+      line = edit ? t("Klopt alles? Dan slaat VCC de wijzigingen op.") : t("Klopt alles? Dan voegt VCC het apparaat toe.");
       const startLabel = w.start === "copy"
         ? T`Kopie van ${esc(((this._rooms || []).flatMap((r) => r.devices || []).find((d) => d.entry_id === w.copyEntry))?.name || "")}`
         : w.start === "file" ? T`Backup: ${esc(this._wizardTemplateFromFile(w) ? w.fileTemplates[w.fileIndex].label : "")}` : t("Standaard");
@@ -1043,7 +1218,7 @@ class VccPanelDev extends HTMLElement {
         ${row(t("Soort"), esc(t(KIND_NAMES[w.kind])))}
         ${row(w.kind === "cv_zone" ? t("Kranen") : t("Apparaat"), w.sources.map(name).join(", "))}
         ${row(t("Ruimte"), esc(this._wizardAreaName(w) || ""))}
-        ${row(t("Beginpunt"), startLabel)}
+        ${edit ? "" : row(t("Beginpunt"), startLabel)}
         ${w.keepLearned ? row(t("Geleerde waarden"), t("meenemen")) : ""}
         ${w.kind === "stage" ? row(t("Vermogen op Hoog"), `${esc(w.power_high_watts)} W`) : ""}
         ${w.kind === "stage" ? row(t("Maximum van de ruimte"), `${esc(w.room_max_power_watts)} W`) : ""}
@@ -1053,7 +1228,7 @@ class VccPanelDev extends HTMLElement {
         ${row(t("Werkwijze"), esc(t(w.strategy === "band" ? "Bandregeling" : "Lerende regeling")))}
         ${row(t("Ingrijpfactor"), `${esc(w.intervention)}%`)}
         ${w.kind === "stage" ? row(t("House-prioriteit"), esc(w.house_priority)) : ""}
-        ${this._wizardRoom(w)?.devices?.length ? row(t("Room-prioriteit"), esc(w.room_priority)) : ""}</div>`;
+        ${this._wizardRoomOthers(w).length ? row(t("Room-prioriteit"), esc(w.room_priority)) : ""}</div>`;
     }
     const pills = steps.map((x, i) => `<span class="wiz-step${i === w.step ? " active" : i < w.step ? " done" : ""}">${i + 1}. ${t(STEP_NAMES[x])}</span>`).join("");
     const last = w.step === steps.length - 1;
@@ -1067,7 +1242,7 @@ class VccPanelDev extends HTMLElement {
         <div class="wiz-buttons">
           <button type="button" class="btn-pill" data-wiz="cancel">${t("Annuleren")}</button>
           ${w.step > 0 ? `<button type="button" class="btn-pill" data-wiz="back">${t("Terug")}</button>` : ""}
-          <button type="button" class="btn-pill primary" data-wiz="${last ? "finish" : "next"}" ${blocked ? "disabled" : ""}>${last ? t("Toevoegen") : t("Volgende")}</button>
+          <button type="button" class="btn-pill primary" data-wiz="${last ? "finish" : "next"}" ${blocked ? "disabled" : ""}>${last ? (edit ? t("Opslaan") : t("Toevoegen")) : t("Volgende")}</button>
         </div></div></div>`;
   }
 
@@ -3514,7 +3689,10 @@ class VccPanelDev extends HTMLElement {
         .house-ov-title { font-size: 1.05em !important; font-weight: 600; color: var(--primary-text-color) !important; }
         .house-ov-grid { display: flex; gap: 28px; flex-wrap: wrap; align-items: flex-start; }
         .house-ov-col.single { max-width: 640px; }
-        .wiz-open-row { display: flex; justify-content: flex-end; }
+        .wiz-open-row { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+        .btn-pill.danger { border-color: var(--error-color, #db4437); color: var(--error-color, #db4437); }
+        .btn-pill.danger:hover { background: color-mix(in srgb, var(--error-color, #db4437) 12%, transparent); }
+        .wiz-danger { border-color: color-mix(in srgb, var(--error-color, #db4437) 50%, var(--divider-color)); }
         .wiz-steps { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0 10px; }
         .wiz-line { margin: 0 0 8px; }
         .wiz-body { max-width: 880px; }
@@ -3628,7 +3806,9 @@ class VccPanelDev extends HTMLElement {
       : `<div class="card block-panel" data-house-panel="${b.key}"><h3>${esc(t(b.label))}</h3>${body(b.key)}</div>`).join("");
     return `
       <div class="card detail-frame">
-        ${this._hass?.user?.is_admin ? `<div class="wiz-open-row"><button type="button" class="btn-pill" data-wiz="open">${t("+ Apparaat toevoegen")}</button></div>` : ""}
+        ${this._hass?.user?.is_admin ? `<div class="wiz-open-row">
+          ${this._allEntryIds().length ? `<button type="button" class="btn-pill" data-wiz="edit">✎ ${t("Apparaat wijzigen")}</button>` : ""}
+          <button type="button" class="btn-pill" data-wiz="open">${t("+ Apparaat toevoegen")}</button></div>` : ""}
         ${this._houseBasis()}
         <div class="card blocks-frame"><div class="block-buttons">${buttons}</div>${panels}</div>
       </div>`;
@@ -5174,6 +5354,30 @@ const EN = {
   "VCC leert per ruimte hoeveel vermogen de ruimte nodig heeft bij elke buitentemperatuur, uit rustige periodes van een half uur waarin de kamer stabiel is en er geen andere warmtebron is - alle apparaten in deze ruimte delen dezelfde geleerde cijfers. Kp bepaalt hoe sterk een tekort meteen bijstuurt; ki corrigeert trager na verloop van tijd.": "VCC learns per room how much power the room needs at each outdoor temperature, from quiet half-hour periods in which the room is stable and there is no other heat source - all devices in this room share the same learned figures. Kp sets how strongly a shortfall is corrected at once; ki corrects more slowly over time.",
   "Doorleren per apparaat": "Keep learning per device",
   "{} van {} sensoren gebruikt": "{} of {} sensors used",
+  "Apparaat wijzigen": "Change device",
+  "Pas een apparaat aan dat VCC al regelt, of haal het uit VCC.": "Change a device VCC already controls, or remove it from VCC.",
+  "Instellingen opslaan…": "Saving settings…",
+  "Verwijderen…": "Removing…",
+  "Verwijderd uit VCC: {}.": "Removed from VCC: {}.",
+  "Opgeslagen: {}{}.": "Saved: {}{}.",
+  "Nog een wijzigen": "Change another",
+  "{} uit VCC verwijderen?": "Remove {} from VCC?",
+  "VCC stopt met regelen en wist de instellingen, het geleerde en het regelpad van dit apparaat. Het apparaat zelf blijft in Home Assistant.": "VCC stops controlling it and deletes this device's settings, learned data and decision log. The device itself stays in Home Assistant.",
+  "Wat {} samen heeft geleerd blijft bewaard voor {}.": "What {} learned together is kept for {}.",
+  "Dit is niet terug te draaien.": "This cannot be undone.",
+  "Download eerst een backup als je het later wilt terugzetten.": "Download a backup first if you may want to restore it later.",
+  "Backup gedownload ✓": "Backup downloaded ✓",
+  "Niet verwijderen": "Don't remove",
+  "Ja, verwijderen": "Yes, remove",
+  "Kies het apparaat. Daarna loop je dezelfde stappen door als bij toevoegen, met de huidige waarden al ingevuld.": "Choose the device. Then you go through the same steps as when adding, with the current values filled in.",
+  "Verwijderen": "Remove",
+  "Haalt het apparaat uit VCC. Het apparaat zelf blijft in Home Assistant.": "Removes the device from VCC. The device itself stays in Home Assistant.",
+  "Uit VCC verwijderen…": "Remove from VCC…",
+  "Klopt alles? Dan slaat VCC de wijzigingen op.": "All correct? Then VCC saves the changes.",
+  "Opslaan": "Save",
+  "De huidige instellingen van dit apparaat zijn niet te laden.": "The current settings of this device could not be loaded.",
+  "Hoe VCC dit apparaat regelt. Een hogere ingrijpfactor laat het geleerde meer meesturen.": "How VCC controls this device. A higher intervention factor lets what it learned steer more.",
+  "Het vermogen op Hoog is hoger dan het maximum van de ruimte.": "The power on High is above the room maximum.",
 };
 
 customElements.define("vcc-panel-dev", VccPanelDev);
