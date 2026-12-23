@@ -93,7 +93,6 @@ const num = (v) => (v === null || v === undefined || Number.isNaN(Number(v)) ? n
 const fmt = (v, digits = 0, unit = "") =>
   v === null || v === undefined || Number.isNaN(Number(v)) ? "–" : `${Number(v).toLocaleString(LOC, { minimumFractionDigits: digits, maximumFractionDigits: digits })}${unit}`;
 
-
 class VccPanelDev extends HTMLElement {
   constructor() {
     super();
