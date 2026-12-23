@@ -1993,9 +1993,12 @@ class VccPanelDev extends HTMLElement {
   _roomRings(r) {
     const devs = r.devices || [];
     const rings = [];
-    // V27: a device set by hand on the device itself has its own target; its ring's dot
-    // shows that one, so the CV and electric dots can stand apart.
-    const own = (kinds) => devs.find((d) => kinds.includes(d.backend_kind) && d.deviating && d.target != null)?.target;
+    // V27: each ring's dot shows its own devices' target - a device set by hand on the
+    // device itself first - so the CV and electric dots stand apart when they differ.
+    const own = (kinds) => {
+      const mine = devs.filter((d) => kinds.includes(d.backend_kind) && d.target != null);
+      return (mine.find((d) => d.deviating) ?? mine[0])?.target;
+    };
     if (devs.some((d) => d.backend_kind === "setpoint" || d.backend_kind === "cv_zone")) rings.push({ color: "supply", on: this._roomCvOn(r), target: own(["setpoint", "cv_zone"]) });
     if (devs.some((d) => d.backend_kind === "stage")) rings.push({ color: "power", on: this._roomElecOn(r), target: own(["stage"]) });
     return rings;

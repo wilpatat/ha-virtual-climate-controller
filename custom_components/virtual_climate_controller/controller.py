@@ -107,6 +107,9 @@ class Controller(StageBackend, LearningControl):
         # room) applies to this device only; the rest of the room keeps the room target and
         # regulates around it. Ends when the room target is set again (room.py).
         self.deviating = False
+        # The last room target this device followed; kept across a restart, so the room
+        # still knows its target when every member deviates (room.py target_without).
+        self.room_target = None
         self.feedback = FeedbackMonitor(self)
         self._last_snapshot = None
         self._settings_timer = None
@@ -281,6 +284,7 @@ class Controller(StageBackend, LearningControl):
         self.power_control_enabled = bool(saved.get("power_control_enabled", True))
         self.physical_override_enabled = bool(saved.get("physical_override_enabled", True))
         self.deviating = bool(saved.get("deviating", False))
+        self.room_target = saved.get("room_target", None if self.deviating else self.target)
         await self.load_learning()
         if self.preset not in ("comfort", "eco"):
             self.preset = "comfort"
@@ -331,7 +335,7 @@ class Controller(StageBackend, LearningControl):
         self._unsub_timer = async_call_later(self.hass, 0.5, self._on_timer)
 
     async def save(self):
-        data = {"target": self.target, "mode": self.mode, "preset": self.preset, "fan": self.fan, "log_level": self.log_level, "power_control_enabled": self.power_control_enabled, "physical_override_enabled": self.physical_override_enabled, "deviating": self.deviating, "fan_expires": self.fan_expires.isoformat() if self.fan_expires else None, **self.values}
+        data = {"target": self.target, "mode": self.mode, "preset": self.preset, "fan": self.fan, "log_level": self.log_level, "power_control_enabled": self.power_control_enabled, "physical_override_enabled": self.physical_override_enabled, "deviating": self.deviating, "room_target": self.room_target, "fan_expires": self.fan_expires.isoformat() if self.fan_expires else None, **self.values}
         if self.room is None:
             # A room of one keeps its room settings itself; in a room, the room keeps them
             # (room.py) and this device stores no copy.
@@ -562,7 +566,14 @@ class Controller(StageBackend, LearningControl):
         if target is not None:
             self.target = float(target)
             room_target = self.room.target_without(self) if self.room is not None else None
+            if room_target is None:
+                # The room cannot tell yet (at startup the other members may not be loaded):
+                # judge against the room target this device last followed, which is stored,
+                # instead of forgetting a hand change across a restart.
+                room_target = self.room_target if self.deviating else None
             self.deviating = room_target is not None and abs(self.target - room_target) >= 0.05
+            if not self.deviating:
+                self.room_target = self.target
         self.status = "1:1 passthrough"
         self.reason = "Physical heater state mirrored"
 
@@ -1025,6 +1036,7 @@ class Controller(StageBackend, LearningControl):
         if temperature is not None:
             self.target = float(temperature)
             self.deviating = False
+            self.room_target = self.target
         if switched or retargeted:
             # Smart Heating Control resends its schedule periodically even
             # when nothing changed; an identical repeat must not end hand
@@ -1213,6 +1225,7 @@ class Controller(StageBackend, LearningControl):
     async def set_target(self, value, _from_room=False):
         self.target = float(value)
         self.deviating = False
+        self.room_target = self.target
         self._cancel()
         await self.save()
         self.notify()

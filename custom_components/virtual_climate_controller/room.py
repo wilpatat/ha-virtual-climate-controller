@@ -274,7 +274,8 @@ class Room:
     @property
     def target(self):
         """The room's target: the last one set for the room, else that of the first member
-        that follows the room (not deviating), else the first member's."""
+        that follows the room (not deviating), else the room target a deviating member last
+        followed (stored, so it survives a restart), else the first member's."""
         if self._target is not None:
             return self._target
         return self.target_without(None)
@@ -285,8 +286,14 @@ class Room:
             return self._target
         others = [m for m in self.members if m is not controller and getattr(m, "target", None) is not None]
         following = [m for m in others if not getattr(m, "deviating", False)]
-        source = (following or others or [None])[0]
-        return source.target if source is not None else None
+        if following:
+            return following[0].target
+        # Every other member deviates (or there is none): the room target they last
+        # followed, which is stored, so a restart does not make a hand value the room's.
+        for member in others:
+            if getattr(member, "room_target", None) is not None:
+                return float(member.room_target)
+        return others[0].target if others else None
 
     async def broadcast_target(self, origin, value):
         """The room's target was set (on one member's VCC entity, by SHC or in the panel):
