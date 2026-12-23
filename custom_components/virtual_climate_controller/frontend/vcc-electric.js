@@ -61,3 +61,11 @@ export function electricSummary(heaters, house) {
     freeWatts: maxWatts != null && p1 != null && maxWatts > 0 ? Math.round(maxWatts - p1) : null,
   };
 }
+
+// Stand van de elektra-meter als deel van het huismaximum (0 tot 1), net als de balk van het CV-overzicht
+// een percentage van het maximum is. Geen P1-meting of geen maximum: null, de meter blijft leeg.
+export function meterFraction(p1, maxWatts) {
+  const p = Number(p1), m = Number(maxWatts);
+  if (p1 == null || maxWatts == null || !Number.isFinite(p) || !Number.isFinite(m) || m <= 0) return null;
+  return Math.max(0, Math.min(1, p / m));
+}

@@ -8,7 +8,7 @@ import { KINDS, wizardSteps, editSteps, keptSensors, candidateEntities, roomSens
 import { colorVars, colorVar, roomStatus, ringSvg } from "./vcc-colors.js";
 import { roomLayers, deviceLayers, firstDecision } from "./vcc-regelpad.js";
 import { encodeAddress, decodeAddress } from "./vcc-address.js";
-import { electricSummary } from "./vcc-electric.js";
+import { electricSummary, meterFraction } from "./vcc-electric.js";
 import { houseChartSources, sourceIds, houseChartSeries, gasIsMeter, numericPoints, houseHeatKinds, cvRooms, boilerSummary } from "./vcc-house-charts.js";
 
 const DOMAIN = "virtual_climate_controller";
@@ -3301,11 +3301,19 @@ class VccPanelDev extends HTMLElement {
   // Meter-icoon voor de gas-/elektra-aansluiting-ankerkaarten (2026-12-16, vijfde ronde):
   // een lege wijzerplaat zonder aflezing - er zit nog geen functie achter, dus geen getal,
   // alleen het silhouet van een meter als visuele belofte dat hier straks een echte komt.
-  _meterIcon(x, topY, size, color) {
+  // Met een fractie (0 tot 1, zie meterFraction) draait de naald mee: van linksonder (leeg) via boven
+  // naar rechtsonder (vol). Zonder fractie blijft de lege wijzerplaat zoals hij was.
+  _meterIcon(x, topY, size, color, fraction = null) {
     const cx = x + size / 2, cy = topY + size / 2, r = size / 2 - 2;
+    let needle = `<line x1="${cx}" y1="${cy}" x2="${cx + r * 0.55}" y2="${cy - r * 0.35}" stroke="${color}" stroke-width="2" stroke-linecap="round"/>`;
+    if (fraction != null) {
+      const a = (-135 + 270 * fraction) * Math.PI / 180;
+      const nx = cx + Math.sin(a) * r * 0.6, ny = cy - Math.cos(a) * r * 0.6;
+      needle = `<line x1="${cx}" y1="${cy}" x2="${nx.toFixed(1)}" y2="${ny.toFixed(1)}" stroke="${color}" stroke-width="2" stroke-linecap="round"/>`;
+    }
     return `
       <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${color}" stroke-width="2"/>
-      <line x1="${cx}" y1="${cy}" x2="${cx + r * 0.55}" y2="${cy - r * 0.35}" stroke="${color}" stroke-width="2" stroke-linecap="round"/>
+      ${needle}
       <circle cx="${cx}" cy="${cy}" r="2" fill="${color}"/>`;
   }
 
@@ -3727,7 +3735,7 @@ class VccPanelDev extends HTMLElement {
               fill="var(--card-background-color, #fff)" stroke="${elecColor}" stroke-width="2"><title>${esc(t("Details"))}</title></rect>
         <text x="${riserX + 6}" y="15" fill="${elecColor}" font-size="9" font-weight="700" letter-spacing="0.03em">${esc(t("ELEKTRA-AANSLUITING"))}</text>
         <text x="${riserX + 6}" y="29" fill="var(--primary-text-color)" font-size="10">${this._house?.energy_snapshot?.p1_power == null ? esc(this._house?.p1_power_sensor ? "–" : t("Niet gekoppeld")) : `${esc(Math.round(this._house.energy_snapshot.p1_power))} ${esc(this._hass?.states?.[this._house?.p1_power_sensor]?.attributes?.unit_of_measurement || "W")}`}</text>
-        ${this._meterIcon(riserX + 6, 36, 36, elecColor)}
+        ${this._meterIcon(riserX + 6, 36, 36, elecColor, meterFraction(this._house?.energy_snapshot?.p1_power, this._house?.max_power_watts))}
       </svg>`);
     if (sections.length) {
       rows.push(this._electricCard(displayWidth, elecColor, riserX, cardsX));

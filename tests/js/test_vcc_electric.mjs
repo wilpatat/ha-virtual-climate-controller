@@ -1,7 +1,7 @@
 // Pure, DOM-free tests for vcc-electric.js (bouwplan V34): de kachelkaart van Huis.
 // Run with: node tests/js/test_vcc_electric.mjs
 import assert from "node:assert/strict";
-import { standPercent, electricSummary } from "../../custom_components/virtual_climate_controller/frontend/vcc-electric.js";
+import { standPercent, electricSummary, meterFraction } from "../../custom_components/virtual_climate_controller/frontend/vcc-electric.js";
 
 let passed = 0;
 function test(name, fn) {
@@ -74,5 +74,14 @@ test("een leeg huis: geen totalen", () => {
   assert.equal(s.nowComplete, false);
   assert.equal(electricSummary(undefined, undefined).total, 0);
 });
+
+// De meter: verhouding P1 tot het huismaximum, begrensd op 0 tot 1; zonder gegevens niets.
+passed++;
+assert.equal(meterFraction(3000, 6000), 0.5);
+assert.equal(meterFraction(9000, 6000), 1);
+assert.equal(meterFraction(-200, 6000), 0);
+assert.equal(meterFraction(null, 6000), null);
+assert.equal(meterFraction(3000, null), null);
+assert.equal(meterFraction(3000, 0), null);
 
 console.log(`${passed} tests passed`);
