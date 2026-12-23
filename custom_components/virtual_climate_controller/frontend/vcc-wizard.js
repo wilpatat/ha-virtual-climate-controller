@@ -155,6 +155,21 @@ export function templateClass(template, states, knownKind = null) {
   return deviceFits("stage", st) ? "stage" : "cv";
 }
 
+// De som van de elektrische kachels in de ruimte, met de nieuwe (of gewijzigde) erbij
+// (bouwplan V12, de eigenaar 2026-12-23): komt die boven het maximum van de ruimte, dan een
+// melding, geen blokkade - als ze tegelijk willen, verdeelt de Room-prioriteit het vermogen.
+// others: [{ name, watts }] van de andere kachels in die ruimte. Geeft null of
+// { total, room, others } (alleen de kachels met een ingesteld vermogen).
+export function roomPowerNotice(w, others) {
+  const high = Number(w.power_high_watts);
+  const room = Number(w.room_max_power_watts);
+  if (!(high > 0) || !(room > 0)) return null;
+  const counted = (others || []).filter((o) => Number(o.watts) > 0);
+  if (!counted.length) return null;
+  const total = high + counted.reduce((sum, o) => sum + Number(o.watts), 0);
+  return total > room ? { total, room, others: counted } : null;
+}
+
 const inRange = (v, min, max, whole = false) => v !== "" && v !== null && v !== undefined
   && Number.isFinite(Number(v)) && Number(v) >= min && Number(v) <= max && (!whole || Number.isInteger(Number(v)));
 
