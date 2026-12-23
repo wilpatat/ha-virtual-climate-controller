@@ -3,11 +3,12 @@
 // het bestaande paneel (vcc-panel.js). Geen framework, geen bundler - verdwijnt weer zodra
 // de cutover naar het nieuwe ontwerp klaar is.
 import { buildRiserSegments } from "./vcc-pipes.js";
-import { rankEntities } from "./vcc-sensors.js";
+import { rankEntities, fitsField, SENSOR_FIELDS } from "./vcc-sensors.js";
 import { KINDS, wizardSteps, editSteps, keptSensors, candidateEntities, roomSensorChoices, templatesFromFile, canKeepLearned, buildBackup, roomOf, wizardProblem, templateClass, fittingKinds, roomPowerNotice } from "./vcc-wizard.js";
 import { colorVars, colorVar, roomStatus, ringSvg } from "./vcc-colors.js";
 import { roomLayers, deviceLayers, firstDecision } from "./vcc-regelpad.js";
 import { electricSummary } from "./vcc-electric.js";
+import { encodeAddress, decodeAddress } from "./vcc-address.js";
 import { houseChartSources, sourceIds, houseChartSeries, gasIsMeter, numericPoints, houseHeatKinds, cvRooms, boilerSummary } from "./vcc-house-charts.js";
 
 const DOMAIN = "virtual_climate_controller";
@@ -173,6 +174,35 @@ class VccPanelDev extends HTMLElement {
     this._prefRoom = typeof prefs.room === "string" ? prefs.room : null;
     // Zonder onthouden keuze opent het paneel op Huis (was: altijd de eerste ruimte).
     this._view = prefs.view === "rooms" ? "rooms" : "house";
+    // V29 (bouwplan 2026-12-23): wijzigingen in de instellingen wachten op Opslaan. Sleutel per
+    // veld (attribuut=waarde), met de functie die hem opslaat. _leaveAsk = de vraag "opslaan,
+    // negeren of annuleren?" als je wegnavigeert met niet-opgeslagen wijzigingen.
+    this._pending = new Map();
+    this._leaveAsk = null;
+    this._lastHash = location.hash || "";
+    // V30: het adres in de hash wint van de onthouden keuze (F5, herstart en terugknop).
+    const addr = decodeAddress(location.hash);
+    if (addr) {
+      if (addr.view) this._view = addr.view;
+      if (addr.room) this._prefRoom = addr.room;
+      if (addr.roomBlocks) this._openBlocks = new Set(addr.roomBlocks);
+      if (addr.houseBlocks) this._openHouseBlocks = new Set(addr.houseBlocks.map((k) => (k === "ketel" || k === "sat" ? "cv" : k)));
+    }
+    window.addEventListener("popstate", () => {
+      const target = decodeAddress(location.hash) || {};
+      if (this._pending.size) {
+        // Terug met niet-opgeslagen wijzigingen: eerst de vraag, en de hash weer op de huidige plek.
+        history.pushState(null, "", this._lastHash);
+        this._askLeave(() => { this._applyAddress(target); this._syncAddress(); });
+        return;
+      }
+      this._applyAddress(target);
+      this._render();
+    });
+    // F5 of sluiten met niet-opgeslagen wijzigingen: de browser vraagt zelf (het paneel kan die tekst niet kiezen).
+    window.addEventListener("beforeunload", (e) => {
+      if (this._pending.size) { e.preventDefault(); e.returnValue = ""; }
+    });
     // V4: velden waarvoor "toon alle sensoren" gekozen is (alleen deze sessie).
     this._showAllSensors = new Set();
     // Welke ruimte nu de kleine thermostaat-keuzelijst onder de wijzerplaat toont (bij
@@ -220,6 +250,37 @@ class VccPanelDev extends HTMLElement {
     this._deviceForecasts = {};
     this._devicePath = {};
     this.shadowRoot.addEventListener("click", (e) => {
+      // V29: de vraag bij het wegnavigeren (Opslaan / Negeren / Annuleren).
+      const leave = e.target.closest("[data-leave]");
+      if (leave) { this._handleLeave(leave.dataset.leave); return; }
+      // V29: Opslaan of Negeren van één wijziging (de knop onder het veld).
+      const saveOne = e.target.closest("[data-save-one]");
+      if (saveOne) { this._saveOne(saveOne.dataset.saveOne); return; }
+      const discardOne = e.target.closest("[data-discard-one]");
+      if (discardOne) { this._pending.delete(discardOne.dataset.discardOne); this._render(); return; }
+      // V36c: het beste voorstel met één klik, en "toon alle sensoren" zet het filter uit.
+      const pickBest = e.target.closest("[data-pick-best]");
+      if (pickBest) {
+        const [field, id] = pickBest.dataset.pickBest.split("|");
+        const el = this.shadowRoot.querySelector(`ha-entity-picker[data-house-outdoor="${field}"]`);
+        if (el) this._stageHouseField(el, field, id);
+        return;
+      }
+      const pickAll = e.target.closest("[data-pick-all]");
+      if (pickAll) { this._showAllSensors.add(pickAll.dataset.pickAll); this._render(); return; }
+      // V29: wegnavigeren (ruimte, Huis, blok) met niet-opgeslagen wijzigingen vraagt eerst.
+      const nav = e.target.closest("[data-view], [data-room], [data-block-toggle], [data-house-block]");
+      if (nav && this._pending.size) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        const attr = ["data-view", "data-room", "data-block-toggle", "data-house-block"].find((a) => nav.hasAttribute(a));
+        const value = nav.getAttribute(attr);
+        this._askLeave(() => {
+          const again = [...this.shadowRoot.querySelectorAll(`[${attr}]`)].find((x) => x.getAttribute(attr) === value);
+          again?.dispatchEvent(new MouseEvent("click", { bubbles: true, composed: true }));
+        });
+        return;
+      }
       // Stap 6c: kamersensor toevoegen/verwijderen (Sensoren, beheerders).
       const sensorAdd = e.target.closest("[data-sensor-add]");
       if (sensorAdd) {
@@ -450,6 +511,14 @@ class VccPanelDev extends HTMLElement {
       this._savePrefs();
       this._render();
     });
+    // V36c: een keuze in de kiezer van HA (value-changed) is gewoon een wijziging van dat veld.
+    this.shadowRoot.addEventListener("value-changed", (e) => {
+      const el = e.target.closest?.("ha-entity-picker[data-house-outdoor]");
+      if (!el) return;
+      this._stageHouseField(el, el.dataset.houseOutdoor, e.detail?.value ?? "");
+    });
+    // De kiezer van HA komt pas als hij geladen is; dan opnieuw tekenen zodat hij er staat.
+    customElements.whenDefined?.("ha-entity-picker").then(() => { if (this._hass) this._render(); });
     this.shadowRoot.addEventListener("keydown", (e) => {
       const seg = e.target.closest?.("[data-house-open][role=button]");
       if (e.key === "Escape" && this._detail) { e.preventDefault(); this._closeDetail(); return; }
@@ -493,7 +562,8 @@ class VccPanelDev extends HTMLElement {
       const input = e.target.closest("[data-setting]");
       if (input) {
         const [entryId, key] = input.dataset.setting.split("|");
-        this._setValue(entryId, key, Number(input.value));
+        const raw = input.value;
+        this._stage(input, "data-setting", input.dataset.setting, () => this._setValue(entryId, key, Number(raw)));
         return;
       }
       const outdoor = e.target.closest("[data-house-outdoor]");
@@ -511,21 +581,43 @@ class VccPanelDev extends HTMLElement {
         }
       } else if (outdoor && outdoor.dataset.houseOutdoor.startsWith("boiler_")) {
         // Paneel Ketel (stap 4): de ketelvelden staan samen onder house.boiler.
-        this._setHouse("boiler", { [outdoor.dataset.houseOutdoor.slice(7)]: outdoor.value || null });
-      } else if (outdoor) this._setHouse(outdoor.dataset.houseOutdoor, outdoor.value);
+        const raw = outdoor.value;
+        const field = outdoor.dataset.houseOutdoor;
+        this._stage(outdoor, "data-house-outdoor", field, () => this._setHouse("boiler", { [field.slice(7)]: raw || null }));
+      } else if (outdoor) {
+        const raw = outdoor.value;
+        const field = outdoor.dataset.houseOutdoor;
+        this._stage(outdoor, "data-house-outdoor", field, () => this._setHouse(field, raw));
+      }
       const housePower = e.target.closest("[data-house-power]");
-      if (housePower) this._setHouse("max_power_watts", housePower.value.trim() === "" ? null : Number(housePower.value));
+      if (housePower) {
+        const raw = housePower.value;
+        this._stage(housePower, "data-house-power", "", () => this._setHouse("max_power_watts", raw.trim() === "" ? null : Number(raw)));
+      }
       const general = e.target.closest("[data-general-setting]");
-      if (general) this._setGeneralValue(general.dataset.generalSetting, Number(general.value));
+      if (general) {
+        const key = general.dataset.generalSetting;
+        const raw = general.value;
+        this._stage(general, "data-general-setting", key, () => this._setGeneralValue(key, Number(raw)));
+      }
       const housePrio = e.target.closest("[data-house-priority]");
-      if (housePrio) this._setHousePriority(housePrio.dataset.housePriority, Number(housePrio.value));
+      if (housePrio) {
+        const key = housePrio.dataset.housePriority;
+        const raw = housePrio.value;
+        this._stage(housePrio, "data-house-priority", key, () => this._setHousePriority(key, Number(raw)));
+      }
       const roomSetting = e.target.closest("[data-room-setting]");
       if (roomSetting) {
         const [roomKey, key] = roomSetting.dataset.roomSetting.split("|");
-        this._setRoomSetting(roomKey, key, Number(roomSetting.value));
+        const raw = roomSetting.value;
+        this._stage(roomSetting, "data-room-setting", roomSetting.dataset.roomSetting, () => this._setRoomSetting(roomKey, key, Number(raw)));
       }
       const roomMaxPower = e.target.closest("[data-room-max-power]");
-      if (roomMaxPower) this._setRoomMaxPower(roomMaxPower.dataset.roomMaxPower, Number(roomMaxPower.value));
+      if (roomMaxPower) {
+        const key = roomMaxPower.dataset.roomMaxPower;
+        const raw = roomMaxPower.value;
+        this._stage(roomMaxPower, "data-room-max-power", key, () => this._setRoomMaxPower(key, Number(raw)));
+      }
       const systemFile = e.target.closest("[data-system-file]");
       if (systemFile && systemFile.files?.[0]) { this._importSystem(systemFile.files[0]); systemFile.value = ""; }
       const backupFile = e.target.closest("[data-backup-file]");
@@ -1870,6 +1962,97 @@ class VccPanelDev extends HTMLElement {
         houseBlocks: [...this._openHouseBlocks],
       }));
     } catch (e) { /* geen opslag beschikbaar: dan gewoon niet onthouden */ }
+    this._syncAddress();
+  }
+
+  // V30: het adres van de pagina in de hash. Elke wissel van pagina of blok krijgt een stap in de
+  // geschiedenis (de terugknop werkt), en F5 of een herstart zet je op dezelfde plek terug.
+  _syncAddress() {
+    const hash = encodeAddress({
+      view: this._view === "house" ? "house" : "rooms",
+      room: this._selected,
+      roomBlocks: [...this._openBlocks],
+      houseBlocks: [...this._openHouseBlocks],
+    });
+    if (location.hash === hash || (!hash && !location.hash)) { this._lastHash = location.hash || ""; return; }
+    try {
+      if (location.hash) history.pushState(null, "", hash || location.pathname + location.search);
+      else history.replaceState(null, "", hash || location.pathname + location.search);
+    } catch (e) { /* geen geschiedenis beschikbaar: dan alleen de weergave */ }
+    this._lastHash = hash;
+  }
+
+  // Een adres uit de hash toepassen (terugknop, of de vraag bij wegnavigeren met opslaan).
+  _applyAddress(a) {
+    if (a.view) this._view = a.view;
+    if (a.room) this._selected = a.room;
+    if (a.roomBlocks) this._openBlocks = new Set(a.roomBlocks);
+    if (a.houseBlocks) this._openHouseBlocks = new Set(a.houseBlocks.map((k) => (k === "ketel" || k === "sat" ? "cv" : k)));
+  }
+
+  // V29: een instelling is gewijzigd maar nog niet opgeslagen. De weergave toont de nieuwe waarde;
+  // na elke render komt die terug (_markDirty), zodat een andere render de wijziging niet wegveegt.
+  _stage(el, attr, value, apply) {
+    this._pending.set(`${attr}=${value}`, { attr, value, raw: el.value, apply });
+    this._markDirty();
+  }
+
+  _markDirty() {
+    for (const [sig, p] of this._pending) {
+      const el = [...this.shadowRoot.querySelectorAll(`[${p.attr}]`)].find((x) => x.getAttribute(p.attr) === p.value);
+      if (!el) continue;
+      if ("value" in el) el.value = p.raw;
+      const card = el.closest(".card") || el.parentElement;
+      if (!card) continue;
+      card.classList.add("unsaved");
+      if (![...card.querySelectorAll(".save-bar")].some((b) => b.dataset.saveSig === sig)) {
+        card.insertAdjacentHTML("beforeend", `<div class="save-bar" data-save-sig="${esc(sig)}"><span>${t("Niet opgeslagen")}</span>
+          <button type="button" class="btn-pill primary" data-save-one="${esc(sig)}">${t("Opslaan")}</button>
+          <button type="button" class="btn-pill" data-discard-one="${esc(sig)}">${t("Negeren")}</button></div>`);
+      }
+    }
+  }
+
+  async _saveOne(sig) {
+    const p = this._pending.get(sig);
+    if (!p) return;
+    this._pending.delete(sig);
+    await p.apply();
+    this._render();
+  }
+
+  async _saveAllPending() {
+    const all = [...this._pending.values()];
+    this._pending.clear();
+    for (const p of all) await p.apply();
+  }
+
+  // V29: de vraag bij het wegnavigeren. resume() gaat verder met wat de gebruiker wilde.
+  _askLeave(resume) {
+    this._leaveAsk = { resume };
+    this._render();
+  }
+
+  async _handleLeave(choice) {
+    const ask = this._leaveAsk;
+    if (!ask) return;
+    if (choice === "cancel") { this._leaveAsk = null; this._render(); return; }
+    if (choice === "save") await this._saveAllPending();
+    else this._pending.clear();
+    this._leaveAsk = null;
+    this._render();
+    ask.resume();
+  }
+
+  _leaveHtml() {
+    return `<div class="leave-ask" role="dialog" aria-modal="true"><div class="leave-box">
+      <b>${t("Niet opgeslagen wijzigingen")}</b>
+      <p class="sub">${t("Wat wil je met de wijzigingen doen voordat je weggaat?")}</p>
+      <div class="wiz-buttons">
+        <button type="button" class="btn-pill primary" data-leave="save">${t("Opslaan")}</button>
+        <button type="button" class="btn-pill" data-leave="discard">${t("Negeren")}</button>
+        <button type="button" class="btn-pill" data-leave="cancel">${t("Annuleren")}</button>
+      </div></div></div>`;
   }
 
   async _init() {
@@ -3886,6 +4069,13 @@ class VccPanelDev extends HTMLElement {
           border: 1.5px solid var(--divider-color, #555);
           background: var(--card-background-color, transparent); color: var(--primary-text-color, #fff); cursor: pointer; }
         .block-btn:hover { border-color: var(--primary-color, #03a9f4); }
+        .card.unsaved { box-shadow: inset 4px 0 0 var(--warning-color, #e0a800); }
+        .save-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; font-size: 0.9em; }
+        .save-bar span { color: var(--warning-color, #e0a800); font-weight: 600; }
+        .leave-ask { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.5); display: flex; align-items: center; justify-content: center; z-index: 50; }
+        .entity-pick { display: flex; flex-direction: column; gap: 6px; }
+        ha-entity-picker { display: block; width: 100%; }
+        .leave-box { background: var(--card-background-color, #fff); color: var(--primary-text-color, #000); padding: 18px; border-radius: 12px; max-width: 380px; }
         .block-btn.active { color: var(--primary-text-color, #fff); border-color: var(--primary-color, #03a9f4);
           background: color-mix(in srgb, var(--primary-color, #03a9f4) 20%, transparent); }
         /* Knopkleuren naar functie (twaalfde ronde, tweede keer bijgesteld): tekst altijd wit,
@@ -4193,13 +4383,37 @@ class VccPanelDev extends HTMLElement {
              <div class="detail">${detail}</div>
            </div>`}
       ${this._detail ? this._detailPopup() : ""}
+      ${this._leaveAsk ? this._leaveHtml() : ""}
     `;
     if (focusSel) {
       const again = this.shadowRoot.querySelector(focusSel);
       if (again && again !== this.shadowRoot.activeElement) again.focus({ preventScroll: true });
     }
+    this._wirePickers();
+    this._markDirty();
     this._wireCharts();
     this._measureCharts();
+  }
+
+  // V36c: de kiezer van HA krijgt na het tekenen zijn gegevens: de zoekbare lijst (alleen wat bij
+  // het veld past, tenzij "toon alle sensoren") en de huidige keuze.
+  _wirePickers() {
+    const entities = this._hass?.entities;
+    for (const el of this.shadowRoot.querySelectorAll("ha-entity-picker[data-house-outdoor]")) {
+      const field = el.dataset.houseOutdoor;
+      el.hass = this._hass;
+      el.value = el.dataset.current || "";
+      const rule = SENSOR_FIELDS[field];
+      if (rule) el.includeDomains = [rule.domain];
+      el.entityFilter = this._showAllSensors.has(field) ? undefined : (st) => fitsField(field, st, entities);
+    }
+  }
+
+  // Een huisveld kiezen (de eigen lijst of de kiezer van HA): eerst "niet opgeslagen".
+  _stageHouseField(el, field, raw) {
+    el.value = raw; // de waarde uit de keuze zelf, ook als het veld hem nog niet had
+    if (field.startsWith("boiler_")) this._stage(el, "data-house-outdoor", field, () => this._setHouse("boiler", { [field.slice(7)]: raw || null }));
+    else this._stage(el, "data-house-outdoor", field, () => this._setHouse(field, raw));
   }
 
   _cw(id) {
@@ -5182,6 +5396,17 @@ ${!this._rooms || rooms.length ? `      <div class="card">
     const { suggested, fitting, others } = rankEntities(field, states, this._hass?.entities);
     const showAll = this._showAllSensors.has(field);
     const name = (e) => esc(states[e]?.attributes?.friendly_name || e);
+    if (customElements.get("ha-entity-picker")) {
+      // V36c (bouwplan, 2026-12-23, de eigenaar): de kiezer van HA zoekt en toont het bekende
+      // uiterlijk, gefilterd op wat bij het veld past. Het beste voorstel staat erboven als knop,
+      // en "toon alle sensoren" zet het filter uit. Is de kiezer er niet, dan de eigen lijst hieronder.
+      const best = suggested[0] && suggested[0] !== current ? suggested[0] : null;
+      return `<div class="entity-pick">
+        ${best ? `<button type="button" class="btn-pill" data-pick-best="${esc(field)}|${esc(best)}">${t("Voorstel")}: ${name(best)}</button>` : ""}
+        <ha-entity-picker data-house-outdoor="${esc(field)}" data-current="${esc(current || "")}"></ha-entity-picker>
+        ${showAll ? "" : `<button type="button" class="btn-pill" data-pick-all="${esc(field)}">${t("Toon alle sensoren\u2026")}</button>`}
+      </div>`;
+    }
     const opts = (list) => list.map((e) => `<option value="${esc(e)}" ${e === current ? "selected" : ""}>${name(e)}</option>`).join("");
     const group = (label, list) => (list.length ? `<optgroup label="${esc(label)}">${opts(list)}</optgroup>` : "");
     const listed = new Set([...suggested, ...fitting, ...(showAll ? others : [])]);
@@ -5559,6 +5784,9 @@ const EN = {
   "Deze ruimte": "This room",
   "Geen CV-kraan in deze ruimte: SAT regelt hier niets.": "No CV valve in this room: SAT controls nothing here.",
   "Zo hangt het aan elkaar": "How it fits together",
+  "Niet opgeslagen": "Not saved",
+  "Niet opgeslagen wijzigingen": "Unsaved changes",
+  "Wat wil je met de wijzigingen doen voordat je weggaat?": "What do you want to do with the changes before you leave?",
   "VCC regelt de thermostaat of de kraan. SAT stuurt de ketel aan, en de ketel levert het water.": "VCC controls the thermostat or the valve. SAT drives the boiler, and the boiler supplies the water.",
   "Koppel de thermostaat of VCC-ruimte zelf in SAT, in de instellingen van SAT. Volgt SAT de thermostaat al, dan is er niets meer te doen. Een kraan zonder iets dat de ketel laat branden verwarmt niets.": "Link the thermostat or VCC room yourself in SAT, in SAT's own settings. If SAT already follows the thermostat, there is nothing more to do. A valve without anything that makes the boiler fire heats nothing.",
   "De SAT-regeling kies je bij Huis \u2192 Instellingen; VCC gebruikt die alleen om te tonen.": "Choose the SAT control under House \u2192 Settings; VCC uses it only to display.",
