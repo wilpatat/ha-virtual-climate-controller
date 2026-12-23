@@ -6,8 +6,8 @@ from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import callback, CoreState
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import dt as dt_util
-from .const import BACKEND_CV_ZONE, BACKEND_SETPOINT, BACKEND_STAGE, CONF_BACKEND_TYPE, CONF_HEATER_ENTITY, CONF_ZONE_ENTITIES, DEFAULTS, DOMAIN, OLD_LEAD_DEFAULTS, TUNING
-from .room_settings import ROOM_VALUE_KEYS, push_values
+from .const import BACKEND_CV_ZONE, BACKEND_SETPOINT, BACKEND_STAGE, CONF_BACKEND_TYPE, CONF_HEATER_ENTITY, CONF_ROOM_SENSORS, CONF_ZONE_ENTITIES, DEFAULTS, DOMAIN, OLD_LEAD_DEFAULTS, TUNING
+from . import room_settings as rs
 from .core.band import BandSettings, band_advice, stage_percent
 from .measuring import Measurement
 from .feedback import FeedbackMonitor, PENDING_GRACE_SECONDS
@@ -71,7 +71,16 @@ class Controller(StageBackend, LearningControl):
         self.setpoint_backend = SetpointBackend(hass, self.source, log=self.log) if self.backend_kind == BACKEND_SETPOINT else None
         self.zone_entities = entry.data.get(CONF_ZONE_ENTITIES, [self.source]) if self.backend_kind == BACKEND_CV_ZONE else None
         self.cv_zone_backend = CvZoneBackend(hass, self.zone_entities, log=self.log) if self.backend_kind == BACKEND_CV_ZONE else None
-        self.values = dict(DEFAULTS)
+        # This device's own settings. The room's settings (room_settings.py) are not in here:
+        # they are read through room_settings, from the one place the room keeps them.
+        self.values = {key: value for key, value in DEFAULTS.items() if key not in rs.ROOM_NUMBERS}
+        # The room settings while this device is a room of one (no area); see room_settings.py.
+        self._own_room = rs.defaults()
+        self._room_settings_pending = False  # its own store still holds room settings
+        # True once start() has loaded everything: only then may a room take this device in
+        # (__init__._sync_rooms). Devices start side by side after a restart; one still
+        # loading would otherwise join with default settings and its own learner unset.
+        self.started = False
         self.target = 20.0
         self.mode, self.preset, self.fan = "off", "comfort", "auto"
         self.log_level = "basis"
@@ -94,7 +103,6 @@ class Controller(StageBackend, LearningControl):
         self._off_retry_at = None
         self._off_attempts = 0
         self.physical_override_enabled = True
-        self.keep_learning = True  # off: learned values are frozen, still used
         self.feedback = FeedbackMonitor(self)
         self._last_snapshot = None
         self._settings_timer = None
@@ -109,9 +117,65 @@ class Controller(StageBackend, LearningControl):
         self._fan_from_device = False
         self._mode_before_off = "auto"
         self.advice = None
-        self.measurement = Measurement(self, entry.options)
+        self.measurement = Measurement(self)
         self.room = None  # set by __init__.py when this device's entry has a CONF_ROOM; see room.py
         self.init_learning()
+
+    @property
+    def room_settings(self):
+        """The settings of this device's room (room_settings.py): kept by the room when the
+        device is in an area, by the device itself when it is a room of one."""
+        return self.room.settings if self.room is not None else self._own_room
+
+    @property
+    def strategy(self):
+        return self.room_settings["strategy"]
+
+    @property
+    def keep_learning(self):
+        """Off: learned values are frozen, still used. One value per room."""
+        return self.room_settings["keep_learning"]
+
+    def setting(self, key):
+        """A number setting (number.SPECS), wherever it is kept: the room's or this device's."""
+        return self.room_settings.get(key) if key in rs.ROOM_NUMBERS else self.values.get(key)
+
+    async def set_room_setting(self, key, value):
+        """Change a setting of this device's room, in the one place the room keeps it.
+        Returns whether it changed; ValueError for a value it cannot be."""
+        value = rs.normalize(key, value)
+        if self.room is not None:
+            return await self.room.set_setting(self.hass, key, value)
+        old = self._own_room.get(key)
+        if old == value:
+            return False
+        self._own_room[key] = value
+        self._room_settings_pending = True
+        await self.save()
+        await self.room_setting_changed(key, old)
+        return True
+
+    async def room_setting_changed(self, key, old):
+        """A setting of this device's room changed (here or on a roommate): act on it."""
+        new = self.room_settings.get(key)
+        self.log(f"Room setting {rs.LABELS[key]}: {rs.text(key, old)} -> {rs.text(key, new)}", "detail")
+        if key in ("intervention", "strategy"):
+            self.executor = self.executor.__class__(powers=self.powers)
+            if key == "intervention":
+                self.advisor.slow = 0.0
+            self._resync = True
+        if key == "keep_learning":
+            await self.save_learning()
+        if key == CONF_ROOM_SENSORS:
+            self.measurement.refresh_group()
+        if key in TUNING:
+            self.apply_tuning()
+            self.update_decision()
+        self.notify()
+        if key in ("intervention", "strategy", CONF_ROOM_SENSORS):
+            if self._settings_timer:
+                self._settings_timer()
+            self._settings_timer = async_call_later(self.hass, 1.5, self._settings_due)
 
     @property
     def physical(self):
@@ -196,7 +260,8 @@ class Controller(StageBackend, LearningControl):
     async def start(self):
         self.store = SettingsStore(self.hass, self.entry.entry_id)
         saved = await self.store.async_load() or {}
-        self.values.update({k: float(saved[k]) for k in DEFAULTS if k in saved})
+        self.values.update({k: float(saved[k]) for k in DEFAULTS if k in saved and k not in rs.ROOM_NUMBERS})
+        self._own_room, self._room_settings_pending = rs.from_saved(saved, self.entry.options)
         self._migrate_lead_defaults(saved)
         self.apply_tuning()
         physical = self.physical
@@ -211,8 +276,6 @@ class Controller(StageBackend, LearningControl):
         self.log_level = saved.get("log_level", "basis")
         self.power_control_enabled = bool(saved.get("power_control_enabled", True))
         self.physical_override_enabled = bool(saved.get("physical_override_enabled", True))
-        self.keep_learning = bool(saved.get("keep_learning", True))
-        self.strategy = saved.get("strategy", "learning") if saved.get("strategy") in ("learning", "band") else "learning"
         await self.load_learning()
         if self.preset not in ("comfort", "eco"):
             self.preset = "comfort"
@@ -229,6 +292,14 @@ class Controller(StageBackend, LearningControl):
             await self.save()  # keep that end time, so a restart does not push it back
         if self.log_level not in LEVELS:
             self.log_level = "basis"
+        if CONF_ROOM_SENSORS in self.entry.options:
+            # Before 0.10 the room sensors were config entry options: they are a room
+            # setting now (room_settings.py). Saved here first (a room of one, until the
+            # room takes them), then taken out of the options. No update listener yet
+            # during setup, so this does not reload.
+            await self.save()
+            options = {k: v for k, v in self.entry.options.items() if k != CONF_ROOM_SENSORS}
+            self.hass.config_entries.async_update_entry(self.entry, options=options)
         sources = self.zone_entities if self.backend_kind == BACKEND_CV_ZONE else [self.source]
         self._unsub_source = async_track_state_change_event(self.hass, sources, self._changed)
         self.measurement.heater_reading(self.current)
@@ -245,6 +316,7 @@ class Controller(StageBackend, LearningControl):
         else:
             self.status = "Waiting for Home Assistant startup"
             self._startup_unsub = self.hass.bus.async_listen_once("homeassistant_started", self._on_started)
+        self.started = True
 
     @callback
     def _on_started(self, event):
@@ -254,7 +326,12 @@ class Controller(StageBackend, LearningControl):
         self._unsub_timer = async_call_later(self.hass, 0.5, self._on_timer)
 
     async def save(self):
-        await self.store.async_save({"target": self.target, "mode": self.mode, "preset": self.preset, "fan": self.fan, "log_level": self.log_level, "power_control_enabled": self.power_control_enabled, "physical_override_enabled": self.physical_override_enabled, "fan_expires": self.fan_expires.isoformat() if self.fan_expires else None, "strategy": self.strategy, "keep_learning": self.keep_learning, **self.values})
+        data = {"target": self.target, "mode": self.mode, "preset": self.preset, "fan": self.fan, "log_level": self.log_level, "power_control_enabled": self.power_control_enabled, "physical_override_enabled": self.physical_override_enabled, "fan_expires": self.fan_expires.isoformat() if self.fan_expires else None, **self.values}
+        if self.room is None:
+            # A room of one keeps its room settings itself; in a room, the room keeps them
+            # (room.py) and this device stores no copy.
+            data.update(rs.clone(self._own_room))
+        await self.store.async_save(data)
 
     async def stop(self):
         self.measurement.stop()
@@ -565,7 +642,8 @@ class Controller(StageBackend, LearningControl):
         """One fixed place in the step-down order: priority, then entry id."""
         entry = getattr(device, "entry", None)
         tie = getattr(entry, "entry_id", None) or getattr(device, "order_id", None) or str(id(device))
-        return (device.values.get(priority_key, 0) or 0, str(tie))
+        source = device.room_settings if priority_key in rs.ROOM_NUMBERS else device.values
+        return (source.get(priority_key, 0) or 0, str(tie))
 
     @staticmethod
     def _claimed_percent(device):
@@ -864,12 +942,7 @@ class Controller(StageBackend, LearningControl):
 
     async def set_keep_learning(self, enabled):
         """Keep learning (default) or freeze what was learned; frozen values are still used."""
-        self.keep_learning = bool(enabled)
-        await self.save()
-        await self.save_learning()
-        self.log(f"Keep learning -> {self.keep_learning}")
-        self.notify()
-        await push_values(self, only=["keep_learning"])  # one learner per room (room_settings.py)
+        await self.set_room_setting("keep_learning", bool(enabled))  # one learner per room
 
     async def set_physical_override(self, enabled):
         self.physical_override_enabled = bool(enabled)
@@ -1078,12 +1151,8 @@ class Controller(StageBackend, LearningControl):
         if not self.power_control_enabled:
             await self.set_power_control(True)
         if value in ("learning", "band") and self.strategy != value:
-            self.strategy = value
-            self.executor = self.executor.__class__(powers=self.powers)
-            self._resync = True
-            await self.save()
+            await self.set_room_setting("strategy", value)  # one strategy per room
             self.log(f"Strategy -> {value}")
-            await push_values(self, only=["strategy"])  # one strategy per room (room_settings.py)
         wanted = "eco" if value == "eco" else "comfort"
         if self.preset != wanted:
             await self.set_preset(wanted)
@@ -1104,6 +1173,9 @@ class Controller(StageBackend, LearningControl):
             await self.room.broadcast_target(self, self.target)
 
     async def set_value(self, key, value):
+        if key in rs.ROOM_NUMBERS:
+            await self.set_room_setting(key, value)  # kept by the room, see room_settings.py
+            return
         new = dict(self.values)
         new[key] = float(value)
         if new["high"] <= new["medium"]:
@@ -1114,8 +1186,6 @@ class Controller(StageBackend, LearningControl):
         await self.save()
         self.log(f"Setting {key} -> {value}; reevaluation queued", "detail")
         self.notify()
-        if key in ROOM_VALUE_KEYS:
-            await push_values(self, only=[key])  # one value per room (room_settings.py)
         # Safety-related changes bypass debounce; never defer required OFF.
         if key == "max_overshoot" and self.delta is not None and self.delta <= -self.values["max_overshoot"]:
             await self.evaluate()

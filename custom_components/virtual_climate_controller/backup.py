@@ -23,6 +23,7 @@ from .const import CONF_OUTDOOR_SENSOR, CONF_OUTDOOR_WEATHER, CONF_ROOM_SENSORS,
 from .controller import MANUAL_POWERS, public_mode
 from .core.learn import Learner
 from .core.measure import LeadLearner
+from . import room_settings as rs
 from .house import async_get_house
 from .storage import SettingsStore
 
@@ -39,6 +40,22 @@ PRESETS = ("comfort", "eco")
 STRATEGIES = ("learning", "band")
 
 
+def backup_room(data) -> dict:
+    """The room settings (room_settings.py) a backup carries, normalized: its "room" block
+    (since 0.10), or - an older backup - the same values from its settings and options.
+    Only the keys it has. ValueError for a value that cannot be one."""
+    block = data.get("room")
+    if isinstance(block, dict):
+        source = block
+    else:
+        settings = data.get("settings") or {}
+        options = data.get("options") or {}
+        source = {key: settings[key] for key in rs.ROOM_KEYS if key in settings}
+        if CONF_ROOM_SENSORS in options:
+            source[CONF_ROOM_SENSORS] = options[CONF_ROOM_SENSORS]
+    return {key: rs.normalize(key, source[key]) for key in rs.ROOM_KEYS if key in source}
+
+
 def export_backup(ctrl):
     """Everything needed to recreate this heater's settings and learned state.
 
@@ -48,9 +65,10 @@ def export_backup(ctrl):
     import_backup's explicit room.save_learner() for why that is not
     enough on its own. "house" is the one house-wide setting (fase 4d) -
     not any one device's own, so it is captured once per export, same as
-    every device would show the same value.
+    every device would show the same value. "room" is the device's room settings
+    (room_settings.py) at the time of the export, kept apart from its own "settings": the
+    room keeps them, so a restore asks whether they overwrite the room's.
     """
-    options = ctrl.entry.options
     house = ctrl.hass.data.get(f"{DOMAIN}_house")
     return {
         "backup_major": BACKUP_MAJOR,
@@ -58,9 +76,8 @@ def export_backup(ctrl):
         "exported_at": dt_util.utcnow().isoformat(),
         "heater_entity": ctrl.source,
         "name": ctrl.name,
-        "options": {
-            CONF_ROOM_SENSORS: [dict(s) for s in options.get(CONF_ROOM_SENSORS, []) or []],
-        },
+        "options": {},
+        "room": rs.clone(ctrl.room_settings),
         "house": {
             "outdoor_weather": house.outdoor_weather if house else None,
             "outdoor_sensor": house.outdoor_sensor if house else None,
@@ -74,8 +91,6 @@ def export_backup(ctrl):
             "power_control_enabled": ctrl.power_control_enabled,
             "physical_override_enabled": ctrl.physical_override_enabled,
             "fan_expires": ctrl.fan_expires.isoformat() if ctrl.fan_expires else None,
-            "strategy": ctrl.strategy,
-            "keep_learning": ctrl.keep_learning,
             **ctrl.values,
         },
         "learned": {
@@ -135,7 +150,7 @@ def validate_backup(data):
             errors.append(f"Ongeldig preset: {settings.get('preset')!r}")
         if settings.get("fan") not in MANUAL_POWERS:
             errors.append(f"Ongeldige stand: {settings.get('fan')!r}")
-        if settings.get("strategy") not in STRATEGIES:
+        if "strategy" in settings and settings.get("strategy") not in STRATEGIES:
             errors.append(f"Ongeldige werkwijze: {settings.get('strategy')!r}")
         for key in DEFAULTS:
             if key in settings:
@@ -160,12 +175,23 @@ def validate_backup(data):
         if "lead_learned" in learned and learned["lead_learned"] is not None and not isinstance(learned["lead_learned"], dict):
             errors.append("'learned.lead_learned' is geen object")
 
+    if data.get("room") is not None and not isinstance(data.get("room"), dict):
+        errors.append("'room' is geen object")
+    elif not errors:
+        try:
+            backup_room(data)
+        except (TypeError, ValueError) as err:
+            errors.append(f"Ongeldige ruimte-instelling: {err}")
+
     return errors
 
 
-async def import_backup(hass, ctrl, data):
+async def import_backup(hass, ctrl, data, room=True):
     """Apply a validated backup and reload the heater so it takes effect.
 
+    The backup's room settings (backup_room) go where the room keeps them: into this
+    device's own store when it is a room of one, into its room's store when it is in an
+    area - the latter only with room=True (the panel asks when others share the room).
     Raises ValueError (with every problem joined on one message) if `data`
     does not pass validate_backup.
     """
@@ -173,18 +199,15 @@ async def import_backup(hass, ctrl, data):
     if errors:
         raise ValueError("; ".join(errors))
 
+    room_values = backup_room(data)
+    settings = {k: v for k, v in data["settings"].items() if k not in rs.ROOM_KEYS}
+    if ctrl.room is None:
+        # A room of one: its room settings are stored with its own (room_settings.py).
+        settings.update(rs.clone(room_values))
+    elif room and room_values:
+        await ctrl.room.set_settings(hass, room_values)
     settings_store = SettingsStore(hass, ctrl.entry.entry_id)
-    await settings_store.async_save(dict(data["settings"]))
-    if ctrl.room is not None:
-        # A restore is a deliberate choice: its room settings become the room's, so the
-        # reload's harmonize (first member wins) does not undo them (room_settings.py).
-        from .room_settings import ROOM_VALUE_KEYS, apply_values
-
-        settings = data["settings"]
-        values = {k: settings[k] for k in (*ROOM_VALUE_KEYS, "strategy", "keep_learning") if k in settings}
-        for member in ctrl.room.members:
-            if member is not ctrl:
-                await apply_values(member, values)
+    await settings_store.async_save(settings)
 
     learned = data.get("learned")
     if learned is not None:
@@ -224,13 +247,10 @@ async def import_backup(hass, ctrl, data):
             await house.save(hass)
 
     new_options = dict(ctrl.entry.options)
-    new_options[CONF_ROOM_SENSORS] = [dict(s) for s in options.get(CONF_ROOM_SENSORS, []) or []]
-    new_options.pop(CONF_OUTDOOR_WEATHER, None)
-    new_options.pop(CONF_OUTDOOR_SENSOR, None)
+    for key in (CONF_ROOM_SENSORS, CONF_OUTDOOR_WEATHER, CONF_OUTDOOR_SENSOR):
+        new_options.pop(key, None)  # the room's and the house's now, not the device's
     if new_options != dict(ctrl.entry.options):
         hass.config_entries.async_update_entry(ctrl.entry, options=new_options)
-        # async_update_entry already schedules the reload via the update listener.
-        return
     await hass.config_entries.async_reload(ctrl.entry.entry_id)
 
 

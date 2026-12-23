@@ -56,7 +56,7 @@ async def test_set_value_limits(hass: HomeAssistant, controller, hass_ws_client)
     assert controller.values["medium"] == 0.5
 
 
-async def test_admin_sets_room_sensors_and_heater_reloads(hass: HomeAssistant, controller, hass_ws_client):
+async def test_admin_sets_room_sensors_without_a_reload(hass: HomeAssistant, controller, hass_ws_client):
     hass.states.async_set("sensor.kamer", "18.4", {"unit_of_measurement": "°C"})
     entry_id = controller.entry.entry_id
     decision_log(hass, controller).note("marker")
@@ -66,17 +66,20 @@ async def test_admin_sets_room_sensors_and_heater_reloads(hass: HomeAssistant, c
     assert msg["success"]
     await hass.async_block_till_done()
     entry = hass.config_entries.async_get_entry(entry_id)
-    assert entry.options["room_sensors"] == [{"entity_id": "sensor.kamer", "include": True, "weight": 2.0, "correction": -0.5}]
-    assert "outdoor_weather" not in entry.options  # the outdoor source is the house's (bouwplan V20)
+    # A room setting (room_settings.py): kept by the room - here a room of one, the device
+    # itself - not in the entry's options, and measuring takes it at once, no reload.
+    assert controller.room_settings["room_sensors"] == [{"entity_id": "sensor.kamer", "include": True, "weight": 2.0, "correction": -0.5}]
+    assert "room_sensors" not in entry.options and "outdoor_weather" not in entry.options
     new_ctrl = hass.data[DOMAIN][entry_id]
-    assert new_ctrl is not controller
-    # The Regelpad keeps its history across the reload.
+    assert new_ctrl is controller
+    assert [s.entity_id for s in controller.measurement.group] == ["sensor.kamer"]
     notes = [r.get("note") for r in decision_log(hass, new_ctrl).records]
     assert "marker" in notes and any(n and "kamersensoren" in n for n in notes)
 
 
 async def test_set_options_survive_restart(hass: HomeAssistant, controller, hass_ws_client, hass_storage):
-    """What the panel saves lands in the config entry on disk, so a restart keeps it."""
+    """What the panel saves lands in the device's own store on disk (a room of one), so a
+    restart keeps it."""
     from datetime import timedelta
 
     from homeassistant.util import dt as dt_util
@@ -91,9 +94,11 @@ async def test_set_options_survive_restart(hass: HomeAssistant, controller, hass
     await hass.async_block_till_done()
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=30))
     await hass.async_block_till_done()
-    stored = next(e for e in hass_storage["core.config_entries"]["data"]["entries"] if e["entry_id"] == entry_id)
-    assert [s["entity_id"] for s in stored["options"]["room_sensors"]] == ["sensor.kamer"]
-    # The panel reads back the same options the Configure dialog shows.
+    stored = hass_storage[f"{DOMAIN}_{entry_id}"]["data"]
+    assert [s["entity_id"] for s in stored["room_sensors"]] == ["sensor.kamer"]
+    assert await hass.config_entries.async_reload(entry_id)
+    await hass.async_block_till_done()
+    # The panel reads back the same list the Configure dialog shows.
     msg = await _call(client, {"type": f"{DOMAIN}/panel/settings", "entry_id": entry_id}, 2)
     assert [s["entity_id"] for s in msg["result"]["room_sensors"]] == ["sensor.kamer"]
 
@@ -170,8 +175,7 @@ async def test_set_options_refuses_a_sensor_of_another_heater(hass: HomeAssistan
     assert not msg["success"]
     assert msg["error"]["code"] == "sensor_shared"
     assert msg["error"]["message"] == "sensor.gedeeld is already used by Andere kachel"
-    assert controller.entry.options.get("room_sensors", []) == [] or all(
-        s["entity_id"] != "sensor.gedeeld" for s in controller.entry.options.get("room_sensors", []))
+    assert all(s["entity_id"] != "sensor.gedeeld" for s in controller.room_settings["room_sensors"])
 
 
 async def test_reset_calibration_admin_only(hass: HomeAssistant, controller, hass_ws_client, hass_read_only_access_token):

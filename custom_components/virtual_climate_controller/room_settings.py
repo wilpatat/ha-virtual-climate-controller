@@ -1,150 +1,131 @@
-"""Settings that belong to the room, not to one device (bouwplan V23, 2026-12-23).
+"""Settings that belong to the room, not to one device (bouwplan V23-V25, 2026-12-23).
 
-A room learns as one (room.py: one shared Learner) and has one temperature (the first
-member with room sensors speaks for it), but these settings were stored per device:
+A room learns as one (room.py: one shared Learner) and has one temperature, so these
+settings are one value per room:
 
-- the intervention factor and the strategy (learning or band control): each member mixed
-  the room's learned advice with its own factor, and the room's demand was simply the first
-  member's, so two different values made the room's demand depend on the device order;
+- the intervention factor and the strategy (learning or band control): the room's demand
+  is one number, so it cannot depend on which device's factor happens to be read first;
 - Keep learning: one shared learner, so "off" on one device and "on" on another meant the
   room kept learning anyway;
-- House priority and the room power limit: already treated as one value per room (the
-  first member speaks, the panel writes every member);
-- the room sensors: only the first member with sensors counted, another member's own,
-  different sensors were ignored without a word. A member without sensors of its own needs
-  none: it already uses the room's temperature (Room.room_temperature), so it is left as it
-  is; every member that does list sensors lists the room's.
+- House priority and the room power limit: the order and the budget of the room as a whole;
+- the room sensors: one room, one temperature, measured by one list of sensors.
 
-They stay stored on every device (a device's backup keeps carrying them), but they are one
-value per room: a change on any device goes to every device in the room, and a device that
-joins a room (or differs from it after the update) takes the room's values, with a
-notification saying what changed. "The room's value" is the first member's, the same member
-room.py already lets speak for the room; for the room sensors it is the first member that
-has any, the same rule as Room.room_temperature.
+Where they are stored (the owner's choice, V24: one place, in the backend, never the UI and
+never a copy per device):
+
+- a device in a Home Assistant area: in that room's own Store,
+  ``virtual_climate_controller_room_<area_id>_settings`` (room.py), next to the room's learner;
+- a device without an area is a room of one: in its own settings Store, as before.
+
+A device reads them through ``ctrl.room_settings`` and changes them through
+``ctrl.set_room_setting`` (or the room's ``set_setting``), which saves them in that one place
+and lets every device of the room act on the change. Nothing in a device keeps a copy of a
+room's value: a device that joins a room drops its own copy (room.py's adopt_settings), a
+device that leaves a room keeps the room's values as its own (it is a room of one then).
 """
 from __future__ import annotations
 
-from .const import CONF_ROOM_SENSORS, DOMAIN
+import copy
 
-ROOM_VALUE_KEYS = ("intervention", "house_priority", "room_max_power_watts")
+from .const import CONF_ROOM_SENSORS, DEFAULTS, DOMAIN
+
+ROOM_NUMBERS = ("intervention", "house_priority", "room_max_power_watts")
+STRATEGIES = ("learning", "band")
+ROOM_KEYS = (*ROOM_NUMBERS, "strategy", "keep_learning", CONF_ROOM_SENSORS)
 LABELS = {"intervention": "intervention factor", "house_priority": "House priority",
           "room_max_power_watts": "room power limit", "strategy": "strategy", "keep_learning": "Keep learning",
           CONF_ROOM_SENSORS: "room sensors"}
 
 
-def room_values(ctrl) -> dict:
-    values = {key: ctrl.values.get(key) for key in ROOM_VALUE_KEYS}
-    values["strategy"] = ctrl.strategy
-    values["keep_learning"] = ctrl.keep_learning
+def defaults() -> dict:
+    values = {key: float(DEFAULTS[key]) for key in ROOM_NUMBERS}
+    values.update({"strategy": "learning", "keep_learning": True, CONF_ROOM_SENSORS: []})
     return values
 
 
-def sensors_of(ctrl) -> list:
-    return [dict(item) for item in ctrl.entry.options.get(CONF_ROOM_SENSORS, []) or []]
+def _sensor(item) -> dict:
+    if isinstance(item, str):
+        item = {"entity_id": item}
+    entity_id = str(item.get("entity_id", ""))
+    if not entity_id.startswith("sensor."):
+        raise ValueError(f"Not a sensor: {entity_id!r}")
+    return {"entity_id": entity_id, "include": bool(item.get("include", True)),
+            "weight": float(item.get("weight", 1.0)), "correction": float(item.get("correction", 0.0))}
 
 
-def _sensor_ids(sensors) -> list:
-    return [item.get("entity_id") for item in sensors]
+def normalize(key, value):
+    """The stored form of one room setting; ValueError if it cannot be one."""
+    if key in ROOM_NUMBERS:
+        from .number import SPECS
+
+        name, low, high, _step, unit = SPECS[key]
+        number = float(value)
+        if not low <= number <= high:
+            raise ValueError(f"{name} must be between {low} and {high} {unit}".strip())
+        return number
+    if key == "strategy":
+        if value not in STRATEGIES:
+            raise ValueError(f"Unknown strategy {value!r}")
+        return value
+    if key == "keep_learning":
+        return bool(value)
+    if key == CONF_ROOM_SENSORS:
+        sensors = [_sensor(item) for item in value or []]
+        ids = [s["entity_id"] for s in sensors]
+        if len(ids) != len(set(ids)):
+            raise ValueError("A sensor is listed twice")
+        return sensors
+    raise ValueError(f"Not a room setting: {key!r}")
 
 
-async def apply_values(ctrl, values: dict) -> list:
-    """Give ctrl these room values without passing them on again; returns what changed."""
-    changed = []
-    new = dict(ctrl.values)
-    for key in ROOM_VALUE_KEYS:
-        if key in values and values[key] is not None and new.get(key) != values[key]:
-            changed.append((key, new.get(key), values[key]))
-            new[key] = values[key]
-    if "strategy" in values and values["strategy"] in ("learning", "band") and ctrl.strategy != values["strategy"]:
-        changed.append(("strategy", ctrl.strategy, values["strategy"]))
-        ctrl.strategy = values["strategy"]
-        ctrl.executor = ctrl.executor.__class__(powers=ctrl.powers)
-        ctrl._resync = True
-    if "keep_learning" in values and ctrl.keep_learning != bool(values["keep_learning"]):
-        changed.append(("keep_learning", ctrl.keep_learning, bool(values["keep_learning"])))
-        ctrl.keep_learning = bool(values["keep_learning"])
-    if not changed:
-        return changed
-    if any(key == "intervention" for key, _, _ in changed):
-        ctrl.executor = ctrl.executor.__class__(powers=ctrl.powers)
-        ctrl.advisor.slow = 0.0
-        ctrl._resync = True
-    ctrl.values = new
-    await ctrl.save()
-    ctrl.log("Room settings from the room: " + ", ".join(f"{LABELS[k]} {a} -> {b}" for k, a, b in changed), "detail")
-    ctrl.notify()
-    return changed
+def from_saved(saved: dict, options: dict | None = None) -> tuple[dict, bool]:
+    """A device's own stored room settings (a room of one, or from before rooms kept their
+    own), on top of the defaults. Room sensors from before 0.10 sit in the config entry's
+    options. Returns (settings, whether the device stored any of them)."""
+    values = defaults()
+    found = False
+    sources = [dict(saved or {})]
+    if options and CONF_ROOM_SENSORS in options and CONF_ROOM_SENSORS not in sources[0]:
+        sources[0][CONF_ROOM_SENSORS] = options[CONF_ROOM_SENSORS]
+    for key in ROOM_KEYS:
+        if key not in sources[0]:
+            continue
+        try:
+            values[key] = normalize(key, sources[0][key])
+        except (TypeError, ValueError):
+            continue  # a broken value never breaks setup: the default stays
+        found = True
+    return values, found
 
 
-async def push_values(ctrl, only=None) -> None:
-    """A room value changed on ctrl: every other member of its room takes it."""
-    room = getattr(ctrl, "room", None)
-    if room is None:
-        return
-    values = room_values(ctrl)
-    if only is not None:
-        values = {key: values[key] for key in only}
-    for member in room.members:
-        if member is not ctrl:
-            await apply_values(member, values)
+def clone(values: dict) -> dict:
+    return copy.deepcopy(values)
 
 
-def push_sensors(hass, ctrl) -> None:
-    """ctrl's room sensors changed: every other member of its room takes the same list.
-    Each changed entry reloads through its own update listener; equal lists stop the chain."""
-    room = getattr(ctrl, "room", None)
-    if room is None:
-        return
-    sensors = sensors_of(ctrl)
-    for member in room.members:
-        own = sensors_of(member)
-        if member is not ctrl and (own or not sensors) and own != sensors:
-            hass.config_entries.async_update_entry(member.entry, options={**member.entry.options, CONF_ROOM_SENSORS: sensors})
+def text(key, value) -> str:
+    if key == CONF_ROOM_SENSORS:
+        return ", ".join(item["entity_id"] for item in value or []) or "none"
+    if key == "keep_learning":
+        return "on" if value else "off"
+    return str(value)
 
 
-async def harmonize(hass, room) -> list:
-    """Every member of the room takes the room's values (the first member's) and the room's
-    sensors (the first member with any). Returns [(member name, [(label, old, new), ...])]."""
-    from homeassistant.config_entries import ConfigEntryState
-
-    if len(room.members) < 2:
-        return []
-    report = []
-    first = room.members[0]
-    values = room_values(first)
-    with_sensors = [m for m in room.members if sensors_of(m)]
-    sensors = sensors_of(with_sensors[0]) if with_sensors else None
-    for member in room.members[1:]:
-        changed = [(LABELS[k], a, b) for k, a, b in await apply_values(member, values)]
-        if changed:
-            report.append((member.name, changed))
-    if sensors is not None:
-        for member in room.members:
-            own = sensors_of(member)
-            if not own or own == sensors:
-                continue
-            hass.config_entries.async_update_entry(member.entry, options={**member.entry.options, CONF_ROOM_SENSORS: sensors})
-            if member.entry.state is ConfigEntryState.SETUP_IN_PROGRESS:
-                # No update listener yet during its own setup: reload once it is done.
-                hass.config_entries.async_schedule_reload(member.entry.entry_id)
-            entry = next((r for r in report if r[0] == member.name), None)
-            item = (LABELS[CONF_ROOM_SENSORS], ", ".join(_sensor_ids(own)) or "none", ", ".join(_sensor_ids(sensors)))
-            if entry:
-                entry[1].append(item)
-            else:
-                report.append((member.name, [item]))
-    if report:
-        _notify(hass, room, first, report)
-    return report
+def differences(old: dict, new: dict) -> list:
+    """[(label, old text, new text)] for every room setting that differs."""
+    return [(LABELS[key], text(key, old.get(key)), text(key, new.get(key)))
+            for key in ROOM_KEYS if old.get(key) != new.get(key)]
 
 
-def _notify(hass, room, first, report) -> None:
+def notify(hass, room, source, report) -> None:
+    """One notice for the whole room: which device had which value, and what the room uses."""
     from homeassistant.components import persistent_notification
     from homeassistant.helpers import area_registry as ar
 
     area = ar.async_get(hass).async_get_area(room.area_id)
-    lines = [f"- {name}: " + "; ".join(f"{label} {old} → {new}" for label, old, new in changes) for name, changes in report]
-    message = (f"Room {area.name if area else room.area_id}: these settings are one value per room now, "
-               f"taken from {first.name}:\n" + "\n".join(lines))
+    lines = [f"- {name}: " + "; ".join(f"{label} {old} → {new}" for label, old, new in changes)
+             for name, changes in report]
+    origin = f", taken from {source}" if source else ""
+    message = (f"Room {area.name if area else room.area_id}: these settings are one value per room and "
+               f"are kept by the room now{origin}:\n" + "\n".join(lines))
     persistent_notification.async_create(hass, message, title="Virtual Climate Controller",
                                          notification_id=f"{DOMAIN}_room_settings_{room.area_id}")

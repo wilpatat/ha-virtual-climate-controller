@@ -21,20 +21,23 @@ from custom_components.virtual_climate_controller.const import (
     DOMAIN,
 )
 from custom_components.virtual_climate_controller.number import CV_ONLY_KEYS, SPECS, STAGE_ONLY_KEYS, applicable_keys
+from custom_components.virtual_climate_controller.room_settings import ROOM_NUMBERS
 
 from .conftest import CV_ZONE_PHYSICALS
 
 
 def test_stage_backend_gets_everything_but_the_setpoint_boost():
-    assert applicable_keys(BACKEND_STAGE) == [k for k in SPECS if k != "anticipation_max"]
+    # Room settings (room_settings.py) are the room's, not an entity per device.
+    assert applicable_keys(BACKEND_STAGE) == [k for k in SPECS if k != "anticipation_max" and k not in ROOM_NUMBERS]
 
 
 def test_valve_and_thermostat_get_nothing_stage_only():
     for kind in (BACKEND_CV_ZONE, BACKEND_SETPOINT):
         keys = applicable_keys(kind)
         assert not set(keys) & set(STAGE_ONLY_KEYS), kind
-        for kept in ("intervention", "room_priority", "anticipation_max", "kp", "ki", "max_overshoot"):
+        for kept in ("room_priority", "anticipation_max", "kp", "ki", "max_overshoot"):
             assert kept in keys, (kind, kept)
+        assert not set(keys) & set(ROOM_NUMBERS), kind
 
 
 def test_every_key_belongs_to_at_least_one_kind():

@@ -4,7 +4,7 @@
 // de cutover naar het nieuwe ontwerp klaar is.
 import { buildRiserSegments } from "./vcc-pipes.js";
 import { rankEntities } from "./vcc-sensors.js";
-import { KINDS, wizardSteps, editSteps, keptSensors, candidateEntities, roomSensorChoices, templatesFromFile, canKeepLearned, buildBackup, wizardProblem, templateClass, fittingKinds } from "./vcc-wizard.js";
+import { KINDS, wizardSteps, editSteps, keptSensors, candidateEntities, roomSensorChoices, templatesFromFile, canKeepLearned, buildBackup, roomOf, wizardProblem, templateClass, fittingKinds } from "./vcc-wizard.js";
 import { colorVars, colorVar, roomStatus, ringSvg } from "./vcc-colors.js";
 import { houseChartSources, sourceIds, houseChartSeries, gasIsMeter, numericPoints, houseHeatKinds } from "./vcc-house-charts.js";
 
@@ -540,39 +540,22 @@ class VccPanelDev extends HTMLElement {
     this._render();
   }
 
-  // House-prioriteit: één bewerkplek (de Huis-tab), maar wel één waarde per RUIMTE, niet
-  // per huis - dus naar elk apparaat van die ene ruimte, nooit naar _allEntryIds() (dat zou
-  // de hele huislijst overschrijven, precies de dubbele-bewerkplek-fout die hiermee wordt
-  // opgelost). Room.house_priority leest zelf alleen het eerste lid, maar alle apparaten
-  // van de ruimte gelijk houden voorkomt dat een stille tweede waarde ooit weer opduikt.
+  // House-prioriteit en ruimte-maximum: ruimte-instellingen (room_settings.py), dus één
+  // schrijfactie naar de ruimte zelf, niet naar elk apparaat.
   async _setHousePriority(roomKey, value) {
-    const room = (this._rooms || []).find((r) => r.key === roomKey);
-    const entryIds = [...new Set((room?.devices || []).map((d) => d.entry_id).filter(Boolean))];
-    if (!entryIds.length) return;
-    try {
-      await Promise.all(entryIds.map((id) => this._hass.callWS({ type: `${DOMAIN}/panel/set_value`, entry_id: id, key: "house_priority", value })));
-      entryIds.forEach((id) => { delete this._deviceStates[id]; delete this._deviceSettings[id]; });
-      await this._refetchRooms();
-    } catch (err) {
-      this._error = err?.message || String(err);
-      this._render();
-    }
+    await this._setRoomSetting(roomKey, "house_priority", value);
   }
 
-  // Ruimte-maximum vermogen: zelfde "schrijf naar elk apparaat"-patroon als hierboven,
-  // maar alleen naar de elektrische (stage) apparaten van de ruimte - zie _roomMaxPowerCard.
   async _setRoomMaxPower(roomKey, value) {
-    const room = (this._rooms || []).find((r) => r.key === roomKey);
-    const entryIds = [...new Set((room?.devices || []).filter((d) => d.backend_kind === "stage").map((d) => d.entry_id).filter(Boolean))];
-    if (!entryIds.length) return;
-    try {
-      await Promise.all(entryIds.map((id) => this._hass.callWS({ type: `${DOMAIN}/panel/set_value`, entry_id: id, key: "room_max_power_watts", value })));
-      entryIds.forEach((id) => { delete this._deviceStates[id]; delete this._deviceSettings[id]; });
-      await Promise.all([this._refetchRooms(), this._ensureDeviceSettings()]);
-    } catch (err) {
-      this._error = err?.message || String(err);
-      this._render();
-    }
+    await this._setRoomSetting(roomKey, "room_max_power_watts", value);
+  }
+
+  // Na een wijziging van een ruimte-instelling: de bewaarde gegevens van ELK apparaat van die
+  // ruimte zijn verouderd, niet alleen die van het apparaat waar je het wijzigde.
+  _forgetRoom(entryId) {
+    const room = (this._rooms || []).find((r) => (r.devices || []).some((d) => d.entry_id === entryId));
+    const ids = new Set([entryId, ...(room?.devices || []).map((d) => d.entry_id).filter(Boolean)]);
+    ids.forEach((id) => { delete this._deviceStates[id]; delete this._deviceSettings[id]; });
   }
 
   // Een "algemene" instelling (niet HEATER_KEYS) geldt voor alle kachels tegelijk - zelfde
@@ -643,19 +626,21 @@ class VccPanelDev extends HTMLElement {
     } catch (err) { this._error = err?.message || String(err); this._render(); }
   }
 
+  // Werkwijze (lerend/band) en Doorleren zijn ruimte-instellingen: de backend bewaart ze bij
+  // de ruimte, dus elk apparaat van de ruimte opnieuw ophalen.
   async _setOperatingMode(entryId, mode) {
     try {
       await this._hass.callWS({ type: `${DOMAIN}/panel/set_operating_mode`, entry_id: entryId, operating_mode: mode });
-      delete this._deviceStates[entryId];
-      await this._ensureDeviceStates();
+      this._forgetRoom(entryId);
+      await Promise.all([this._ensureDeviceStates(), this._ensureDeviceSettings()]);
     } catch (err) { this._error = err?.message || String(err); this._render(); }
   }
 
   async _setKeepLearning(entryId, on) {
     try {
-      await this._hass.callWS({ type: `${DOMAIN}/panel/set_keep_learning`, entry_id: entryId, on });
-      delete this._deviceStates[entryId];
-      await this._ensureDeviceStates();
+      await this._hass.callWS({ type: `${DOMAIN}/panel/set_room_setting`, entry_id: entryId, key: "keep_learning", value: !!on });
+      this._forgetRoom(entryId);
+      await Promise.all([this._ensureDeviceStates(), this._ensureDeviceSettings()]);
     } catch (err) { this._error = err?.message || String(err); this._render(); }
   }
 
@@ -795,7 +780,7 @@ class VccPanelDev extends HTMLElement {
     try {
       w.template = (await this._hass.callWS({ type: `${DOMAIN}/panel/export_settings`, entry_id: entryId })).backup;
     } catch (err) { w.error = err?.message || String(err); return; }
-    const s = w.template?.settings || {};
+    const s = { ...(w.template?.settings || {}), ...roomOf(w.template) };
     const pick = (key, fallback) => (s[key] !== undefined && s[key] !== null ? s[key] : fallback);
     w.target = pick("target", 20);
     w.strategy = pick("strategy", "learning");
@@ -807,7 +792,7 @@ class VccPanelDev extends HTMLElement {
     w.power_medium = pick("power_medium", "");
     w.house_priority = pick("house_priority", 0);
     w.room_priority = pick("room_priority", 0);
-    w.sensors = (w.template?.options?.room_sensors || []).map((x) => x.entity_id);
+    w.sensors = (roomOf(w.template).room_sensors || []).map((x) => x.entity_id);
   }
 
   _wizardOpen() {
@@ -927,15 +912,18 @@ class VccPanelDev extends HTMLElement {
         await this._hass.callWS({ type: `${DOMAIN}/panel/set_area`, entry_id: entryId, area_id: areaId });
       }
       say(t("Instellingen opslaan…"));
+      // De ruimte-instellingen die de wizard niet toont (Doorleren) houden de waarde van de
+      // ruimte waar het apparaat nu in komt.
+      const roomNow = areaId !== w.origAreaId ? this._wizardRoomSettings(w) : null;
       const backup = buildBackup(w.template, { ...w, source: w.template?.heater_entity, name: null,
         power_high_watts: w.kind === "stage" ? (w.power_high_watts === "" ? 0 : w.power_high_watts) : undefined,
         room_max_power_watts: w.kind === "stage" ? (w.room_max_power_watts === "" ? 0 : w.room_max_power_watts) : undefined,
         house_priority: w.kind === "stage" ? Number(w.house_priority) || 0 : undefined,
         room_priority: Number(w.room_priority) || 0,
-        keepLearned: true });
-      backup.options.room_sensors = keptSensors(w.sensors, w.template?.options?.room_sensors);
+        sensorList: keptSensors(w.sensors, roomOf(roomNow ? { room: roomNow } : w.template).room_sensors),
+        keepLearned: true }, roomNow);
       await this._hass.callWS({ type: `${DOMAIN}/panel/import_settings`, entry_id: entryId, backup });
-      await this._wizardApplyRoomWide(w, entryId, areaId);
+      await this._wizardApplyHouseMax(w);
       delete this._deviceSettings[entryId];
       delete this._deviceStates[entryId];
       await this._wizardWaitForRooms((rooms) => rooms.some((r) => r.key === areaId && (r.devices || []).some((d) => d.entry_id === entryId)));
@@ -976,18 +964,18 @@ class VccPanelDev extends HTMLElement {
     }
   }
 
-  // Wat voor de hele ruimte geldt, ook naar de andere elektrische kachels daar (net als bij
-  // toevoegen): House-prioriteit en het ruimte-maximum. En het huismaximum als dat nog niet
-  // was ingesteld.
-  async _wizardApplyRoomWide(w, entryId, areaId) {
+  // House-prioriteit en het ruimte-maximum gaan met de backup naar de ruimte zelf (één
+  // opslagplek, room_settings.py). Hier alleen nog het huismaximum, als dat nog niet was ingesteld.
+  async _wizardApplyHouseMax(w) {
     if (w.kind !== "stage") return;
-    const setValue = (id, key, value) => this._hass.callWS({ type: `${DOMAIN}/panel/set_value`, entry_id: id, key, value });
-    const room = (this._rooms || []).find((r) => r.key === areaId);
-    const others = [...new Set((room?.devices || []).filter((d) => d.backend_kind === "stage" && d.entry_id && d.entry_id !== entryId).map((d) => d.entry_id))];
-    await Promise.all(others.map((id) => setValue(id, "house_priority", Number(w.house_priority) || 0)));
-    await Promise.all(others.map((id) => setValue(id, "room_max_power_watts", Number(w.room_max_power_watts))));
-    others.forEach((id) => { delete this._deviceSettings[id]; });
     if (!(Number(this._house?.max_power_watts) > 0) && Number(w.house_max) > 0) await this._setHouse("max_power_watts", Number(w.house_max));
+  }
+
+  // De instellingen die de gekozen ruimte nu al heeft (room_settings.py), als daar al andere
+  // apparaten staan; anders null (een nieuwe ruimte begint met wat de wizard kiest).
+  _wizardRoomSettings(w) {
+    if (!this._wizardRoomOthers(w).length) return null;
+    return this._wizardRoom(w)?.settings || null;
   }
 
   // Na de stap Beginpunt: de waarden van het sjabloon worden de startwaarden van de
@@ -998,7 +986,7 @@ class VccPanelDev extends HTMLElement {
       if (w.start === "copy") w.template = (await this._hass.callWS({ type: `${DOMAIN}/panel/export_settings`, entry_id: w.copyEntry })).backup;
       else if (w.start === "file") w.template = this._wizardTemplateFromFile(w);
     } catch (err) { w.error = err?.message || String(err); }
-    const s = w.template?.settings || {};
+    const s = { ...(w.template?.settings || {}), ...roomOf(w.template) };
     const pick = (key, fallback) => (s[key] !== undefined && s[key] !== null ? s[key] : fallback);
     w.target = pick("target", 20);
     w.strategy = pick("strategy", "learning");
@@ -1019,7 +1007,14 @@ class VccPanelDev extends HTMLElement {
     const room = this._wizardRoom(w);
     if (this._wizardRoomOthers(w).length && room?.target_temperature != null) w.target = room.target_temperature;
     if (this._wizardRoomStageIds(w).length && room?.house_priority != null) w.house_priority = room.house_priority;
-    w.sensors = [];
+    // De werkwijze, de interventiefactor en de kamersensoren zijn ook van de ruimte: staan
+    // daar al apparaten, dan begint de wizard met wat de ruimte nu heeft.
+    const roomNow = this._wizardRoomSettings(w);
+    if (roomNow) {
+      if (roomNow.strategy) w.strategy = roomNow.strategy;
+      if (roomNow.intervention != null) w.intervention = roomNow.intervention;
+    }
+    w.sensors = (roomNow?.room_sensors || []).map((x) => x.entity_id);
     if (!canKeepLearned(w.template, w.sources[0], this._wizardAreaName(w))) w.keepLearned = false;
   }
 
@@ -1075,28 +1070,19 @@ class VccPanelDev extends HTMLElement {
       const template = w.template || (await this._hass.callWS({ type: `${DOMAIN}/panel/export_settings`, entry_id: entryId })).backup;
       // Leeg bij Vermogen op Hoog of het ruimte-maximum betekent "niet ingesteld" (0), niet
       // "neem het sjabloon over".
+      // De ruimte-instellingen (prioriteit, ruimte-maximum, werkwijze, kamersensoren) gaan in het
+      // ruimteblok van de backup naar de ruimte zelf; wat de wizard niet toont (Doorleren) houdt
+      // de waarde die de ruimte al had.
+      const roomNow = this._wizardRoomSettings(w);
       const backup = buildBackup(template, { ...w, source: w.sources[0], name: null,
         power_high_watts: w.kind === "stage" ? (w.power_high_watts === "" ? 0 : w.power_high_watts) : undefined,
         room_max_power_watts: w.kind === "stage" ? (w.room_max_power_watts === "" ? 0 : w.room_max_power_watts) : undefined,
         house_priority: w.kind === "stage" ? Number(w.house_priority) || 0 : undefined,
         room_priority: Number(w.room_priority) || 0,
-        keepLearned: w.keepLearned && canKeepLearned(template, w.sources[0], this._wizardAreaName(w)) });
+        sensorList: keptSensors(w.sensors, roomNow?.room_sensors),
+        keepLearned: w.keepLearned && canKeepLearned(template, w.sources[0], this._wizardAreaName(w)) }, roomNow);
       await this._hass.callWS({ type: `${DOMAIN}/panel/import_settings`, entry_id: entryId, backup });
-      // Prioriteiten gaan mee in de backup hierboven (een losse set_value op het nieuwe
-      // apparaat zou tijdens zijn herstart "Heater not found" geven); hier alleen de andere
-      // apparaten in de ruimte.
-      const setValue = (id, key, value) => this._hass.callWS({ type: `${DOMAIN}/panel/set_value`, entry_id: id, key, value });
-      if (w.kind === "stage") {
-        // House-prioriteit geldt per ruimte: elke elektrische kachel daar krijgt hetzelfde.
-        await Promise.all(this._wizardRoomStageIds(w).map((id) => setValue(id, "house_priority", Number(w.house_priority) || 0)));
-        // Het ruimte-maximum geldt voor de hele ruimte: de andere elektrische kachels daar
-        // krijgen dezelfde waarde (net als _setRoomMaxPower).
-        const room = (this._rooms || []).find((r) => r.key === areaId);
-        const others = [...new Set((room?.devices || []).filter((d) => d.backend_kind === "stage" && d.entry_id && d.entry_id !== entryId).map((d) => d.entry_id))];
-        await Promise.all(others.map((id) => this._hass.callWS({ type: `${DOMAIN}/panel/set_value`, entry_id: id, key: "room_max_power_watts", value: Number(w.room_max_power_watts) })));
-        others.forEach((id) => { delete this._deviceSettings[id]; });
-        if (!(Number(this._house?.max_power_watts) > 0) && Number(w.house_max) > 0) await this._setHouse("max_power_watts", Number(w.house_max));
-      }
+      await this._wizardApplyHouseMax(w);
       this._areas = (await this._hass.callWS({ type: "config/area_registry/list" })) || this._areas;
       // Het terugzetten herstart het apparaat: wachten tot het weer in de ruimtelijst staat,
       // anders opent "Naar de ruimte" een lijst van vóór de herstart.
@@ -1310,12 +1296,16 @@ class VccPanelDev extends HTMLElement {
         </div></div></div>`;
   }
 
+  // Een apparaatbackup draagt ook de ruimte-instellingen (room_settings.py). Deelt het apparaat
+  // zijn ruimte met andere apparaten, dan vragen we of die van de ruimte mee overschreven worden.
   async _importBackup(entryId, file) {
     try {
       const backup = JSON.parse(await file.text());
-      await this._hass.callWS({ type: `${DOMAIN}/panel/import_settings`, entry_id: entryId, backup });
-      delete this._deviceStates[entryId];
-      delete this._deviceSettings[entryId];
+      const room = (this._rooms || []).find((r) => (r.devices || []).some((d) => d.entry_id === entryId));
+      const shared = new Set((room?.devices || []).map((d) => d.entry_id).filter(Boolean)).size > 1;
+      const overwrite = !shared || window.confirm(T`Deze backup bevat ook de ruimte-instellingen (interventiefactor, werkwijze, Doorleren, prioriteit, ruimte-maximum, kamersensoren). Die gelden voor alle apparaten in ${room?.name || ""}. Ook die van de ruimte overschrijven? OK: ja. Annuleren: alleen dit apparaat.`);
+      await this._hass.callWS({ type: `${DOMAIN}/panel/import_settings`, entry_id: entryId, backup, room: overwrite });
+      this._forgetRoom(entryId);
       await Promise.all([this._refetchRooms(), this._ensureDeviceStates(), this._ensureDeviceSettings()]);
     } catch (err) { this._error = err?.message || String(err); this._render(); }
   }
@@ -2473,18 +2463,20 @@ class VccPanelDev extends HTMLElement {
         <b>${sensors.length ? sensors.map((x) => esc(states[x.entity_id]?.attributes?.friendly_name || x.entity_id)).join(", ") : t("Geen: de meting van het apparaat telt.")}</b></div>`);
     return `<div class="card settings-cat">
         <h4>${t("Ruimte-instellingen")}</h4>
-        <p class="sub">${t("Gelden voor de hele ruimte: een wijziging gaat naar elk apparaat hier.")}</p>
+        <p class="sub">${t("Gelden voor de hele ruimte: de ruimte bewaart ze één keer, voor elk apparaat hier.")}</p>
         <div class="wfields">${fields.join("")}</div>
       </div>`;
   }
 
+  // Eén ruimte-instelling (room_settings.py) via panel/set_room_setting: de backend bewaart
+  // hem één keer bij de ruimte. Elk apparaat van de ruimte bereikt dezelfde ruimte, ook een
+  // apparaat zonder ruimte (dat is een ruimte op zich).
   async _setRoomSetting(roomKey, key, value) {
     const room = (this._rooms || []).find((r) => r.key === roomKey);
     const entryIds = [...new Set((room?.devices || []).map((d) => d.entry_id).filter(Boolean))];
     if (!entryIds.length) return;
     try {
-      // Eén apparaat is genoeg: de backend geeft het door aan de rest van de ruimte.
-      await this._hass.callWS({ type: `${DOMAIN}/panel/set_value`, entry_id: entryIds[0], key, value });
+      await this._hass.callWS({ type: `${DOMAIN}/panel/set_room_setting`, entry_id: entryIds[0], key, value });
       entryIds.forEach((id) => { delete this._deviceStates[id]; delete this._deviceSettings[id]; });
       await Promise.all([this._refetchRooms(), this._ensureDeviceSettings()]);
     } catch (err) {
@@ -2802,8 +2794,8 @@ class VccPanelDev extends HTMLElement {
   // Stap 6c: kamersensoren toevoegen en verwijderen in het paneel, met dezelfde regels als de
   // wizard (roomSensorChoices: alleen temperatuursensoren uit deze ruimte of zonder ruimte,
   // geen buiten-/aanvoer-/retourtemperatuur, niet een die al bij een ander apparaat hoort).
-  // Opslaan gaat via panel/set_options, dat dubbele en gedeelde sensoren ook zelf weigert;
-  // het apparaat herlaadt daarna kort.
+  // Opslaan gaat via panel/set_room_setting (de lijst is van de ruimte, room_settings.py), dat
+  // dubbele en gedeelde sensoren ook zelf weigert; meten gaat meteen verder met de nieuwe lijst.
   _sensorEditor(entryId) {
     const set = this._deviceSettings[entryId];
     const missing = this._allEntryIds().some((id) => !this._deviceSettings[id]);
@@ -2832,8 +2824,8 @@ class VccPanelDev extends HTMLElement {
           </select>
           <button type="button" class="btn-pill" data-sensor-add="${esc(entryId)}" ${dis}>${btnIcon("add")}${t("Sensor toevoegen")}</button></div>`
           : `<p class="sub">${t("Geen andere temperatuursensor in deze ruimte of zonder ruimte gevonden.")}</p>`}
-        <p class="sub">${this._sensorBusy === entryId ? t("Opslaan, het apparaat herlaadt…")
-          : t("Alleen temperatuursensoren uit deze ruimte of zonder ruimte. Na een wijziging herlaadt het apparaat kort.")}</p>
+        <p class="sub">${this._sensorBusy === entryId ? t("Opslaan…")
+          : t("Alleen temperatuursensoren uit deze ruimte of zonder ruimte. De lijst geldt voor de hele ruimte.")}</p>
       </div>`;
   }
 
@@ -2843,29 +2835,14 @@ class VccPanelDev extends HTMLElement {
     this._error = null;
     this._render();
     try {
-      const res = await this._hass.callWS({ type: `${DOMAIN}/panel/set_options`, entry_id: entryId, room_sensors: change(current) });
-      if (res?.reloading) await this._waitForEntry(entryId);
+      await this._hass.callWS({ type: `${DOMAIN}/panel/set_room_setting`, entry_id: entryId, key: "room_sensors", value: change(current) });
     } catch (err) {
       this._error = err?.message || String(err);
     }
     this._sensorBusy = null;
-    delete this._deviceStates[entryId];
-    delete this._deviceSettings[entryId];
+    this._forgetRoom(entryId);
     await Promise.all([this._refetchRooms(), this._ensureDeviceStates(), this._ensureDeviceSettings()]);
     this._render();
-  }
-
-  // Na een opslag die het apparaat herlaadt: wachten tot het weer antwoordt (hooguit ~12 s).
-  async _waitForEntry(entryId) {
-    await new Promise((r) => setTimeout(r, 1000));
-    for (let i = 0; i < 28; i++) {
-      try {
-        await this._hass.callWS({ type: `${DOMAIN}/panel/state`, entry_id: entryId });
-        return;
-      } catch (err) {
-        await new Promise((r) => setTimeout(r, 400));
-      }
-    }
   }
 
   // Per-sensor meetwaarden + het gewogen/gebruikte resultaat, gedeeld door het Sensoren-
@@ -5638,7 +5615,7 @@ const EN = {
   "Doorleren per apparaat": "Keep learning per device",
   "Ruimte-instellingen": "Room settings",
   "Wijzigen bij Huis > Elektrische verwarming, waar de volgorde van alle ruimtes staat.": "Change it under House > Electric heating, where the order of all rooms is.",
-  "Gelden voor de hele ruimte: een wijziging gaat naar elk apparaat hier.": "These apply to the whole room: a change goes to every device here.",
+  "Gelden voor de hele ruimte: de ruimte bewaart ze één keer, voor elk apparaat hier.": "These apply to the whole room: the room keeps them once, for every device here.",
   "Eén lijst voor de hele ruimte. Toevoegen en verwijderen bij Sensoren.": "One list for the whole room. Add and remove them under Sensors.",
   "Geen: de meting van het apparaat telt.": "None: the device's own reading counts.",
   "{} van {} sensoren gebruikt": "{} of {} sensors used",
@@ -5679,8 +5656,9 @@ const EN = {
   "Zonder ruimte": "Without a room",
   "Sensor toevoegen": "Add sensor",
   "Geen andere temperatuursensor in deze ruimte of zonder ruimte gevonden.": "No other temperature sensor found in this room or without a room.",
-  "Opslaan, het apparaat herlaadt…": "Saving, the device reloads…",
-  "Alleen temperatuursensoren uit deze ruimte of zonder ruimte. Na een wijziging herlaadt het apparaat kort.": "Only temperature sensors from this room or without a room. After a change the device reloads briefly.",
+  "Opslaan…": "Saving…",
+  "Alleen temperatuursensoren uit deze ruimte of zonder ruimte. De lijst geldt voor de hele ruimte.": "Only temperature sensors from this room or without a room. The list applies to the whole room.",
+  "Deze backup bevat ook de ruimte-instellingen (interventiefactor, werkwijze, Doorleren, prioriteit, ruimte-maximum, kamersensoren). Die gelden voor alle apparaten in {}. Ook die van de ruimte overschrijven? OK: ja. Annuleren: alleen dit apparaat.": "This backup also holds the room settings (intervention factor, strategy, Keep learning, priority, room power limit, room sensors). They apply to every device in {}. Overwrite the room's too? OK: yes. Cancel: only this device.",
   "verwarmt met CV en elektrisch": "heating with central heating and electric",
   "verwarmt niet": "not heating",
   "{}: {}, doel {}, {}": "{}: {}, target {}, {}",
