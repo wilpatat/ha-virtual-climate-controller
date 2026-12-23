@@ -127,3 +127,20 @@ async def test_set_house_sat_climate_persists_and_rejects_a_sensor(hass, eurom, 
     await client.send_json({"id": 2, "type": f"{DOMAIN}/panel/set_house", "sat_climate": "sensor.iets"})
     msg = await client.receive_json()
     assert not msg["success"]
+
+
+async def test_changing_only_the_power_limit_re_evaluates_without_a_reload(hass, eurom, controller, hass_ws_client):
+    """Pre-beta review 2026-12-23: a new house limit reloaded every device, so a
+    lower limit only took effect after the reload and the next measuring round."""
+    from unittest.mock import AsyncMock, patch
+
+    calls = []
+    controller.evaluate = AsyncMock(side_effect=lambda: calls.append(1))
+    client = await hass_ws_client(hass)
+    with patch.object(hass.config_entries, "async_reload", AsyncMock()) as reload:
+        await client.send_json({"id": 1, "type": f"{DOMAIN}/panel/set_house", "max_power_watts": 1000})
+        msg = await client.receive_json()
+        await hass.async_block_till_done()
+    assert msg["success"]
+    reload.assert_not_called()
+    assert calls

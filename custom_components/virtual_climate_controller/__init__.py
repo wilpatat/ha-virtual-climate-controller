@@ -48,6 +48,7 @@ async def async_setup_entry(hass, entry):
     await async_setup_panel(hass)
     await async_start_heater(hass, controller)
     house.start_hot_water_tracking(hass)
+    house.start_power_tracking(hass)
     entry.async_on_unload(entry.add_update_listener(_options_updated))
     return True
 
@@ -99,7 +100,9 @@ async def async_unload_entry(hass, entry):
         await async_unload_heater(hass, entry.entry_id)
         if not hass.data[DOMAIN]:
             # Last device gone: stop counting tapwater (a reload starts it again).
-            (await async_get_house(hass)).stop_hot_water_tracking(hass)
+            house = await async_get_house(hass)
+            house.stop_hot_water_tracking(hass)
+            house.stop_power_tracking()
         if hass.data.get(HOT_WATER_HOST) == entry.entry_id:
             hass.data.pop(HOT_WATER_HOST)
     return ok

@@ -8,6 +8,7 @@ stages, on the room temperature instead of the Eurom reading.
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
+from .const import BACKEND_STAGE
 from .core.band import STAGE_PERCENT, BandSettings, band_advice, stage_powers
 from .core.learn import Advisor, Executor, Learner, forecast_room, mix
 from .core.measure import CALIBRATION_MARGIN, LeadLearner
@@ -209,6 +210,7 @@ class LearningControl:
             "rest_seconds": round(self.executor.rest),
             "applied": "learning" if self.learning_active else "band",
             "stage": stage or self.commanded,
+            "power_limit": getattr(self, "power_limit", None),
         }
         self.decision["forecast"], self.decision["forecast_without"] = self._forecasts(room, outdoor, learned.base)
         self.decision["allocated"] = self.allocated_demand_percent
@@ -257,6 +259,13 @@ class LearningControl:
         # boiler (house.py) reduces what this stage acts on. Without any
         # priority set this is unchanged, decision["requested"] itself.
         stage = self.executor.stage(decision["house_allocated"], seconds)
+        # The house and room power limit applies here too, not only in band
+        # control (pre-beta review 2026-12-23: learning control skipped it).
+        if self.backend_kind == BACKEND_STAGE:
+            capped = self._power_capped_stage(stage)
+            if capped != stage:
+                self.log(f"Power limit: {stage} -> {capped}", "detail")
+                stage = capped
         decision = self.update_decision(stage)
         self.pending = self.deadline = None
         if stage == "off":

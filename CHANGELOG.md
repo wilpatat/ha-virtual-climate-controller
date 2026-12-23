@@ -23,6 +23,15 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
 - Wizard "Apparaat toevoegen" (Huis, for admins): adds a heater, CV thermostat or valve(s) to a room in seven short steps - device, room (or a new one), starting point (defaults, a copy of another device or a backup file, learned values only for the same device in the same room), power, room sensors, control and a check. It creates a normal integration entry and applies the settings with the existing backup logic. What cannot work cannot be chosen: only devices that fit the kind are listed (a device with stages is never a thermostat or valve; "add as ..." switches kind for one that fits another), only room sensors in that room or without one, power on High, the room limit and the house limit are required and must add up, a template must be of the same kind, and Next stays disabled with the reason shown until a step is valid. Values that belong to a room (target, room limit, house priority) are taken from devices already there.
 - Backup of the whole system: Huis → Instellingen can download the house settings and every device, with what it learned, in one file, and restore it. Devices that do not exist in this installation are listed by name and room.
 - The Huis page only shows what the house has: without valves, a CV thermostat or boiler sensors there is no CV, tap water or gas part; without electric heaters no electric heating part. Settings stay complete.
+- **The power limit counts the whole house with a P1 meter**: room for the electric heaters is
+  the house maximum minus what the rest of the house uses (P1 minus the heaters themselves), so
+  an oven or a charging car steps heaters down too. Stepping down happens at once, in House
+  priority order; stepping up again only after 5 minutes of room and with 200 W to spare, so a
+  kettle does not make heaters switch back and forth. A P1 reading older than 2 minutes counts
+  as none: then only the heaters count, as before, never "no limit". A meter in kW is read as
+  watts. The heater card, the Electric heating tab and the control path say why a heater is
+  held lower ("Stepped down: house connection full"), and the Electric heating tab shows the
+  rest of the house. The local test Home Assistant has a mock P1 meter for this.
 - **New backend types**: alongside the existing fan-mode/stage backend (e.g. a Eurom heater), an
   entry can now be a **setpoint** backend (a thermostat that takes a target temperature directly,
   e.g. a CV thermostat) or a **CV-zone** backend (several radiator valves in one room, each getting
@@ -85,6 +94,17 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
 - Chart axis labels in the new panel were hard to read: every chart was drawn at a fixed 320 wide and then scaled, so in a narrow card the labels shrank to about 6 px and in a wide card the chart stayed small. Charts are now drawn at the measured width of their card (redrawn when the panel resizes), with 11 px labels and as many time labels as fit.
 - Restoring a device backup that changes its room sensors no longer answers "Heater not found" while the restore worked (the device reloads at that moment).
 - House priority and Room priority only show where they mean something: House priority for rooms with an electric heater, Room priority in rooms with more than one device. The room power limit is no longer in the house-wide settings (it belongs to a room), and the stage thresholds and the setpoint boost there are only written to the devices they apply to.
+- **Power limit, found in the pre-beta review**:
+  - learning control ignored the house and room power limit; only band control applied it. Now
+    both do.
+  - two heaters with the same House priority (the default 0 for all) did not count each other, so
+    each saw the whole budget and both could go to High, over the limit. Every heater now has one
+    fixed place in the step-down order (priority, then entry), and a stage that was just sent but
+    not yet confirmed already counts.
+  - a step-down for the limit no longer waits for the stable-demand delay (60 s by default), and a
+    heater that takes more power makes the other heaters check the limit at once.
+  - changing only the house maximum no longer reloads every device; the heaters check the new
+    limit at once instead.
 - Learned data from before the fix above: an outdoor band that holds nothing but "no heat needed" (learned on a frost target with the heater off) is cleared once on the first start, so that band starts from the default again instead of keeping the room too cold.
 - **Learning no longer learns from a room sitting well above its target**: a room on a frost target
   that stays warm without its heater taught VCC that it needs no heat at all, which left rooms

@@ -19,6 +19,7 @@ async def test_snapshot_is_all_none_without_any_sensor_configured(hass):
         "return_temp": None,
         "gas_split": None,
         "hot_water_today": None,
+        "other_load": None,
     }
 
 
