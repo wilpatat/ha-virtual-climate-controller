@@ -5,7 +5,7 @@ wat er is onderzocht zodat de keuzes en aannames navolgbaar zijn. Bouwen start
 pas na de naamswijziging naar Virtual Climate Controller (zie
 [`docs/ROADMAP.md`](../ROADMAP.md)).
 
-De CV-thermostaat is `climate.huis_woonkamer_thermostaat`, een Tado-thermostaat
+De CV-thermostaat is `climate.woonkamer_thermostaat` (voorbeeldnaam), een Tado-thermostaat
 via Matter.
 
 ## Aanleiding
@@ -246,7 +246,7 @@ op de koop toe genomen dat een net gegroepeerde ruimte opnieuw moet inleren.
 4. **Volgorde t.o.v. naamswijziging**: CV-regeling komt **na** de
    naamswijziging.
 5. **CV-integratie**: Tado-thermostaat via Matter,
-   `climate.huis_woonkamer_thermostaat`.
+   `climate.woonkamer_thermostaat`.
 
 ## Nog openstaand
 

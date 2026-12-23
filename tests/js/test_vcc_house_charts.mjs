@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import {
   numericPoints, meterRatePoints, gasIsMeter, roomDemandSensors, hotWaterTodayEntity,
-  houseChartSources, sourceIds, houseChartSeries, houseHeatKinds,
+  houseChartSources, sourceIds, houseChartSeries, houseHeatKinds, cvRooms, boilerSummary,
 } from "../../custom_components/virtual_climate_controller/frontend/vcc-house-charts.js";
 
 let passed = 0;
@@ -120,3 +120,49 @@ test("houseHeatKinds: boiler sensors alone count as CV; a gas meter or flow sens
 });
 
 console.log(`\n${passed} tests passed`);
+
+// CV-netwerk (2026-12-23, gevonden door de eigenaar bij het koppelen van OpenTherm): een
+// ruimte met alleen een elektrische kachel stond als CV-ruimte in het netwerk, en zonder
+// CV-thermostaat in VCC ontbrak de ketel, ook al waren SAT en de ketelvelden gekoppeld.
+const eurom = { key: "bijkeuken", demand_percent: 100, devices: [{ backend_kind: "stage" }] };
+const valve = { key: "hal", demand_percent: 40, devices: [{ backend_kind: "cv_zone" }] };
+const thermostat = { key: "woonkamer", demand_percent: 0,
+  devices: [{ backend_kind: "setpoint", climate_entity_id: "climate.vcc_woonkamer", heating_on: false }] };
+
+test("cvRooms: only rooms with a CV valve or CV thermostat, not an electric-only room", () => {
+  assert.deepEqual(cvRooms([eurom, valve, thermostat]).map((r) => r.key), ["hal", "woonkamer"]);
+  assert.deepEqual(cvRooms([eurom]), []);
+});
+
+test("boilerSummary: the boiler comes from the house (SAT), without any CV device in VCC", () => {
+  const house = { sat_climate: "climate.sat", boiler: { modulation: "sensor.mod" } };
+  const states = { "climate.sat": { state: "heat", attributes: { friendly_name: "Ketel", setpoint: 55, hvac_action: "heating" } } };
+  const b = boilerSummary(house, states, [eurom]);
+  assert.equal(b.present, true);
+  assert.equal(b.name, "Ketel");
+  assert.equal(b.target, 55);
+  assert.equal(b.on, true);
+  assert.equal(b.demand, null); // the Eurom's 100 % is not a CV demand
+});
+
+test("boilerSummary: the flame sensor wins over SAT's own state", () => {
+  const house = { sat_climate: "climate.sat", boiler: { flame: "binary_sensor.flame" } };
+  const states = { "climate.sat": { state: "heat", attributes: { hvac_action: "heating" } },
+    "binary_sensor.flame": { state: "off", attributes: {} } };
+  assert.equal(boilerSummary(house, states, []).on, false);
+});
+
+test("boilerSummary: nothing linked and no CV device means no boiler", () => {
+  const b = boilerSummary({}, {}, [eurom]);
+  assert.equal(b.present, false);
+  assert.equal(b.on, null);
+});
+
+test("boilerSummary: a CV thermostat alone still means a boiler, but is not its name", () => {
+  const b = boilerSummary({}, {}, [thermostat, valve]);
+  assert.equal(b.present, true);
+  assert.equal(b.name, null);
+  assert.equal(b.on, false); // the thermostat does not call for heat
+  assert.equal(b.demand, 40); // the highest CV room
+  assert.deepEqual(b.thermostats, ["climate.vcc_woonkamer"]);
+});
