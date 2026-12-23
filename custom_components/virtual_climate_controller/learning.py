@@ -135,7 +135,7 @@ class LearningControl:
         if self.mode == "off":
             return False, "thermostat off"
         if self.hold_active:
-            return False, "hand control on the Eurom"
+            return False, "hand control on the heater"
         if not self.power_control_enabled or self.preset != "comfort":
             return False, "VCC does not choose the stage"
         if self.fan != "auto":

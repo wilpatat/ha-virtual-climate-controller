@@ -68,6 +68,8 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
     heater that takes more power makes the other heaters check the limit at once.
   - changing only the house maximum no longer reloads every device; the heaters check the new
     limit at once instead.
+- **Upgrading from 0.9.x keeps the learned data**: a room (new in 0.10.0) without learned data of
+  its own now starts from what its heaters already learned, instead of from nothing.
 - **Tests and CI**: tests run against Home Assistant 2026.12.2 (`pytest-homeassistant`
   2026.12.2); `habluetooth` stays below 10, because version 10 removed a function the test
   package still patches. Dependabot updates now go to `develop` instead of `main`.
