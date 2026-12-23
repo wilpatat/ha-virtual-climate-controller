@@ -290,9 +290,21 @@ class VccPanelDev extends HTMLElement {
       // Temperatuurwijzerplaat opent de thermostaat van het echte apparaat (2026-12-16,
       // achtste ronde): bij precies één apparaat met een climate-entiteit meteen HA's eigen
       // more-info-venster erop, bij meerdere eerst een kleine keuzelijst (toggle, zelfde rij).
+      if (e.target.classList?.contains("vcc-dialog-backdrop") || e.target.closest("[data-detail-close]")) {
+        this._closeDetail();
+        return;
+      }
+      const detailMore = e.target.closest("[data-detail-more]");
+      if (detailMore) {
+        this._detail = null;
+        this._openHouseTarget(detailMore.dataset.detailMore);
+        return;
+      }
+      // Een ruimte in het venster openen sluit het venster (de klik gaat verder naar data-room).
+      if (this._detail && e.target.closest(".vcc-dialog [data-room]")) this._detail = null;
       const houseOpen = e.target.closest("[data-house-open]");
       if (houseOpen) {
-        this._openHouseTarget(houseOpen.dataset.houseOpen);
+        this._openDetail(houseOpen.dataset.houseOpen, houseOpen);
         return;
       }
       const moreInfo = e.target.closest("[data-more-info]");
@@ -412,7 +424,8 @@ class VccPanelDev extends HTMLElement {
     });
     this.shadowRoot.addEventListener("keydown", (e) => {
       const seg = e.target.closest?.("[data-house-open][role=button]");
-      if (seg && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); this._openHouseTarget(seg.dataset.houseOpen); return; }
+      if (e.key === "Escape" && this._detail) { e.preventDefault(); this._closeDetail(); return; }
+      if (seg && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); this._openDetail(seg.dataset.houseOpen, seg); return; }
       // Ruimtekaarten (lijst en schema) en de Huis-kaart: Enter/spatie doet hetzelfde als klikken.
       const card = e.target.closest?.("[data-room][role=button], [data-view][role=button]");
       if (card && card === e.target && (e.key === "Enter" || e.key === " ")) {
@@ -3126,7 +3139,7 @@ class VccPanelDev extends HTMLElement {
           <path d="M ${kx + branchGap} ${cardH} L ${kx + branchGap} ${retourElbowY} L ${riserX + riserGap} ${retourElbowY} L ${riserX + riserGap} ${ketelH}"
                 fill="none" stroke="${returnColor}" stroke-width="3" opacity="0.8" stroke-linejoin="round" stroke-linecap="round"/>
           <rect x="${kx - 6}" y="0" width="190" height="${cardH}" rx="10" style="cursor:pointer"
-                data-house-open="cv" fill="var(--card-background-color, #fff)" stroke="${supplyBase}" stroke-width="2"><title>${esc(t("Open de tab CV"))}</title></rect>
+                data-house-open="cv" fill="var(--card-background-color, #fff)" stroke="${supplyBase}" stroke-width="2"><title>${esc(t("Details"))}</title></rect>
           <text x="${kx + 6}" y="15" fill="${supplyBase}" font-size="9" font-weight="700" letter-spacing="0.03em">${esc(t("CV-KETEL + REGELAAR"))}</text>
           <text x="${kx + 6}" y="29" fill="var(--primary-text-color)" font-size="12" font-weight="600">${esc(kr.name ?? "–")}</text>
           ${this._ketelIcon(kx + 6, 36, 170, 38, kr.target_temperature, on)}
@@ -3141,7 +3154,7 @@ class VccPanelDev extends HTMLElement {
           ${stat(kx + 56, 118, t("Retour"), snapshot?.return_temp == null ? "–" : `${snapshot.return_temp.toFixed(1)}°`)}
           ${stat(kx + 106, 118, t("Gas (verwarmen)"), snapshot?.gas_split?.gas_for_heating == null ? "–" : `${snapshot.gas_split.gas_for_heating.toFixed(2)} m³/h`)}
           <rect x="8" y="0" width="128" height="${cardH}" rx="10" style="cursor:pointer"
-                data-house-open="gas" fill="var(--card-background-color, #fff)" stroke="${gasColor}" stroke-width="2"><title>${esc(t("Open de gasgrafiek"))}</title></rect>
+                data-house-open="gas" fill="var(--card-background-color, #fff)" stroke="${gasColor}" stroke-width="2"><title>${esc(t("Details"))}</title></rect>
           <text x="18" y="15" fill="${gasColor}" font-size="9" font-weight="700" letter-spacing="0.03em">${esc(t("GAS-AANSLUITING"))}</text>
           <text x="18" y="29" fill="var(--secondary-text-color)" font-size="10">${snapshot?.gas_rate == null ? esc(t("Nog geen functie - volgt later")) : `${esc(snapshot.gas_rate.toFixed(2))} ${esc(this._hass?.states?.[this._house?.gas_sensor]?.attributes?.unit_of_measurement || "")}`}</text>
           ${this._meterIcon(18, 38, 36, gasColor)}
@@ -3150,7 +3163,7 @@ class VccPanelDev extends HTMLElement {
           <path d="M ${kx + 184} 60 L ${tapCardX} 60"
                 fill="none" stroke="${tapColor}" stroke-width="3" stroke-linecap="round"/>
           <rect x="${tapCardX}" y="0" width="${tapCardW}" height="${cardH}" rx="10" style="cursor:pointer"
-                data-house-open="tapwater" fill="var(--card-background-color, #fff)" stroke="${tapColor}" stroke-width="2"><title>${esc(t("Open de tab Tapwater"))}</title></rect>
+                data-house-open="tapwater" fill="var(--card-background-color, #fff)" stroke="${tapColor}" stroke-width="2"><title>${esc(t("Details"))}</title></rect>
           <text x="${tapCardX + 10}" y="15" fill="${tapColor}" font-size="9" font-weight="700" letter-spacing="0.03em">${esc(t("TAPWATER"))}</text>
           <text x="${tapCardX + 10}" y="29" fill="var(--secondary-text-color)" font-size="10">${snapshot?.hot_water_flow == null ? esc(t("Nog geen functie - volgt later")) : `${esc(snapshot.hot_water_flow.toFixed(1))} ${esc(this._hass?.states?.[this._house?.hot_water_flow_sensor]?.attributes?.unit_of_measurement || "l/min")}`}</text>
           ${this._tapIcon(tapCardX + 10, 38, 36, tapColor)}
@@ -3319,8 +3332,8 @@ class VccPanelDev extends HTMLElement {
     rows.push(`
       <svg viewBox="0 0 ${width} ${anchorH}" width="100%" style="max-width:${displayWidth}px;display:block">
         <line x1="${riserX}" y1="${anchorH - 18}" x2="${riserX}" y2="${anchorH}" stroke="${elecColor}" stroke-width="4" stroke-linecap="round"/>
-        <rect x="${riserX - 6}" y="0" width="190" height="${anchorH - 18}" rx="10"
-              fill="var(--card-background-color, #fff)" stroke="${elecColor}" stroke-width="2"/>
+        <rect x="${riserX - 6}" y="0" width="190" height="${anchorH - 18}" rx="10" style="cursor:pointer" data-house-open="p1"
+              fill="var(--card-background-color, #fff)" stroke="${elecColor}" stroke-width="2"><title>${esc(t("Details"))}</title></rect>
         <text x="${riserX + 6}" y="15" fill="${elecColor}" font-size="9" font-weight="700" letter-spacing="0.03em">${esc(t("ELEKTRA-AANSLUITING"))}</text>
         <text x="${riserX + 6}" y="29" fill="var(--primary-text-color)" font-size="10">${this._house?.energy_snapshot?.p1_power == null ? esc(t("Nog geen functie - volgt later")) : `${esc(Math.round(this._house.energy_snapshot.p1_power))} ${esc(this._hass?.states?.[this._house?.p1_power_sensor]?.attributes?.unit_of_measurement || "W")}`}</text>
         ${this._meterIcon(riserX + 6, 36, 36, elecColor)}
@@ -3456,10 +3469,10 @@ class VccPanelDev extends HTMLElement {
       this._houseSegment(ICONS_SM.outdoor, t("Buiten"),
         this._outdoorShort(), outdoorSource ? esc(outdoorSource) : t("geen bron"), "", "buiten"),
       this._houseSegment(ICONS_SM.target, t("Kamers op doel"),
-        `${onTarget.length}/${normal.length}`, t("binnen 0,3°")),
+        `${onTarget.length}/${normal.length}`, t("binnen 0,3°"), "", normal.length ? "doel" : ""),
       this._houseSegment(ICONS_SM.flame, t("Verwarmt nu"),
         heatingNow.length || t("Geen"), heatingNow.length ? esc(heatingNow.map((r) => r.name).join(", ")) : t("nergens"),
-        heatingNow.length ? "hot" : ""),
+        heatingNow.length ? "hot" : "", "verwarmt"),
     ].filter(Boolean).join("");
     const heating = heatingNow.length > 0;
     // Op verzoek van de eigenaar (2026-12-16, derde ronde) is het tekstbadge (Rustig/
@@ -3715,6 +3728,15 @@ class VccPanelDev extends HTMLElement {
         .hb-click { cursor: pointer; border-radius: 6px; }
         .hb-click:hover, .hb-click:focus-visible { background: color-mix(in srgb, var(--primary-color, #03a9f4) 10%, transparent); outline: none; }
         .house-trend { margin-top: 14px; }
+        .vcc-dialog-backdrop { position: fixed; inset: 0; z-index: 10; background: rgba(0,0,0,.45);
+          display: flex; align-items: center; justify-content: center; padding: 16px; }
+        .vcc-dialog { width: min(440px, 100%); max-height: calc(100vh - 32px); overflow: auto; padding: 16px; box-sizing: border-box; }
+        .dlg-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+        .dlg-head h3 { margin: 0; font-size: 1.1em; }
+        .dlg-room { cursor: pointer; }
+        .detail-heading .dlg-open { margin-left: auto; }
+        .dlg-room:hover, .dlg-room:focus-visible { background: var(--secondary-background-color, rgba(127,127,127,.12)); }
+        .dlg-foot { display: flex; justify-content: flex-end; margin-top: 12px; }
         .moreinfo-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 10px; }
         .ketel-row * { pointer-events: none; }
         .ketel-row [data-house-open] { pointer-events: all; }
@@ -3933,6 +3955,7 @@ class VccPanelDev extends HTMLElement {
              <div class="list">${roomList || `<p class="sub">${this._rooms ? t("Geen ruimtes gevonden.") : t("Laden…")}</p>`}</div>
              <div class="detail">${detail}</div>
            </div>`}
+      ${this._detail ? this._detailPopup() : ""}
     `;
     if (focusSel) {
       const again = this.shadowRoot.querySelector(focusSel);
@@ -4059,6 +4082,145 @@ class VccPanelDev extends HTMLElement {
       else if (tries > 0) setTimeout(() => scroll(tries - 1), 300);
     };
     requestAnimationFrame(() => scroll(10));
+  }
+
+  // Detailvenster (bouwplan V22, optie 3, 2026-12-23): een klik op een kaart in het CV-schema
+  // of een segment in de huisbalk opent eerst dit venster - de belangrijkste cijfers, knoppen
+  // naar Home Assistants eigen venster voor de gekoppelde entiteiten (SAT, thermostaat,
+  // meters), en "Meer" naar het paneel op Huis. Vroeger sprong een klik meteen naar dat
+  // paneel, en de gaskaart meteen naar de grafiek.
+  _detailContent(target) {
+    const h = this._house || {};
+    const snap = h.energy_snapshot || {};
+    const states = this._hass?.states || {};
+    const rooms = this._rooms || [];
+    const unit = (id, d) => states[id]?.attributes?.unit_of_measurement || d;
+    const num = (v, dec, u = "") => (v == null || v === "" || !Number.isFinite(Number(v)) ? "–" : esc(fmt(Number(v), dec, u)));
+    const row = (label, value) => `<div class="detail-row"><span>${esc(label)}</span><b>${value}</b></div>`;
+    const stateNum = (id) => (id && states[id] ? Number(states[id].state) : null);
+    const roomRow = (r, value) => `<div class="detail-row dlg-room" data-room="${esc(r.key)}" role="button" tabindex="0"><span>${esc(r.name)}</span><b>${value}</b></div>`;
+    const normal = rooms.filter((r) => r.backend_kind !== "setpoint");
+    const temps = (r) => `${num(r.current_temperature, 1, "°")} → ${num(r.target_temperature, 1, "°")}`;
+    const stage = rooms.flatMap((r) => (r.devices || []).map((d) => ({ ...d, roomName: r.name }))).filter((d) => d.backend_kind === "stage");
+    const STAND = { off: "Uit", low: "Low", medium: "Medium", high: "High" };
+    if (target === "cv") {
+      const kr = rooms.find((r) => r.backend_kind === "setpoint");
+      const demand = kr ? Math.max(0, Math.min(100, Number(kr.demand_percent) || 0)) : null;
+      const climates = [...new Set((kr?.devices || []).map((d) => d.climate_entity_id).filter(Boolean))];
+      return {
+        title: t("CV-ketel + regelaar"), more: "cv",
+        rows: [
+          row(t("Regelaar"), kr ? esc(kr.name) : t("geen ketel/regelaar gevonden")),
+          row(t("Status"), demand == null ? "–" : demand > 0 ? t("Aan") : t("Uit")),
+          row(t("Vraag"), demand == null ? "–" : `${Math.round(demand)}%`),
+          row(t("Doel"), num(kr?.target_temperature, 0, "°")),
+          row(t("Modulatie"), num(stateNum(h.boiler?.modulation), 0, "%")),
+          row(t("Aanvoer"), num(snap.supply_temp, 1, "°")),
+          row(t("Retour"), num(snap.return_temp, 1, "°")),
+          row(t("Gas (verwarmen)"), num(snap.gas_split?.gas_for_heating, 2, " m³/h")),
+        ].join(""),
+        info: [["SAT", h.sat_climate], ...climates.map((id) => [t("Thermostaat"), id]),
+          [t("Modulatie"), h.boiler?.modulation], [t("Aanvoer"), h.supply_temp_sensor], [t("Retour"), h.return_temp_sensor]],
+      };
+    }
+    if (target === "gas") {
+      return {
+        title: t("Gasaansluiting"), more: "gas", moreLabel: t("Naar de gasgrafiek"),
+        rows: h.gas_sensor ? [
+          row(t("Gas nu"), num(snap.gas_rate, 2, ` ${unit(h.gas_sensor, "")}`)),
+          row(t("Gas (verwarmen)"), num(snap.gas_split?.gas_for_heating, 2, " m³/h")),
+          row(t("Gas (tapwater)"), num(snap.gas_split?.gas_for_hot_water, 2, " m³/h")),
+        ].join("") : `<p class="sub">${t("Nog geen gasmeter gekoppeld - kies die bij Huis > Instellingen.")}</p>`,
+        info: [[t("Gasmeter"), h.gas_sensor]],
+      };
+    }
+    if (target === "tapwater") {
+      return {
+        title: t("Tapwater"), more: "tapwater",
+        rows: h.hot_water_flow_sensor ? [
+          row(t("Debiet nu"), num(snap.hot_water_flow, 1, ` ${unit(h.hot_water_flow_sensor, "l/min")}`)),
+          row(t("Gas (tapwater)"), num(snap.gas_split?.gas_for_hot_water, 2, " m³/h")),
+        ].join("") : `<p class="sub">${t("Nog geen tapwaterdebiet gekoppeld - kies dat bij Huis > Instellingen.")}</p>`,
+        info: [[t("Tapwaterdebiet"), h.hot_water_flow_sensor], [t("Watermeter"), h.water_meter_sensor]],
+      };
+    }
+    if (target === "elektrisch" || target === "p1") {
+      const max = Number(h.max_power_watts) || 0;
+      const on = stage.filter((d) => d.actual_power && d.actual_power !== "off");
+      return {
+        title: target === "p1" ? t("Elektra-aansluiting") : t("Elektrische verwarming"), more: "elektrisch",
+        rows: [
+          row(t("Hele huis (P1)"), h.p1_power_sensor ? num(snap.p1_power, 0, ` ${unit(h.p1_power_sensor, "W")}`) : t("geen P1-meter")),
+          row(t("Huismaximum"), max > 0 ? `${esc(Math.round(max))} W` : t("geen grens")),
+          row(t("Kachels aan"), stage.length ? `${on.length}/${stage.length}` : "–"),
+          ...stage.map((d) => row(`${d.name ?? "–"} · ${d.roomName ?? ""}`, esc(t(STAND[d.actual_power] ?? d.actual_power ?? "–")))),
+        ].join(""),
+        info: [[t("Vermogen (P1)"), h.p1_power_sensor]],
+      };
+    }
+    if (target === "buiten") {
+      const entity = h.outdoor_weather || h.outdoor_sensor || null;
+      return {
+        title: t("Buiten"), more: "buiten", moreLabel: t("Naar de buitengrafiek"),
+        rows: [
+          row(t("Buitentemperatuur"), this._outdoorShort()),
+          row(t("Bron"), entity ? esc(states[entity]?.attributes?.friendly_name || entity) : t("geen bron")),
+        ].join(""),
+        info: [[t("Bron"), entity]],
+      };
+    }
+    if (target === "doel") {
+      return {
+        title: t("Kamers op doel"),
+        rows: `<p class="sub">${t("Nu → doel per ruimte. Klik op een ruimte om hem te openen.")}</p>${normal.map((r) => {
+          const ok = r.current_temperature != null && r.target_temperature != null && Math.abs(r.current_temperature - r.target_temperature) <= 0.3;
+          return roomRow(r, `${temps(r)} ${ok ? "✓" : ""}`);
+        }).join("")}`,
+        info: [],
+      };
+    }
+    if (target === "verwarmt") {
+      const heating = normal.filter((r) => this._roomCvOn(r) || this._roomElecOn(r));
+      return {
+        title: t("Verwarmt nu"),
+        rows: heating.length
+          ? `<p class="sub">${t("Klik op een ruimte om hem te openen.")}</p>${heating.map((r) => roomRow(r, `${temps(r)} · ${fmt(r.demand_percent, 0, "%")}`)).join("")}`
+          : `<p class="sub">${t("Er wordt nu nergens verwarmd.")}</p>`,
+        info: [],
+      };
+    }
+    return null;
+  }
+
+  _detailPopup() {
+    const c = this._detailContent(this._detail);
+    if (!c) return "";
+    const info = c.info.filter(([, id]) => id);
+    return `<div class="vcc-dialog-backdrop">
+        <div class="card vcc-dialog" role="dialog" aria-modal="true" aria-label="${esc(c.title)}">
+          <div class="dlg-head"><h3>${esc(c.title)}</h3>
+            <button type="button" class="chip" data-detail-close aria-label="${esc(t("Sluiten"))}">✕</button></div>
+          <div class="dlg-body">${c.rows}</div>
+          ${info.length ? this._moreInfoChips(info) : ""}
+          ${c.more ? `<div class="dlg-foot"><button type="button" class="btn-pill" data-detail-more="${esc(c.more)}">${esc(c.moreLabel || t("Meer"))}</button></div>` : ""}
+        </div>
+      </div>`;
+  }
+
+  _openDetail(target, from) {
+    this._detail = target;
+    // Na sluiten gaat de focus terug naar wat het venster opende (huisbalk of knop).
+    this._detailReturn = from ? (from.classList?.contains("hb-seg") ? `.hb-seg[data-house-open="${CSS.escape(target)}"]` : this._focusSelector(from)) : null;
+    this._focusAfter = ".vcc-dialog [data-detail-close]";
+    this._render();
+  }
+
+  _closeDetail() {
+    const target = this._detail;
+    this._detail = null;
+    if (target && this._detailReturn) this._focusAfter = this._detailReturn;
+    this._detailReturn = null;
+    this._render();
   }
 
   // Tab CV (2026-12-22, op verzoek van de eigenaar): Ketel en SAT samen, want het is één
@@ -4548,16 +4710,18 @@ class VccPanelDev extends HTMLElement {
     // Alleen de kolommen voor wat dit huis heeft (houseHeatKinds): geen gas zonder CV of
     // gasmeter, geen elektrische verwarming zonder elektrische kachels.
     const kinds = houseHeatKinds(this._house, rooms);
-    const col = (icon, title, body) => `
+    // Detailvenster (V22): Gas en Elektrische verwarming krijgen een knop Details.
+    const col = (icon, title, body, open) => `
           <div class="detail-col">
             <div class="detail-section">
-              <div class="detail-heading"><span class="detail-icon">${icon}</span><h4>${title}</h4></div>
+              <div class="detail-heading"><span class="detail-icon">${icon}</span><h4>${title}</h4>
+                ${open ? `<button type="button" class="chip dlg-open" data-house-open="${open}">${t("Details")}</button>` : ""}</div>
               ${body}
             </div>
           </div>`;
     const cols = [
-      kinds.gas && col(ICONS_SM.flame, t("Gas"), gasRows),
-      kinds.electric && col(ICONS_SM.elecHeat, t("Elektrische verwarming"), stroomRows),
+      kinds.gas && col(ICONS_SM.flame, t("Gas"), gasRows, "gas"),
+      kinds.electric && col(ICONS_SM.elecHeat, t("Elektrische verwarming"), stroomRows, "p1"),
       col(ICONS_SM.target, t("Aandacht"), attention),
     ].filter(Boolean);
     return `<div class="card room-detailkaart">
@@ -5585,6 +5749,27 @@ const EN = {
   "Leren": "Learning",
   "VCC leert per ruimte hoeveel vermogen de ruimte nodig heeft bij elke buitentemperatuur, uit rustige periodes van een half uur waarin de kamer stabiel is en er geen andere warmtebron is - alle apparaten in deze ruimte delen dezelfde geleerde cijfers. Kp bepaalt hoe sterk een tekort meteen bijstuurt; ki corrigeert trager na verloop van tijd.": "VCC learns per room how much power the room needs at each outdoor temperature, from quiet half-hour periods in which the room is stable and there is no other heat source - all devices in this room share the same learned figures. Kp sets how strongly a shortfall is corrected at once; ki corrects more slowly over time.",
   "Doorleren per apparaat": "Keep learning per device",
+  "Details": "Details",
+  "Regelaar": "Controller",
+  "CV-ketel + regelaar": "Boiler + controller",
+  "Gasaansluiting": "Gas connection",
+  "Elektra-aansluiting": "Electricity connection",
+  "Thermostaat": "Thermostat",
+  "Gas nu": "Gas now",
+  "Debiet nu": "Flow now",
+  "Kachels aan": "Heaters on",
+  "geen P1-meter": "no P1 meter",
+  "Buitentemperatuur": "Outdoor temperature",
+  "Bron": "Source",
+  "Naar de gasgrafiek": "To the gas chart",
+  "Naar de buitengrafiek": "To the outdoor chart",
+  "Meer": "More",
+  "Sluiten": "Close",
+  "Nog geen gasmeter gekoppeld - kies die bij Huis > Instellingen.": "No gas meter linked yet - choose one under House > Settings.",
+  "Nog geen tapwaterdebiet gekoppeld - kies dat bij Huis > Instellingen.": "No hot water flow sensor linked yet - choose one under House > Settings.",
+  "Nu → doel per ruimte. Klik op een ruimte om hem te openen.": "Now → target per room. Click a room to open it.",
+  "Klik op een ruimte om hem te openen.": "Click a room to open it.",
+  "Er wordt nu nergens verwarmd.": "Nothing is heating right now.",
   "{} van {} sensoren gebruikt": "{} of {} sensors used",
   "Apparaat wijzigen": "Change device",
   "Pas een apparaat aan dat VCC al regelt, of haal het uit VCC.": "Change a device VCC already controls, or remove it from VCC.",
