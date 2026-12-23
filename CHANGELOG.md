@@ -93,6 +93,8 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
 
 ### Fixed
 
+- **Control loops during a power block** (bouwplan V11): while the house or room power limit held a heater lower than asked, learning control kept adding slow correction, as it did whenever the learned advice was already at 100 % but the mixed request was lower (at an intervention factor of 50 %: 0.5 × 60 + 0.5 × 100 = 80 %). In a simulation of three heaters with one hour on a nearly full connection, that correction wound up to 8-13 % during the block and to its 20 % limit afterwards, a demand that overshoots near the target. It no longer integrates while it cannot change anything (anti-windup). Also checked in the same simulation: nothing is learned from the blocked hour (the learner only counts what was really delivered), and after the release the heaters step up once each in their order, under the limit at every 10 s step (`tests/test_power_block_release.py`).
+- P1 power limit: after a step down the heater's old draw counts 20 s instead of 60 s (two reports of a meter that reports about every 10 s), so a heater is free sooner again.
 - Panel, found in the end test: the wizard's screen after adding a device now has a Close button (it only offered "add another" and "go to the room"); the electric load bar on the House overview is purple like the rest of electric heating; on a phone the room list uses the full width.
 
 - CI now runs the panel's JS module tests too (`tests/test_js_modules.py` runs each `tests/js/*.mjs` with node); before, they only ran locally.
