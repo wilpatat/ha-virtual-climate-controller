@@ -22,7 +22,9 @@ across rooms, is intended to sit above Room the same way - see the
 development plan.
 
 A Room also coordinates what must be shared beyond the Learner:
-- one target, pushed to every member whenever any member's target changes;
+- one target, pushed to every member whenever the room's target changes; a setpoint set by
+  hand on one device itself is that device's own deviation until the room target is set
+  again (bouwplan V27, Controller.deviating);
 - one room temperature reading, taken from whichever member has a room
   sensor group configured (first one found), so the others don't need their
   own;
@@ -59,6 +61,9 @@ class Room:
         # The room's own settings (room_settings.py). _settings_stored: the room's store
         # had them; until then adopt_settings takes them from a member, once.
         self.settings = rs.defaults()
+        # The last target set for the whole room (broadcast_target); None until then, when
+        # the first member that follows the room speaks for it (target).
+        self._target = None
         self._settings_store = None
         self._settings_stored = False
 
@@ -266,13 +271,39 @@ class Room:
         covered = sum((m.output_percent or 0) for m in higher)
         return max(0.0, demand - covered)
 
-    async def broadcast_target(self, origin, value):
-        """A member's target changed: apply the same value to every sibling.
+    @property
+    def target(self):
+        """The room's target: the last one set for the room, else that of the first member
+        that follows the room (not deviating), else the first member's."""
+        if self._target is not None:
+            return self._target
+        return self.target_without(None)
 
+    def target_without(self, controller):
+        """The room's target as the other members see it (for a member's own deviation)."""
+        if self._target is not None:
+            return self._target
+        others = [m for m in self.members if m is not controller and getattr(m, "target", None) is not None]
+        following = [m for m in others if not getattr(m, "deviating", False)]
+        source = (following or others or [None])[0]
+        return source.target if source is not None else None
+
+    async def broadcast_target(self, origin, value):
+        """The room's target was set (on one member's VCC entity, by SHC or in the panel):
+        apply the same value to every sibling.
+
+        A member that deviates by hand (V27) keeps its own setpoint while the room target
+        stays the same - Smart Heating Control resends its schedule periodically, and an
+        identical repeat must not undo a hand change. A new room target ends it.
         `_from_room=True` stops a sibling's own set_target from broadcasting
         again (which would bounce back and forth between the two devices).
         """
+        previous = self.target_without(origin)
+        changed = previous is None or abs(float(value) - previous) >= 0.05
+        self._target = float(value)
         for member in list(self.members):
             if member is origin:
+                continue
+            if getattr(member, "deviating", False) and not changed:
                 continue
             await member.set_target(value, _from_room=True)

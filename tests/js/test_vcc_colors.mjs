@@ -40,6 +40,12 @@ const dots = [...two.matchAll(/<circle cx="([\d.]+)" cy="([\d.]+)"/g)].map((m) =
 const angle = ([x, y]) => Math.atan2(y, x);
 assert.ok(Math.abs(angle(dots[0]) - angle(dots[1])) < 0.01, "beide stippen op dezelfde hoek");
 assert.ok(Math.hypot(...dots[1]) < Math.hypot(...dots[0]), "de tweede stip op de binnenring");
+// V27: een apparaat dat met de hand op het apparaat zelf anders staat, heeft zijn eigen stip.
+const apart = ringSvg({ size: 36, current: 18, target: 20, rings: [{ color: "supply", on: true }, { color: "power", on: false, target: 17 }] });
+const apartDots = [...apart.matchAll(/<circle cx="([\d.]+)" cy="([\d.]+)"/g)].map((m) => [Number(m[1]) - 18, Number(m[2]) - 18]);
+assert.equal(apartDots.length, 2);
+assert.ok(Math.abs(angle(apartDots[0]) - angle(dots[0])) < 0.01, "de CV-stip blijft op het ruimtedoel");
+assert.ok(Math.abs(angle(apartDots[1]) - angle(apartDots[0])) > 0.05, "de elektrische stip staat op zijn eigen doel");
 const none = ringSvg({ size: 36, current: null, target: null, rings: [] });
 assert.ok(!none.includes("var(--vcc-"), "zonder meting alleen de grijze baan");
 assert.equal((none.match(/<path/g) || []).length, 1);

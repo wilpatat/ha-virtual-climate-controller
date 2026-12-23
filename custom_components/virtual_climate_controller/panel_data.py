@@ -127,7 +127,10 @@ def _room_row(hass, key, name, ctrls):
     # Same already-computed values the card/climate entity uses (Controller.room_temperature,
     # .target), not a new measurement - see Controller.delta for the same pairing.
     current_temperature = next((c.room_temperature for c in ctrls if getattr(c, "room_temperature", None) is not None), None)
-    target_temperature = next((c.target for c in ctrls if getattr(c, "target", None) is not None), None)
+    # The room's own target (V27: a device set by hand keeps its own, so not just the first).
+    room = next((c.room for c in ctrls if getattr(c, "room", None) is not None), None)
+    target_temperature = room.target if room is not None else next(
+        (c.target for c in ctrls if getattr(c, "target", None) is not None), None)
     # So the dev UI's Huis-overzicht can draw the CV-ketel/regelaar (backend_kind "setpoint",
     # e.g. the mock CV-thermostaat) as the boiler card instead of guessing from its name.
     backend_kind = next((c.backend_kind for c in ctrls if getattr(c, "backend_kind", None) is not None), None)
@@ -173,6 +176,10 @@ def _device_rows(hass, ctrl):
         "source": getattr(ctrl, "source", None),
         "climate_entity_id": virtual_entity_id(hass, ctrl),
         "room_priority": json_safe(values.get("room_priority")),
+        # V27: this device's own target, and whether it was set by hand on the device itself
+        # (then it differs from the room's; the ring draws its own dot for it).
+        "target": json_safe(getattr(ctrl, "target", None)),
+        "deviating": bool(getattr(ctrl, "deviating", False)),
         # Stage only (Eurom-achtig): the fan stage it is actually running, and the
         # configured power of each stage (same numbers _powerBars draws in vcc-panel.js).
         "actual_power": getattr(ctrl, "actual_power", None) if backend_kind == "stage" else None,
@@ -260,6 +267,9 @@ def panel_state(hass, ctrl):
         "operating_mode": ctrl.operating_mode,
         "manual_power": ctrl.fan,
         "target": json_safe(ctrl.target),
+        # V27: set by hand on the device itself, for this device only; the room's own target.
+        "deviating": bool(getattr(ctrl, "deviating", False)),
+        "room_target": json_safe(ctrl.room.target if getattr(ctrl, "room", None) is not None else None),
         "eurom_reading": json_safe(ctrl.current),
         "delta": json_safe(ctrl.delta),
         "commanded": ctrl.commanded,

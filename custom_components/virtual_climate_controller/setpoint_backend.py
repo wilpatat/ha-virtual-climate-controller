@@ -32,6 +32,13 @@ class _PendingCommand:
     started: object
 
 
+def _close(expected, value, step=0.5):
+    try:
+        return abs(float(expected) - float(value)) <= step + 1e-6
+    except (TypeError, ValueError):
+        return False
+
+
 class SetpointBackend:
     """Drives one Heat/Off + setpoint climate entity (e.g. a CV thermostat).
 
@@ -160,7 +167,11 @@ class SetpointBackend:
             if value is None or old.get(field) == value:
                 continue
             cmd = self.commands.get(field)
-            if cmd and cmd.expected == value:
+            # A valve that rounds to its own step (0.5 °C) reports a slightly different
+            # setpoint than VCC sent: that is the device confirming it, not a hand change
+            # (V27 adopts a hand change as this device's own target).
+            rounded = (field == "temperature" and cmd is not None and _close(cmd.expected, value))
+            if cmd and (cmd.expected == value or rounded):
                 self.commands.pop(field, None)
                 self.status = f"Confirmed {field}={value}"
                 continue

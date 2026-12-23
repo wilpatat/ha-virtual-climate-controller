@@ -34,6 +34,9 @@
   apparaatkaart zegt alleen wie de stand kiest (VCC regelt / Eco van de kachel / 1-op-1).
   `VCC_VERSION` bovenin `vcc-panel-dev.js` moet gelijk zijn aan `manifest.json` (test faalt anders);
   bij een verschil met de draaiende backend vraagt het paneel om een herstart.
+  V27: een doel met de hand op het apparaat zelf geldt alleen voor dat apparaat
+  (`Controller.deviating`, `Room.target`); een nieuw ruimtedoel beëindigt het, hetzelfde doel
+  opnieuw (SHC stuurt periodiek) niet.
 - **Status (2026-12-15)**: the functional work is done through fase 5 (CV-overzicht), 4c (smart
   allocation within a room) and 4d (one house-wide outdoor temperature, and the CV-ketel divided
   across rooms by priority). A full system review and a check against real measurement data found
