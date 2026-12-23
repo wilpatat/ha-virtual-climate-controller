@@ -87,6 +87,22 @@ async def test_the_hand_change_survives_a_restart_flag(hass: HomeAssistant, hass
     await _turn_by_hand(hass, 17)
     stored = hass_storage[f"{DOMAIN}_{setpoint.entry.entry_id}"]["data"]
     assert stored["deviating"] is True and stored["target"] == 17
+    assert stored["room_target"] == 21
+
+
+async def test_the_room_keeps_its_target_after_a_restart_when_every_device_deviates(hass: HomeAssistant, hass_ws_client):
+    """Seen live on the local test HA: after a restart the room forgot its target, and
+    with both devices set by hand the room showed one of the hand values as its target."""
+    _, stage, setpoint = await _setup_room(hass, hass_ws_client)
+    await _room_at(hass, stage, setpoint, 21)
+    await _turn_by_hand(hass, 17)
+    await stage.apply_external("temperature", 15)
+    assert stage.deviating and setpoint.deviating
+
+    stage.room._target = None  # what a restart leaves: the room's own target is not stored
+
+    assert stage.room.target == 21
+    assert stage.room.target_without(stage) == 21
 
 
 async def test_a_valve_rounding_vcc_s_setpoint_is_not_a_hand_change(hass: HomeAssistant):
@@ -97,3 +113,24 @@ async def test_a_valve_rounding_vcc_s_setpoint_is_not_a_hand_change(hass: HomeAs
     backend.commands["temperature"] = _PendingCommand(21.3, dt_util.utcnow())
     backend.on_physical_change({"temperature": 21.5}, {"temperature": 18})
     assert backend.manual_override == ("temperature", 18)
+
+
+async def test_a_passthrough_device_keeps_its_hand_change_while_the_room_is_still_loading(
+        hass: HomeAssistant, hass_ws_client):
+    """Seen live on the local test HA: a passthrough valve mirrored its own value at
+    startup before the other member of its room was loaded, and so forgot that it had
+    been set by hand. It now judges against the room target it last followed."""
+    _, stage, setpoint = await _setup_room(hass, hass_ws_client)
+    await _room_at(hass, stage, setpoint, 21)
+    await _turn_by_hand(hass, 17)
+    assert setpoint.deviating and setpoint.room_target == 21
+    setpoint.power_control_enabled = False
+    room = setpoint.room
+    room.members.remove(stage)  # the heater is not loaded yet
+    room._target = None
+
+    setpoint._mirror_physical()
+
+    assert setpoint.target == 17 and setpoint.deviating is True and setpoint.room_target == 21
+    room.members.append(stage)
+    assert room.target == 21
