@@ -383,6 +383,8 @@ async def ws_set_house(hass, connection, msg):
         house.outdoor_sensor = msg["outdoor_sensor"] or None
     if "max_power_watts" in msg:
         house.max_power_watts = msg["max_power_watts"]
+    if "gas_max_m3h" in msg:
+        house.gas_max_m3h = msg["gas_max_m3h"]
     for key in ("p1_power_sensor", "gas_sensor", "hot_water_flow_sensor", "water_meter_sensor",
                 "supply_temp_sensor", "return_temp_sensor", "sat_climate"):
         if key in msg:
@@ -394,7 +396,7 @@ async def ws_set_house(hass, connection, msg):
             house.boiler.pop(key, None)
     await house.save(hass)
     changed = set(msg) - {"id", "type"}
-    if changed == {"max_power_watts"}:
+    if changed in ({"max_power_watts"}, {"gas_max_m3h"}):
         # Only the power limit: nothing to reload, but every heater checks the
         # new limit at once (a lower limit steps down now, not after a reload
         # and the next measuring round).

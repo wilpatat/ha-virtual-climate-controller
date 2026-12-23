@@ -5,7 +5,7 @@
 import { buildRiserSegments } from "./vcc-pipes.js";
 import { rankEntities, fitsField, SENSOR_FIELDS } from "./vcc-sensors.js";
 import { KINDS, wizardSteps, editSteps, keptSensors, candidateEntities, roomSensorChoices, templatesFromFile, canKeepLearned, buildBackup, roomOf, wizardProblem, templateClass, fittingKinds, roomPowerNotice } from "./vcc-wizard.js";
-import { colorVars, colorVar, roomStatus, ringSvg } from "./vcc-colors.js";
+import { colorVars, colorVar, roomStatus, ringSvg, heatColor } from "./vcc-colors.js";
 import { roomLayers, deviceLayers, firstDecision } from "./vcc-regelpad.js";
 import { encodeAddress, decodeAddress } from "./vcc-address.js";
 import { electricSummary, meterFraction } from "./vcc-electric.js";
@@ -588,6 +588,12 @@ class VccPanelDev extends HTMLElement {
         const raw = outdoor.value;
         const field = outdoor.dataset.houseOutdoor;
         this._stage(outdoor, "data-house-outdoor", field, () => this._setHouse(field, raw));
+      }
+      const houseGas = e.target.closest("[data-house-gas-max]");
+      if (houseGas) {
+        const raw = houseGas.value;
+        this._stage(houseGas, "data-house-gas-max", "", () => this._setHouse("gas_max_m3h", raw.trim() === "" ? null : Number(raw)));
+        return;
       }
       const housePower = e.target.closest("[data-house-power]");
       if (housePower) {
@@ -2152,28 +2158,34 @@ class VccPanelDev extends HTMLElement {
     return `hsl(4, ${saturation}%, ${lightness}%)`;
   }
 
-  // Exact dezelfde radiator-tekening als vcc-panel.js's _valveIcon (de echte radiator/
-  // apparaat-illustratie van het bestaande ruimteplaatje: vinnen, een vulniveau naar
-  // vraag%, een knop met de doeltemperatuur) -- de huis-statusiconen (frontend/huis/*.svg)
-  // zijn voor een ander scherm en horen hier niet, dat was de fout van de vorige ronde.
-  // Hier zonder de "golfjes"-animatie (puur decoratief, geen onderdeel van de vorm zelf).
-  _radiatorIcon(x, topY, w, h, demand, target, on) {
-    const kr = Math.min(16, w * 0.28);
-    const kcy = topY + kr + 2, top = kcy + kr + 8;
-    const rx = x + 4, rw = w - 8, fullH = Math.max(0, topY + h - 14 - top);
+  // V39 (bouwplan, besloten 23-12 door de eigenaar): de radiator met een kraan erover, en de
+  // radiator toont met een warmtebeeld hoeveel warmte hij vraagt: grijs bij geen vraag, rood bij
+  // 100 %. Dezelfde tekening voor de CV-ruimtekaarten en de boost-kaart. Een radiator zonder
+  // kraan (later, bouwplan V37) hergebruikt dit icoon met valve = false: dan geen kop en geen steel.
+  // Kleuren komen uit vcc-colors.js (heatColor voor het warmtebeeld). De temperatuur op de kop
+  // is het doel; on maakt de kop iets warmer van toon als er warmte gevraagd wordt.
+  _radiatorIcon(x, topY, w, h, demand, target, on, valve = true) {
+    // Geometrie: de kop (kr) en de steel bovenaan nemen samen 2kr + 8 px; de radiator krijgt de
+    // rest. Met een grotere kop bleef de radiator maar een streepje van 2 px (bevinding V39).
+    const kr = Math.min(11, w * 0.2);
+    const kcy = topY + kr + 2;
+    const top = valve ? topY + 2 * kr + 8 : topY + 4;
+    const rx = x + 4, rw = w - 8, fullH = Math.max(0, topY + h - 4 - top);
     const kcx = rx + rw / 2;
+    const frac = Math.max(0, Math.min(100, Number(demand) || 0));
+    const heat = heatColor(frac);
+    // Het lijf iets doorschijnend, de vinnen vol: zo blijven de vinnen zichtbaar in elke kleur.
     const fins = [0, 1, 2, 3, 4].map((j) =>
       `<rect x="${rx + 4 + (j * (rw - 8)) / 5}" y="${top}" width="${(rw - 8) / 5 - 3}" height="${fullH}" rx="2"
-         fill="${on ? "#d8754a" : "#8d9096"}"/>`).join("");
-    const frac = Math.max(0, Math.min(100, demand)) / 100;
-    const fillH = fullH * frac;
-    const fill = frac <= 0 ? "" : `<rect x="${rx}" y="${top + fullH - fillH}" width="${rw}" height="${fillH}" rx="4" fill="#e8722c" fill-opacity=".45"/>`;
-    return `
-      <rect x="${rx}" y="${top}" width="${rw}" height="${fullH}" rx="4" fill="${on ? "#c45a30" : "#6b6e73"}"/>${fins}${fill}
-      <circle cx="${kcx}" cy="${kcy}" r="${kr}" fill="#f4f0e8" stroke="#8a8378" stroke-width="2"/>
-      <circle cx="${kcx}" cy="${kcy}" r="${kr - 4}" fill="${on ? "#fde3cf" : "#ece7dc"}"/>
+         fill="${heat}"/>`).join("");
+    const kop = valve ? `
+      <rect x="${kcx - 3}" y="${kcy + kr - 2}" width="6" height="${Math.max(0, top - (kcy + kr) + 2)}" fill="${colorVar("valveRim")}"/>
+      <circle cx="${kcx}" cy="${kcy}" r="${kr}" fill="${colorVar("valve")}" stroke="${colorVar("valveRim")}" stroke-width="2"/>
+      <circle cx="${kcx}" cy="${kcy}" r="${kr - 4}" fill="${on ? colorVar("valveOn") : colorVar("valveOff")}"/>
       <text x="${kcx}" y="${kcy + kr * 0.35}" text-anchor="middle" font-size="${Math.min(11, kr * 0.75)}" font-weight="600"
-            fill="${on ? "#c0552a" : "#55504a"}">${target == null ? "–" : Math.round(target)}°</text>`;
+            fill="${colorVar("valveText")}">${target == null ? "–" : Math.round(target)}°</text>` : "";
+    return `
+      <rect x="${rx}" y="${top}" width="${rw}" height="${fullH}" rx="4" fill="${heat}" fill-opacity=".55"/>${fins}${kop}`;
   }
 
   // Een selector die hetzelfde bedieningselement na opnieuw tekenen terugvindt: de tag plus
@@ -3552,7 +3564,7 @@ class VccPanelDev extends HTMLElement {
                 data-house-open="gas" fill="var(--card-background-color, #fff)" stroke="${gasColor}" stroke-width="2"><title>${esc(t("Details"))}</title></rect>
           <text x="18" y="15" fill="${gasColor}" font-size="9" font-weight="700" letter-spacing="0.03em">${esc(t("GAS-AANSLUITING"))}</text>
           <text x="18" y="29" fill="var(--secondary-text-color)" font-size="10">${snapshot?.gas_rate == null ? esc(this._house?.gas_sensor ? "–" : t("Niet gekoppeld")) : `${esc(snapshot.gas_rate.toFixed(2))} ${esc(this._hass?.states?.[this._house?.gas_sensor]?.attributes?.unit_of_measurement || "")}`}</text>
-          ${this._meterIcon(18, 38, 36, gasColor)}
+          ${this._meterIcon(18, 38, 36, gasColor, meterFraction(snapshot?.gas_rate, this._house?.gas_max_m3h))}
           <path d="M 136 60 L ${kx - 6} 60"
                 fill="none" stroke="${gasColor}" stroke-width="4" stroke-linecap="round"/>
           <path d="M ${kx + 184} 60 L ${tapCardX} 60"
@@ -5390,6 +5402,10 @@ ${!this._rooms || rooms.length ? `      <div class="card">
             ${admin
               ? `<input type="number" min="0" step="50" data-house-power value="${esc(this._house?.max_power_watts ?? "")}" placeholder="${t("geen grens")}"> <span class="muted">W</span>`
               : (this._house?.max_power_watts ? `<b>${esc(this._house.max_power_watts)}</b> <span class="muted">W</span>` : `<span class="muted">${t("geen grens")}</span>`)}</div>
+          <div class="card wfield"><div class="wlabel"><b>${t("Ketel-maximum gas")}</b></div>
+            ${admin
+              ? `<input type="number" min="0" step="0.1" data-house-gas-max value="${esc(this._house?.gas_max_m3h ?? "")}" placeholder="${t("niet ingesteld")}"> <span class="muted">m³/${t("uur")}</span>`
+              : (this._house?.gas_max_m3h ? `<b>${esc(this._house.gas_max_m3h)}</b> <span class="muted">m³/${t("uur")}</span>` : `<span class="muted">${t("niet ingesteld")}</span>`)}</div>
         </div>
         <p class="sub">${t("Vermogen op Hoog per kachel en het ruimte-maximum (groep/zekering) staan bij elke kachel, bij Instellingen.")}</p>
       </div>`;

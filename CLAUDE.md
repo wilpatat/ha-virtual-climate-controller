@@ -1,5 +1,14 @@
 # Notes for Claude
 
+- **Status (2026-12-24), ronde 2 van het VCC-paneel (bouwplan V32, V34, V39)**: drie PR's naar
+  `develop`, elk op de vorige gestapeld: #150 (Regelpad in twee lagen, V32), #151 (kachelkaart
+  Elektrische verwarming op Huis, V34, `power_high_watts` in de paneeldata) en #152 (radiator met
+  kraan erover en warmtebeeld, V39, `heatColor` in `vcc-colors.js`). Nog niet gemerged; mergen
+  doet de eigenaar, in de volgorde #150, #151, #152. Nieuwe pure modules met node-tests:
+  `frontend/vcc-regelpad.js` en `frontend/vcc-electric.js`. Gebouwd op `develop` zonder #148 en
+  #149 (die staan nog open): bij het mergen kan `vcc-panel-dev.js` op het Regelpad en het
+  ruimte-detail conflicteren. Volgende: ronde 3 (Optimalisatie-kaart, eerst een ontwerp; V31,
+  V33, V35, V37), en de radiator zonder kraan (V37) die het icoon met `valve = false` al kan tekenen.
 - **Status (2026-12-23, avond), lees dit eerst**: de lijst "Te doen" uit het bouwplan is gebouwd,
   elk punt een PR naar `develop`: #127 (P1-wachttijd 20 s; de trage correctie staat stil tijdens
   een blokkade door de vermogensgrens, `tests/test_power_block_release.py`), #128 (doelstip op
