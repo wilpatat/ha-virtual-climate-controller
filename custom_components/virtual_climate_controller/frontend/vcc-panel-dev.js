@@ -6,7 +6,7 @@ import { buildRiserSegments } from "./vcc-pipes.js";
 import { rankEntities } from "./vcc-sensors.js";
 import { KINDS, wizardSteps, editSteps, keptSensors, candidateEntities, roomSensorChoices, templatesFromFile, canKeepLearned, buildBackup, roomOf, wizardProblem, templateClass, fittingKinds, roomPowerNotice } from "./vcc-wizard.js";
 import { colorVars, colorVar, roomStatus, ringSvg } from "./vcc-colors.js";
-import { houseChartSources, sourceIds, houseChartSeries, gasIsMeter, numericPoints, houseHeatKinds } from "./vcc-house-charts.js";
+import { houseChartSources, sourceIds, houseChartSeries, gasIsMeter, numericPoints, houseHeatKinds, cvRooms, boilerSummary } from "./vcc-house-charts.js";
 
 const DOMAIN = "virtual_climate_controller";
 // The version this panel file belongs to; equal to manifest.json's (tests/test_panel_version.py
@@ -3151,12 +3151,12 @@ class VccPanelDev extends HTMLElement {
     // De ketel/regelaar eruit halen -- zie punt 1 hierboven. Een verdieping die daardoor
     // leeg blijft (zoals hier "Geen verdieping", dat alleen de ketel-entiteit bevatte) wordt
     // niet meer als eigen blok getoond.
-    const ketelRooms = [];
+    // 2026-12-23 (de eigenaar, OpenTherm op huisniveau): alleen ruimtes met een CV-kraan of
+    // CV-thermostaat (cvRooms), en de ketelrij komt van het huis (boilerSummary), niet van
+    // een CV-thermostaat in VCC - die is nu een gewone ruimte in het netwerk.
+    const boiler = boilerSummary(this._house, this._hass?.states, this._rooms);
     const groups = this._houseGroups()
-      .map((g) => ({ ...g, rooms: g.rooms.filter((r) => {
-          if (r.backend_kind === "setpoint") { ketelRooms.push(r); return false; }
-          return true;
-        }) }))
+      .map((g) => ({ ...g, rooms: cvRooms(g.rooms) }))
       .filter((g) => g.rooms.length > 0);
 
     const flatRooms = groups.flatMap((g) => g.rooms);
@@ -3178,7 +3178,7 @@ class VccPanelDev extends HTMLElement {
     }
     // De ketelrij zelf (gaskaart links, ketelkaart, kraan rechts) heeft op smalle
     // schermen ook ruimte nodig - anders zou de kraan rechts buiten de viewBox vallen.
-    if (ketelRooms.length) width = Math.max(width, riserX + 144 + 190 + 16 + 120 + 16);
+    if (boiler.present) width = Math.max(width, riserX + 144 + 190 + 16 + 120 + 16);
     // De viewBox zelf (width) blijft de vaste coördinatenruimte voor de kaarten; het
     // rechterpaneel is nu breder dan vroeger (2026-12-16, derde ronde: "piepklein met veel
     // lege ruimte ernaast"), dus displayWidth geeft de SVG's ruimte om evenredig mee te
@@ -3212,15 +3212,12 @@ class VccPanelDev extends HTMLElement {
 
     const rows = [];
 
-    if (ketelRooms.length) {
-      const kr = ketelRooms[0];
-      const demand = Math.max(0, Math.min(100, Number(kr.demand_percent) || 0));
-      const on = demand > 0;
+    if (boiler.present) {
+      const on = boiler.on === true;
       // Infoblok (2026-12-21, naar het voorbeeld van de eigenaar: een OpenTherm Gateway-
-      // dashboard, maar in VCC's eigen kaartstijl, geen letterlijke kopie). Alleen Status
-      // en Doel zijn vandaag echte data (kr.target_temperature/demand_percent); modulatie,
-      // aanvoer/retour-temperatuur en tapwater bestaan nog niet in panel/rooms - "–" i.p.v.
-      // verzonnen, zie CLAUDE.md en docs/design/cv-ketelsturing-opentherm.md.
+      // dashboard, maar in VCC's eigen kaartstijl, geen letterlijke kopie). Sinds 2026-12-23
+      // komt alles uit het huis (boilerSummary): naam en aanvoerdoel van de SAT-regeling,
+      // status van vlam/CV actief/SAT; "–" waar niets gekoppeld is, nooit verzonnen.
       const stat = (x, y, label, value) => `
           <text x="${x}" y="${y}" fill="var(--secondary-text-color)" font-size="8" letter-spacing="0.02em">${esc(label)}</text>
           <text x="${x}" y="${y + 13}" fill="var(--primary-text-color)" font-size="12" font-weight="600">${esc(value)}</text>`;
@@ -3255,10 +3252,10 @@ class VccPanelDev extends HTMLElement {
           <rect x="${kx - 6}" y="0" width="190" height="${cardH}" rx="10" style="cursor:pointer"
                 data-house-open="cv" fill="var(--card-background-color, #fff)" stroke="${supplyBase}" stroke-width="2"><title>${esc(t("Details"))}</title></rect>
           <text x="${kx + 6}" y="15" fill="${supplyBase}" font-size="9" font-weight="700" letter-spacing="0.03em">${esc(t("CV-KETEL + REGELAAR"))}</text>
-          <text x="${kx + 6}" y="29" fill="var(--primary-text-color)" font-size="12" font-weight="600">${esc(kr.name ?? "–")}</text>
-          ${this._ketelIcon(kx + 6, 36, 170, 38, kr.target_temperature, on)}
-          ${stat(kx + 6, 92, t("Status"), on ? t("Aan") : t("Uit"))}
-          ${stat(kx + 56, 92, t("Doel"), kr.target_temperature == null ? "–" : `${Math.round(kr.target_temperature)}°`)}
+          <text x="${kx + 6}" y="29" fill="var(--primary-text-color)" font-size="12" font-weight="600">${esc(boiler.name ?? t("CV-ketel"))}</text>
+          ${this._ketelIcon(kx + 6, 36, 170, 38, boiler.target, on)}
+          ${stat(kx + 6, 92, t("Status"), boiler.on == null ? "–" : on ? t("Aan") : t("Uit"))}
+          ${stat(kx + 56, 92, t("Aanvoerdoel"), boiler.target == null ? "–" : `${Math.round(boiler.target)}°`)}
           ${stat(kx + 106, 92, t("Modulatie"), (() => {
             const ms = this._house?.boiler?.modulation ? this._hass?.states?.[this._house.boiler.modulation] : null;
             const v = ms ? Number(ms.state) : NaN;
@@ -3284,6 +3281,10 @@ class VccPanelDev extends HTMLElement {
           ${stat(tapCardX + 10, 92, t("Gas (tapwater)"), snapshot?.gas_split?.gas_for_hot_water == null ? "–" : `${snapshot.gas_split.gas_for_hot_water.toFixed(2)} m³/h`)}
         </svg>`);
       if (sections.length) rows.push(pipeRow(connectorH, this._flowColor(floorFraction(groups[0]))));
+    }
+    if (!groups.length) {
+      // Alleen de ketel gekoppeld (OpenTherm/SAT op huisniveau), nog geen CV-ruimte in VCC.
+      rows.push(`<p class="sub">${t("Nog geen CV-ruimtes: voeg een CV-kraan of CV-thermostaat toe met Apparaat toevoegen.")}</p>`);
     }
 
     for (const seg of segments) {
@@ -3555,8 +3556,10 @@ class VccPanelDev extends HTMLElement {
   _houseBar() {
     const rooms = this._rooms || [];
     if (!rooms.length) return "";
-    const normal = rooms.filter((r) => r.backend_kind !== "setpoint");
-    const ketel = rooms.find((r) => r.backend_kind === "setpoint");
+    // Elke ruimte telt, ook die met een CV-thermostaat (2026-12-23: de ketel hoort bij het
+    // huis, de thermostaat is een gewone ruimte).
+    const normal = rooms;
+    const boiler = boilerSummary(this._house, this._hass?.states, rooms);
     const onTarget = normal.filter((r) => r.current_temperature != null && r.target_temperature != null
       && Math.abs(r.current_temperature - r.target_temperature) <= 0.3);
     const heatingNow = normal.filter((r) => this._roomCvOn(r));
@@ -3575,8 +3578,9 @@ class VccPanelDev extends HTMLElement {
     const kinds = houseHeatKinds(this._house, rooms);
     const segments = [
       kinds.cv && this._houseSegment(ICONS_SM.ketel, t("CV"),
-        ketel ? fmt(ketel.demand_percent, 0, "%") : "–",
-        ketel ? ((Number(ketel.demand_percent) || 0) > 0 ? t("vraagt warmte") : t("geen vraag")) : t("geen ketel/regelaar gevonden"), "", "cv"),
+        boiler.demand != null ? fmt(boiler.demand, 0, "%") : boiler.on == null ? "–" : boiler.on ? t("Aan") : t("Uit"),
+        !boiler.present ? t("geen ketel/regelaar gevonden")
+          : (boiler.demand != null ? boiler.demand > 0 : boiler.on) ? t("vraagt warmte") : t("geen vraag"), "", "cv"),
       kinds.electric && this._houseSegment(ICONS_SM.eurom, t("Elektrische verwarming"),
         stageDevices.length ? `${stageOn.length}/${stageDevices.length}` : "–",
         stageDevices.length ? T`${fmt(stageAvgPct, 0, "%")} gemiddeld vermogen` : t("geen elektrische kachels"), "", stageDevices.length ? "elektrisch" : ""),
@@ -4219,21 +4223,20 @@ class VccPanelDev extends HTMLElement {
     const row = (label, value) => `<div class="detail-row"><span>${esc(label)}</span><b>${value}</b></div>`;
     const stateNum = (id) => (id && states[id] ? Number(states[id].state) : null);
     const roomRow = (r, value) => `<div class="detail-row dlg-room" data-room="${esc(r.key)}" role="button" tabindex="0"><span>${esc(r.name)}</span><b>${value}</b></div>`;
-    const normal = rooms.filter((r) => r.backend_kind !== "setpoint");
+    const normal = rooms;
     const temps = (r) => `${num(r.current_temperature, 1, "°")} → ${num(r.target_temperature, 1, "°")}`;
     const stage = rooms.flatMap((r) => (r.devices || []).map((d) => ({ ...d, roomName: r.name }))).filter((d) => d.backend_kind === "stage");
     const STAND = { off: "Uit", low: "Low", medium: "Medium", high: "High" };
     if (target === "cv") {
-      const kr = rooms.find((r) => r.backend_kind === "setpoint");
-      const demand = kr ? Math.max(0, Math.min(100, Number(kr.demand_percent) || 0)) : null;
-      const climates = [...new Set((kr?.devices || []).map((d) => d.climate_entity_id).filter(Boolean))];
+      const boiler = boilerSummary(h, states, rooms);
+      const climates = boiler.thermostats;
       return {
         title: t("CV-ketel + regelaar"), more: "cv",
         rows: [
-          row(t("Regelaar"), kr ? esc(kr.name) : t("geen ketel/regelaar gevonden")),
-          row(t("Status"), demand == null ? "–" : demand > 0 ? t("Aan") : t("Uit")),
-          row(t("Vraag"), demand == null ? "–" : `${Math.round(demand)}%`),
-          row(t("Doel"), num(kr?.target_temperature, 0, "°")),
+          row(t("Regelaar"), boiler.present ? esc(boiler.name ?? t("CV-ketel")) : t("geen ketel/regelaar gevonden")),
+          row(t("Status"), boiler.on == null ? "–" : boiler.on ? t("Aan") : t("Uit")),
+          row(t("Vraag"), boiler.demand == null ? "–" : `${Math.round(boiler.demand)}%`),
+          row(t("Aanvoerdoel"), num(boiler.target, 0, "°")),
           row(t("Modulatie"), num(stateNum(h.boiler?.modulation), 0, "%")),
           row(t("Aanvoer"), num(snap.supply_temp, 1, "°")),
           row(t("Retour"), num(snap.return_temp, 1, "°")),
@@ -5719,6 +5722,9 @@ const EN = {
   "Huis-overzicht": "House overview",
   "Instellingen die voor het hele huis of alle kachels tegelijk gelden.": "Settings that apply to the whole house or to every heater at once.",
   "Niet gekoppeld": "Not linked",
+  "CV-ketel": "Boiler",
+  "Nog geen CV-ruimtes: voeg een CV-kraan of CV-thermostaat toe met Apparaat toevoegen.": "No CV rooms yet: add a CV valve or CV thermostat with Add device.",
+  "Aanvoerdoel": "Flow target",
   "Nu": "Now",
   "Sluiten": "Close",
   "stand": "stage",

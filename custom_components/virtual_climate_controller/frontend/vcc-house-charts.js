@@ -151,3 +151,46 @@ export function houseHeatKinds(house, rooms) {
     gas: cv || Boolean(h.gas_sensor),
   };
 }
+
+// CV-netwerk (2026-12-23, de eigenaar bij het koppelen van OpenTherm): alleen ruimtes met
+// een CV-kraan of CV-thermostaat horen in het CV-netwerk, niet een ruimte met alleen een
+// elektrische kachel.
+const CV_KINDS = ["cv_zone", "setpoint"];
+export function cvRooms(rooms) {
+  return (rooms || []).filter((r) => (r.devices || []).some((d) => CV_KINDS.includes(d.backend_kind)));
+}
+
+// De ketel hoort bij het huis (OpenTherm op huisniveau), niet bij een CV-thermostaat in VCC:
+// wat er bij Huis -> Instellingen gekoppeld is (SAT, ketelvelden, gas, aanvoer, retour)
+// bepaalt of hij er is en wat hij toont. Een CV-thermostaat zonder die velden telt ook (die
+// vraagt de ketel om warmte), maar is daarmee niet de ketel zelf: hij blijft een gewone ruimte.
+// Alleen echte waarden, null waar niets bekend is (het paneel toont dan "–").
+export function boilerSummary(house, states, rooms) {
+  const h = house || {};
+  const st = states || {};
+  const cv = cvRooms(rooms);
+  const thermostats = cv.flatMap((r) => (r.devices || []).filter((d) => d.backend_kind === "setpoint"));
+  const configured = Boolean(h.sat_climate || h.gas_sensor || h.supply_temp_sensor || h.return_temp_sensor
+    || Object.values(h.boiler || {}).some(Boolean));
+  const sat = h.sat_climate ? st[h.sat_climate] : null;
+  const binary = (id) => {
+    const s = id ? st[id] : null;
+    return s && (s.state === "on" || s.state === "off") ? s.state === "on" : null;
+  };
+  let on = binary(h.boiler?.flame);
+  if (on == null) on = binary(h.boiler?.ch_active);
+  if (on == null && sat && sat.attributes?.hvac_action) on = sat.attributes.hvac_action === "heating";
+  if (on == null && thermostats.some((d) => d.heating_on != null)) on = thermostats.some((d) => d.heating_on === true);
+  const demands = cv.map((r) => Number(r.demand_percent)).filter(Number.isFinite);
+  const demand = demands.length ? Math.max(0, Math.min(100, Math.max(...demands))) : null;
+  if (on == null && demand != null) on = demand > 0;
+  const setpoint = Number(sat?.attributes?.setpoint);
+  return {
+    present: configured || thermostats.length > 0,
+    name: sat?.attributes?.friendly_name || null,
+    on,
+    target: Number.isFinite(setpoint) ? setpoint : null,
+    demand,
+    thermostats: [...new Set(thermostats.map((d) => d.climate_entity_id).filter(Boolean))],
+  };
+}
