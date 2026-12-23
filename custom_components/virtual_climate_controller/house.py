@@ -9,6 +9,7 @@ adopt_device_outdoor moves an old one over once.
 """
 from __future__ import annotations
 
+import asyncio
 from datetime import timedelta
 
 from homeassistant.core import callback
@@ -42,6 +43,7 @@ POWER_CHECK_STEP_W = 50.0
 
 class House:
     def __init__(self):
+        self._load_lock = asyncio.Lock()
         self.outdoor_weather = None
         self.outdoor_sensor = None
         # Huis-energie (fase 4d vervolg, zie docs/design/cv-ketelsturing-opentherm.md's
@@ -92,24 +94,30 @@ class House:
         self._gas_prev_time = None
 
     async def ensure_loaded(self, hass):
-        if self._store is not None:
-            return
-        self._store = Store(hass, STORAGE_VERSION, f"{DOMAIN}_house")
-        data = await self._store.async_load()
-        if data:
-            self.outdoor_weather = data.get("outdoor_weather")
-            self.outdoor_sensor = data.get("outdoor_sensor")
-            self.p1_power_sensor = data.get("p1_power_sensor")
-            self.gas_sensor = data.get("gas_sensor")
-            self.hot_water_flow_sensor = data.get("hot_water_flow_sensor")
-            self.water_meter_sensor = data.get("water_meter_sensor")
-            self.boiler = {k: v for k, v in (data.get("boiler") or {}).items() if k in BOILER_FIELDS and v}
-            self.sat_climate = data.get("sat_climate")
-            self.hot_water = DailyHotWater.from_dict(data.get("hot_water"))
-            self.supply_temp_sensor = data.get("supply_temp_sensor")
-            self.return_temp_sensor = data.get("return_temp_sensor")
-            self.gas_per_liter_hot_water = data.get("gas_per_liter_hot_water")
-            self.max_power_watts = data.get("max_power_watts")
+        # Every device sets up at the same time after a restart. Without the lock a second
+        # device got the house while the first was still loading it: empty, and the
+        # outdoor-source move (adopt_device_outdoor) then saved that empty house over the
+        # stored one - P1 sensor, power limit, boiler and SAT gone after the update to b3.
+        async with self._load_lock:
+            if self._store is not None:
+                return
+            store = Store(hass, STORAGE_VERSION, f"{DOMAIN}_house")
+            data = await store.async_load()
+            self._store = store
+            if data:
+                self.outdoor_weather = data.get("outdoor_weather")
+                self.outdoor_sensor = data.get("outdoor_sensor")
+                self.p1_power_sensor = data.get("p1_power_sensor")
+                self.gas_sensor = data.get("gas_sensor")
+                self.hot_water_flow_sensor = data.get("hot_water_flow_sensor")
+                self.water_meter_sensor = data.get("water_meter_sensor")
+                self.boiler = {k: v for k, v in (data.get("boiler") or {}).items() if k in BOILER_FIELDS and v}
+                self.sat_climate = data.get("sat_climate")
+                self.hot_water = DailyHotWater.from_dict(data.get("hot_water"))
+                self.supply_temp_sensor = data.get("supply_temp_sensor")
+                self.return_temp_sensor = data.get("return_temp_sensor")
+                self.gas_per_liter_hot_water = data.get("gas_per_liter_hot_water")
+                self.max_power_watts = data.get("max_power_watts")
 
     async def save(self, hass):
         if self._store is None:
