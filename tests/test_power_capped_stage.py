@@ -5,12 +5,14 @@ allebei ingesteld zijn - zie controller.py en house.py.
 """
 from custom_components.virtual_climate_controller.const import BACKEND_STAGE, DOMAIN
 from custom_components.virtual_climate_controller.house import async_get_house
+from custom_components.virtual_climate_controller.room_settings import defaults
 
 
 class _FakeSibling:
     def __init__(self, house_priority, power_high_watts, output_percent):
         self.backend_kind = BACKEND_STAGE
-        self.values = {"house_priority": house_priority, "power_high_watts": power_high_watts}
+        self.values = {"power_high_watts": power_high_watts}
+        self.room_settings = {"house_priority": house_priority}  # a room setting, room_settings.py
         self.output_percent = output_percent
 
 
@@ -42,7 +44,7 @@ async def test_a_higher_priority_siblings_output_reduces_the_budget(hass, contro
     house = await async_get_house(hass)
     house.max_power_watts = 2000.0
     controller.values["power_high_watts"] = 2000.0
-    controller.values["house_priority"] = 1
+    controller.room_settings["house_priority"] = 1
     sibling = _FakeSibling(house_priority=0, power_high_watts=2000.0, output_percent=60)  # 1200 W already used
     hass.data[DOMAIN]["sibling"] = sibling
     # Budget left: 2000 - 1200 = 800 W; high (2000 W) no longer fits.
@@ -53,7 +55,7 @@ async def test_a_lower_priority_siblings_output_is_ignored(hass, controller):
     house = await async_get_house(hass)
     house.max_power_watts = 2000.0  # exactly this controller's own "high" demand, zero headroom to spare
     controller.values["power_high_watts"] = 2000.0
-    controller.values["house_priority"] = 0
+    controller.room_settings["house_priority"] = 0
     sibling = _FakeSibling(house_priority=1, power_high_watts=2000.0, output_percent=100)
     hass.data[DOMAIN]["sibling"] = sibling
     # Sibling has a HIGHER priority number (lower precedence): its output must not
@@ -65,6 +67,7 @@ class _FakeRoom:
     def __init__(self, max_power_watts, members):
         self.max_power_watts = max_power_watts
         self.members = members
+        self.settings = defaults()  # the room's own settings (room_settings.py)
 
 
 async def test_room_max_power_watts_caps_even_without_a_house_max(hass, controller):
@@ -136,9 +139,7 @@ async def test_room_max_power_watts_default_zero_is_treated_as_no_limit(hass, co
 def test_room_max_power_watts_property_treats_zero_as_no_limit():
     from custom_components.virtual_climate_controller.room import Room
     room = Room("a")
-    first = _FakeSibling(house_priority=0, power_high_watts=0, output_percent=0)
-    first.values["room_max_power_watts"] = 0.0  # the default, see const.py
-    room.members = [first]
+    room.settings["room_max_power_watts"] = 0.0  # the default, see const.py
     assert room.max_power_watts is None
 
 
@@ -170,7 +171,7 @@ async def test_a_commanded_but_unconfirmed_stage_is_reserved(hass, controller):
     house = await async_get_house(hass)
     house.max_power_watts = 3000.0
     controller.values["power_high_watts"] = 2000.0
-    controller.values["house_priority"] = 1
+    controller.room_settings["house_priority"] = 1
     # Sent High a moment ago, the device still reports off.
     sibling = _OrderedSibling("x", 0, 2000.0, output_percent=0, commanded="high")
     hass.data[DOMAIN]["sibling"] = sibling

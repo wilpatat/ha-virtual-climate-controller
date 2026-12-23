@@ -10,6 +10,13 @@
   zijn - de Release-workflow maakt de release bij de merge van de versie, niet later. Open punten
   en vragen (V11 en verder) staan in het bouwplan; daarna de test in de eigen HA, dan 0.10.0 naar
   `main`. `tests/test_js_modules.py` laat CI ook de JS-tests draaien.
+  Ruimte-instellingen (V23-V25, PR #131): ingrijpfactor, werkwijze, Doorleren, House-prioriteit,
+  ruimte-maximum en kamersensoren bewaart de backend één keer per ruimte
+  (`room.py` + `room_settings.py`, store `virtual_climate_controller_room_<area>_settings`; een
+  apparaat zonder ruimte is een ruimte van één, in zijn eigen store). Nooit een kopie per apparaat
+  en nooit het paneel als opslag: lezen via `ctrl.room_settings`/`ctrl.setting()`, schrijven via
+  `ctrl.set_room_setting()` (WS `panel/set_room_setting`, actie `set_room_setting`).
+  `_sync_rooms` loopt onder een lock en neemt alleen gestarte apparaten op (live gevonden race).
 - **Status (2026-12-15)**: the functional work is done through fase 5 (CV-overzicht), 4c (smart
   allocation within a room) and 4d (one house-wide outdoor temperature, and the CV-ketel divided
   across rooms by priority). A full system review and a check against real measurement data found

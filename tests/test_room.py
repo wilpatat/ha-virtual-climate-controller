@@ -94,7 +94,9 @@ async def test_target_change_broadcasts_to_room(hass: HomeAssistant, hass_ws_cli
 async def test_room_member_without_sensors_uses_siblings_reading(hass: HomeAssistant, hass_ws_client):
     _eurom, stage, setpoint = await _setup_room(hass, hass_ws_client)
 
-    assert not setpoint.measurement.group  # no room_sensors configured on this entry
+    # The room sensors are the room's (room_settings.py): the member that never had any of
+    # its own measures with the room's list too.
+    assert [s.entity_id for s in setpoint.measurement.group] == [ROOM_SENSOR]
     assert setpoint.room_temperature == stage.room_temperature == 17
 
 
@@ -186,12 +188,12 @@ def test_room_demand_and_output_percent_speak_for_the_room():
     assert room.output_percent is None
 
 
-def test_room_house_priority_is_the_first_members():
+def test_room_house_priority_is_the_rooms_own():
     room = Room("x")
-    room.members = [_FakeMember(house_priority=2), _FakeMember(house_priority=5)]
-    assert room.house_priority == 2
-    room.members = []
     assert room.house_priority == 0
+    room.settings["house_priority"] = 2.0
+    room.members = [_FakeMember(house_priority=5)]  # a member's old own value no longer counts
+    assert room.house_priority == 2
 
 
 def test_allocate_reduces_demand_by_a_higher_priority_siblings_output():

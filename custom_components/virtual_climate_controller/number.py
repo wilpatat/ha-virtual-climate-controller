@@ -2,6 +2,7 @@ from homeassistant.components.number import NumberEntity
 from homeassistant.core import callback
 from homeassistant.helpers import entity_registry as er
 from .const import BACKEND_STAGE, DOMAIN, TUNING
+from .room_settings import ROOM_NUMBERS
 
 SPECS = {
     "medium": ("Medium threshold", 0.5, 10, 0.5, "°C"),
@@ -69,9 +70,11 @@ CV_ONLY_KEYS = ("anticipation_max",)
 
 
 def applicable_keys(backend_kind):
-    """The number entities a device of this backend_kind gets (pure, unit-testable)."""
+    """The number entities a device of this backend_kind gets (pure, unit-testable). None for
+    a room setting (room_settings.py): the room keeps those, not the device; the panel and the
+    set_room_setting action change them (bouwplan V25: no entities per room)."""
     skip = CV_ONLY_KEYS if backend_kind == BACKEND_STAGE else STAGE_ONLY_KEYS
-    return [k for k in SPECS if k not in skip]
+    return [k for k in SPECS if k not in skip and k not in ROOM_NUMBERS]
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
