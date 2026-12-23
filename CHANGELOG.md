@@ -4,7 +4,7 @@ Experimental development history. No stable release has been declared. Entries d
 
 Each `## <version>` section becomes the release notes of the GitHub release `v<version>`. Home Assistant and HACS show those notes under "Read release announcement".
 
-## 0.10.0 - Setpoint/CV-zone backends, per-device panel icons (unreleased)
+## 0.10.0 - Rooms, setup wizard, house power limit and central heating (unreleased)
 
 ### Added
 - **The power limit counts the whole house with a P1 meter**: room for the electric heaters is
