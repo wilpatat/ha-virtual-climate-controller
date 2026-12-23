@@ -4124,6 +4124,12 @@ const EN = {
   "Prio": "Prio",
   "onbereikbaar": "unreachable",
   "Vermogen nu is een schatting uit Vermogen op Hoog en de stand, geen meting per kachel.": "Power now is an estimate from Power on High and the stage, not a measurement per heater.",
+  "Teruggeschakeld: huisaansluiting vol (wil {}).": "Stepped down: house connection full (wants {}).",
+  "Teruggeschakeld: groep van de ruimte vol (wil {}).": "Stepped down: the room's group is full (wants {}).",
+  "Rest van het huis (P1 min kachels)": "Rest of the house (P1 minus heaters)",
+  "geen verse meting": "no recent reading",
+  "Met de P1-meter telt ook de rest van het huis mee (oven, wasmachine, laadpaal). Terugschakelen gaat meteen; weer opschakelen pas na 5 minuten ruimte. Valt de meting weg, dan tellen alleen de kachels.": "With the P1 meter the rest of the house counts too (oven, washing machine, charging point). Stepping down happens at once; stepping up again only after 5 minutes of room. If the reading drops out, only the heaters count.",
+  "Zonder P1-meter tellen alleen de kachels zelf mee, niet de rest van het huis.": "Without a P1 meter only the heaters themselves count, not the rest of the house.",
   "Geen gasmeter gekoppeld - koppel die bij Instellingen.": "No gas meter coupled - couple one under Settings.",
   "Voor CV / tapwater": "For heating / hot water",
   "Laag": "Low",
@@ -4538,12 +4544,6 @@ const EN = {
   "{} verwacht": "{} expected",
   "Ophalen is mislukt: {}": "Fetching failed: {}",
   "Laatst bijgewerkt: {}": "Last updated: {}",
-  "Teruggeschakeld: huisaansluiting vol (wil {}).": "Stepped down: house connection full (wants {}).",
-  "Teruggeschakeld: groep van de ruimte vol (wil {}).": "Stepped down: the room's group is full (wants {}).",
-  "Rest van het huis (P1 min kachels)": "Rest of the house (P1 minus heaters)",
-  "geen verse meting": "no recent reading",
-  "Met de P1-meter telt ook de rest van het huis mee (oven, wasmachine, laadpaal). Terugschakelen gaat meteen; weer opschakelen pas na 5 minuten ruimte. Valt de meting weg, dan tellen alleen de kachels.": "With the P1 meter the rest of the house counts too (oven, washing machine, charging point). Stepping down happens at once; stepping up again only after 5 minutes of room. If the reading drops out, only the heaters count.",
-  "Zonder P1-meter tellen alleen de kachels zelf mee, niet de rest van het huis.": "Without a P1 meter only the heaters themselves count, not the rest of the house.",
 };
 
 customElements.define("vcc-panel-dev", VccPanelDev);
