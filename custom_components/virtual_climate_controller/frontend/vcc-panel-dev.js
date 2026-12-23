@@ -1059,6 +1059,12 @@ class VccPanelDev extends HTMLElement {
   async _wizardFinish() {
     const w = this._wizard;
     const say = (text) => { w.busy = text; this._render(); };
+    // Wat deze poging al aanmaakte: gaat er daarna iets mis, dan gaat dat weer weg, zodat
+    // er geen half ingesteld apparaat blijft staan en opnieuw proberen gewoon werkt (anders
+    // zegt de volgende poging "Dit apparaat wordt al door VCC geregeld").
+    let entryId = null;
+    let newAreaId = null;
+    w.error = null;  // de melding van een vorige, mislukte poging
     try {
       say(t("Apparaat aanmaken…"));
       const flowUrl = "config/config_entries/flow";
@@ -1069,7 +1075,7 @@ class VccPanelDev extends HTMLElement {
       if (done.type !== "create_entry") {
         throw new Error(done.reason === "already_configured" ? t("Dit apparaat wordt al door VCC geregeld.") : (done.reason || t("Aanmaken mislukt.")));
       }
-      const entryId = done.result?.entry_id;
+      entryId = done.result?.entry_id || null;
       // Wachten tot VCC het nieuwe apparaat heeft opgestart.
       for (let i = 0; i < 40; i += 1) {
         try { await this._hass.callWS({ type: `${DOMAIN}/panel/settings`, entry_id: entryId }); break; }
@@ -1077,7 +1083,10 @@ class VccPanelDev extends HTMLElement {
       }
       say(t("In de ruimte zetten…"));
       let areaId = w.areaId;
-      if (areaId === "__new__") areaId = (await this._hass.callWS({ type: "config/area_registry/create", name: w.newArea.trim() })).area_id;
+      if (areaId === "__new__") {
+        areaId = (await this._hass.callWS({ type: "config/area_registry/create", name: w.newArea.trim() })).area_id;
+        newAreaId = areaId;
+      }
       await this._hass.callWS({ type: `${DOMAIN}/panel/set_area`, entry_id: entryId, area_id: areaId });
       say(t("Instellingen toepassen…"));
       const template = w.template || (await this._hass.callWS({ type: `${DOMAIN}/panel/export_settings`, entry_id: entryId })).backup;
@@ -1107,8 +1116,19 @@ class VccPanelDev extends HTMLElement {
       w.busy = null;
       w.done = { entryId, name: done.title || done.result?.title || w.sources[0], area: this._wizardAreaName(w) };
     } catch (err) {
-      w.busy = null;
       w.error = err?.body?.message || err?.message || String(err);
+      if (entryId) {
+        say(t("Ongedaan maken…"));
+        try {
+          await this._hass.callApi("DELETE", `config/config_entries/entry/${entryId}`);
+          if (newAreaId) await this._hass.callWS({ type: "config/area_registry/delete", area_id: newAreaId }).catch(() => {});
+          w.error = T`${w.error} Het apparaat is niet toegevoegd; wat al was aangemaakt is weer weg, dus opnieuw proberen kan.`;
+        } catch (undoErr) {
+          w.error = T`${w.error} Het half toegevoegde apparaat kon niet worden weggehaald: verwijder het bij Instellingen > Apparaten en diensten > Virtual Climate Controller.`;
+        }
+        await this._refetchRooms().catch(() => {});
+      }
+      w.busy = null;
     }
     this._render();
   }
@@ -5440,6 +5460,9 @@ const EN = {
   "In de ruimte zetten…": "Putting it in the room…",
   "Instellingen toepassen…": "Applying the settings…",
   "Dit apparaat wordt al door VCC geregeld.": "This device is already controlled by VCC.",
+  "Ongedaan maken…": "Undoing…",
+  "{} Het apparaat is niet toegevoegd; wat al was aangemaakt is weer weg, dus opnieuw proberen kan.": "{} The device was not added; what was already created has been removed again, so you can try again.",
+  "{} Het half toegevoegde apparaat kon niet worden weggehaald: verwijder het bij Instellingen > Apparaten en diensten > Virtual Climate Controller.": "{} The half-added device could not be removed: remove it under Settings > Devices & services > Virtual Climate Controller.",
   "Aanmaken mislukt.": "Creating failed.",
   "Toegevoegd: {}{}.": "Added: {}{}.",
   "Nog een toevoegen": "Add another",
