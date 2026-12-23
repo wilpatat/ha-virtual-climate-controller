@@ -1233,7 +1233,11 @@ class VccPanelDev extends HTMLElement {
         <div class="card wfield"><div class="wlabel"><b>${w.kind === "cv_zone" ? t("Kranen") : t("Apparaat")}</b></div>${picker}
         ${others.length ? `<div class="wiz-other"><p class="sub">${t("Past niet bij deze soort:")}</p>${others.slice(0, 6).map((id) => `<div class="wiz-other-row"><span>${name(id)}</span>
           ${fittingKinds(states[id]).map((k) => `<button type="button" class="btn-pill" data-wiz="askind" data-kind="${k}" data-source="${esc(id)}">${T`Toevoegen als ${esc(t(KIND_NAMES[k]))}`}</button>`).join("")
-            || `<span class="muted">${t("niet te regelen door VCC")}</span>`}</div>`).join("")}</div>` : ""}</div></div>`;
+            || `<span class="muted">${t("niet te regelen door VCC")}</span>`}</div>`).join("")}</div>` : ""}</div>${
+          w.kind === "cv_zone" || w.kind === "setpoint" ? `<div class="card wfield wiz-chain"><div class="wlabel"><b>${t("Zo hangt het aan elkaar")}</b></div>
+            <p class="sub">${t("VCC regelt de thermostaat of de kraan. SAT stuurt de ketel aan, en de ketel levert het water.")}</p>
+            <p class="sub">${t("Koppel de thermostaat of VCC-ruimte zelf in SAT, in de instellingen van SAT. Volgt SAT de thermostaat al, dan is er niets meer te doen. Een kraan zonder iets dat de ketel laat branden verwarmt niets.")}</p>
+            <p class="sub">${t("De SAT-regeling kies je bij Huis → Instellingen; VCC gebruikt die alleen om te tonen.")}</p></div>` : ""}</div>`;
     } else if (step === "ruimte") {
       line = t("Apparaten in dezelfde ruimte leren samen.");
       const areas = [...(this._areas || [])].sort((a, b) => a.name.localeCompare(b.name));
@@ -2276,9 +2280,13 @@ class VccPanelDev extends HTMLElement {
       { key: "sensoren", label: "Sensoren" },
       { key: "instellingen", label: "Instellingen" },
     ];
-    const buttons = BLOCKS.map((b) => `
+    // V28 (2026-12-23, de eigenaar: verbergen): de SAT-knop alleen in een ruimte met een
+    // CV-kraan of CV-thermostaat. Een elektrische ruimte krijgt hem niet.
+    const hasCv = (room.devices || []).some((d) => d.backend_kind === "cv_zone" || d.backend_kind === "setpoint");
+    const shown = BLOCKS.filter((b) => b.key !== "sat" || hasCv);
+    const buttons = shown.map((b) => `
       <button type="button" class="block-btn${this._openBlocks.has(b.key) ? " active" : ""}" data-block-toggle="${b.key}">${esc(t(b.label))}</button>`).join("");
-    const panels = BLOCKS.filter((b) => this._openBlocks.has(b.key)).map((b) => `
+    const panels = shown.filter((b) => this._openBlocks.has(b.key)).map((b) => `
       <div class="card block-panel">
         <h3>${esc(t(b.label))}</h3>
         ${this._roomBlockBody(room, b.key)}
@@ -3067,7 +3075,9 @@ class VccPanelDev extends HTMLElement {
     // blijft gereserveerd voor de echte elektra-aansluiting/-leiding). Zelfde tekening
     // als ICONS_SM.elecHeat, hier als losse paden omdat dit stuk al in een eigen
     // viewBox/transform tekent i.p.v. een los <svg>-element.
-    const heatColor = on ? colorVar("power") : "#aaa";
+    // V38 (2026-12-23, eigenaar: wit icoon): aan staat het icoon wit op het paarse vlak;
+    // het paarse icoon op dezelfde paarse vulling viel weg.
+    const heatColor = on ? "#fff" : "#aaa";
     const scale = (Math.min(bw, bh) / 24) * 0.5;
     const iconX = bx + bw / 2 - 12 * scale, iconY = by + bh / 2 - 12 * scale;
     return `
@@ -5373,6 +5383,10 @@ const EN = {
   "Onvolledig: VCC telde vandaag niet de hele dag mee (bijvoorbeeld omdat Home Assistant uit stond). Met een watermeter is het dagtotaal altijd exact.": "Incomplete: VCC did not count all day today (for example because Home Assistant was off). With a water meter the daily total is always exact.",
   "Deze ruimte": "This room",
   "Geen CV-kraan in deze ruimte: SAT regelt hier niets.": "No CV valve in this room: SAT controls nothing here.",
+  "Zo hangt het aan elkaar": "How it fits together",
+  "VCC regelt de thermostaat of de kraan. SAT stuurt de ketel aan, en de ketel levert het water.": "VCC controls the thermostat or the valve. SAT drives the boiler, and the boiler supplies the water.",
+  "Koppel de thermostaat of VCC-ruimte zelf in SAT, in de instellingen van SAT. Volgt SAT de thermostaat al, dan is er niets meer te doen. Een kraan zonder iets dat de ketel laat branden verwarmt niets.": "Link the thermostat or VCC room yourself in SAT, in SAT's own settings. If SAT already follows the thermostat, there is nothing more to do. A valve without anything that makes the boiler fire heats nothing.",
+  "De SAT-regeling kies je bij Huis \u2192 Instellingen; VCC gebruikt die alleen om te tonen.": "Choose the SAT control under House \u2192 Settings; VCC uses it only to display.",
   "Een CV-kraan of thermostaat heeft geen standen of eigen vermogen: alleen de instellingen die zijn regeling gebruikt staan hier.": "A CV valve or thermostat has no stages or power of its own: only the settings its control uses are shown here.",
   "Regeling": "Control",
   "Gevraagd ketel-setpoint": "Requested boiler setpoint",

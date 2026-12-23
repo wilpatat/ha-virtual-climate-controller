@@ -117,3 +117,16 @@ test("the SAT climate is recognised by its own attributes, not its name", () => 
 });
 
 console.log(`\n${passed} passed`);
+
+test("a SAT gas sensor on the hot-water field is not a flow: the unit must be litres", () => {
+  const states = {
+    "sensor.sat_dhw_gas_consumption": { state: "1.2", attributes: { device_class: "volume_flow_rate", unit_of_measurement: "m\u00b3/h", friendly_name: "SAT DHW Gas Consumption" } },
+    "sensor.tapwater_debiet": { state: "4.1", attributes: { device_class: "volume_flow_rate", unit_of_measurement: "L/min", friendly_name: "Tapwater debiet" } },
+  };
+  const entities = { "sensor.sat_dhw_gas_consumption": { platform: "sat" } };
+  const r = rankEntities("hot_water_flow_sensor", states, entities);
+  assert.ok(!r.suggested.includes("sensor.sat_dhw_gas_consumption"));
+  assert.ok(!r.fitting.includes("sensor.sat_dhw_gas_consumption"));
+  assert.ok(r.others.includes("sensor.sat_dhw_gas_consumption"));
+  assert.ok(r.fitting.includes("sensor.tapwater_debiet") || r.suggested.includes("sensor.tapwater_debiet"));
+});
