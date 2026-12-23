@@ -26,6 +26,13 @@ export const COLORS = Object.freeze({
   fault: "#db4437", // status: storing / apparaat onbereikbaar
   noReading: "#9e9e9e", // status: geen meting
   attention: "#e0a800", // aandacht: uit, bevroren (knoppen), geen fout
+  heatCold: "#8d9096", // warmtebeeld radiator: geen warmtevraag (grijs)
+  heatHot: "#d32f2f", // warmtebeeld radiator: 100 % warmtevraag (rood)
+  valve: "#f4f0e8", // radiatorkraan: de kop
+  valveRim: "#8a8378", // radiatorkraan: rand en steel
+  valveOn: "#fde3cf", // radiatorkraan: kop als er warmte gevraagd wordt
+  valveOff: "#ece7dc", // radiatorkraan: kop zonder warmtevraag
+  valveText: "#55504a", // radiatorkraan: het doel op de kop
 });
 
 export const colorName = (key) => key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
@@ -39,6 +46,17 @@ export const colorVar = (key) => {
 // De declaraties voor :host, elk met een thema-overschrijving ervoor.
 export function colorVars() {
   return Object.entries(COLORS).map(([k, v]) => `--vcc-${colorName(k)}: var(--vcc-color-${colorName(k)}, ${v});`).join(" ");
+}
+
+// Het warmtebeeld van een radiator (V39): van heatCold bij 0 % warmtevraag naar heatHot bij
+// 100 %, lineair per kanaal. Buiten 0-100 wordt afgekapt; een ontbrekende waarde is 0 %.
+const hexToRgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+const rgbToHex = (rgb) => `#${rgb.map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+export function heatColor(pct) {
+  const f = Math.max(0, Math.min(100, Number(pct) || 0)) / 100;
+  const cold = hexToRgb(COLORS.heatCold);
+  const hot = hexToRgb(COLORS.heatHot);
+  return rgbToHex(cold.map((v, i) => Math.round(v + (hot[i] - v) * f)));
 }
 
 // Status van een ruimte voor de gekleurde stip in de ruimtelijst. Boven het doel telt als op

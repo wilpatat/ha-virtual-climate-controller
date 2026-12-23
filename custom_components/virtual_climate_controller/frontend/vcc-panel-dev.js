@@ -5,7 +5,7 @@
 import { buildRiserSegments } from "./vcc-pipes.js";
 import { rankEntities } from "./vcc-sensors.js";
 import { KINDS, wizardSteps, editSteps, keptSensors, candidateEntities, roomSensorChoices, templatesFromFile, canKeepLearned, buildBackup, roomOf, wizardProblem, templateClass, fittingKinds, roomPowerNotice } from "./vcc-wizard.js";
-import { colorVars, colorVar, roomStatus, ringSvg } from "./vcc-colors.js";
+import { colorVars, colorVar, roomStatus, ringSvg, heatColor } from "./vcc-colors.js";
 import { roomLayers, deviceLayers, firstDecision } from "./vcc-regelpad.js";
 import { electricSummary } from "./vcc-electric.js";
 import { houseChartSources, sourceIds, houseChartSeries, gasIsMeter, numericPoints, houseHeatKinds, cvRooms, boilerSummary } from "./vcc-house-charts.js";
@@ -1969,28 +1969,34 @@ class VccPanelDev extends HTMLElement {
     return `hsl(4, ${saturation}%, ${lightness}%)`;
   }
 
-  // Exact dezelfde radiator-tekening als vcc-panel.js's _valveIcon (de echte radiator/
-  // apparaat-illustratie van het bestaande ruimteplaatje: vinnen, een vulniveau naar
-  // vraag%, een knop met de doeltemperatuur) -- de huis-statusiconen (frontend/huis/*.svg)
-  // zijn voor een ander scherm en horen hier niet, dat was de fout van de vorige ronde.
-  // Hier zonder de "golfjes"-animatie (puur decoratief, geen onderdeel van de vorm zelf).
-  _radiatorIcon(x, topY, w, h, demand, target, on) {
-    const kr = Math.min(16, w * 0.28);
-    const kcy = topY + kr + 2, top = kcy + kr + 8;
-    const rx = x + 4, rw = w - 8, fullH = Math.max(0, topY + h - 14 - top);
+  // V39 (bouwplan, besloten 23-12 door de eigenaar): de radiator met een kraan erover, en de
+  // radiator toont met een warmtebeeld hoeveel warmte hij vraagt: grijs bij geen vraag, rood bij
+  // 100 %. Dezelfde tekening voor de CV-ruimtekaarten en de boost-kaart. Een radiator zonder
+  // kraan (later, bouwplan V37) hergebruikt dit icoon met valve = false: dan geen kop en geen steel.
+  // Kleuren komen uit vcc-colors.js (heatColor voor het warmtebeeld). De temperatuur op de kop
+  // is het doel; on maakt de kop iets warmer van toon als er warmte gevraagd wordt.
+  _radiatorIcon(x, topY, w, h, demand, target, on, valve = true) {
+    // Geometrie: de kop (kr) en de steel bovenaan nemen samen 2kr + 8 px; de radiator krijgt de
+    // rest. Met een grotere kop bleef de radiator maar een streepje van 2 px (bevinding V39).
+    const kr = Math.min(11, w * 0.2);
+    const kcy = topY + kr + 2;
+    const top = valve ? topY + 2 * kr + 8 : topY + 4;
+    const rx = x + 4, rw = w - 8, fullH = Math.max(0, topY + h - 4 - top);
     const kcx = rx + rw / 2;
+    const frac = Math.max(0, Math.min(100, Number(demand) || 0));
+    const heat = heatColor(frac);
+    // Het lijf iets doorschijnend, de vinnen vol: zo blijven de vinnen zichtbaar in elke kleur.
     const fins = [0, 1, 2, 3, 4].map((j) =>
       `<rect x="${rx + 4 + (j * (rw - 8)) / 5}" y="${top}" width="${(rw - 8) / 5 - 3}" height="${fullH}" rx="2"
-         fill="${on ? "#d8754a" : "#8d9096"}"/>`).join("");
-    const frac = Math.max(0, Math.min(100, demand)) / 100;
-    const fillH = fullH * frac;
-    const fill = frac <= 0 ? "" : `<rect x="${rx}" y="${top + fullH - fillH}" width="${rw}" height="${fillH}" rx="4" fill="#e8722c" fill-opacity=".45"/>`;
-    return `
-      <rect x="${rx}" y="${top}" width="${rw}" height="${fullH}" rx="4" fill="${on ? "#c45a30" : "#6b6e73"}"/>${fins}${fill}
-      <circle cx="${kcx}" cy="${kcy}" r="${kr}" fill="#f4f0e8" stroke="#8a8378" stroke-width="2"/>
-      <circle cx="${kcx}" cy="${kcy}" r="${kr - 4}" fill="${on ? "#fde3cf" : "#ece7dc"}"/>
+         fill="${heat}"/>`).join("");
+    const kop = valve ? `
+      <rect x="${kcx - 3}" y="${kcy + kr - 2}" width="6" height="${Math.max(0, top - (kcy + kr) + 2)}" fill="${colorVar("valveRim")}"/>
+      <circle cx="${kcx}" cy="${kcy}" r="${kr}" fill="${colorVar("valve")}" stroke="${colorVar("valveRim")}" stroke-width="2"/>
+      <circle cx="${kcx}" cy="${kcy}" r="${kr - 4}" fill="${on ? colorVar("valveOn") : colorVar("valveOff")}"/>
       <text x="${kcx}" y="${kcy + kr * 0.35}" text-anchor="middle" font-size="${Math.min(11, kr * 0.75)}" font-weight="600"
-            fill="${on ? "#c0552a" : "#55504a"}">${target == null ? "–" : Math.round(target)}°</text>`;
+            fill="${colorVar("valveText")}">${target == null ? "–" : Math.round(target)}°</text>` : "";
+    return `
+      <rect x="${rx}" y="${top}" width="${rw}" height="${fullH}" rx="4" fill="${heat}" fill-opacity=".55"/>${fins}${kop}`;
   }
 
   // Een selector die hetzelfde bedieningselement na opnieuw tekenen terugvindt: de tag plus

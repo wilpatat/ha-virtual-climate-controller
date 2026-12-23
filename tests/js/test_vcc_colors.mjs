@@ -1,6 +1,6 @@
 // Tests voor vcc-colors.js (bouwplan 6d): één set kleuren per betekenis, ringen en status.
 import assert from "node:assert/strict";
-import { COLORS, colorVar, colorVars, colorName, roomStatus, ringFraction, arcPath, ringSvg } from "../../custom_components/virtual_climate_controller/frontend/vcc-colors.js";
+import { COLORS, colorVar, colorVars, colorName, roomStatus, ringFraction, arcPath, ringSvg, heatColor } from "../../custom_components/virtual_climate_controller/frontend/vcc-colors.js";
 
 // Paars is stroom; CV aanvoer rood, retour blauw; geen twee betekenissen met stroomkleur.
 assert.equal(COLORS.power, "#8b5cf6");
@@ -53,3 +53,12 @@ const grey = ringSvg({ size: 36, current: 18, target: 18, rings: [] });
 assert.ok(grey.includes("var(--vcc-no-reading)"));
 assert.equal((grey.match(/<circle/g) || []).length, 1, "één ring, één stip");
 console.log("vcc-colors: alle tests geslaagd");
+
+// Warmtebeeld van de radiator (V39): grijs bij geen warmtevraag, rood bij 100 %, lineair ertussen.
+assert.equal(heatColor(0), COLORS.heatCold);
+assert.equal(heatColor(100), COLORS.heatHot);
+assert.equal(heatColor(null), COLORS.heatCold, "geen vraag bekend is grijs");
+assert.equal(heatColor(-20), COLORS.heatCold);
+assert.equal(heatColor(150), COLORS.heatHot);
+assert.equal(heatColor(50), "#b06063", "precies halverwege: per kanaal het gemiddelde");
+assert.match(heatColor(33), /^#[0-9a-f]{6}$/);
