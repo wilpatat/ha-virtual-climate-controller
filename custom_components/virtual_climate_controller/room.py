@@ -33,9 +33,13 @@ A Room also coordinates what must be shared beyond the Learner:
   during a window where a single member is actually heating (learning_usable
   already excludes every other window), so there is no need to combine
   several devices' own percentages into one number.
+- one set of room settings (room_settings.py: intervention factor, strategy, Keep learning,
+  House priority, room power limit, room sensors), stored once, in the room's own Store -
+  never a copy per device (bouwplan V24).
 """
 from homeassistant.helpers.storage import Store
 
+from . import room_settings as rs
 from .core.learn import Learner
 
 STORAGE_VERSION = 1
@@ -52,6 +56,11 @@ class Room:
         # seed_from_members): after an upgrade from 0.9.x, when a device only
         # had its own learned data, or for a room that was just created.
         self._unseeded = False
+        # The room's own settings (room_settings.py). _settings_stored: the room's store
+        # had them; until then adopt_settings takes them from a member, once.
+        self.settings = rs.defaults()
+        self._settings_store = None
+        self._settings_stored = False
 
     def add(self, controller):
         if controller not in self.members:
@@ -86,6 +95,66 @@ class Room:
             self.learner = Learner()
         for member in self.members:
             member.learner = self.learner
+        self._settings_store = Store(hass, STORAGE_VERSION, f"virtual_climate_controller_room_{self.area_id}_settings")
+        try:
+            data = await self._settings_store.async_load()
+        except Exception:  # broken settings never break control: the defaults count
+            data = None
+        if data:
+            self.settings, _found = rs.from_saved(data)
+            self._settings_stored = True
+
+    async def adopt_settings(self, hass):
+        """Give the room its settings, and take every member's own copy away.
+
+        A room without stored settings (just created, or the upgrade from 0.10.0b2, when
+        every device still stored its own) takes them from its first member that stored
+        any (else its first member). A member that still stored its own (that upgrade, or a
+        device that just joined from being a room of one) takes the room's: one notice
+        lists where it differed, then its own copy is removed from its store (its save()
+        leaves room settings out while it is in a room)."""
+        if not self.members:
+            return
+        stored = [m for m in self.members if getattr(m, "_room_settings_pending", False)]
+        source = None
+        if not self._settings_stored:
+            source = stored[0] if stored else self.members[0]
+            self.settings = rs.clone(source._own_room)
+            await self.save_settings(hass)
+        report = []
+        for member in stored:
+            if member is not source:
+                changes = rs.differences(member._own_room, self.settings)
+                if changes:
+                    report.append((member.name, changes))
+            member._room_settings_pending = False
+            await member.save()
+        if report:
+            rs.notify(hass, self, source.name if source else None, report)
+
+    async def save_settings(self, hass):
+        if self._settings_store is None:
+            self._settings_store = Store(hass, STORAGE_VERSION, f"virtual_climate_controller_room_{self.area_id}_settings")
+        await self._settings_store.async_save(rs.clone(self.settings))
+        self._settings_stored = True
+
+    async def set_setting(self, hass, key, value):
+        """Change one room setting (already normalized): saved once, then every member acts
+        on it. Returns whether it changed."""
+        return await self.set_settings(hass, {key: value})
+
+    async def set_settings(self, hass, values):
+        old = rs.clone(self.settings)
+        changed = [key for key in rs.ROOM_KEYS if key in values and self.settings.get(key) != values[key]]
+        if not changed:
+            return False
+        for key in changed:
+            self.settings[key] = rs.clone(values[key])
+        await self.save_settings(hass)
+        for member in list(self.members):
+            for key in changed:
+                await member.room_setting_changed(key, old.get(key))
+        return True
 
     async def seed_from_members(self, hass):
         """A room without stored learned data of its own starts from what its
@@ -151,19 +220,15 @@ class Room:
 
     @property
     def house_priority(self):
-        """The room's own priority for fase 4d's House.allocate(): the first
-        member's own house_priority setting speaks for the whole room, the
-        same "one speaks for the room" rule as demand_percent above."""
-        return self.members[0].values.get("house_priority", 0) if self.members else 0
+        """The room's own House priority (one of its room settings)."""
+        return self.settings.get("house_priority", 0) or 0
 
     @property
     def max_power_watts(self):
         """Stap 3 (Huis-energie): this room's own max vermogen (Watt) of its
-        groep/zekering - the first member's `room_max_power_watts` setting
-        speaks for the whole room, same "one speaks for the room" rule as
-        house_priority above. None (the default) means no limit - the safe
-        default until the owner configures a real breaker capacity."""
-        return (self.members[0].values.get("room_max_power_watts") or None) if self.members else None
+        groep/zekering, one of its room settings. None (0, the default) means no
+        limit - the safe default until the owner configures a real breaker capacity."""
+        return self.settings.get("room_max_power_watts") or None
 
     def any_other_heating(self, controller):
         """Whether a sibling device is actively calling for heat right now.

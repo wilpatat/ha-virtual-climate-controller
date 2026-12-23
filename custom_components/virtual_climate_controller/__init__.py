@@ -1,10 +1,13 @@
+import asyncio
+
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
-from .const import DOMAIN
+from .const import CONF_ROOM_SENSORS, DOMAIN
 from .controller import Controller
 from .house import adopt_device_outdoor, async_get_house
+from . import room_service, room_settings as rs
 from .sensor import HOT_WATER_HOST
 from .panel_data import room_area
 from .room import Room
@@ -17,13 +20,15 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 PLATFORMS = ["button", "climate", "number", "sensor", "select", "switch"]
 
 # Entities that no longer exist. Power Control Enabled became the
-# Operating mode select in 0.7.0.
-REMOVED_ENTITIES = (("switch", "power_control_enabled"),)
+# Operating mode select in 0.7.0. Keep learning is a room setting since 0.10
+# (room_settings.py; the panel and the set_room_setting action change it).
+REMOVED_ENTITIES = (("switch", "power_control_enabled"), ("switch", "keep_learning"))
 
 
 async def async_setup(hass, config):
     """Actions that work for all heaters at once."""
     dashboard.async_register(hass)
+    room_service.async_register(hass)
     await dashboard.async_check_versions(hass)
     if not hass.data.get(f"{DOMAIN}_room_listener"):
         # One listener for every heater: a room is the Home Assistant Area of
@@ -61,14 +66,36 @@ async def _sync_rooms(hass):
     (empty/no area = standalone, today's behavior, unchanged). Reuses the
     existing Room for an Area that already has one, so its shared learner
     (loaded once, see room.py) survives an unrelated device-registry change
-    or another entry's reload - only a room with no members left is dropped."""
+    or another entry's reload - only a room with no members left is dropped.
+
+    One at a time: devices start side by side after a restart and each start (and every
+    device-registry change) runs this. Two runs interleaving at an await saw each other's
+    half-done rooms - found in the live check (2026-12-23), where a device's own stored
+    strategy was lost that way."""
+    lock = hass.data.setdefault(f"{DOMAIN}_rooms_lock", asyncio.Lock())
+    async with lock:
+        await _sync_rooms_locked(hass)
+
+
+async def _sync_rooms_locked(hass):
     existing = hass.data.get(f"{DOMAIN}_rooms", {})
+    # Only devices that finished starting: one that is still loading (devices start side by
+    # side after a restart) joins on its own _sync_rooms call, right after its start().
+    controllers = [c for c in hass.data.get(DOMAIN, {}).values()
+                   if hasattr(c, "source") and getattr(c, "started", False)]
+    # What each device's room settings were (room_settings.py), so a device whose room
+    # changed acts on what is different now. A device in a room takes the room's values
+    # along in memory: if it leaves the room it is a room of one with those values.
+    before = {}
+    for controller in controllers:
+        before[controller] = (controller.room, rs.clone(controller.room_settings))
+        if controller.room is not None and not controller._room_settings_pending:
+            # (Not over values of its own the room has not taken over yet.)
+            controller._own_room = rs.clone(controller.room.settings)
     for room in existing.values():
         room.members = []  # recomputed below; the Room object (and its loaded learner) is kept
     rooms = {}
-    for controller in hass.data.get(DOMAIN, {}).values():
-        if not hasattr(controller, "source"):
-            continue
+    for controller in controllers:
         area_id = room_area(hass, controller)
         if not area_id:
             controller.room = None
@@ -79,11 +106,41 @@ async def _sync_rooms(hass):
     for room in rooms.values():
         await room.ensure_loaded(hass)
         await room.seed_from_members(hass)
+        # The room keeps its own settings (room_settings.py, bouwplan V24): a device that
+        # joins takes the room's, with a notice where it differed, and stores no copy.
+        await room.adopt_settings(hass)
+    for controller in controllers:
+        old_room, old_settings = before[controller]
+        if controller.room is None and old_room is not None:
+            # Out of its room: a room of one now, keeping the room's values itself.
+            controller._room_settings_pending = True
+            await controller.save()
+        for key in rs.ROOM_KEYS:
+            if old_settings.get(key) != controller.room_settings.get(key):
+                await controller.room_setting_changed(key, old_settings.get(key))
 
 
 async def _options_updated(hass, entry):
-    """New room or outdoor sensors: reload so measuring starts with them."""
-    await hass.config_entries.async_reload(entry.entry_id)
+    """Room sensors in the options (an older options flow, or something written by hand):
+    they are a room setting (room_settings.py), so they go to the room and leave the options.
+    An old per-device outdoor source in the options still reloads the entry, so its setup
+    moves it to the house (house.adopt_device_outdoor) - and the room sensors with it."""
+    from .const import CONF_OUTDOOR_SENSOR, CONF_OUTDOOR_WEATHER
+
+    if CONF_OUTDOOR_WEATHER in entry.options or CONF_OUTDOOR_SENSOR in entry.options:
+        await hass.config_entries.async_reload(entry.entry_id)
+        return
+    if CONF_ROOM_SENSORS not in entry.options:
+        return
+    sensors = entry.options[CONF_ROOM_SENSORS]
+    hass.config_entries.async_update_entry(
+        entry, options={k: v for k, v in entry.options.items() if k != CONF_ROOM_SENSORS})
+    ctrl = hass.data.get(DOMAIN, {}).get(entry.entry_id)
+    if ctrl is not None:
+        try:
+            await ctrl.set_room_setting(CONF_ROOM_SENSORS, sensors)
+        except ValueError:
+            pass  # not a list of sensors: nothing to keep
 
 
 def _remove_old_entities(hass, source):

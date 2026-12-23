@@ -78,8 +78,7 @@ class MeasuringOptionsFlow(config_entries.OptionsFlow):
         self._choice = {}
 
     async def async_step_init(self, user_input=None):
-        options = self.config_entry.options
-        current = [s["entity_id"] for s in options.get(CONF_ROOM_SENSORS, [])]
+        current = [s["entity_id"] for s in self._sensors()]
         errors, placeholders = {}, {}
         if user_input is not None:
             shared = sensor_used_elsewhere(self.hass, self.config_entry.entry_id, user_input.get(CONF_ROOM_SENSORS))
@@ -92,7 +91,7 @@ class MeasuringOptionsFlow(config_entries.OptionsFlow):
                 self._choice = user_input
                 if user_input.get(CONF_ROOM_SENSORS):
                     return await self.async_step_sensors()
-                return self._finish([])
+                return await self._finish([])
         schema = vol.Schema({
             vol.Optional(CONF_ROOM_SENSORS, default=current): selector.EntitySelector(
                 selector.EntitySelectorConfig(domain="sensor", device_class="temperature", multiple=True)),
@@ -102,7 +101,7 @@ class MeasuringOptionsFlow(config_entries.OptionsFlow):
 
     async def async_step_sensors(self, user_input=None):
         chosen = self._choice[CONF_ROOM_SENSORS]
-        previous = {s["entity_id"]: s for s in self.config_entry.options.get(CONF_ROOM_SENSORS, [])}
+        previous = {s["entity_id"]: s for s in self._sensors()}
         if user_input is not None:
             group = [{
                 "entity_id": eid,
@@ -110,7 +109,7 @@ class MeasuringOptionsFlow(config_entries.OptionsFlow):
                 "weight": float(user_input[f"{eid} weight"]),
                 "correction": float(user_input[f"{eid} correction"]),
             } for eid in chosen]
-            return self._finish(group)
+            return await self._finish(group)
         fields = {}
         for eid in chosen:
             old = previous.get(eid, {})
@@ -122,5 +121,22 @@ class MeasuringOptionsFlow(config_entries.OptionsFlow):
                                               mode=selector.NumberSelectorMode.BOX))
         return self.async_show_form(step_id="sensors", data_schema=vol.Schema(fields))
 
-    def _finish(self, group):
-        return self.async_create_entry(data={CONF_ROOM_SENSORS: group})
+    def _controller(self):
+        return self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id)
+
+    def _sensors(self):
+        """The room's sensors: a room setting (room_settings.py), kept by the room."""
+        ctrl = self._controller()
+        if ctrl is not None:
+            return ctrl.room_settings.get(CONF_ROOM_SENSORS) or []
+        return self.config_entry.options.get(CONF_ROOM_SENSORS, []) or []
+
+    async def _finish(self, group):
+        options = {k: v for k, v in self.config_entry.options.items() if k != CONF_ROOM_SENSORS}
+        ctrl = self._controller()
+        if ctrl is None:
+            # Not loaded: the options carry them until it starts and hands them to its room.
+            options[CONF_ROOM_SENSORS] = group
+        else:
+            await ctrl.set_room_setting(CONF_ROOM_SENSORS, group)
+        return self.async_create_entry(data=options)

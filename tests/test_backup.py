@@ -27,7 +27,10 @@ def test_export_shape(controller):
     assert backup["heater_entity"] == controller.source
     assert backup["settings"]["target"] == controller.target
     assert backup["settings"]["medium"] == controller.values["medium"]
-    assert backup["options"]["room_sensors"] == [{"entity_id": "sensor.test_room"}]
+    # The room settings travel as their own block (room_settings.py), apart from "settings".
+    assert backup["room"]["room_sensors"] == [{"entity_id": "sensor.test_room", "include": True, "weight": 1.0, "correction": 0.0}]
+    assert backup["room"]["strategy"] == "learning" and backup["room"]["intervention"] == 0.0
+    assert "intervention" not in backup["settings"] and "strategy" not in backup["settings"]
     assert backup["house"] == {"outdoor_weather": None, "outdoor_sensor": None}  # fase 4d: no House set up yet
     assert not validate_backup(backup)
 
@@ -76,7 +79,7 @@ async def test_ws_import_restores_and_reloads(hass: HomeAssistant, controller, h
     backup = export_backup(controller)
     backup["settings"]["target"] = 23.5
     backup["settings"]["medium"] = 1.0
-    backup["options"]["room_sensors"] = [{"entity_id": "sensor.kamer"}]
+    backup["room"]["room_sensors"] = [{"entity_id": "sensor.kamer"}]
 
     admin = await hass_ws_client(hass)
     msg = await _call(admin, {"type": f"{DOMAIN}/panel/import_settings", "entry_id": entry_id, "backup": backup})
@@ -86,7 +89,8 @@ async def test_ws_import_restores_and_reloads(hass: HomeAssistant, controller, h
     new_ctrl = hass.data[DOMAIN][entry_id]
     assert new_ctrl.target == 23.5
     assert new_ctrl.values["medium"] == 1.0
-    assert new_ctrl.entry.options["room_sensors"] == [{"entity_id": "sensor.kamer"}]
+    assert [s["entity_id"] for s in new_ctrl.room_settings["room_sensors"]] == ["sensor.kamer"]
+    assert "room_sensors" not in new_ctrl.entry.options  # a room setting, not an option
     notes = [r.get("note") for r in decision_log(hass, new_ctrl).records]
     assert any(n and "herladen" in n for n in notes)
 
@@ -201,14 +205,15 @@ async def test_import_persists_the_rooms_shared_learner_to_its_own_store(hass: H
 
 
 async def test_import_that_changes_the_sensors_answers_success(hass: HomeAssistant, controller, hass_ws_client):
-    """A backup with other room sensors changes the entry's options, so the heater reloads
-    while the command finishes: the answer must still be a success, not "Heater not found"."""
+    """A backup with other room sensors reloads the heater while the command finishes: the
+    answer must still be a success, not "Heater not found"."""
     hass.states.async_set("sensor.demo_other_room", "19.0", {"device_class": "temperature", "unit_of_measurement": "°C"})
     backup = export_backup(controller)
-    backup["options"]["room_sensors"] = [{"entity_id": "sensor.demo_other_room"}]
+    backup["room"]["room_sensors"] = [{"entity_id": "sensor.demo_other_room"}]
     admin = await hass_ws_client(hass)
     msg = await _call(admin, {"type": f"{DOMAIN}/panel/import_settings", "entry_id": controller.entry.entry_id,
                               "backup": backup})
     assert msg["success"], msg
     await hass.async_block_till_done()
-    assert controller.entry.options["room_sensors"] == [{"entity_id": "sensor.demo_other_room"}]
+    new_ctrl = hass.data[DOMAIN][controller.entry.entry_id]
+    assert [s["entity_id"] for s in new_ctrl.room_settings["room_sensors"]] == ["sensor.demo_other_room"]
