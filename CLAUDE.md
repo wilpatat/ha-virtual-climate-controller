@@ -17,8 +17,9 @@
   wizard, systeembackup, stap 6c en 6d). `frontend/vcc-colors.js` is de enige plek voor kleuren -
   nooit een losse kleurcode in het paneel; paars = stroom. Beta: `v0.10.0b1` is per ongeluk
   gemaakt vóór #122 en is onvolledig; 0.10.0b2 (vanaf develop, alles erin) volgde, en
-  0.10.0b3 (met #127-#135: ruimte-instellingen op de ruimte, V26, herstartmelding) is de beta om
-  te testen. Les: een versie-PR pas openen of laten mergen als alle feature-PR's van die beta binnen
+  0.10.0b3 (met #127-#135: ruimte-instellingen op de ruimte, V26, herstartmelding) volgde.
+  b3 niet gebruiken: de update vanaf b2 kon de huis-instelling leegmaken (#139) en een kraan op
+  1-op-1 liet het ruimtedoel weglopen (#138). 0.10.0b4 (met #137-#139) is de beta om te testen. Les: een versie-PR pas openen of laten mergen als alle feature-PR's van die beta binnen
   zijn - de Release-workflow maakt de release bij de merge van de versie, niet later. Open punten
   en vragen (V11 en verder) staan in het bouwplan; daarna de test in de eigen HA, dan 0.10.0 naar
   `main`. `tests/test_js_modules.py` laat CI ook de JS-tests draaien.
