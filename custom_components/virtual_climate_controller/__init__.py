@@ -108,6 +108,19 @@ async def async_unload_entry(hass, entry):
     return ok
 
 
+# This device's own Store files (settings, learned, forecasts, decision log, SHC log).
+# Not the room's learned file (room.py): other devices in the room share it, and a
+# device added there later starts from it.
+ENTRY_STORE_SUFFIXES = ("", "_learned", "_forecasts", "_regelpad", "_shc")
+
+
 async def async_remove_entry(hass, entry):
-    """The heater is removed: its Repairs issues go with it."""
+    """The heater is removed: its Repairs issues and its own stored files go with it.
+
+    Before the pre-beta review (2026-12-23) the Store files stayed behind in .storage
+    after a removal - the decision log alone can be several MB."""
+    from homeassistant.helpers.storage import Store
+
     clear_issues(hass, entry)
+    for suffix in ENTRY_STORE_SUFFIXES:
+        await Store(hass, 1, f"{DOMAIN}_{entry.entry_id}{suffix}").async_remove()

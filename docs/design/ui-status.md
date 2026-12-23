@@ -1,3 +1,26 @@
+# VCC-paneel: stand 23 december 2026
+
+Alle stappen uit het bouwplan tot en met 6d zijn gebouwd. Wat er in de open PR's naar `develop`
+staat (samen de inhoud van de eerste beta, 0.10.0b1):
+
+- **#121, leren en regelpad:** geen "geen warmte nodig" meer leren op een vorstdoel, eenmalig
+  opruimen van ruimtes die alleen nullen leerden, het regelpad half zo groot; simulatie van twee
+  huizen (`tests/test_house_simulation.py`).
+- **#123, vermogensgrens:** de grens geldt ook in de lerende regeling, geen dubbel budget meer,
+  en stap 6b: de P1-meting telt de rest van het huis mee (vasthouden 5 minuten, terugval bij een
+  oude meting, marge bij opschakelen, de vertraging van de meter na terugschakelen); de reden
+  staat op de kachelkaart, in de tab Elektrische verwarming en in het regelpad.
+- **#122, wizard en systeem:** de wizard (toevoegen, wijzigen, verwijderen), systeembackup, CV
+  verbergen zonder CV; stap 6c (ingrijpfactor-tabel, kamersensoren toevoegen en verwijderen in
+  het paneel, toetsenbord en schermlezer bij de ruimtekaarten) en stap 6d (één kleurenset in
+  `vcc-colors.js`, ringen in de ruimtelijst, statusstip, knoppen met icoon, korte uitlegregels);
+  CI draait nu ook de JS-tests.
+- **Nog open vóór de beta:** de test in de eigen HA (OpenTherm Gateway en SAT alleen lezen, de
+  kachelregeling opnieuw valideren, de P1-grens met de echte meter), en de vragen aan de
+  eigenaar die in de chat en het bouwplan staan.
+
+Hieronder de stand van 22 december, ongewijzigd.
+
 # VCC-paneel: stand 22 december 2026
 
 ## Sinds het nulpunt (16 december) en #111

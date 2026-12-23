@@ -128,3 +128,26 @@ export function houseChartSeries(data, src) {
     today: numericPoints(rows(src.today)),
   };
 }
+
+// Welke soorten verwarming dit huis heeft, zodat het paneel alleen laat zien wat er is
+// (2026-12-22, op verzoek van de eigenaar: zonder CV geen CV-onderdelen, zonder elektrische
+// kachels geen elektrische). CV telt als er een CV-thermostaat of radiatorkraan in VCC zit,
+// of als er ketelsensoren (SAT, aanvoer/retour, OpenTherm) gekoppeld zijn. Tapwater en gas
+// tellen ook als hun eigen sensor gekoppeld is, los van de CV (een elektrische boiler, of een
+// gasmeter voor het fornuis). De instellingen blijven altijd compleet, zodat je een CV of
+// sensor later kunt toevoegen.
+export function houseHeatKinds(house, rooms) {
+  const h = house || {};
+  const devices = (rooms || []).flatMap((r) => r.devices || []);
+  const boiler = Boolean(h.sat_climate || h.supply_temp_sensor || h.return_temp_sensor
+    || Object.values(h.boiler || {}).some(Boolean));
+  const cv = boiler || (rooms || []).some((r) => r.backend_kind === "setpoint")
+    || devices.some((d) => d.backend_kind === "setpoint" || d.backend_kind === "cv_zone");
+  const electric = devices.some((d) => d.backend_kind === "stage");
+  return {
+    cv,
+    electric,
+    hotWater: cv || Boolean(h.hot_water_flow_sensor || h.water_meter_sensor),
+    gas: cv || Boolean(h.gas_sensor),
+  };
+}

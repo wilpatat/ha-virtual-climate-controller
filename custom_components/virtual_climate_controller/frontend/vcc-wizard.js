@@ -1,0 +1,229 @@
+// Wizard voor een nieuw apparaat (bouwplan stap 6a, akkoord van de eigenaar 2026-12-22): de
+// pure, DOM-vrije delen, zodat ze los te testen zijn (tests/js/test_vcc_wizard.mjs). Het
+// scherm zelf staat in vcc-panel-dev.js. De wizard maakt een gewoon HA-integratie-item aan
+// (via de config flow van VCC) en past daarna het sjabloon toe met de bestaande
+// backup-logica (panel/import_settings): geen tweede manier van opslaan.
+import { SENSOR_FIELDS } from "./vcc-sensors.js";
+
+const OWN_PLATFORM = "virtual_climate_controller";
+// Climate-entiteiten die zelf een regelaar boven de apparaten zijn, nooit een apparaat om te
+// laten regelen: VCC zelf, en SAT (die regelt de ketel en leest juist VCC's ruimtes).
+const NOT_A_DEVICE = [OWN_PLATFORM, "sat"];
+
+export const KINDS = ["stage", "setpoint", "cv_zone"];
+
+// De stappen, in volgorde. Vermogen bestaat alleen voor een kachel met standen.
+export function wizardSteps(kind) {
+  return ["apparaat", "ruimte", "beginpunt", ...(kind === "stage" ? ["vermogen"] : []), "temperatuur", "regeling", "controle"];
+}
+
+// Apparaat wijzigen (bouwplan stap 6c, de eigenaar 2026-12-23): het apparaat en zijn soort
+// liggen vast, dus geen stap Apparaat en geen Beginpunt. Eerst kies je welk apparaat; daar
+// staat ook "uit VCC verwijderen".
+export function editSteps(kind) {
+  return ["kiezen", "ruimte", ...(kind === "stage" ? ["vermogen"] : []), "temperatuur", "regeling", "controle"];
+}
+
+// De kamersensoren na het wijzigen: een sensor die blijft, houdt zijn eigen instellingen
+// (meetellen, gewicht, correctie); een nieuwe begint met de standaard.
+export function keptSensors(chosen, existing) {
+  const old = new Map((existing || []).map((s) => [s.entity_id, s]));
+  return (chosen || []).map((id) => (old.has(id) ? { ...old.get(id) } : { entity_id: id }));
+}
+
+// Past een climate-entiteit bij een soort? Een kachel met standen moet standen hebben
+// (fan_modes: daarmee schakelt VCC hem). Een CV-thermostaat of kraan moet een doeltemperatuur
+// kunnen krijgen en heeft geen standen: een apparaat met standen is een elektrische kachel,
+// nooit een thermostaat (de eigenaar, 2026-12-23: zo'n combinatie mag niet kunnen). Zonder
+// state (onbereikbaar) is niets na te gaan, dus past het niet.
+// De soorten waar een apparaat wel bij past (voor "toevoegen als ..." bij een apparaat dat
+// niet bij de gekozen soort past).
+export function fittingKinds(st) {
+  return KINDS.filter((k) => deviceFits(k, st));
+}
+
+export function deviceFits(kind, st) {
+  if (!st || st.state === "unavailable" || st.state === "unknown") return false;
+  const a = st.attributes || {};
+  const hasFan = Array.isArray(a.fan_modes) && a.fan_modes.length > 0;
+  const hasTarget = (Number(a.supported_features || 0) & 1) === 1 || a.temperature !== undefined;
+  return kind === "stage" ? hasFan : !hasFan && hasTarget;
+}
+
+// Climate-entiteiten die nog niet door VCC geregeld worden. Alleen wat past is te kiezen
+// (suggested); others telt wat er niet bij past, alleen om te kunnen zeggen waarom iets
+// ontbreekt. Nooit VCC's eigen virtuele climate-entiteiten of SAT.
+export function candidateEntities(kind, states, entities, usedSources) {
+  const used = new Set(usedSources || []);
+  const label = (id) => (states[id]?.attributes?.friendly_name || id).toLowerCase();
+  const list = Object.keys(states || {}).filter((id) => id.startsWith("climate.")
+    && !NOT_A_DEVICE.includes(entities?.[id]?.platform) && !used.has(id));
+  const fits = (id) => deviceFits(kind, states[id]);
+  return {
+    suggested: list.filter(fits).sort((a, b) => label(a).localeCompare(label(b))),
+    others: list.filter((id) => !fits(id)).sort((a, b) => label(a).localeCompare(label(b))),
+  };
+}
+
+// De HA-ruimte van een entiteit: die van de entiteit zelf, anders die van zijn apparaat.
+export function areaOf(id, entities, devices) {
+  return entities?.[id]?.area_id || devices?.[entities?.[id]?.device_id]?.area_id || null;
+}
+
+// Temperatuursensoren voor de kamer: die in dezelfde HA-ruimte, en onder "toon meer" alleen
+// sensoren zonder ruimte. Een sensor die in HA in een andere ruimte hangt, meet die andere
+// ruimte en is nooit te kiezen. Geen sensoren van VCC of SAT, geen doel- of
+// setpointtemperaturen, en geen die al bij een ander VCC-apparaat horen (dat weigert de
+// backend ook).
+export function roomSensorChoices(areaId, states, entities, devices, usedSensors) {
+  const used = new Set(usedSensors || []);
+  const area = (id) => areaOf(id, entities, devices);
+  const label = (id) => (states[id]?.attributes?.friendly_name || id).toLowerCase();
+  // Geen doel- of setpoint-temperaturen (die zeggen niets over hoe warm het is) en niets van
+  // een regelaar zelf (VCC, SAT).
+  // Ook geen buiten-, aanvoer- of retourtemperatuur: dezelfde regels (integratie-sleutel en
+  // naamdeel) waarmee de sensor-koppeling die sensoren juist bovenaan zet (vcc-sensors.js),
+  // en niets van de ketel-integratie zelf.
+  const notRoomFields = ["outdoor_sensor", "supply_temp_sensor", "return_temp_sensor"].map((f) => SENSOR_FIELDS[f]);
+  const notARoom = (id) => {
+    const reg = entities?.[id] || {};
+    const text = `${id} ${states[id]?.attributes?.friendly_name || ""}`.toLowerCase();
+    if (/target|setpoint/.test(`${id} ${reg.translation_key || ""}`) || reg.platform === "opentherm_gw") return true;
+    return notRoomFields.some((r) => (r.keys || []).includes(reg.translation_key) || (r.words || []).some((w) => text.includes(w)));
+  };
+  const list = Object.keys(states || {}).filter((id) => id.startsWith("sensor.")
+    && states[id]?.attributes?.device_class === "temperature"
+    && !NOT_A_DEVICE.includes(entities?.[id]?.platform) && !notARoom(id) && !used.has(id));
+  const byName = (a, b) => label(a).localeCompare(label(b));
+  return {
+    inRoom: areaId ? list.filter((id) => area(id) === areaId).sort(byName) : [],
+    others: list.filter((id) => !area(id)).sort(byName),
+  };
+}
+
+// Wat een gekozen backupbestand aanbiedt: een losse apparaatbackup is één sjabloon, een
+// systeembackup één per apparaat (met zijn ruimte). Een onbekend bestand: een lege lijst.
+export function templatesFromFile(data) {
+  if (data && typeof data === "object" && data.system_major != null && Array.isArray(data.devices)) {
+    return data.devices.filter((d) => d && typeof d === "object" && d.settings).map((d) => ({
+      label: d.area_name ? `${d.name || d.heater_entity} (${d.area_name})` : (d.name || d.heater_entity),
+      backup: d,
+    }));
+  }
+  if (data && typeof data === "object" && data.backup_major != null && data.settings) {
+    return [{ label: data.name || data.heater_entity || "backup", backup: data }];
+  }
+  return [];
+}
+
+// Geleerde data alleen meenemen bij hetzelfde apparaat in dezelfde ruimte (V6): een andere
+// kamer heeft een ander warmteverlies. Weet het sjabloon zijn ruimte niet (een losse
+// apparaatbackup), dan telt alleen hetzelfde apparaat.
+export function canKeepLearned(template, source, areaName) {
+  if (!template?.learned || !source || template.heater_entity !== source) return false;
+  return !template.area_name || !areaName || template.area_name === areaName;
+}
+
+// Het backupobject dat de wizard aan panel/import_settings geeft: het sjabloon met de keuzes
+// uit de wizard erin. Zonder vinkje gaat de geleerde data er niet in mee, en het huis wordt
+// nooit overschreven (dat is geen eigenschap van één apparaat).
+export function buildBackup(template, choice) {
+  const base = JSON.parse(JSON.stringify(template || {}));
+  delete base.area_name;
+  delete base.backend_kind;
+  base.house = null;
+  base.heater_entity = choice.source;
+  if (choice.name) base.name = choice.name;
+  base.options = { ...(base.options || {}), room_sensors: (choice.sensors || []).map((entity_id) => ({ entity_id })) };
+  base.settings = { ...(base.settings || {}) };
+  for (const key of ["target", "strategy", "intervention", "power_high_watts", "power_low", "power_medium", "room_max_power_watts",
+    "house_priority", "room_priority"]) {
+    if (choice[key] !== undefined && choice[key] !== null && choice[key] !== "") base.settings[key] = choice[key];
+  }
+  if (!choice.keepLearned) delete base.learned;
+  return base;
+}
+
+// Het soort van een sjabloon: "stage" of "cv" (thermostaat en kraan delen dezelfde instellingen),
+// of null als het niet na te gaan is. Een systeembackup en een kopie weten hun backend_kind;
+// een losse backup niet, dan kijken we naar zijn apparaat als dat in HA bestaat.
+export function templateClass(template, states, knownKind = null) {
+  const kind = knownKind || template?.backend_kind;
+  if (kind) return kind === "stage" ? "stage" : "cv";
+  const st = states?.[template?.heater_entity];
+  if (!st) return null;
+  return deviceFits("stage", st) ? "stage" : "cv";
+}
+
+const inRange = (v, min, max, whole = false) => v !== "" && v !== null && v !== undefined
+  && Number.isFinite(Number(v)) && Number(v) >= min && Number(v) <= max && (!whole || Number.isInteger(Number(v)));
+
+// Wat de wizard bij een stap NIET laat doorgaan: [tekst, ...waarden] (tekst met {} voor de
+// waarden, voor de vertaling), of null. Alleen echte onmogelijkheden of gevaar, geen smaak.
+// ctx: { states, entities, devices, areaIdChosen (bestaande area_id of null), areaNames
+// (alle bestaande namen), houseMax, templateClass }.
+export function wizardProblem(step, w, ctx) {
+  const { states = {}, entities = {}, devices = {} } = ctx;
+  const name = (id) => states[id]?.attributes?.friendly_name || id;
+  if (step === "kiezen") {
+    if (!w.entryId) return ["Kies eerst een apparaat."];
+    if (!w.template) return ["De huidige instellingen van dit apparaat zijn niet te laden."];
+  }
+  if (step === "apparaat") {
+    if (!w.sources.length) return ["Kies eerst een apparaat."];
+    const bad = w.sources.find((id) => !deviceFits(w.kind, states[id]));
+    if (bad) return ["{} past niet bij deze soort apparaat.", name(bad)];
+    if (w.kind === "cv_zone") {
+      const areas = new Set(w.sources.map((id) => areaOf(id, entities, devices)).filter(Boolean));
+      if (areas.size > 1) return ["De gekozen kranen hangen in verschillende ruimtes; een zone is één ruimte."];
+    }
+  }
+  if (step === "ruimte") {
+    if (!w.areaId || (w.areaId === "__new__" && !String(w.newArea || "").trim())) return ["Kies of maak een ruimte."];
+    if (w.areaId === "__new__" && (ctx.areaNames || []).some((n) => n.toLowerCase() === w.newArea.trim().toLowerCase())) {
+      return ["Die ruimte bestaat al; kies hem in de lijst."];
+    }
+    for (const id of w.sources) {
+      const area = areaOf(id, entities, devices);
+      if (area && area !== (w.areaId === "__new__" ? null : w.areaId)) {
+        return ["{} hangt in Home Assistant in een andere ruimte. Kies die ruimte, of verplaats het apparaat eerst in Home Assistant.", name(id)];
+      }
+    }
+  }
+  if (step === "beginpunt") {
+    if (w.start === "copy" && !w.copyEntry) return ["Kies het apparaat om van te kopiëren."];
+    if (w.start === "file" && !w.fileTemplates?.length) return ["Kies een backupbestand."];
+    const own = w.kind === "stage" ? "stage" : "cv";
+    if (w.start !== "default" && ctx.templateClass && ctx.templateClass !== own) {
+      return ["Dit sjabloon is van een ander soort apparaat; kies er een van hetzelfde soort."];
+    }
+  }
+  if (step === "vermogen") {
+    const high = Number(w.power_high_watts);
+    const room = Number(w.room_max_power_watts);
+    const house = Number(ctx.houseMax) > 0 ? Number(ctx.houseMax) : Number(w.house_max);
+    if (!inRange(w.power_high_watts, 50, 5000)) return ["Vul het vermogen op Hoog in (50 tot 5000 W)."];
+    if (!inRange(w.room_max_power_watts, 100, 10000)) return ["Vul het maximum van de ruimte (groep) in (100 tot 10000 W)."];
+    if (!(house > 0)) return ["Vul het huismaximum in."];
+    if (room > house) return ["Het maximum van de ruimte kan niet hoger zijn dan het huismaximum."];
+    if (high > house) return ["Het vermogen op Hoog is hoger dan het huismaximum."];
+    if (high > room) return ["Het vermogen op Hoog is hoger dan het maximum van de ruimte."];
+    if (w.power_low !== "" && !inRange(w.power_low, 5, 95, true)) return ["Laag moet tussen 5 en 95% liggen."];
+    if (w.power_medium !== "" && !inRange(w.power_medium, 10, 99, true)) return ["Midden moet tussen 10 en 99% liggen."];
+    const low = w.power_low === "" ? 40 : Number(w.power_low);
+    const mid = w.power_medium === "" ? 60 : Number(w.power_medium);
+    if (low >= mid) return ["Laag moet kleiner zijn dan Midden."];
+  }
+  if (step === "temperatuur") {
+    const area = w.areaId === "__new__" ? null : w.areaId;
+    const bad = (w.sensors || []).find((id) => states[id]?.attributes?.device_class !== "temperature"
+      || (areaOf(id, entities, devices) && areaOf(id, entities, devices) !== area));
+    if (bad) return ["{} meet niet deze ruimte.", name(bad)];
+  }
+  if (step === "regeling") {
+    if (!inRange(w.target, 5, 30)) return ["De doeltemperatuur moet tussen 5 en 30 °C liggen."];
+    if (!inRange(w.intervention, 0, 100)) return ["De ingrijpfactor moet tussen 0 en 100% liggen."];
+    if (!inRange(w.house_priority ?? 0, 0, 9, true) || !inRange(w.room_priority ?? 0, 0, 9, true)) return ["Een prioriteit is een heel getal van 0 tot 9."];
+  }
+  return null;
+}

@@ -27,6 +27,12 @@ from .house import async_get_house
 from .storage import SettingsStore
 
 BACKUP_MAJOR = 1
+SYSTEM_MAJOR = 1
+# House settings a system backup carries and restores. Not "hot_water" (today's running
+# count, not a setting) - the rest is what House.ensure_loaded reads back.
+HOUSE_KEYS = ("outdoor_weather", "outdoor_sensor", "p1_power_sensor", "gas_sensor", "hot_water_flow_sensor",
+              "water_meter_sensor", "boiler", "sat_climate", "supply_temp_sensor", "return_temp_sensor",
+              "gas_per_liter_hot_water", "max_power_watts")
 LEGACY_DOMAINS = ("eurom_virtual_climate",)
 
 PRESETS = ("comfort", "eco")
@@ -212,3 +218,90 @@ async def import_backup(hass, ctrl, data):
         # async_update_entry already schedules the reload via the update listener.
         return
     await hass.config_entries.async_reload(ctrl.entry.entry_id)
+
+
+# --- The whole system in one file (2026-12-22, op verzoek van de eigenaar) -------------
+# The house's own settings plus every device's export_backup() above, each with the name of
+# its HA area so a restore elsewhere (or the wizard) can put it back in the right room. The
+# per-device part stays exactly the single-device format, so one entry of a system backup
+# can also be restored on its own.
+
+async def export_system(hass):
+    from homeassistant.helpers import area_registry as ar
+
+    house = await async_get_house(hass)
+    areas = ar.async_get(hass)
+    devices = []
+    for ctrl in hass.data.get(DOMAIN, {}).values():
+        room = getattr(ctrl, "room", None)
+        area = areas.async_get_area(room.area_id) if room is not None else None
+        devices.append({**export_backup(ctrl), "area_name": area.name if area else None,
+                        "backend_kind": getattr(ctrl, "backend_kind", None)})
+    devices.sort(key=lambda d: ((d.get("area_name") or "~"), d.get("name") or ""))
+    house_data = house._data()
+    return {
+        "system_major": SYSTEM_MAJOR,
+        "domain": DOMAIN,
+        "exported_at": dt_util.utcnow().isoformat(),
+        "house": {key: house_data.get(key) for key in HOUSE_KEYS},
+        "devices": devices,
+    }
+
+
+def validate_system(data):
+    """List of problems with `data` as a system backup; empty means it can be imported."""
+    if not isinstance(data, dict):
+        return ["Geen geldig backupbestand (geen JSON-object)"]
+    if data.get("system_major") != SYSTEM_MAJOR:
+        if "backup_major" in data:
+            return ["Dit is de backup van één apparaat - zet die terug bij de instellingen van dat apparaat"]
+        return [f"Onbekende systeembackup-versie {data.get('system_major')!r}, verwacht {SYSTEM_MAJOR}"]
+    errors = []
+    if data.get("domain") not in (DOMAIN, *LEGACY_DOMAINS):
+        errors.append(f"Backup is van integratie {data.get('domain')!r}, niet {DOMAIN!r}")
+    house = data.get("house")
+    if not isinstance(house, dict):
+        errors.append("'house' ontbreekt of is geen object")
+    elif house.get("boiler") is not None and not isinstance(house.get("boiler"), dict):
+        errors.append("'house.boiler' is geen object")
+    devices = data.get("devices")
+    if not isinstance(devices, list):
+        errors.append("'devices' ontbreekt of is geen lijst")
+    else:
+        for i, device in enumerate(devices):
+            for problem in validate_backup(device):
+                name = device.get("name") if isinstance(device, dict) else None
+                errors.append(f"{name or f'apparaat {i + 1}'}: {problem}")
+    return errors
+
+
+async def import_system(hass, data):
+    """Restore the house settings and every device in the backup that exists here (matched on
+    its heater/valve entity). Returns {"restored": [names], "missing": [{name, heater_entity,
+    area_name, backend_kind}]}; a missing device is not created here - the wizard can do that
+    from the same backup. Raises ValueError if `data` does not pass validate_system."""
+    errors = validate_system(data)
+    if errors:
+        raise ValueError("; ".join(errors))
+    house = await async_get_house(hass)
+    for key in HOUSE_KEYS:
+        if key not in data["house"]:
+            continue
+        value = data["house"][key]
+        if key == "boiler":
+            house.boiler = {k: v for k, v in (value or {}).items() if v}
+        else:
+            setattr(house, key, value)
+    await house.save(hass)
+
+    by_source = {ctrl.source: ctrl for ctrl in hass.data.get(DOMAIN, {}).values()}
+    restored, missing = [], []
+    for device in data["devices"]:
+        ctrl = by_source.get(device.get("heater_entity"))
+        if ctrl is None:
+            missing.append({key: device.get(key) for key in ("name", "heater_entity", "area_name", "backend_kind")})
+            continue
+        # The device's own "house" part is the same house; the full house above already won.
+        await import_backup(hass, ctrl, {**device, "house": None})
+        restored.append(device.get("name") or device.get("heater_entity"))
+    return {"restored": restored, "missing": missing}

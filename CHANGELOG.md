@@ -7,6 +7,22 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
 ## 0.10.0 - Rooms, setup wizard, house power limit and central heating (unreleased)
 
 ### Added
+
+- Panel styling (bouwplan 6d): rings around the room temperature in the room list and on the room's main dial - an arc over 5-30 °C with a dot on the target; a room heated by central heating and electric heaters gets two rings, central heating red outside and electric purple inside, full while that source heats and tinted while it does not. A coloured dot in front of each room's line says on target, too cold, device unreachable or no reading.
+- Panel: all colours come from one module, `frontend/vcc-colors.js`, one colour per meaning (central heating supply red, return blue, electricity purple, gas amber, hot water light blue, statuses), set as CSS variables and overridable per theme with `--vcc-color-<name>`. Electric heating is purple everywhere now (list icon, house bar, heater drawing, schema, P1 line, stage strip) instead of yellow/amber; "off/frozen" buttons keep their own amber; the forecast line is teal so purple only means electricity. Tested in `tests/js/test_vcc_colors.mjs`.
+- Panel: buttons have an icon and a label (add, change, download, restore, open in Home Assistant, remove); "Apparaat toevoegen" is the filled primary button. Short plain-language lines under the room's Vraag, Levert, Doorleren and expected demand.
+
+- Panel: the intervention factor now has a short table of what 0, 25, 50, 75 and 100 % do (as `mix` in `core/learn.py` really works), with the current value marked, in the device settings and in the wizard.
+- Panel: room sensors can be added and removed under Sensoren (admins), with the same rules as the wizard: only temperature sensors from that room or without a room, no outdoor/supply/return temperature, none already used by another device. The device reloads briefly after a change.
+- Panel accessibility: room cards (list and network schema) and the Huis card work with the keyboard (Tab, Enter/space), have a screen-reader label (room, temperature, target, what is heating), mark the selected room, and keep their focus when the panel redraws; the pipe of a room still waiting for data is dimmed, its text no longer.
+- **Change or remove a device** (House, next to "+ Add device"): "✎ Change device" opens the same
+  wizard with the device's current values filled in (room, power, room sensors, control,
+  priorities) and the same checks; a room sensor that stays keeps its own weight and correction.
+  From there a device can also be removed from VCC, after a confirmation that says what goes, that
+  the device itself stays in Home Assistant and that it cannot be undone, with a backup button.
+- Wizard "Apparaat toevoegen" (Huis, for admins): adds a heater, CV thermostat or valve(s) to a room in seven short steps - device, room (or a new one), starting point (defaults, a copy of another device or a backup file, learned values only for the same device in the same room), power, room sensors, control and a check. It creates a normal integration entry and applies the settings with the existing backup logic. What cannot work cannot be chosen: only devices that fit the kind are listed (a device with stages is never a thermostat or valve; "add as ..." switches kind for one that fits another), only room sensors in that room or without one, power on High, the room limit and the house limit are required and must add up, a template must be of the same kind, and Next stays disabled with the reason shown until a step is valid. Values that belong to a room (target, room limit, house priority) are taken from devices already there.
+- Backup of the whole system: Huis → Instellingen can download the house settings and every device, with what it learned, in one file, and restore it. Devices that do not exist in this installation are listed by name and room.
+- The Huis page only shows what the house has: without valves, a CV thermostat or boiler sensors there is no CV, tap water or gas part; without electric heaters no electric heating part. Settings stay complete.
 - **The power limit counts the whole house with a P1 meter**: room for the electric heaters is
   the house maximum minus what the rest of the house uses (P1 minus the heaters themselves), so
   an oven or a charging car steps heaters down too. Stepping down happens at once, in House
@@ -66,6 +82,18 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
   Low/Medium, lead per stage, heater limit) in the panel.
 
 ### Fixed
+
+- Panel, found in the end test: the wizard's screen after adding a device now has a Close button (it only offered "add another" and "go to the room"); the electric load bar on the House overview is purple like the rest of electric heating; on a phone the room list uses the full width.
+
+- CI now runs the panel's JS module tests too (`tests/test_js_modules.py` runs each `tests/js/*.mjs` with node); before, they only ran locally.
+- **Removing a device left its files behind**: its settings, learned data, forecasts, decision log
+  (often several MB) and SHC log stayed in `.storage`. They are now removed with the device; the
+  room's shared learning stays.
+- **Wizard**: the power on High can no longer be above the room maximum (it already could not be
+  above the house maximum).
+- Chart axis labels in the new panel were hard to read: every chart was drawn at a fixed 320 wide and then scaled, so in a narrow card the labels shrank to about 6 px and in a wide card the chart stayed small. Charts are now drawn at the measured width of their card (redrawn when the panel resizes), with 11 px labels and as many time labels as fit.
+- Restoring a device backup that changes its room sensors no longer answers "Heater not found" while the restore worked (the device reloads at that moment).
+- House priority and Room priority only show where they mean something: House priority for rooms with an electric heater, Room priority in rooms with more than one device. The room power limit is no longer in the house-wide settings (it belongs to a room), and the stage thresholds and the setpoint boost there are only written to the devices they apply to.
 - **Power limit, found in the pre-beta review**:
   - learning control ignored the house and room power limit; only band control applied it. Now
     both do.
