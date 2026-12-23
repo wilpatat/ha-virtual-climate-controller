@@ -7,6 +7,7 @@ from homeassistant.core import callback, CoreState
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import dt as dt_util
 from .const import BACKEND_CV_ZONE, BACKEND_SETPOINT, BACKEND_STAGE, CONF_BACKEND_TYPE, CONF_HEATER_ENTITY, CONF_ZONE_ENTITIES, DEFAULTS, DOMAIN, OLD_LEAD_DEFAULTS, TUNING
+from .room_settings import ROOM_VALUE_KEYS, push_values
 from .core.band import BandSettings, band_advice, stage_percent
 from .measuring import Measurement
 from .feedback import FeedbackMonitor, PENDING_GRACE_SECONDS
@@ -868,6 +869,7 @@ class Controller(StageBackend, LearningControl):
         await self.save_learning()
         self.log(f"Keep learning -> {self.keep_learning}")
         self.notify()
+        await push_values(self, only=["keep_learning"])  # one learner per room (room_settings.py)
 
     async def set_physical_override(self, enabled):
         self.physical_override_enabled = bool(enabled)
@@ -1081,6 +1083,7 @@ class Controller(StageBackend, LearningControl):
             self._resync = True
             await self.save()
             self.log(f"Strategy -> {value}")
+            await push_values(self, only=["strategy"])  # one strategy per room (room_settings.py)
         wanted = "eco" if value == "eco" else "comfort"
         if self.preset != wanted:
             await self.set_preset(wanted)
@@ -1111,6 +1114,8 @@ class Controller(StageBackend, LearningControl):
         await self.save()
         self.log(f"Setting {key} -> {value}; reevaluation queued", "detail")
         self.notify()
+        if key in ROOM_VALUE_KEYS:
+            await push_values(self, only=[key])  # one value per room (room_settings.py)
         # Safety-related changes bypass debounce; never defer required OFF.
         if key == "max_overshoot" and self.delta is not None and self.delta <= -self.values["max_overshoot"]:
             await self.evaluate()

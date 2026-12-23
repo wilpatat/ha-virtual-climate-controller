@@ -5,6 +5,7 @@ from homeassistant.helpers import entity_registry as er
 from .const import DOMAIN
 from .controller import Controller
 from .house import async_get_house
+from .room_settings import harmonize, push_sensors
 from .sensor import HOT_WATER_HOST
 from .panel_data import room_area
 from .room import Room
@@ -76,10 +77,17 @@ async def _sync_rooms(hass):
     for room in rooms.values():
         await room.ensure_loaded(hass)
         await room.seed_from_members(hass)
+        # One value per room for the room's own settings (room_settings.py, bouwplan V23):
+        # a device that joins, or differs after the update, takes the room's, with a notice.
+        await harmonize(hass, room)
 
 
 async def _options_updated(hass, entry):
-    """New room or outdoor sensors: reload so measuring starts with them."""
+    """New room sensors: the rest of the room takes the same list (room_settings.py), and
+    this entry reloads so measuring starts with them."""
+    ctrl = hass.data.get(DOMAIN, {}).get(entry.entry_id)
+    if ctrl is not None:
+        push_sensors(hass, ctrl)
     await hass.config_entries.async_reload(entry.entry_id)
 
 

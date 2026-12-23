@@ -177,6 +177,16 @@ async def import_backup(hass, ctrl, data):
 
     settings_store = SettingsStore(hass, ctrl.entry.entry_id)
     await settings_store.async_save(dict(data["settings"]))
+    if ctrl.room is not None:
+        # A restore is a deliberate choice: its room settings become the room's, so the
+        # reload's harmonize (first member wins) does not undo them (room_settings.py).
+        from .room_settings import ROOM_VALUE_KEYS, apply_values
+
+        settings = data["settings"]
+        values = {k: settings[k] for k in (*ROOM_VALUE_KEYS, "strategy", "keep_learning") if k in settings}
+        for member in ctrl.room.members:
+            if member is not ctrl:
+                await apply_values(member, values)
 
     learned = data.get("learned")
     if learned is not None:

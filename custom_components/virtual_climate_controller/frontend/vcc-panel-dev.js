@@ -478,6 +478,11 @@ class VccPanelDev extends HTMLElement {
       if (general) this._setGeneralValue(general.dataset.generalSetting, Number(general.value));
       const housePrio = e.target.closest("[data-house-priority]");
       if (housePrio) this._setHousePriority(housePrio.dataset.housePriority, Number(housePrio.value));
+      const roomSetting = e.target.closest("[data-room-setting]");
+      if (roomSetting) {
+        const [roomKey, key] = roomSetting.dataset.roomSetting.split("|");
+        this._setRoomSetting(roomKey, key, Number(roomSetting.value));
+      }
       const roomMaxPower = e.target.closest("[data-room-max-power]");
       if (roomMaxPower) this._setRoomMaxPower(roomMaxPower.dataset.roomMaxPower, Number(roomMaxPower.value));
       const systemFile = e.target.closest("[data-system-file]");
@@ -1241,7 +1246,9 @@ class VccPanelDev extends HTMLElement {
         ${numberField("power_medium", t("Midden, deel van Hoog"), "%", 5, 95, 1, "60", t("Leeg laten = 60%."))}</div>`;
     } else if (step === "temperatuur") {
       line = t("Een kamersensor maakt de regeling nauwkeuriger. Zonder sensor gebruikt VCC de meting van het apparaat. Alleen sensoren in deze ruimte (of zonder ruimte) zijn te kiezen.");
-      const used = this._allEntryIds().filter((id) => id !== w.entryId).flatMap((id) => (this._deviceSettings[id]?.room_sensors || []).map((x) => x.entity_id));
+      // Een sensor van een apparaat in dezelfde ruimte mag ook (de ruimte heeft één lijst, V13/V23).
+      const sameRoom = new Set(this._wizardRoomOthers(w).map((d) => d.entry_id));
+      const used = this._allEntryIds().filter((id) => id !== w.entryId && !sameRoom.has(id)).flatMap((id) => (this._deviceSettings[id]?.room_sensors || []).map((x) => x.entity_id));
       const { inRoom, others } = roomSensorChoices(w.areaId === "__new__" ? null : w.areaId, states, this._hass?.entities, this._hass?.devices, used);
       const list = [...new Set([...(w.showAll ? [...inRoom, ...others] : inRoom), ...w.sensors.filter((id) => states[id])])];
       body = `<div class="card wfield"><div class="wlabel"><b>${t("Kamersensoren")}</b></div><div class="wiz-list">${list.map((id) => check("sensor", id, `${name(id)} <span class="muted">${esc(states[id]?.state ?? "")}${esc(states[id]?.attributes?.unit_of_measurement ?? "")}</span>`, w.sensors.includes(id))).join("")
@@ -2415,7 +2422,7 @@ class VccPanelDev extends HTMLElement {
     }
     return `<div class="block-body">
         ${admin ? "" : `<p class="sub">${t("Alleen een beheerder kan dit wijzigen.")}</p>`}
-        ${this._roomMaxPowerCard(room, admin)}
+        ${this._roomSettingsCard(room, admin)}
         <div class="device-cols">${[...byEntry.entries()].map(([entryId, e]) => this._settingsForDevice(entryId, e.names.join(", "), e.kind)).join("")}</div>
       </div>`;
   }
@@ -2427,23 +2434,63 @@ class VccPanelDev extends HTMLElement {
   // _setHousePriority hierboven, zodat Room.max_power_watts (dat nog altijd het eerste lid
   // leest) nooit een stil tweede, ongelijke waarde tegenkomt. Alleen zichtbaar met een
   // elektrische kachel in de ruimte: een thermostaatkraan/CV-zone heeft geen vermogen.
-  _roomMaxPowerCard(room, admin) {
-    const stageEntryIds = [...new Set((room.devices || [])
-      .filter((d) => d.backend_kind === "stage" && d.entry_id).map((d) => d.entry_id))];
-    if (!stageEntryIds.length) return "";
-    const spec = stageEntryIds.map((id) => this._deviceSettings[id]?.specs?.find((x) => x.key === "room_max_power_watts")).find(Boolean);
-    if (!spec) return "";
+  // Ruimte-instellingen (bouwplan V23, 2026-12-23): wat bij de ruimte hoort en niet bij één
+  // apparaat - de ingrijpfactor, de House-prioriteit, het maximum van de ruimte en de
+  // kamersensoren. Eén bewerkplek; de backend houdt elk apparaat in de ruimte gelijk
+  // (room_settings.py), dus schrijven naar één apparaat is genoeg.
+  _roomSettingsCard(room, admin) {
+    const entryIds = [...new Set((room.devices || []).map((d) => d.entry_id).filter(Boolean))];
+    const stageEntryIds = [...new Set((room.devices || []).filter((d) => d.backend_kind === "stage" && d.entry_id).map((d) => d.entry_id))];
+    const specOf = (ids, key) => ids.map((id) => this._deviceSettings[id]?.specs?.find((x) => x.key === key)).find(Boolean);
+    const input = (spec, attr) => admin
+      ? `<input type="number" min="${spec.min}" max="${spec.max}" step="${spec.step}" value="${esc(spec.value ?? "")}" ${attr}>`
+      : `<b>${esc(spec.value == null ? "–" : `${spec.value}${spec.unit}`)}</b>`;
+    const fields = [];
+    const intervention = specOf(entryIds, "intervention");
+    if (intervention) {
+      fields.push(`<div class="card wfield"><div class="wlabel"><b>${esc(t(NAME_NL.intervention))}</b></div>
+          <p class="sub">${esc(t(DESC_NL.intervention ?? intervention.description ?? ""))} (${esc(intervention.min)}-${esc(intervention.max)} ${esc(intervention.unit)})</p>
+          ${interventionTable(intervention.value)}
+          ${input(intervention, `data-room-setting="${esc(room.key)}|intervention"`)}</div>`);
+    }
+    const prio = specOf(stageEntryIds, "house_priority");
+    if (prio) {
+      fields.push(`<div class="card wfield"><div class="wlabel"><b>${esc(t(NAME_NL.house_priority))}</b></div>
+          <p class="sub">${t("Wijzigen bij Huis > Elektrische verwarming, waar de volgorde van alle ruimtes staat.")}</p>
+          <b>${esc(prio.value ?? 0)}</b></div>`);
+    }
+    const max = specOf(stageEntryIds, "room_max_power_watts");
+    if (max) {
+      fields.push(`<div class="card wfield"><div class="wlabel"><b>${esc(t(NAME_NL.room_max_power_watts))}</b></div>
+          <p class="sub">${esc(t(DESC_NL.room_max_power_watts))} (${esc(max.min)}-${esc(max.max)} ${esc(max.unit)})</p>
+          ${Number(max.value) > 0 ? "" : `<p class="warn-line">${t("Nog niet ingesteld: VCC bewaakt de groep van deze ruimte nu niet.")}</p>`}
+          ${input(max, `data-room-max-power="${esc(room.key)}"`)}</div>`);
+    }
+    const states = this._hass?.states || {};
+    const sensors = entryIds.map((id) => this._deviceSettings[id]?.room_sensors || []).find((l) => l.length) || [];
+    fields.push(`<div class="card wfield"><div class="wlabel"><b>${t("Kamersensoren")}</b></div>
+        <p class="sub">${t("Eén lijst voor de hele ruimte. Toevoegen en verwijderen bij Sensoren.")}</p>
+        <b>${sensors.length ? sensors.map((x) => esc(states[x.entity_id]?.attributes?.friendly_name || x.entity_id)).join(", ") : t("Geen: de meting van het apparaat telt.")}</b></div>`);
     return `<div class="card settings-cat">
-        <h4>${t("Elektrische verwarming")}</h4>
-        <div class="wfields">
-          <div class="card wfield"><div class="wlabel"><b>${esc(t(NAME_NL.room_max_power_watts))}</b></div>
-            <p class="sub">${esc(t(DESC_NL.room_max_power_watts))} (${esc(spec.min)}-${esc(spec.max)} ${esc(spec.unit)})</p>
-            ${Number(spec.value) > 0 ? "" : `<p class="warn-line">${t("Nog niet ingesteld: VCC bewaakt de groep van deze ruimte nu niet.")}</p>`}
-            ${admin
-              ? `<input type="number" min="${spec.min}" max="${spec.max}" step="${spec.step}" value="${esc(spec.value ?? "")}" data-room-max-power="${esc(room.key)}">`
-              : `<b>${esc(spec.value == null ? "–" : `${spec.value}${spec.unit}`)}</b>`}</div>
-        </div>
+        <h4>${t("Ruimte-instellingen")}</h4>
+        <p class="sub">${t("Gelden voor de hele ruimte: een wijziging gaat naar elk apparaat hier.")}</p>
+        <div class="wfields">${fields.join("")}</div>
       </div>`;
+  }
+
+  async _setRoomSetting(roomKey, key, value) {
+    const room = (this._rooms || []).find((r) => r.key === roomKey);
+    const entryIds = [...new Set((room?.devices || []).map((d) => d.entry_id).filter(Boolean))];
+    if (!entryIds.length) return;
+    try {
+      // Eén apparaat is genoeg: de backend geeft het door aan de rest van de ruimte.
+      await this._hass.callWS({ type: `${DOMAIN}/panel/set_value`, entry_id: entryIds[0], key, value });
+      entryIds.forEach((id) => { delete this._deviceStates[id]; delete this._deviceSettings[id]; });
+      await Promise.all([this._refetchRooms(), this._ensureDeviceSettings()]);
+    } catch (err) {
+      this._error = err?.message || String(err);
+      this._render();
+    }
   }
 
   _settingsForDevice(entryId, heading, kind = "stage") {
@@ -2482,7 +2529,8 @@ class VccPanelDev extends HTMLElement {
     // tijdsvertraging daarvan en het maximum op de kachelmeting horen alleen bij een
     // elektrische kachel met standen (controller.py: alleen in de stage-tak, en measuring.py
     // leert de overmeting per stand - een kraan heeft geen stand).
-    const keys = kind === "stage" ? HEATER_KEYS : HEATER_KEYS.filter((k) => !STAGE_ONLY_KEYS.includes(k));
+    // De ingrijpfactor hoort bij de ruimte (Ruimte-instellingen hierboven, bouwplan V23).
+    const keys = (kind === "stage" ? HEATER_KEYS : HEATER_KEYS.filter((k) => !STAGE_ONLY_KEYS.includes(k))).filter((k) => !ROOM_KEYS.includes(k));
     // Room-prioriteit alleen als er in de ruimte meer dan één apparaat (regelaar) is: het is de
     // volgorde tussen apparaten in één ruimte (room.py's allocate), alleen staat hij zinloos
     // (de eigenaar, 2026-12-23).
@@ -2767,7 +2815,8 @@ class VccPanelDev extends HTMLElement {
     const room = (this._rooms || []).find((r) => (r.devices || []).some((d) => d.entry_id === entryId));
     const states = this._hass?.states || {};
     const mine = (set.room_sensors || []).map((s) => s.entity_id);
-    const used = this._allEntryIds().filter((id) => id !== entryId).flatMap((id) => (this._deviceSettings[id]?.room_sensors || []).map((x) => x.entity_id));
+    const sameRoom = new Set((room?.devices || []).map((d) => d.entry_id));
+    const used = this._allEntryIds().filter((id) => id !== entryId && !sameRoom.has(id)).flatMap((id) => (this._deviceSettings[id]?.room_sensors || []).map((x) => x.entity_id));
     const { inRoom, others } = roomSensorChoices(room?.key ?? null, states, this._hass?.entities, this._hass?.devices, [...used, ...mine]);
     const name = (id) => esc(states[id]?.attributes?.friendly_name || id);
     const dis = this._sensorBusy ? "disabled" : "";
@@ -4857,6 +4906,8 @@ const ICONS_SM = {
 const GENERAL_STAGE_KEYS = ["medium", "high"];
 const GENERAL_CV_KEYS = ["anticipation_max"];
 const NOT_GENERAL_KEYS = ["room_priority", "house_priority", "room_max_power_watts"];
+// Ruimte-instellingen: één waarde per ruimte (room_settings.py), getoond in _roomSettingsCard.
+const ROOM_KEYS = ["intervention", "house_priority", "room_max_power_watts"];
 const STAGE_ONLY_KEYS = ["power_low", "power_medium", "power_high_watts", "heater_limit", "lead_low", "lead_medium", "lead_high", "lead_cap", "lead_fade_after", "lag_minutes"];
 // Stap 6b: één zin waarom de vermogensgrens een kachel lager houdt (kachelkaart, tab
 // Elektrische verwarming, regelpad) - zelfde tekst op elke plek.
@@ -5585,6 +5636,11 @@ const EN = {
   "Leren": "Learning",
   "VCC leert per ruimte hoeveel vermogen de ruimte nodig heeft bij elke buitentemperatuur, uit rustige periodes van een half uur waarin de kamer stabiel is en er geen andere warmtebron is - alle apparaten in deze ruimte delen dezelfde geleerde cijfers. Kp bepaalt hoe sterk een tekort meteen bijstuurt; ki corrigeert trager na verloop van tijd.": "VCC learns per room how much power the room needs at each outdoor temperature, from quiet half-hour periods in which the room is stable and there is no other heat source - all devices in this room share the same learned figures. Kp sets how strongly a shortfall is corrected at once; ki corrects more slowly over time.",
   "Doorleren per apparaat": "Keep learning per device",
+  "Ruimte-instellingen": "Room settings",
+  "Wijzigen bij Huis > Elektrische verwarming, waar de volgorde van alle ruimtes staat.": "Change it under House > Electric heating, where the order of all rooms is.",
+  "Gelden voor de hele ruimte: een wijziging gaat naar elk apparaat hier.": "These apply to the whole room: a change goes to every device here.",
+  "Eén lijst voor de hele ruimte. Toevoegen en verwijderen bij Sensoren.": "One list for the whole room. Add and remove them under Sensors.",
+  "Geen: de meting van het apparaat telt.": "None: the device's own reading counts.",
   "{} van {} sensoren gebruikt": "{} of {} sensors used",
   "Apparaat wijzigen": "Change device",
   "Pas een apparaat aan dat VCC al regelt, of haal het uit VCC.": "Change a device VCC already controls, or remove it from VCC.",
