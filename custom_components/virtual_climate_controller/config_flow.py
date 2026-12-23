@@ -9,8 +9,6 @@ from .const import (
     BACKEND_STAGE,
     CONF_BACKEND_TYPE,
     CONF_HEATER_ENTITY,
-    CONF_OUTDOOR_SENSOR,
-    CONF_OUTDOOR_WEATHER,
     CONF_ROOM_SENSORS,
     CONF_ZONE_ENTITIES,
     DOMAIN,
@@ -73,7 +71,8 @@ class VirtualClimateConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
 
 class MeasuringOptionsFlow(config_entries.OptionsFlow):
-    """Room sensors (with per-sensor include, weight, correction) and outdoor sources."""
+    """Room sensors (with per-sensor include, weight, correction). The outdoor source is the
+    house's (VCC panel, House > Settings), not set per device (bouwplan V20)."""
 
     def __init__(self):
         self._choice = {}
@@ -94,18 +93,9 @@ class MeasuringOptionsFlow(config_entries.OptionsFlow):
                 if user_input.get(CONF_ROOM_SENSORS):
                     return await self.async_step_sensors()
                 return self._finish([])
-        defaults = {
-            CONF_ROOM_SENSORS: current,
-            CONF_OUTDOOR_WEATHER: options.get(CONF_OUTDOOR_WEATHER),
-            CONF_OUTDOOR_SENSOR: options.get(CONF_OUTDOOR_SENSOR),
-        }
         schema = vol.Schema({
-            vol.Optional(CONF_ROOM_SENSORS, default=defaults[CONF_ROOM_SENSORS]): selector.EntitySelector(
+            vol.Optional(CONF_ROOM_SENSORS, default=current): selector.EntitySelector(
                 selector.EntitySelectorConfig(domain="sensor", device_class="temperature", multiple=True)),
-            vol.Optional(CONF_OUTDOOR_WEATHER, description={"suggested_value": defaults[CONF_OUTDOOR_WEATHER]}):
-                selector.EntitySelector(selector.EntitySelectorConfig(domain="weather")),
-            vol.Optional(CONF_OUTDOOR_SENSOR, description={"suggested_value": defaults[CONF_OUTDOOR_SENSOR]}):
-                selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor", device_class="temperature")),
         })
         return self.async_show_form(step_id="init", data_schema=schema, errors=errors,
                                     description_placeholders=placeholders or {"sensors": "", "heaters": ""})
@@ -133,8 +123,4 @@ class MeasuringOptionsFlow(config_entries.OptionsFlow):
         return self.async_show_form(step_id="sensors", data_schema=vol.Schema(fields))
 
     def _finish(self, group):
-        return self.async_create_entry(data={
-            CONF_ROOM_SENSORS: group,
-            CONF_OUTDOOR_WEATHER: self._choice.get(CONF_OUTDOOR_WEATHER),
-            CONF_OUTDOOR_SENSOR: self._choice.get(CONF_OUTDOOR_SENSOR),
-        })
+        return self.async_create_entry(data={CONF_ROOM_SENSORS: group})

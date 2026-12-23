@@ -24,14 +24,16 @@ async def _advance(hass, freezer, seconds, step=30):
 
 
 async def _configure(hass, controller, sensors, outdoor_weather=None, outdoor_sensor=None):
+    """Room sensors through the options flow; an outdoor source is the house's (bouwplan V20)."""
+    if outdoor_weather or outdoor_sensor:
+        from custom_components.virtual_climate_controller.house import async_get_house
+
+        house = await async_get_house(hass)
+        house.outdoor_weather, house.outdoor_sensor = outdoor_weather, outdoor_sensor
     entry = controller.entry
     result = await hass.config_entries.options.async_init(entry.entry_id)
     assert result["type"] is FlowResultType.FORM and result["step_id"] == "init"
     data = {"room_sensors": [s[0] for s in sensors]}
-    if outdoor_weather:
-        data["outdoor_weather"] = outdoor_weather
-    if outdoor_sensor:
-        data["outdoor_sensor"] = outdoor_sensor
     result = await hass.config_entries.options.async_configure(result["flow_id"], data)
     if sensors:
         assert result["step_id"] == "sensors"

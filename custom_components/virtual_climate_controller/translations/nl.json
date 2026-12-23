@@ -86,11 +86,9 @@
     "step": {
       "init": {
         "title": "Meten",
-        "description": "Kamersensoren geven de kamertemperatuur als gewogen gemiddelde. Een sensor hoort bij één ruimte: twee VCC-kachels kunnen hem niet allebei gebruiken. Zonder kamersensoren is de eigen meting van de kachel de waarheid, met hooguit een kleine correctie voor te warm meten. De buitentemperatuur komt eerst van de weer-entiteit, dan van de sensor; de laatste waarde blijft 3 uur geldig.",
+        "description": "Kamersensoren geven de kamertemperatuur als gewogen gemiddelde. Een sensor hoort bij één ruimte: twee VCC-kachels kunnen hem niet allebei gebruiken. Zonder kamersensoren is de eigen meting van de kachel de waarheid, met hooguit een kleine correctie voor te warm meten. De buitentemperatuur is die van het huis, één keer ingesteld in het VCC-paneel onder Huis > Instellingen.",
         "data": {
-          "room_sensors": "Kamertemperatuursensoren",
-          "outdoor_weather": "Weer (buitentemperatuur)",
-          "outdoor_sensor": "Buitentemperatuursensor"
+          "room_sensors": "Kamertemperatuursensoren"
         }
       },
       "sensors": {

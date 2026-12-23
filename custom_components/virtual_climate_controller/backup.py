@@ -60,8 +60,6 @@ def export_backup(ctrl):
         "name": ctrl.name,
         "options": {
             CONF_ROOM_SENSORS: [dict(s) for s in options.get(CONF_ROOM_SENSORS, []) or []],
-            CONF_OUTDOOR_WEATHER: options.get(CONF_OUTDOOR_WEATHER),
-            CONF_OUTDOOR_SENSOR: options.get(CONF_OUTDOOR_SENSOR),
         },
         "house": {
             "outdoor_weather": house.outdoor_weather if house else None,
@@ -201,18 +199,24 @@ async def import_backup(hass, ctrl, data):
         ctrl.measurement.saved_lead = learned.get("heater_lead")
         ctrl.measurement.lead_learner = LeadLearner.from_dict(learned.get("lead_learned"))
 
-    house_data = data.get("house")
-    if house_data is not None:
-        house = await async_get_house(hass)
-        house.outdoor_weather = house_data.get("outdoor_weather")
-        house.outdoor_sensor = house_data.get("outdoor_sensor")
-        await house.save(hass)
-
     options = data.get("options") or {}
+    house_data = data.get("house")
+    if house_data is not None or options.get(CONF_OUTDOOR_WEATHER) or options.get(CONF_OUTDOOR_SENSOR):
+        house = await async_get_house(hass)
+        weather = (house_data or {}).get("outdoor_weather")
+        sensor = (house_data or {}).get("outdoor_sensor")
+        if not (weather or sensor):
+            # An older backup with the device's own outdoor source: every room takes the
+            # house's now (bouwplan V20), so that source becomes the house's.
+            weather, sensor = options.get(CONF_OUTDOOR_WEATHER), options.get(CONF_OUTDOOR_SENSOR)
+        if weather or sensor or house_data is not None:
+            house.outdoor_weather, house.outdoor_sensor = weather or None, sensor or None
+            await house.save(hass)
+
     new_options = dict(ctrl.entry.options)
     new_options[CONF_ROOM_SENSORS] = [dict(s) for s in options.get(CONF_ROOM_SENSORS, []) or []]
-    new_options[CONF_OUTDOOR_WEATHER] = options.get(CONF_OUTDOOR_WEATHER)
-    new_options[CONF_OUTDOOR_SENSOR] = options.get(CONF_OUTDOOR_SENSOR)
+    new_options.pop(CONF_OUTDOOR_WEATHER, None)
+    new_options.pop(CONF_OUTDOOR_SENSOR, None)
     if new_options != dict(ctrl.entry.options):
         hass.config_entries.async_update_entry(ctrl.entry, options=new_options)
         # async_update_entry already schedules the reload via the update listener.

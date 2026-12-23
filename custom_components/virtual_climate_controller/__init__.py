@@ -4,7 +4,7 @@ from homeassistant.helpers import entity_registry as er
 
 from .const import DOMAIN
 from .controller import Controller
-from .house import async_get_house
+from .house import adopt_device_outdoor, async_get_house
 from .sensor import HOT_WATER_HOST
 from .panel_data import room_area
 from .room import Room
@@ -38,7 +38,10 @@ async def async_setup(hass, config):
 
 
 async def async_setup_entry(hass, entry):
-    house = await async_get_house(hass)  # loaded once, before any device may need its fallback
+    house = await async_get_house(hass)  # loaded once, before any device needs its outdoor source
+    # Before the update listener below exists, so moving an old per-device outdoor source
+    # to the house does not reload this entry while it sets up.
+    await adopt_device_outdoor(hass, entry, house)
     controller = Controller(hass, entry)
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = controller
     _remove_old_entities(hass, controller.source)

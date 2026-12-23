@@ -16,7 +16,7 @@ from .backup import export_backup, export_system, import_backup, import_system
 from .house import async_get_house
 from .house import BOILER_FIELDS
 from .sensor_check import sensor_used_elsewhere
-from .const import CONF_OUTDOOR_SENSOR, CONF_OUTDOOR_WEATHER, CONF_ROOM_SENSORS, DOMAIN
+from .const import CONF_ROOM_SENSORS, DOMAIN
 from .controller import OPERATING_MODES
 from .number import DESCRIPTIONS, SPECS
 from . import panel_ws
@@ -55,8 +55,6 @@ def settings_state(ctrl):
         "operating_mode": ctrl.operating_mode,
         "operating_modes": list(OPERATING_MODES),
         "room_sensors": [dict(item) for item in options.get(CONF_ROOM_SENSORS, []) or []],
-        "outdoor_weather": options.get(CONF_OUTDOOR_WEATHER),
-        "outdoor_sensor": options.get(CONF_OUTDOOR_SENSOR),
     }
 
 
@@ -160,8 +158,6 @@ SENSOR = vol.Schema({
 @websocket_api.websocket_command({
     vol.Required("type"): WS_SET_OPTIONS, vol.Required("entry_id"): str,
     vol.Optional("room_sensors"): [SENSOR],
-    vol.Optional("outdoor_weather"): vol.Any(None, vol.All(str, vol.Match(r"^(weather\.[a-z0-9_]+)?$"))),
-    vol.Optional("outdoor_sensor"): vol.Any(None, vol.All(str, vol.Match(r"^(sensor\.[a-z0-9_]+)?$"))),
 })
 @websocket_api.async_response
 async def ws_set_options(hass, connection, msg):
@@ -182,10 +178,6 @@ async def ws_set_options(hass, connection, msg):
             return
         options[CONF_ROOM_SENSORS] = [dict(s) for s in msg["room_sensors"]]
         changed.append("kamersensoren")
-    for key, conf in (("outdoor_weather", CONF_OUTDOOR_WEATHER), ("outdoor_sensor", CONF_OUTDOOR_SENSOR)):
-        if key in msg:
-            options[conf] = msg[key] or None
-            changed.append("buitentemperatuur")
     if options == dict(ctrl.entry.options):
         connection.send_result(msg["id"], settings_state(ctrl))
         return
