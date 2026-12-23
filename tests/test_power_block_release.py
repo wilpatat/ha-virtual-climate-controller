@@ -34,8 +34,9 @@ async def _simulate(hass, hass_ws_client, freezer, *, start, blocked_rest, block
                              power_high=HIGH, priorities=[0, 1, 2])
     for sim in sims:
         ctrl = controller_of(hass, sim)
-        ctrl.values["intervention"] = 50.0
-        ctrl.strategy = "learning"
+        # Room settings (intervention, strategy) are kept by the room since #131.
+        await ctrl.set_room_setting("intervention", 50.0)
+        await ctrl.set_room_setting("strategy", "learning")
         await ctrl.set_climate_request(hvac_mode="heat", temperature=20)
     house.start_power_tracking(hass)
     rest = {"w": blocked_rest}
