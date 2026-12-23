@@ -2,7 +2,7 @@
 // Run with: node tests/js/test_vcc_sensors.mjs (no framework, same as test_vcc_pipes.mjs).
 // All entity ids here are made up.
 import assert from "node:assert/strict";
-import { rankEntities, SENSOR_FIELDS } from "../../custom_components/virtual_climate_controller/frontend/vcc-sensors.js";
+import { rankEntities, fitsField, SENSOR_FIELDS } from "../../custom_components/virtual_climate_controller/frontend/vcc-sensors.js";
 
 let passed = 0;
 function test(name, fn) {
@@ -129,4 +129,13 @@ test("a SAT gas sensor on the hot-water field is not a flow: the unit must be li
   assert.ok(!r.fitting.includes("sensor.sat_dhw_gas_consumption"));
   assert.ok(r.others.includes("sensor.sat_dhw_gas_consumption"));
   assert.ok(r.fitting.includes("sensor.tapwater_debiet") || r.suggested.includes("sensor.tapwater_debiet"));
+});
+
+test("fitsField decides for one entity what the picker may show, and never VCC's own", () => {
+  const ent = (id, attrs) => ({ entity_id: id, attributes: attrs });
+  assert.equal(fitsField("p1_power_sensor", ent("sensor.x", { device_class: "power" }), {}), true);
+  assert.equal(fitsField("p1_power_sensor", ent("sensor.x", { device_class: "temperature" }), {}), false);
+  assert.equal(fitsField("p1_power_sensor", ent("weather.x", { device_class: "power" }), {}), false);
+  assert.equal(fitsField("p1_power_sensor", ent("sensor.own", { device_class: "power" }), { "sensor.own": { platform: "virtual_climate_controller" } }), false);
+  assert.equal(fitsField("boiler_modulation", ent("sensor.m", { unit_of_measurement: "%" }), {}), true);
 });
