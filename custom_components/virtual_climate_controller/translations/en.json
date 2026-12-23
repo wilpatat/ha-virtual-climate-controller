@@ -86,11 +86,9 @@
     "step": {
       "init": {
         "title": "Measuring",
-        "description": "Room sensors give the room temperature as a weighted average. A sensor belongs to one room: it cannot be used by two VCC heaters. Without room sensors the heater's own reading is the truth, with at most a small 'reads too warm' correction. The outdoor temperature comes from the weather entity first, then the sensor; the last value is kept for 3 hours.",
+        "description": "Room sensors give the room temperature as a weighted average. A sensor belongs to one room: it cannot be used by two VCC heaters. Without room sensors the heater's own reading is the truth, with at most a small 'reads too warm' correction. The outdoor temperature is the house's, set once in the VCC panel under House > Settings.",
         "data": {
-          "room_sensors": "Room temperature sensors",
-          "outdoor_weather": "Weather (outdoor temperature)",
-          "outdoor_sensor": "Outdoor temperature sensor"
+          "room_sensors": "Room temperature sensors"
         }
       },
       "sensors": {

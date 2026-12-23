@@ -3,10 +3,9 @@ whole installation, instead of configuring it again on every device.
 
 There is in practice exactly one outdoor temperature, so a per-device
 outdoor_weather/outdoor_sensor (measuring.py) was a duplicated setting -
-every device repeating the same answer. A device's own setting still wins
-when set (see Measurement.weather/outdoor_sensor): this is only the
-fallback used when a device sets neither, the same "set once, every member
-can still override" shape Room already uses for its shared Learner.
+every device repeating the same answer. Since bouwplan V20 (2026-12-23) the
+house's source is the only one: a device's own source is gone, and
+adopt_device_outdoor moves an old one over once.
 """
 from __future__ import annotations
 
@@ -382,6 +381,45 @@ class House:
         Kept as a method so callers and the decision log ("house_allocated") stay the same.
         """
         return demand
+
+async def adopt_device_outdoor(hass, entry, house):
+    """Once per device after the update to the house-only outdoor source (bouwplan V20).
+
+    A device used to be able to set its own weather entity or outdoor sensor, which then
+    won over the house's. Now every room takes the house's. An own source that is still
+    in the device's options is moved: to the house when the house has none yet (nothing
+    stops working), otherwise dropped with a notification when it differed from the
+    house's. Returns what happened ("adopted", "dropped", "same") or None.
+    """
+    from homeassistant.components import persistent_notification
+
+    from .const import CONF_OUTDOOR_SENSOR, CONF_OUTDOOR_WEATHER
+
+    options = dict(entry.options)
+    own_weather = options.pop(CONF_OUTDOOR_WEATHER, None) or None
+    own_sensor = options.pop(CONF_OUTDOOR_SENSOR, None) or None
+    if CONF_OUTDOOR_WEATHER not in entry.options and CONF_OUTDOOR_SENSOR not in entry.options:
+        return None
+    hass.config_entries.async_update_entry(entry, options=options)
+    if not (own_weather or own_sensor):
+        return None
+    if not (house.outdoor_weather or house.outdoor_sensor):
+        house.outdoor_weather, house.outdoor_sensor = own_weather, own_sensor
+        await house.save(hass)
+        result = "adopted"
+        message = (f"{entry.title}: its own outdoor source ({own_weather or own_sensor}) is now the house's "
+                   "outdoor source (House > Settings). Every room uses the house's outdoor temperature.")
+    elif (own_weather, own_sensor) == (house.outdoor_weather, house.outdoor_sensor):
+        return "same"
+    else:
+        result = "dropped"
+        message = (f"{entry.title}: its own outdoor source ({own_weather or own_sensor}) is no longer used. "
+                   f"Every room uses the house's outdoor source now ({house.outdoor_weather or house.outdoor_sensor}, "
+                   "House > Settings).")
+    persistent_notification.async_create(hass, message, title="Virtual Climate Controller",
+                                         notification_id=f"{DOMAIN}_outdoor_{entry.entry_id}")
+    return result
+
 
 async def async_get_house(hass):
     """The one shared House for this hass instance, created and loaded on first use."""

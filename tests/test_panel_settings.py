@@ -27,7 +27,7 @@ async def test_non_admin_cannot_change(hass: HomeAssistant, controller, hass_ws_
     for i, payload in enumerate([
         {"type": f"{DOMAIN}/panel/set_value", "key": "hysteresis", "value": 0.3},
         {"type": f"{DOMAIN}/panel/set_operating_mode", "operating_mode": "eco"},
-        {"type": f"{DOMAIN}/panel/set_options", "outdoor_weather": "weather.home"},
+        {"type": f"{DOMAIN}/panel/set_options", "room_sensors": []},
     ], start=1):
         msg = await _call(client, {**payload, "entry_id": controller.entry.entry_id}, i)
         assert not msg["success"] and msg["error"]["code"] == "unauthorized"
@@ -62,13 +62,12 @@ async def test_admin_sets_room_sensors_and_heater_reloads(hass: HomeAssistant, c
     decision_log(hass, controller).note("marker")
     client = await hass_ws_client(hass)
     msg = await _call(client, {"type": f"{DOMAIN}/panel/set_options", "entry_id": entry_id,
-                               "room_sensors": [{"entity_id": "sensor.kamer", "weight": 2, "correction": -0.5}],
-                               "outdoor_weather": "weather.buienradar"})
+                               "room_sensors": [{"entity_id": "sensor.kamer", "weight": 2, "correction": -0.5}]})
     assert msg["success"]
     await hass.async_block_till_done()
     entry = hass.config_entries.async_get_entry(entry_id)
     assert entry.options["room_sensors"] == [{"entity_id": "sensor.kamer", "include": True, "weight": 2.0, "correction": -0.5}]
-    assert entry.options["outdoor_weather"] == "weather.buienradar"
+    assert "outdoor_weather" not in entry.options  # the outdoor source is the house's (bouwplan V20)
     new_ctrl = hass.data[DOMAIN][entry_id]
     assert new_ctrl is not controller
     # The Regelpad keeps its history across the reload.
@@ -87,19 +86,16 @@ async def test_set_options_survive_restart(hass: HomeAssistant, controller, hass
     entry_id = controller.entry.entry_id
     client = await hass_ws_client(hass)
     msg = await _call(client, {"type": f"{DOMAIN}/panel/set_options", "entry_id": entry_id,
-                               "room_sensors": [{"entity_id": "sensor.kamer"}],
-                               "outdoor_weather": "weather.buienradar"})
+                               "room_sensors": [{"entity_id": "sensor.kamer"}]})
     assert msg["success"]
     await hass.async_block_till_done()
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=30))
     await hass.async_block_till_done()
     stored = next(e for e in hass_storage["core.config_entries"]["data"]["entries"] if e["entry_id"] == entry_id)
     assert [s["entity_id"] for s in stored["options"]["room_sensors"]] == ["sensor.kamer"]
-    assert stored["options"]["outdoor_weather"] == "weather.buienradar"
     # The panel reads back the same options the Configure dialog shows.
     msg = await _call(client, {"type": f"{DOMAIN}/panel/settings", "entry_id": entry_id}, 2)
     assert [s["entity_id"] for s in msg["result"]["room_sensors"]] == ["sensor.kamer"]
-    assert msg["result"]["outdoor_weather"] == "weather.buienradar"
 
 
 async def test_set_options_rejects_bad_input(hass: HomeAssistant, controller, hass_ws_client):
