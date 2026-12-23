@@ -3189,7 +3189,7 @@ class VccPanelDev extends HTMLElement {
           <rect x="8" y="0" width="128" height="${cardH}" rx="10" style="cursor:pointer"
                 data-house-open="gas" fill="var(--card-background-color, #fff)" stroke="${gasColor}" stroke-width="2"><title>${esc(t("Details"))}</title></rect>
           <text x="18" y="15" fill="${gasColor}" font-size="9" font-weight="700" letter-spacing="0.03em">${esc(t("GAS-AANSLUITING"))}</text>
-          <text x="18" y="29" fill="var(--secondary-text-color)" font-size="10">${snapshot?.gas_rate == null ? esc(t("Nog geen functie - volgt later")) : `${esc(snapshot.gas_rate.toFixed(2))} ${esc(this._hass?.states?.[this._house?.gas_sensor]?.attributes?.unit_of_measurement || "")}`}</text>
+          <text x="18" y="29" fill="var(--secondary-text-color)" font-size="10">${snapshot?.gas_rate == null ? esc(this._house?.gas_sensor ? "–" : t("Niet gekoppeld")) : `${esc(snapshot.gas_rate.toFixed(2))} ${esc(this._hass?.states?.[this._house?.gas_sensor]?.attributes?.unit_of_measurement || "")}`}</text>
           ${this._meterIcon(18, 38, 36, gasColor)}
           <path d="M 136 60 L ${kx - 6} 60"
                 fill="none" stroke="${gasColor}" stroke-width="4" stroke-linecap="round"/>
@@ -3198,7 +3198,7 @@ class VccPanelDev extends HTMLElement {
           <rect x="${tapCardX}" y="0" width="${tapCardW}" height="${cardH}" rx="10" style="cursor:pointer"
                 data-house-open="tapwater" fill="var(--card-background-color, #fff)" stroke="${tapColor}" stroke-width="2"><title>${esc(t("Details"))}</title></rect>
           <text x="${tapCardX + 10}" y="15" fill="${tapColor}" font-size="9" font-weight="700" letter-spacing="0.03em">${esc(t("TAPWATER"))}</text>
-          <text x="${tapCardX + 10}" y="29" fill="var(--secondary-text-color)" font-size="10">${snapshot?.hot_water_flow == null ? esc(t("Nog geen functie - volgt later")) : `${esc(snapshot.hot_water_flow.toFixed(1))} ${esc(this._hass?.states?.[this._house?.hot_water_flow_sensor]?.attributes?.unit_of_measurement || "l/min")}`}</text>
+          <text x="${tapCardX + 10}" y="29" fill="var(--secondary-text-color)" font-size="10">${snapshot?.hot_water_flow == null ? esc(this._house?.hot_water_flow_sensor ? "–" : t("Niet gekoppeld")) : `${esc(snapshot.hot_water_flow.toFixed(1))} ${esc(this._hass?.states?.[this._house?.hot_water_flow_sensor]?.attributes?.unit_of_measurement || "l/min")}`}</text>
           ${this._tapIcon(tapCardX + 10, 38, 36, tapColor)}
           ${stat(tapCardX + 10, 92, t("Gas (tapwater)"), snapshot?.gas_split?.gas_for_hot_water == null ? "–" : `${snapshot.gas_split.gas_for_hot_water.toFixed(2)} m³/h`)}
         </svg>`);
@@ -3363,12 +3363,12 @@ class VccPanelDev extends HTMLElement {
     const rows = [];
     const anchorH = 96;
     rows.push(`
-      <svg viewBox="0 0 ${width} ${anchorH}" width="100%" style="max-width:${displayWidth}px;display:block">
+      <svg class="click-card" viewBox="0 0 ${width} ${anchorH}" width="100%" style="max-width:${displayWidth}px;display:block">
         <line x1="${riserX}" y1="${anchorH - 18}" x2="${riserX}" y2="${anchorH}" stroke="${elecColor}" stroke-width="4" stroke-linecap="round"/>
         <rect x="${riserX - 6}" y="0" width="190" height="${anchorH - 18}" rx="10" style="cursor:pointer" data-house-open="p1"
               fill="var(--card-background-color, #fff)" stroke="${elecColor}" stroke-width="2"><title>${esc(t("Details"))}</title></rect>
         <text x="${riserX + 6}" y="15" fill="${elecColor}" font-size="9" font-weight="700" letter-spacing="0.03em">${esc(t("ELEKTRA-AANSLUITING"))}</text>
-        <text x="${riserX + 6}" y="29" fill="var(--primary-text-color)" font-size="10">${this._house?.energy_snapshot?.p1_power == null ? esc(t("Nog geen functie - volgt later")) : `${esc(Math.round(this._house.energy_snapshot.p1_power))} ${esc(this._hass?.states?.[this._house?.p1_power_sensor]?.attributes?.unit_of_measurement || "W")}`}</text>
+        <text x="${riserX + 6}" y="29" fill="var(--primary-text-color)" font-size="10">${this._house?.energy_snapshot?.p1_power == null ? esc(this._house?.p1_power_sensor ? "–" : t("Niet gekoppeld")) : `${esc(Math.round(this._house.energy_snapshot.p1_power))} ${esc(this._hass?.states?.[this._house?.p1_power_sensor]?.attributes?.unit_of_measurement || "W")}`}</text>
         ${this._meterIcon(riserX + 6, 36, 36, elecColor)}
       </svg>`);
     if (sections.length) rows.push(pipeRow(connectorH));
@@ -3773,6 +3773,8 @@ class VccPanelDev extends HTMLElement {
         .moreinfo-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 10px; }
         .ketel-row * { pointer-events: none; }
         .ketel-row [data-house-open] { pointer-events: all; }
+        .click-card * { pointer-events: none; }
+        .click-card [data-house-open] { pointer-events: all; }
         .cv-sub { margin: 14px 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; opacity: .7; }
         .cv-sub:first-child { margin-top: 0; }
         .table-scroll { overflow-x: auto; margin-top: 12px; }
@@ -4164,7 +4166,7 @@ class VccPanelDev extends HTMLElement {
           row(t("Gas (verwarmen)"), num(snap.gas_split?.gas_for_heating, 2, " m³/h")),
           row(t("Gas (tapwater)"), num(snap.gas_split?.gas_for_hot_water, 2, " m³/h")),
         ].join("") : `<p class="sub">${t("Nog geen gasmeter gekoppeld - kies die bij Huis > Instellingen.")}</p>`,
-        info: [[t("Gasmeter"), h.gas_sensor]],
+        info: [],
       };
     }
     if (target === "tapwater") {
@@ -4723,8 +4725,7 @@ class VccPanelDev extends HTMLElement {
       ? `<p class="sub">${t("Geen gasmeter gekoppeld - koppel die bij Instellingen.")}</p>`
       : `<div class="detail-row"><span>${t("Nu")}</span><b>${m3h(snap.gas_rate)}</b></div>
          <div class="detail-row"><span>${t("Vandaag")}</span><b>${gasToday == null ? "–" : `${esc(gasToday.toFixed(2))} m³`}</b></div>
-         ${split ? `<div class="detail-row"><span>${t("Voor CV / tapwater")}</span><b>${m3h(split.gas_for_heating)} / ${m3h(split.gas_for_hot_water)}</b></div>` : ""}
-         ${this._moreInfoChips([[t("Gasmeter"), this._house?.gas_sensor]])}`;
+         ${split ? `<div class="detail-row"><span>${t("Voor CV / tapwater")}</span><b>${m3h(split.gas_for_heating)} / ${m3h(split.gas_for_hot_water)}</b></div>` : ""}`;
     // Aandacht: ruimtes zonder temperatuur en apparaten die Home Assistant niet bereikt.
     const items = new Set();
     for (const r of rooms) {
@@ -5629,7 +5630,7 @@ const EN = {
   "Huis": "House",
   "Huis-overzicht": "House overview",
   "Instellingen die voor het hele huis of alle kachels tegelijk gelden.": "Settings that apply to the whole house or to every heater at once.",
-  "Nog geen functie - volgt later": "No function yet - coming later",
+  "Niet gekoppeld": "Not linked",
   "Nu": "Now",
   "Sluiten": "Close",
   "stand": "stage",
