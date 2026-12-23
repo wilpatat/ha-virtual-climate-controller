@@ -85,6 +85,13 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
 - Chart axis labels in the new panel were hard to read: every chart was drawn at a fixed 320 wide and then scaled, so in a narrow card the labels shrank to about 6 px and in a wide card the chart stayed small. Charts are now drawn at the measured width of their card (redrawn when the panel resizes), with 11 px labels and as many time labels as fit.
 - Restoring a device backup that changes its room sensors no longer answers "Heater not found" while the restore worked (the device reloads at that moment).
 - House priority and Room priority only show where they mean something: House priority for rooms with an electric heater, Room priority in rooms with more than one device. The room power limit is no longer in the house-wide settings (it belongs to a room), and the stage thresholds and the setpoint boost there are only written to the devices they apply to.
+- Learned data from before the fix above: an outdoor band that holds nothing but "no heat needed" (learned on a frost target with the heater off) is cleared once on the first start, so that band starts from the default again instead of keeping the room too cold.
+- **Learning no longer learns from a room sitting well above its target**: a room on a frost target
+  that stays warm without its heater taught VCC that it needs no heat at all, which left rooms
+  settling below target once heated again.
+- **The control path stores about half as much**: a change of only a number in the status, reason
+  or plan no longer makes an immediate record, and settings that rarely change are stored once
+  instead of in every record (readers and the export still get complete records).
 - **Upgrading from 0.9.x keeps the learned data**: a room (new in 0.10.0) without learned data of
   its own now starts from what its heaters already learned, instead of from nothing.
 - **Tests and CI**: tests run against Home Assistant 2026.12.2 (`pytest-homeassistant`

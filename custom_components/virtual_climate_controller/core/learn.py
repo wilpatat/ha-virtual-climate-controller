@@ -42,6 +42,16 @@ DISTURBANCE_HOLD = 3600   # seconds a disturbance keeps learning paused
 AFTER_OFF_GRACE = 3600    # seconds after switching off in which a rise is not a disturbance
 NO_OUTDOOR = "none"
 OVER_TARGET_MARGIN = 0.3  # °C above target where the learned share stops
+# A steady window with the room this far above its target says nothing about the heat
+# needed to *hold* that target: the heater is off and the room sits warm on heat from
+# elsewhere (neighbours, other rooms). Real exports from 2026-12 showed every such window
+# at a frost target of 7 °C learning q = 0, which pulled the learned base power far below
+# the q measured near target (Woonkamer 1.0 vs 1.5, a hall at 0.0 in every band) and left
+# rooms settling under their target once heated again.
+ABOVE_TARGET_LEARN_MARGIN = 1.0
+# Stored with the learned data once the one-time clean-up of zero-only bands has run (see
+# Learner._drop_zero_bands).
+ZERO_BANDS_CLEANED = "zero_bands_cleaned"
 FORECAST_TAU_HOURS = 10.0  # room time constant for the rough forecast
 FORECAST_MINUTES = 60
 FORECAST_STEP = 5
@@ -70,7 +80,8 @@ class Learner:
 
     # -- persistence ----------------------------------------------------
     def to_dict(self):
-        return {"sums": self.sums, "samples": self.samples, "since": self._since}
+        return {"sums": self.sums, "samples": self.samples, "since": self._since,
+                ZERO_BANDS_CLEANED: True}
 
     @classmethod
     def from_dict(cls, data):
@@ -79,7 +90,19 @@ class Learner:
             learner.sums = {k: list(v) for k, v in (data.get("sums") or {}).items()}
             learner.samples = int(data.get("samples", 0))
             learner._since = {k: float(v) for k, v in (data.get("since") or {}).items()}
+            if not data.get(ZERO_BANDS_CLEANED):
+                learner._drop_zero_bands()
         return learner
+
+    def _drop_zero_bands(self):
+        """Once, for data learned before ABOVE_TARGET_LEARN_MARGIN existed: a band that holds
+        nothing but q = 0 came from hours on a low (frost) target with the heater off while the
+        room stayed warm on heat from elsewhere. It says nothing about the heat the room needs
+        at a real target, so it goes, and that band starts from the prior again. Zeros learned
+        after this (room near its target, heater able to stay off) are real and are kept."""
+        for band in [k for k, (weight, weighted) in self.sums.items() if weight > 0 and weighted == 0]:
+            del self.sums[band]
+            self._since.pop(band, None)
 
     def reset(self):
         self.sums.clear()
@@ -96,7 +119,7 @@ class Learner:
         self._window.clear()
         self._window_seconds = 0.0
 
-    def observe(self, seconds, *, power, room, outdoor, usable, why_not=None):
+    def observe(self, seconds, *, power, room, outdoor, usable, why_not=None, target=None):
         """Feed one interval: the power that ran (percent) and the room temperature."""
         if seconds <= 0 or room is None:
             return
@@ -136,6 +159,9 @@ class Learner:
         self._window_seconds = 0.0
         if abs(trend) > STEADY_TREND:
             self._skip("room not steady")
+            return
+        if target is not None and mean_room > target + ABOVE_TARGET_LEARN_MARGIN:
+            self._skip("room above target")
             return
         if outdoor is None:
             q, band = mean_power, NO_OUTDOOR  # base power itself, without outdoor

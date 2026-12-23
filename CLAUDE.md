@@ -18,6 +18,21 @@
   open, non-blocking points (two worth watching as the integration grows: `House.allocate()`
   recomputes fresh every tick with no caching, and `vcc-panel.js` keeps growing - see the plan for
   the full performance note). Fase 6 (OpenTherm/SAT on real hardware) is the one after fase 4e.
+- **Echte data van twee huizen, en wat er voor de beta nog moet (2026-12-22)**: vier 0.9.x-backups
+  en regelpad-exports (alleen elektrische kachels) nagelopen. Uitkomst, elk in een eigen PR naar
+  `develop`: #119 (een ruimte neemt na de update het geleerde van zijn kachel over; de backups
+  zelf als geanonimiseerde restore-test), #121 (niet leren als de kamer meer dan 1 C boven het
+  doel zit - vorstdoel-uren leerden "geen warmte nodig" en hielden kamers te koud; oude nul-banden
+  eenmalig weg, vlag `zero_bands_cleaned`; regelpad-opslag gehalveerd; testdata
+  `learning_windows_house_*`), #120 (klikgedrag + README, die door gestapelde PR's niet in
+  develop waren geland). Afgesproken met de eigenaar: geen wachtmoment op doelwijzigingen (V10).
+  **Voorwaarden voor de beta, nog te bouwen**: een wizard in het paneel voor een nieuwe ruimte of
+  kachel (Huis -> "Toevoegen"; standaard / kopie van een kachel / uit een backup, geleerde data
+  alleen met een vinkje; korte uitleg, geen lange teksten), export/backup van het hele systeem in
+  een keer, en CV-onderdelen verbergen als er geen CV is. Zie het bouwplan-artifact, stap 6a.
+- **Alleen meegestuurde bestanden**: buiten de repo en de eigen kladmap opent Claude alleen de
+  precieze bestanden die de eigenaar meestuurt - nooit zoeken, globben of mappen doorlopen elders
+  op de pc (ook niet in Downloads).
 - **OpenTherm/SAT-ontwerp, twee beslissingen bevestigd (2026-12-21)**, vastgelegd in
   [docs/design/cv-ketelsturing-opentherm.md](docs/design/cv-ketelsturing-opentherm.md)
   (Beslissingen 9-10 en "Nog openstaand"): (1) geen verzonnen hoofdruimte - elke echte ruimte
