@@ -67,6 +67,16 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
   "show all sensors" option. No fixed entity ids.
 
 ### Changed
+- **Documentation cleanup.** Removed 16 screenshots in `docs/images` that no page used any more (they showed the old panel), and two design notes that only served the panel rebuild (`docs/design/dashboard-audit.md`, `docs/design/pr-beschrijving-fase-4e.md`); both stay in the git history. The changes below were collected for 0.9.2, which was never released.
+- **Merged `docs/IDEAS.md` into `docs/ROADMAP.md`.** The one idea in it that wasn't already
+  covered by the roadmap (several heaters sharing one room) moved into the roadmap's "Direction,
+  not yet planned" section; the rest of the roadmap already covered everything else, so the
+  separate "Ideas for later" file was removed.
+- **Added `docs/documentation/`**, a developer documentation set with an index and one page per
+  topic: architecture and the control chain, the operating modes, measuring/lead estimation,
+  learning, the sidebar panel and entities, configuration and settings, the dashboard builder,
+  export/restore, and troubleshooting for developers, with Mermaid diagrams and links to the
+  existing screenshots. Replaces the single `docs/ARCHITECTURE.md` added earlier for 0.9.2.
 - **README** describes the current sidebar panel (House page and room pages) with new
   screenshots; the old tab-by-tab tour is gone.
 - **Brand-neutral log texts**: decision reasons and the lead sensor's description say "heater"
@@ -122,19 +132,6 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
   the version in its URL changes (`panel.py`'s `module_url`), and this had been left at 0.9.1 for
   several merged changes. If you don't see new panel features after an update, a manual hard
   refresh (Ctrl+Shift+R) clears the stale cached copy too.
-
-## 0.9.2 - Documentation cleanup (unreleased)
-
-### Changed
-- **Merged `docs/IDEAS.md` into `docs/ROADMAP.md`.** The one idea in it that wasn't already
-  covered by the roadmap (several heaters sharing one room) moved into the roadmap's "Direction,
-  not yet planned" section; the rest of the roadmap already covered everything else, so the
-  separate "Ideas for later" file was removed.
-- **Added `docs/documentation/`**, a developer documentation set with an index and one page per
-  topic: architecture and the control chain, the operating modes, measuring/lead estimation,
-  learning, the sidebar panel and entities, configuration and settings, the dashboard builder,
-  export/restore, and troubleshooting for developers, with Mermaid diagrams and links to the
-  existing screenshots. Replaces the single `docs/ARCHITECTURE.md` added earlier for 0.9.2.
 
 ## 0.9.1 - Dashboard raw-editor paste fix
 
