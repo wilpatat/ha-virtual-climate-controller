@@ -569,7 +569,7 @@
     13. **`docs/design/ui-status.md`** (nieuw): nulpunt-samenvatting van fase 0-4 +
         ronde 1-12, wat bewust anders is dan het oude paneel, wat openstaat, en het
         vervolg van het plan.
-    14. **`docs/design/dashboard-audit.md`** (nieuw): dubbelingen/inconsistenties-audit
+    14. **`docs/design/dashboard-audit.md`** (nieuw; verwijderd 23-12, staat in de git-geschiedenis): dubbelingen/inconsistenties-audit
         plus een toetsing van elke regel uit richtlijnen-sectie 12 tegen de huidige UI -
         zie dat document voor de bewuste beperking van de toetsing (geen nieuwe
         exhaustieve herhaling van elke losse controle, wel de bevindingen van deze en
@@ -602,7 +602,7 @@
     16 van ronde 4).
   - **Nulpunt vastgelegd**: zie `docs/design/ui-status.md` voor de volledige stand op
     16-17 december 2026 (geen tag gemaakt, niets gepusht).
-  - **PR-beschrijving klaar**: `docs/design/pr-beschrijving-fase-4e.md` (nieuw, 17
+  - **PR-beschrijving klaar**: `docs/design/pr-beschrijving-fase-4e.md` (verwijderd 23-12, staat in de git-geschiedenis; nieuw, 17
     december 2026) - per onderdeel, met testplan en een expliciete "wat deze PR niet
     doet"-sectie (geen cutover, geen release/tag, fase 5 losgelaten). Alleen gebruiken
     zodra de eigenaar akkoord geeft om te pushen/een PR te openen.

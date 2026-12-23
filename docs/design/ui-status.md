@@ -148,7 +148,7 @@ cutover gebeurt, dus geen aparte opsplitsing meer nodig). "Fase 5" in het *funct
 ontwikkelplan (ruimte-model/CV-overzicht) is iets anders en is al afgerond (zie de status
 bovenaan CLAUDE.md) - dit document gaat alleen over het eerste.
 
-De drie genummerde audit-vragen uit `docs/design/dashboard-audit.md` zijn inmiddels door
+De drie genummerde audit-vragen uit de dashboard-audit (`docs/design/dashboard-audit.md`, verwijderd 23-12, staat in de git-geschiedenis) zijn inmiddels door
 de eigenaar beantwoord (zie dat document en CLAUDE.md's statuslog).
 
 ## Vervolg van het plan (bijgewerkt 2026-12-17)
