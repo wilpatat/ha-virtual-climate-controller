@@ -60,7 +60,8 @@ def ws_heaters(hass, connection, msg):
 @websocket_api.websocket_command({vol.Required("type"): WS_ROOMS})
 @callback
 def ws_rooms(hass, connection, msg):
-    connection.send_result(msg["id"], {"rooms": rooms_overview(hass)})
+    connection.send_result(msg["id"], {"rooms": rooms_overview(hass),
+                                       "version": hass.data.get(f"{DOMAIN}_version")})
 
 
 @websocket_api.websocket_command({vol.Required("type"): WS_STATE, vol.Required("entry_id"): str})

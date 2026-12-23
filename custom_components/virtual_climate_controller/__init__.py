@@ -1,5 +1,7 @@
 import asyncio
 
+from homeassistant.loader import async_get_integration
+
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
@@ -27,6 +29,9 @@ REMOVED_ENTITIES = (("switch", "power_control_enabled"), ("switch", "keep_learni
 
 async def async_setup(hass, config):
     """Actions that work for all heaters at once."""
+    # The version that is running: the panel compares it with its own and asks for a
+    # restart when they differ (files updated by HACS, Home Assistant not restarted yet).
+    hass.data[f"{DOMAIN}_version"] = str((await async_get_integration(hass, DOMAIN)).version)
     dashboard.async_register(hass)
     room_service.async_register(hass)
     await dashboard.async_check_versions(hass)

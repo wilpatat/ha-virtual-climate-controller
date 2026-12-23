@@ -13,7 +13,7 @@ from custom_components.virtual_climate_controller.const import (
 )
 from custom_components.virtual_climate_controller.panel_data import rooms_overview
 
-from .conftest import CV_ZONE_PHYSICALS, PHYSICAL
+from .conftest import CV_ZONE_PHYSICALS
 
 
 async def test_rooms_overview_lists_a_standalone_heater(hass: HomeAssistant, controller, hass_ws_client):

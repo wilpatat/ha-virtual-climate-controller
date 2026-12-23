@@ -12,7 +12,6 @@ house leaves (almost) no room, then the connection is free again. Checked:
 - after the release the heaters step up in their order without swinging up and down, and
   the total stays under the limit at every 10 s step.
 """
-import pytest
 from homeassistant.core import HomeAssistant
 
 from custom_components.virtual_climate_controller.house import async_get_house

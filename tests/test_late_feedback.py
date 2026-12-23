@@ -6,7 +6,6 @@ a manual Off stage by itself.
 """
 from datetime import timedelta
 
-from homeassistant.core import callback
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import async_fire_time_changed
 
