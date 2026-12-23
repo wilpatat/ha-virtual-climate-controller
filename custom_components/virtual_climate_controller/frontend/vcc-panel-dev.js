@@ -3,7 +3,7 @@
 // het bestaande paneel (vcc-panel.js). Geen framework, geen bundler - verdwijnt weer zodra
 // de cutover naar het nieuwe ontwerp klaar is.
 import { buildRiserSegments } from "./vcc-pipes.js";
-import { rankEntities } from "./vcc-sensors.js";
+import { rankEntities, fitsField, SENSOR_FIELDS } from "./vcc-sensors.js";
 import { KINDS, wizardSteps, editSteps, keptSensors, candidateEntities, roomSensorChoices, templatesFromFile, canKeepLearned, buildBackup, roomOf, wizardProblem, templateClass, fittingKinds, roomPowerNotice } from "./vcc-wizard.js";
 import { colorVars, colorVar, roomStatus, ringSvg } from "./vcc-colors.js";
 import { encodeAddress, decodeAddress } from "./vcc-address.js";
@@ -254,6 +254,16 @@ class VccPanelDev extends HTMLElement {
       if (saveOne) { this._saveOne(saveOne.dataset.saveOne); return; }
       const discardOne = e.target.closest("[data-discard-one]");
       if (discardOne) { this._pending.delete(discardOne.dataset.discardOne); this._render(); return; }
+      // V36c: het beste voorstel met één klik, en "toon alle sensoren" zet het filter uit.
+      const pickBest = e.target.closest("[data-pick-best]");
+      if (pickBest) {
+        const [field, id] = pickBest.dataset.pickBest.split("|");
+        const el = this.shadowRoot.querySelector(`ha-entity-picker[data-house-outdoor="${field}"]`);
+        if (el) this._stageHouseField(el, field, id);
+        return;
+      }
+      const pickAll = e.target.closest("[data-pick-all]");
+      if (pickAll) { this._showAllSensors.add(pickAll.dataset.pickAll); this._render(); return; }
       // V29: wegnavigeren (ruimte, Huis, blok) met niet-opgeslagen wijzigingen vraagt eerst.
       const nav = e.target.closest("[data-view], [data-room], [data-block-toggle], [data-house-block]");
       if (nav && this._pending.size) {
@@ -489,6 +499,14 @@ class VccPanelDev extends HTMLElement {
       this._savePrefs();
       this._render();
     });
+    // V36c: een keuze in de kiezer van HA (value-changed) is gewoon een wijziging van dat veld.
+    this.shadowRoot.addEventListener("value-changed", (e) => {
+      const el = e.target.closest?.("ha-entity-picker[data-house-outdoor]");
+      if (!el) return;
+      this._stageHouseField(el, el.dataset.houseOutdoor, e.detail?.value ?? "");
+    });
+    // De kiezer van HA komt pas als hij geladen is; dan opnieuw tekenen zodat hij er staat.
+    customElements.whenDefined?.("ha-entity-picker").then(() => { if (this._hass) this._render(); });
     this.shadowRoot.addEventListener("keydown", (e) => {
       const seg = e.target.closest?.("[data-house-open][role=button]");
       if (e.key === "Escape" && this._detail) { e.preventDefault(); this._closeDetail(); return; }
@@ -3969,6 +3987,8 @@ class VccPanelDev extends HTMLElement {
         .save-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; font-size: 0.9em; }
         .save-bar span { color: var(--warning-color, #e0a800); font-weight: 600; }
         .leave-ask { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.5); display: flex; align-items: center; justify-content: center; z-index: 50; }
+        .entity-pick { display: flex; flex-direction: column; gap: 6px; }
+        ha-entity-picker { display: block; width: 100%; }
         .leave-box { background: var(--card-background-color, #fff); color: var(--primary-text-color, #000); padding: 18px; border-radius: 12px; max-width: 380px; }
         .block-btn.active { color: var(--primary-text-color, #fff); border-color: var(--primary-color, #03a9f4);
           background: color-mix(in srgb, var(--primary-color, #03a9f4) 20%, transparent); }
@@ -4266,9 +4286,31 @@ class VccPanelDev extends HTMLElement {
       const again = this.shadowRoot.querySelector(focusSel);
       if (again && again !== this.shadowRoot.activeElement) again.focus({ preventScroll: true });
     }
+    this._wirePickers();
     this._markDirty();
     this._wireCharts();
     this._measureCharts();
+  }
+
+  // V36c: de kiezer van HA krijgt na het tekenen zijn gegevens: de zoekbare lijst (alleen wat bij
+  // het veld past, tenzij "toon alle sensoren") en de huidige keuze.
+  _wirePickers() {
+    const entities = this._hass?.entities;
+    for (const el of this.shadowRoot.querySelectorAll("ha-entity-picker[data-house-outdoor]")) {
+      const field = el.dataset.houseOutdoor;
+      el.hass = this._hass;
+      el.value = el.dataset.current || "";
+      const rule = SENSOR_FIELDS[field];
+      if (rule) el.includeDomains = [rule.domain];
+      el.entityFilter = this._showAllSensors.has(field) ? undefined : (st) => fitsField(field, st, entities);
+    }
+  }
+
+  // Een huisveld kiezen (de eigen lijst of de kiezer van HA): eerst "niet opgeslagen".
+  _stageHouseField(el, field, raw) {
+    el.value = raw; // de waarde uit de keuze zelf, ook als het veld hem nog niet had
+    if (field.startsWith("boiler_")) this._stage(el, "data-house-outdoor", field, () => this._setHouse("boiler", { [field.slice(7)]: raw || null }));
+    else this._stage(el, "data-house-outdoor", field, () => this._setHouse(field, raw));
   }
 
   _cw(id) {
@@ -5201,6 +5243,17 @@ ${!this._rooms || rooms.length ? `      <div class="card">
     const { suggested, fitting, others } = rankEntities(field, states, this._hass?.entities);
     const showAll = this._showAllSensors.has(field);
     const name = (e) => esc(states[e]?.attributes?.friendly_name || e);
+    if (customElements.get("ha-entity-picker")) {
+      // V36c (bouwplan, 2026-12-23, de eigenaar): de kiezer van HA zoekt en toont het bekende
+      // uiterlijk, gefilterd op wat bij het veld past. Het beste voorstel staat erboven als knop,
+      // en "toon alle sensoren" zet het filter uit. Is de kiezer er niet, dan de eigen lijst hieronder.
+      const best = suggested[0] && suggested[0] !== current ? suggested[0] : null;
+      return `<div class="entity-pick">
+        ${best ? `<button type="button" class="btn-pill" data-pick-best="${esc(field)}|${esc(best)}">${t("Voorstel")}: ${name(best)}</button>` : ""}
+        <ha-entity-picker data-house-outdoor="${esc(field)}" data-current="${esc(current || "")}"></ha-entity-picker>
+        ${showAll ? "" : `<button type="button" class="btn-pill" data-pick-all="${esc(field)}">${t("Toon alle sensoren\u2026")}</button>`}
+      </div>`;
+    }
     const opts = (list) => list.map((e) => `<option value="${esc(e)}" ${e === current ? "selected" : ""}>${name(e)}</option>`).join("");
     const group = (label, list) => (list.length ? `<optgroup label="${esc(label)}">${opts(list)}</optgroup>` : "");
     const listed = new Set([...suggested, ...fitting, ...(showAll ? others : [])]);

@@ -84,6 +84,17 @@ function score(rule, id, st, reg) {
 //   suggested - fits and scores >= SUGGEST_SCORE, best first
 //   fitting   - fits but below SUGGEST_SCORE; the right integration first, then by name
 //   others    - right domain but does not fit (only shown with "toon alle sensoren")
+// Past deze entiteit bij het veld (domein, apparaatklasse, eenheid), en is ze niet van VCC zelf.
+// Dezelfde regels als rankEntities; de kiezer van HA (V36c) filtert daarmee. Pure.
+export function fitsField(field, st, entities) {
+  const rule = SENSOR_FIELDS[field];
+  const id = st?.entity_id;
+  if (!rule || !id || !id.startsWith(`${rule.domain}.`)) return false;
+  if (entities?.[id]?.platform === OWN_PLATFORM) return false;
+  return (!rule.deviceClass || rule.deviceClass.includes(st?.attributes?.device_class))
+    && (!rule.units || rule.units.includes(st?.attributes?.unit_of_measurement));
+}
+
 export function rankEntities(field, states, entities) {
   const rule = SENSOR_FIELDS[field];
   if (!rule) throw new Error(`unknown sensor field: ${field}`);
