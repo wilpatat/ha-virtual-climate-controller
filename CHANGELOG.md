@@ -33,11 +33,19 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
   "Power" is now called "Electric heating". The Electric heating tab lists every electric heater
   with its stage, estimated power, limits and step-down order. Charts show the last 24 hours of
   outdoor and demand per room, P1 and gas, the boiler, and hot water.
+- **Click behaviour**: a card in the House diagram or a segment in the house bar opens its
+  panel on the House page (boiler → Heating, hot water → Hot water, gas → the energy chart)
+  and scrolls to it. Heating and Hot water show a small 24-hour trend and "Open in Home
+  Assistant" buttons for the raw sensors. Fixed: the boiler card opened the gas meter.
 - **Sensor pickers**: every entity picker in the panel shows matching entities only (domain and
   device class), with a suggestion on top from the integration's own entity key, and always a
   "show all sensors" option. No fixed entity ids.
 
 ### Changed
+- **README** describes the current sidebar panel (House page and room pages) with new
+  screenshots; the old tab-by-tab tour is gone.
+- **Brand-neutral log texts**: decision reasons and the lead sensor's description say "heater"
+  instead of "Eurom"; the config flow class is `VirtualClimateConfigFlow`.
 - **Brand-neutral wording**: visible panel texts say "electric heating" or "electric heaters"
   instead of "Euroms"; Eurom remains only where it names the heater type itself.
 - **House priority no longer divides the boiler between rooms** (Beslissing 10 in
@@ -56,6 +64,11 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
 - **The control path stores about half as much**: a change of only a number in the status, reason
   or plan no longer makes an immediate record, and settings that rarely change are stored once
   instead of in every record (readers and the export still get complete records).
+- **Upgrading from 0.9.x keeps the learned data**: a room (new in 0.10.0) without learned data of
+  its own now starts from what its heaters already learned, instead of from nothing.
+- **Tests and CI**: tests run against Home Assistant 2026.12.2 (`pytest-homeassistant`
+  2026.12.2); `habluetooth` stays below 10, because version 10 removed a function the test
+  package still patches. Dependabot updates now go to `develop` instead of `main`.
 - **Bumped the integration version** so the sidebar panel's JavaScript (`vcc-panel.js`) is no
   longer served from the browser's cache after an update: Home Assistant only re-fetches it when
   the version in its URL changes (`panel.py`'s `module_url`), and this had been left at 0.9.1 for

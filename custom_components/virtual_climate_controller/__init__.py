@@ -74,6 +74,7 @@ async def _sync_rooms(hass):
     hass.data[f"{DOMAIN}_rooms"] = rooms
     for room in rooms.values():
         await room.ensure_loaded(hass)
+        await room.seed_from_members(hass)
 
 
 async def _options_updated(hass, entry):

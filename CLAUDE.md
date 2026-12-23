@@ -786,9 +786,24 @@
     stand, geschat vermogen, grenzen, terugschakelvolgorde), Instellingen; basisoverzicht heeft
     Gas (nu, vandaag uit de meterstand van middernacht, verdeling CV/tapwater) en "Stroom" heet
     overal "Elektrische verwarming". Onthouden "ketel"/"sat" opent CV.
-  - ✱ Volgende stap: klikgedrag (bouwplan stap 5), en de test in de
-    eigen HA met de echte OpenTherm Gateway en SAT. Vóór fase 6: ontwerpen wie de kranen
-    aanstuurt (VCC's CV-zone-backend of SAT, niet allebei).
+    PR #115 (CI groen, wacht op merge door de eigenaar).
+  - ✅ **Stap 5, klikgedrag (2026-12-22, PR #117, gestapeld op #115, branch
+    `claude/vcc-klikgedrag`)**: ketel-, tapwater- en gaskaart en de huisbalk (CV, Elektrische
+    verwarming, Buiten) openen hun paneel op Huis en scrollen erheen (`_openHouseTarget`); de
+    ketelkaart opende per ongeluk de gasmeter. CV en Tapwater: trend van 24 uur (zelfde
+    definitie als Grafieken, `_houseChartDefs`) en knoppen "Open in Home Assistant"
+    (`data-more-info`). Ketelkaart toont de echte modulatie. Plus: geen "stand" bij een kraan,
+    telefoonbalk als raster van twee kolommen.
+  - ✅ **README en merkneutraal (PR #118, gestapeld op #117, branch `claude/vcc-merkneutraal`)**:
+    README beschrijft het nieuwe paneel (nieuwe screenshots, demodata), `docs/documentation/
+    panel.md` ook; Regelpad/status-teksten zeggen "heater"; `VirtualClimateConfigFlow`.
+    Bewust Eurom gebleven: `eurom.py`, `eurom_reading`, `LEGACY_DOMAINS`, de configflow-keuze.
+  - Gestapelde PR's: merge in volgorde #115 → #117 → #118. Na elke merge zet Claude de
+    volgende op `develop` (`git rebase --onto origin/develop <oude basis>`), want een squash-merge
+    laat de oude basis-commits achter.
+  - ✱ Volgende stap: de test in de eigen HA met de echte OpenTherm Gateway en SAT (eigenaar),
+    daarna een beta (0.10.0b1). Vóór fase 6: ontwerpen wie de kranen aanstuurt (VCC's
+    CV-zone-backend of SAT, niet allebei).
   - **Werkwijze-afspraak** (herbevestigd 2026-12-15, stond eerder al in het ontwerpdocument maar
     was hier niet terug te vinden): bij elke fase een status-checklist bijhouden (zoals hierboven),
     dit bestand na elke fase bijwerken met de status en de eerstvolgende stap, en pas een PR openen

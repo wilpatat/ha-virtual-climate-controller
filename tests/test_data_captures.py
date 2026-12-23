@@ -63,3 +63,12 @@ def test_learning_windows_capture_is_well_formed(filename):
     days = data["days"]
     assert days and all(d["label"] and d["windows"] for d in days)
     _check_anomalies(data.get("anomalies", []), sum(len(d["windows"]) for d in days))
+
+
+def test_sanitized_backups_capture_is_well_formed():
+    data = json.loads((DATA / "backups_09x_two_houses_20261222.json").read_text())
+    assert data["format"] == "sanitized_backups_v1"
+    assert data["note"]
+    backups = data["backups"]
+    assert backups and all(b["label"] and b["backup"]["learned"]["sums"] for b in backups)
+    _check_anomalies(data.get("anomalies", []), len(backups))
