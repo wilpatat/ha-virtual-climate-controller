@@ -13,7 +13,7 @@ const DOMAIN = "virtual_climate_controller";
 // checks that). After an update the files are new straight away but the backend only after a
 // restart, and a page left open keeps the old panel until it is reloaded: when the two differ
 // the panel says so instead of failing on calls the other side does not know.
-const VCC_VERSION = "0.10.0b5";
+const VCC_VERSION = "0.10.0b6";
 
 // Taal: volgt de taal van de Home Assistant-gebruiker, net als vcc-panel.js. Nederlands is
 // de brontekst in dit bestand zelf; EN (onderaan) houdt de Engelse vertaling per Nederlandse

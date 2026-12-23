@@ -20,8 +20,8 @@
   0.10.0b3 (met #127-#135: ruimte-instellingen op de ruimte, V26, herstartmelding) volgde.
   b3 niet gebruiken: de update vanaf b2 kon de huis-instelling leegmaken (#139) en een kraan op
   1-op-1 liet het ruimtedoel weglopen (#138). 0.10.0b4 (met #137-#139) volgde; 0.10.0b5
-  (plus V27, #141: een doel met de hand op een apparaat geldt alleen voor dat apparaat) is de
-  beta om te testen. Les: een versie-PR pas openen of laten mergen als alle feature-PR's van die beta binnen
+  (plus V27, #141: een doel met de hand op een apparaat geldt alleen voor dat apparaat) volgde;
+  0.10.0b6 (plus #143: het ruimtedoel blijft na een herstart bewaard) is de beta om te testen. Les: een versie-PR pas openen of laten mergen als alle feature-PR's van die beta binnen
   zijn - de Release-workflow maakt de release bij de merge van de versie, niet later. Open punten
   en vragen (V11 en verder) staan in het bouwplan; daarna de test in de eigen HA, dan 0.10.0 naar
   `main`. `tests/test_js_modules.py` laat CI ook de JS-tests draaien.
