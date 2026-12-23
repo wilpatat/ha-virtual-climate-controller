@@ -7,8 +7,8 @@ import { rankEntities, fitsField, SENSOR_FIELDS } from "./vcc-sensors.js";
 import { KINDS, wizardSteps, editSteps, keptSensors, candidateEntities, roomSensorChoices, templatesFromFile, canKeepLearned, buildBackup, roomOf, wizardProblem, templateClass, fittingKinds, roomPowerNotice } from "./vcc-wizard.js";
 import { colorVars, colorVar, roomStatus, ringSvg } from "./vcc-colors.js";
 import { roomLayers, deviceLayers, firstDecision } from "./vcc-regelpad.js";
-import { electricSummary } from "./vcc-electric.js";
 import { encodeAddress, decodeAddress } from "./vcc-address.js";
+import { electricSummary } from "./vcc-electric.js";
 import { houseChartSources, sourceIds, houseChartSeries, gasIsMeter, numericPoints, houseHeatKinds, cvRooms, boilerSummary } from "./vcc-house-charts.js";
 
 const DOMAIN = "virtual_climate_controller";
