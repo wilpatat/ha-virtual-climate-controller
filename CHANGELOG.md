@@ -67,6 +67,7 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
   "show all sensors" option. No fixed entity ids.
 
 ### Changed
+- **The outdoor temperature always comes from the house** (bouwplan V20): a device can no longer set its own weather entity or outdoor sensor; every room uses the house's (House > Settings). The device's Configure dialog only has room sensors now. Once, at the first start after the update, an old own source moves: to the house when the house has none yet (nothing stops working), otherwise it is dropped. Either way a Home Assistant notification says what happened. An older backup with a device's own outdoor source restores it as the house's when the backup carries none for the house.
 - **Documentation cleanup.** Removed 16 screenshots in `docs/images` that no page used any more (they showed the old panel), and two design notes that only served the panel rebuild (`docs/design/dashboard-audit.md`, `docs/design/pr-beschrijving-fase-4e.md`); both stay in the git history. The changes below were collected for 0.9.2, which was never released.
 - **Merged `docs/IDEAS.md` into `docs/ROADMAP.md`.** The one idea in it that wasn't already
   covered by the roadmap (several heaters sharing one room) moved into the roadmap's "Direction,
