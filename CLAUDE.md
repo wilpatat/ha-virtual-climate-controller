@@ -1,5 +1,16 @@
 # Notes for Claude
 
+- **Status (2026-12-23, avond), lees dit eerst**: de lijst "Te doen" uit het bouwplan is gebouwd,
+  elk punt een PR naar `develop`: #127 (P1-wachttijd 20 s; de trage correctie staat stil tijdens
+  een blokkade door de vermogensgrens, `tests/test_power_block_release.py`), #128 (doelstip op
+  elke ring; wizard meldt als de kachels samen boven het ruimtemaximum komen), #129 (kachel-
+  entiteiten weg bij kraan/CV-thermostaat, ook uit het register), #130 (buitenbron alleen van het
+  huis; `adopt_device_outdoor` migreert), #131 (`room_settings.py`: ingrijpfactor, werkwijze,
+  Doorleren, House-prioriteit, ruimtemaximum en kamersensoren zijn een waarde per ruimte - per
+  apparaat bewaard maar altijd gelijk gehouden, eerste lid wint, met melding; zie bouwplan V24),
+  #132 (detailvenster bij een klik op Huis). Samen botsen ze alleen in CHANGELOG.md en een
+  importregel in `__init__.py`: na elke merge oplossen. Volgende: Mushroom 5.5.0 in de test-HA
+  (download eerst melden; issue #112), dan de test in de eigen HA met de beta, dan 0.10.0.
 - **Status (2026-12-23), lees dit eerst**: bouwplan "VCC UI-ontwerp (fase 4e): gefaseerd
   bouwplan" (Claude artifact van de eigenaar) is gebouwd tot en met stap 6d, en alles is gemerged
   naar `develop` (#121 leren + regelpad, #123 vermogensgrens met P1 in `core/house_load.py`, #122
