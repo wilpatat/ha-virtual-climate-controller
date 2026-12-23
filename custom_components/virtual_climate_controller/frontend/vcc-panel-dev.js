@@ -8,6 +8,7 @@ import { KINDS, wizardSteps, editSteps, keptSensors, candidateEntities, roomSens
 import { colorVars, colorVar, roomStatus, ringSvg } from "./vcc-colors.js";
 import { roomLayers, deviceLayers, firstDecision } from "./vcc-regelpad.js";
 import { encodeAddress, decodeAddress } from "./vcc-address.js";
+import { electricSummary, meterFraction } from "./vcc-electric.js";
 import { houseChartSources, sourceIds, houseChartSeries, gasIsMeter, numericPoints, houseHeatKinds, cvRooms, boilerSummary } from "./vcc-house-charts.js";
 
 const DOMAIN = "virtual_climate_controller";
@@ -3300,11 +3301,19 @@ class VccPanelDev extends HTMLElement {
   // Meter-icoon voor de gas-/elektra-aansluiting-ankerkaarten (2026-12-16, vijfde ronde):
   // een lege wijzerplaat zonder aflezing - er zit nog geen functie achter, dus geen getal,
   // alleen het silhouet van een meter als visuele belofte dat hier straks een echte komt.
-  _meterIcon(x, topY, size, color) {
+  // Met een fractie (0 tot 1, zie meterFraction) draait de naald mee: van linksonder (leeg) via boven
+  // naar rechtsonder (vol). Zonder fractie blijft de lege wijzerplaat zoals hij was.
+  _meterIcon(x, topY, size, color, fraction = null) {
     const cx = x + size / 2, cy = topY + size / 2, r = size / 2 - 2;
+    let needle = `<line x1="${cx}" y1="${cy}" x2="${cx + r * 0.55}" y2="${cy - r * 0.35}" stroke="${color}" stroke-width="2" stroke-linecap="round"/>`;
+    if (fraction != null) {
+      const a = (-135 + 270 * fraction) * Math.PI / 180;
+      const nx = cx + Math.sin(a) * r * 0.6, ny = cy - Math.cos(a) * r * 0.6;
+      needle = `<line x1="${cx}" y1="${cy}" x2="${nx.toFixed(1)}" y2="${ny.toFixed(1)}" stroke="${color}" stroke-width="2" stroke-linecap="round"/>`;
+    }
     return `
       <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${color}" stroke-width="2"/>
-      <line x1="${cx}" y1="${cy}" x2="${cx + r * 0.55}" y2="${cy - r * 0.35}" stroke="${color}" stroke-width="2" stroke-linecap="round"/>
+      ${needle}
       <circle cx="${cx}" cy="${cy}" r="2" fill="${color}"/>`;
   }
 
@@ -3726,9 +3735,12 @@ class VccPanelDev extends HTMLElement {
               fill="var(--card-background-color, #fff)" stroke="${elecColor}" stroke-width="2"><title>${esc(t("Details"))}</title></rect>
         <text x="${riserX + 6}" y="15" fill="${elecColor}" font-size="9" font-weight="700" letter-spacing="0.03em">${esc(t("ELEKTRA-AANSLUITING"))}</text>
         <text x="${riserX + 6}" y="29" fill="var(--primary-text-color)" font-size="10">${this._house?.energy_snapshot?.p1_power == null ? esc(this._house?.p1_power_sensor ? "–" : t("Niet gekoppeld")) : `${esc(Math.round(this._house.energy_snapshot.p1_power))} ${esc(this._hass?.states?.[this._house?.p1_power_sensor]?.attributes?.unit_of_measurement || "W")}`}</text>
-        ${this._meterIcon(riserX + 6, 36, 36, elecColor)}
+        ${this._meterIcon(riserX + 6, 36, 36, elecColor, meterFraction(this._house?.energy_snapshot?.p1_power, this._house?.max_power_watts))}
       </svg>`);
-    if (sections.length) rows.push(pipeRow(connectorH));
+    if (sections.length) {
+      rows.push(this._electricCard(displayWidth, elecColor, riserX, cardsX));
+      rows.push(pipeRow(connectorH));
+    }
 
     if (!groups.length) {
       rows.push(`<p class="sub">${t("Geen elektrische kachels gevonden.")}</p>`);
@@ -4692,7 +4704,8 @@ class VccPanelDev extends HTMLElement {
     const setting = (entryId, key) => this._deviceSettings[entryId]?.specs?.find((x) => x.key === key)?.value;
     const STAND = MANUAL_POWER_LABEL; // zelfde standnamen als overal in het paneel
     const euroms = rooms.flatMap((r) => (r.devices || []).filter((d) => d.backend_kind === "stage").map((d) => {
-      const high = Number(setting(d.entry_id, "power_high_watts")) || null;
+      // V34: het vermogen op Hoog komt nu uit de paneeldata per apparaat (panel_data.py).
+      const high = Number(d.power_high_watts) || null;
       const pct = d.actual_power === "high" ? 100 : d.actual_power === "medium" ? Number(d.power_medium) : d.actual_power === "low" ? Number(d.power_low) : 0;
       return {
         name: d.name ?? "–", room: r.name ?? r.key, stand: d.actual_power,
@@ -5107,6 +5120,55 @@ class VccPanelDev extends HTMLElement {
   // Basisoverzicht van het hele huis (2026-12-22): alleen wat nergens anders al staat.
   // Buiten, CV-vraag, Euroms totaal, kamers op doel en verwarmt nu staan in de header;
   // de ruimtes per stuk in het linkermenu; ketel/gas/tapwater in het netwerk.
+  // V34 (bouwplan, besloten 23-12): de kachels van het huis in één plek. Alle getallen komen uit
+  // vcc-electric.js (pure, getest): kachels aan, vermogen nu, totaal kachelvermogen, de huisgrens
+  // en met P1 de ruimte die er nog over is. Een kachel zonder Vermogen op Hoog telt als onbekend:
+  // er wordt niets geschat, en de kaart noemt welke kachel het is.
+  _electricSummary() {
+    const heaters = (this._rooms || []).flatMap((r) => (r.devices || [])
+      .filter((d) => d.backend_kind === "stage")
+      .map((d) => ({
+        name: d.name, stage: d.actual_power, power_low: d.power_low,
+        power_medium: d.power_medium, power_high_watts: d.power_high_watts,
+      })));
+    // P1 telt alleen mee als de meter in W meet; in kW zou de ruimte op de grens verkeerd zijn.
+    const p1Unit = this._hass?.states?.[this._house?.p1_power_sensor]?.attributes?.unit_of_measurement || "W";
+    const p1 = this._house?.energy_snapshot?.p1_power;
+    return electricSummary(heaters, {
+      max_power_watts: this._house?.max_power_watts,
+      p1_power: p1Unit === "W" ? p1 : null,
+    });
+  }
+
+  // De getallen van de kachels, als rijen in een kaart. Leeg als er geen elektrische kachel is.
+  _electricRows() {
+    const s = this._electricSummary();
+    if (!s.total) return "";
+    const W = (v) => (v == null ? "–" : `${esc(Math.round(v))} W`);
+    const partial = s.nowWatts != null && !s.nowComplete ? ` <span class="muted">${t("(onvolledig)")}</span>` : "";
+    const rows = `
+      <div class="detail-row"><span>${t("Kachels aan")}</span><b>${T`${s.onCount} van ${s.total}`}</b></div>
+      <div class="detail-row"><span>${t("Vermogen nu")}</span><b>${W(s.nowWatts)}${partial}</b></div>
+      <div class="detail-row"><span>${t("Totaal kachelvermogen")}</span><b>${W(s.highTotalWatts)}</b></div>
+      <div class="detail-row"><span>${t("Huisgrens")}</span><b>${s.maxWatts ? W(s.maxWatts) : t("geen grens")}</b></div>
+      ${s.freeWatts == null ? "" : `<div class="detail-row"><span>${t("Ruimte over op P1")}</span><b>${W(s.freeWatts)}</b></div>`}`;
+    const warn = s.unknown.map((name) => `<p class="warnbox">⚠ ${T`Vermogen van ${esc(name)} ontbreekt: vul het in via Apparaat wijzigen`}</p>`).join("");
+    return rows + warn;
+  }
+
+  // De kaart "Elektrische verwarming" in het Euroms-schema, tussen de elektra-aansluiting en de
+  // leiding, net als de ketelkaart bij de CV. De riser-streep loopt er doorheen, zodat de leiding
+  // onafgebroken blijft; de kaart zelf staat op dezelfde x als de kachelkaarten eronder.
+  _electricCard(displayWidth, color, riserX, cardsX) {
+    return `<div style="display:flex;align-items:stretch;max-width:${displayWidth}px;margin:0">
+        <div style="flex:0 0 4px;width:4px;margin:0 ${cardsX - riserX - 2}px 0 ${riserX - 2}px;background:${color};border-radius:2px"></div>
+        <div class="card elec-summary" style="flex:1;min-width:0;margin:0 0 10px">
+          <div class="detail-heading"><span class="detail-icon">${ICONS_SM.elecHeat}</span><h4>${t("Elektrische verwarming")}</h4></div>
+          ${this._electricRows()}
+        </div>
+      </div>`;
+  }
+
   _houseBasis() {
     const rooms = this._rooms || [];
     const states = this._hass?.states || {};
@@ -5115,12 +5177,12 @@ class VccPanelDev extends HTMLElement {
     const p1Unit = states[this._house?.p1_power_sensor]?.attributes?.unit_of_measurement || "W";
     const max = Number(this._house?.max_power_watts) || 0;
     const load = p1 != null && max > 0 && p1Unit === "W" ? Math.round((p1 / max) * 100) : null;
-    const stroomRows = !this._house?.p1_power_sensor
+    const stroomRows = this._electricRows() + (!this._house?.p1_power_sensor
       ? `<p class="sub">${t("Geen P1-meter gekoppeld - koppel die bij Instellingen.")}</p>`
       : `<div class="detail-row"><span>${t("Nu")}</span><b>${p1 == null ? "–" : `${esc(Math.round(p1))} ${esc(p1Unit)}`}</b></div>
          <div class="detail-row"><span>${t("Huismaximum")}</span><b>${max > 0 ? `${esc(max)} W` : t("geen grens")}</b></div>
          ${load == null ? "" : `<div class="detail-row"><span>${t("Belasting")}</span><b>${esc(load)}%</b></div>
-         <div class="detail-progress elec"><span style="width:${Math.max(0, Math.min(100, load))}%"></span></div>`}`;
+         <div class="detail-progress elec"><span style="width:${Math.max(0, Math.min(100, load))}%"></span></div>`}`);
     // Gas (2026-12-22, op verzoek van de eigenaar): alleen de basis - debiet nu, verbruik
     // vandaag (meterstand nu min die van middernacht), en waarvoor nu (CV of tapwater) als de
     // opsplitsing te berekenen is. De rest staat in het netwerk en de tab CV.
@@ -6369,6 +6431,13 @@ const EN = {
   "gemengd: band en geleerd advies samen": "mixed: band and learned advice together",
   "band zegt uit; het geleerde deel loopt door tot net boven het doel": "band says off; the learned part continues until just above the target",
   "band zegt uit; uit blijft uit": "band says off; off stays off",
+  "{} van {}": "{} of {}",
+  "Totaal kachelvermogen": "Total heater power",
+  "Ruimte over op P1": "Room left on P1",
+  "(onvolledig)": "(incomplete)",
+  "Vermogen van {} ontbreekt: vul het in via Apparaat wijzigen": "Power of {} is missing: fill it in via Change device",
+  "Vermogen nu": "Power now",
+  "Huisgrens": "House limit",
 };
 
 // Een tab die openstaat tijdens een herstart na een update laadt het nieuwe bestand in een
