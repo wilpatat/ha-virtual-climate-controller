@@ -28,6 +28,10 @@
   en nooit het paneel als opslag: lezen via `ctrl.room_settings`/`ctrl.setting()`, schrijven via
   `ctrl.set_room_setting()` (WS `panel/set_room_setting`, actie `set_room_setting`).
   `_sync_rooms` loopt onder een lock en neemt alleen gestarte apparaten op (live gevonden race).
+  V26: werkwijze (lerend/band) en Doorleren staan op de kaart Ruimte-instellingen; de
+  apparaatkaart zegt alleen wie de stand kiest (VCC regelt / Eco van de kachel / 1-op-1).
+  `VCC_VERSION` bovenin `vcc-panel-dev.js` moet gelijk zijn aan `manifest.json` (test faalt anders);
+  bij een verschil met de draaiende backend vraagt het paneel om een herstart.
 - **Status (2026-12-15)**: the functional work is done through fase 5 (CV-overzicht), 4c (smart
   allocation within a room) and 4d (one house-wide outdoor temperature, and the CV-ketel divided
   across rooms by priority). A full system review and a check against real measurement data found

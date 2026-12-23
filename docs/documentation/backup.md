@@ -24,9 +24,12 @@ flowchart LR
 - `backup_major`: the schema version (currently 1); bumped only for a breaking change in shape.
 - `domain`: the integration domain the backup was made from.
 - `heater_entity`, `name`: which physical heater this backup belongs to.
-- `options`: the room sensor configuration and the outdoor weather/sensor configuration.
+- `options`: config entry options (empty since 0.10.0: room sensors are a room setting, the outdoor source is the house's).
+- `room`: the room settings of the device's room (`room_settings.py`): strategy, keep learning, intervention factor,
+  house priority, room power limit and room sensors. Restoring on a device that shares its room asks whether these
+  overwrite the room; an older backup without this block still restores (its values are read from `settings`/`options`).
 - `settings`: target, mode, preset, fan, log level, `power_control_enabled`,
-  `physical_override_enabled`, `fan_expires`, `strategy`, `keep_learning`, and every tunable
+  `physical_override_enabled`, `fan_expires`, and every tunable
   value from `ctrl.values` (the settings in [settings.md](settings.md)).
 - `learned`: the `Learner` dict (room heat-loss per outdoor band), the heater-lead snapshot, and
   the `LeadLearner` dict (learned lead per stage).

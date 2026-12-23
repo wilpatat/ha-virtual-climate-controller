@@ -66,7 +66,7 @@ longer registered.
 |---|---|---|
 | `climate.py` | The virtual thermostat | Modes Off/Auto, fan buttons as the manual stage, target, room temperature, `hvac_action` |
 | `select.py` | `OperatingMode`, `ManualPower`, `LoggingLevel` | `_ControllerSelect` base class; these are the *Operating mode*, *Manual power* and *Logging level* settings in [settings.md](settings.md) |
-| `switch.py` | `KeepLearning`, `PhysicalOverride` | Keep learning while in a non-learning mode; *Physical Setpoint Override Enabled* |
+| `switch.py` | `PhysicalOverride` | *Physical Setpoint Override Enabled* (Keep learning is a room setting, see [settings.md](settings.md#room-settings)) |
 | `number.py` | Every tunable setting | Thresholds, delays, the learning/lead tuning entities (several disabled by default — see [settings.md](settings.md)) |
 | `sensor.py` | `Diagnosis` (room/outdoor temperature, control status, requested power percent, heater lead, band/learned advice), `Situation` | `Situation` is not a diagnostic sensor: it drives the dashboard's plain-language explanation (see [the README's diagnostic entities section](../../README.md#diagnostic-entities)) |
 | `button.py` | `ResetLearning` (*Clear learned data*) | Export/restore and *Export control path* are panel actions (`panel_settings.py`), not Home Assistant entities |

@@ -141,6 +141,6 @@ async def test_hot_water_today_counts_the_flow_sensor_and_prefers_a_meter(hass):
     hass.states.async_set("sensor.watermeter", "1.5", {"unit_of_measurement": "m³"})
     house.hot_water_tick(hass, now + timedelta(minutes=3))
     hass.states.async_set("sensor.watermeter", "1.51", {"unit_of_measurement": "m³"})
-    snap = house.hot_water_tick(hass, now + timedelta(minutes=4)) or house.hot_water.snapshot()
+    house.hot_water_tick(hass, now + timedelta(minutes=4))
     assert house.hot_water.snapshot()["source"] == "meter"
     assert house.hot_water.snapshot()["liters"] == 22.0  # the 12 L so far, plus 10 L on the meter

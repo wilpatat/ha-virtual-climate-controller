@@ -9,6 +9,10 @@ import { colorVars, colorVar, roomStatus, ringSvg } from "./vcc-colors.js";
 import { houseChartSources, sourceIds, houseChartSeries, gasIsMeter, numericPoints, houseHeatKinds } from "./vcc-house-charts.js";
 
 const DOMAIN = "virtual_climate_controller";
+// The version this panel file belongs to; equal to manifest.json's (tests/test_panel_version.py
+// checks that). After an update the files are new straight away but the backend only after a
+// restart: the panel then says so instead of failing on calls the old backend does not know.
+const VCC_VERSION = "0.10.0b2";
 
 // Taal: volgt de taal van de Home Assistant-gebruiker, net als vcc-panel.js. Nederlands is
 // de brontekst in dit bestand zelf; EN (onderaan) houdt de Engelse vertaling per Nederlandse
@@ -27,6 +31,8 @@ const T = (strings, ...vals) => {
 // Bedieningsblok: letterlijke tekst-port van vcc-panel.js's eigen MODE_NAMES/MODE_WHO/MODE_HELP
 // en MANUAL_POWERS - dezelfde namen en uitleg, niet een eigen, afwijkende formulering.
 const MODE_NAMES = { learning: "Lerende regeling", band: "Bandregeling", eco: "Eco van de kachel", passthrough: "1-op-1 doorgeven" };
+// V26: op de apparaatkaart alleen wie regelt; Lerend/Band is de werkwijze van de ruimte.
+const DEVICE_MODE_NAMES = { vcc: "VCC regelt", eco: "Eco van de kachel", passthrough: "1-op-1 doorgeven" };
 const MODE_WHO = {
   learning: "VCC kiest, en leert van je kamer", band: "VCC kiest met vaste drempels",
   eco: "de kachel kiest zelf (Eco)", passthrough: "de kachel kiest zelf; VCC geeft alleen het doel door",
@@ -340,8 +346,12 @@ class VccPanelDev extends HTMLElement {
       if (opmode) { const [entryId, mode] = opmode.dataset.opmode.split("|"); this._setOperatingMode(entryId, mode); return; }
       const manual = e.target.closest("[data-manual-power]");
       if (manual) { const [entryId, power] = manual.dataset.manualPower.split("|"); this._setManualPower(entryId, power); return; }
-      const keep = e.target.closest("[data-keep]");
-      if (keep) { const [entryId, on] = keep.dataset.keep.split("|"); this._setKeepLearning(entryId, on === "1"); return; }
+      const roomChoice = e.target.closest("[data-room-choice]");
+      if (roomChoice) {
+        const [roomKey, key, value] = roomChoice.dataset.roomChoice.split("|");
+        this._setRoomSetting(roomKey, key, key === "keep_learning" ? value === "1" : value);
+        return;
+      }
       const resetLearn = e.target.closest("[data-reset-learning]");
       if (resetLearn) {
         const roomKey = resetLearn.dataset.resetLearning;
@@ -639,19 +649,15 @@ class VccPanelDev extends HTMLElement {
     } catch (err) { this._error = err?.message || String(err); this._render(); }
   }
 
-  // Werkwijze (lerend/band) en Doorleren zijn ruimte-instellingen: de backend bewaart ze bij
-  // de ruimte, dus elk apparaat van de ruimte opnieuw ophalen.
+  // Wie dit apparaat regelt (VCC / Eco / 1-op-1). "VCC regelt" zet het apparaat terug op de
+  // werkwijze van de ruimte (V26); elk apparaat van de ruimte opnieuw ophalen.
   async _setOperatingMode(entryId, mode) {
+    if (mode === "vcc") {
+      const room = (this._rooms || []).find((r) => (r.devices || []).some((d) => d.entry_id === entryId));
+      mode = room?.settings?.strategy === "band" ? "band" : "learning";
+    }
     try {
       await this._hass.callWS({ type: `${DOMAIN}/panel/set_operating_mode`, entry_id: entryId, operating_mode: mode });
-      this._forgetRoom(entryId);
-      await Promise.all([this._ensureDeviceStates(), this._ensureDeviceSettings()]);
-    } catch (err) { this._error = err?.message || String(err); this._render(); }
-  }
-
-  async _setKeepLearning(entryId, on) {
-    try {
-      await this._hass.callWS({ type: `${DOMAIN}/panel/set_room_setting`, entry_id: entryId, key: "keep_learning", value: !!on });
       this._forgetRoom(entryId);
       await Promise.all([this._ensureDeviceStates(), this._ensureDeviceSettings()]);
     } catch (err) { this._error = err?.message || String(err); this._render(); }
@@ -1367,6 +1373,7 @@ class VccPanelDev extends HTMLElement {
   async _refetchRooms() {
     const rooms = await this._hass.callWS({ type: `${DOMAIN}/panel/rooms` });
     this._rooms = rooms.rooms || [];
+    this._backendVersion = rooms.version || null;
     this._render();
   }
 
@@ -1840,6 +1847,7 @@ class VccPanelDev extends HTMLElement {
         this._hass.callWS({ type: "config/area_registry/list" }),
       ]);
       this._rooms = rooms.rooms || [];
+      this._backendVersion = rooms.version || null;
       this._house = house;
       this._floors = floors || [];
       this._areas = areas || [];
@@ -2464,9 +2472,9 @@ class VccPanelDev extends HTMLElement {
   // _setHousePriority hierboven, zodat Room.max_power_watts (dat nog altijd het eerste lid
   // leest) nooit een stil tweede, ongelijke waarde tegenkomt. Alleen zichtbaar met een
   // elektrische kachel in de ruimte: een thermostaatkraan/CV-zone heeft geen vermogen.
-  // Ruimte-instellingen (bouwplan V23, 2026-12-23): wat bij de ruimte hoort en niet bij één
-  // apparaat - de ingrijpfactor, de House-prioriteit, het maximum van de ruimte en de
-  // kamersensoren. Eén bewerkplek; de backend houdt elk apparaat in de ruimte gelijk
+  // Ruimte-instellingen (bouwplan V23, 2026-12-23; V26): wat bij de ruimte hoort en niet bij
+  // één apparaat - werkwijze, Doorleren, de ingrijpfactor, de House-prioriteit, het maximum
+  // van de ruimte en de kamersensoren. Eén bewerkplek; de backend houdt elk apparaat in de ruimte gelijk
   // (room_settings.py), dus schrijven naar één apparaat is genoeg.
   _roomSettingsCard(room, admin) {
     const entryIds = [...new Set((room.devices || []).map((d) => d.entry_id).filter(Boolean))];
@@ -2476,6 +2484,20 @@ class VccPanelDev extends HTMLElement {
       ? `<input type="number" min="${spec.min}" max="${spec.max}" step="${spec.step}" value="${esc(spec.value ?? "")}" ${attr}>`
       : `<b>${esc(spec.value == null ? "–" : `${spec.value}${spec.unit}`)}</b>`;
     const fields = [];
+    const rs = room.settings || {};
+    const choice = (key, value, label, cls, pressed) => admin
+      ? `<button type="button" class="chip${cls}" data-room-choice="${esc(room.key)}|${key}|${value}" aria-pressed="${pressed}">${esc(label)}</button>`
+      : (pressed ? `<b>${esc(label)}</b>` : "");
+    // V26: de werkwijze geldt voor de apparaten die op "VCC regelt" staan (Bediening).
+    const strategy = rs.strategy === "band" ? "band" : "learning";
+    fields.push(`<div class="card wfield"><div class="wlabel"><b>${t("Werkwijze")}</b></div>
+        <p class="sub">${t("Hoe VCC de stand kiest, voor elk apparaat hier dat op \"VCC regelt\" staat (Bediening).")}</p>
+        <div class="seg">${choice("strategy", "learning", t(MODE_NAMES.learning), "", strategy === "learning")}${choice("strategy", "band", t(MODE_NAMES.band), "", strategy === "band")}</div>
+        <p class="sub">${esc(t(MODE_HELP[strategy]))}</p></div>`);
+    const keep = rs.keep_learning !== false;
+    fields.push(`<div class="card wfield"><div class="wlabel"><b>${t("Doorleren")}</b></div>
+        <p class="sub">${t("Of de ruimte blijft leren. Uit bevriest wat ze geleerd heeft; VCC regelt gewoon door met wat er al is.")}</p>
+        <div class="seg">${choice("keep_learning", "1", t("Aan"), " chip-good", keep)}${choice("keep_learning", "0", t("Uit, bevriezen"), " chip-amber", !keep)}</div></div>`);
     const intervention = specOf(entryIds, "intervention");
     if (intervention) {
       fields.push(`<div class="card wfield"><div class="wlabel"><b>${esc(t(NAME_NL.intervention))}</b></div>
@@ -2518,7 +2540,7 @@ class VccPanelDev extends HTMLElement {
     try {
       await this._hass.callWS({ type: `${DOMAIN}/panel/set_room_setting`, entry_id: entryIds[0], key, value });
       entryIds.forEach((id) => { delete this._deviceStates[id]; delete this._deviceSettings[id]; });
-      await Promise.all([this._refetchRooms(), this._ensureDeviceSettings()]);
+      await Promise.all([this._refetchRooms(), this._ensureDeviceSettings(), this._ensureDeviceStates()]);
     } catch (err) {
       this._error = err?.message || String(err);
       this._render();
@@ -2622,7 +2644,7 @@ class VccPanelDev extends HTMLElement {
     }
     const backendByEntry = new Map(devices.filter((d) => d.entry_id).map((d) => [d.entry_id, d.backend_kind]));
     return `<div class="block-body">
-        <p class="sub">${t("Bediening bepaalt per apparaat of de thermostaat aan staat, wie de stand kiest (VCC automatisch, lerend, of de kachel zelf), of VCC blijft doorleren, en een eventuele handmatige stand.")}</p>
+        <p class="sub">${t("Bediening bepaalt per apparaat of de thermostaat aan staat, wie de stand kiest (VCC, of de kachel zelf), en een eventuele handmatige stand. De werkwijze en Doorleren gelden voor de hele ruimte: die staan bij Instellingen > Ruimte-instellingen.")}</p>
         <div class="device-stack">${[...byEntry.entries()].map(([entryId, names]) => this._controlForDevice(entryId, names.join(", "), backendByEntry.get(entryId))).join("")}</div>
       </div>`;
   }
@@ -2642,7 +2664,13 @@ class VccPanelDev extends HTMLElement {
     const admin = this._hass?.user?.is_admin;
     const dis = admin ? "" : "disabled";
     const facade = state.mode === "off" ? "off" : "auto";
+    // V26: Lerend/Band is de werkwijze van de ruimte (Ruimte-instellingen); hier alleen wie
+    // dit apparaat regelt - VCC (met die werkwijze), de kachel zelf (Eco) of 1-op-1.
     const modes = (state.operating_modes || Object.keys(MODE_NAMES));
+    // Eco is de eigen Eco-stand van een kachel met standen; een kraan of CV-thermostaat heeft die niet.
+    const deviceModes = ["vcc", "eco", "passthrough"].filter((m) => (m === "vcc" ? modes.includes("learning") || modes.includes("band")
+      : m === "eco" ? backendKind === "stage" && modes.includes(m) : modes.includes(m)));
+    const deviceMode = ["learning", "band"].includes(state.operating_mode) ? "vcc" : state.operating_mode;
     return `<div class="sensor-device">
         <h5>${esc(heading)}</h5>
         <div class="detail-cols">
@@ -2653,16 +2681,13 @@ class VccPanelDev extends HTMLElement {
               <button type="button" class="chip" data-hvac="${esc(entryId)}|auto" aria-pressed="${facade === "auto"}" ${dis}>${t("Automatisch")}</button>
             </div>
             <p class="sub">${t("Regeling: wie kiest de stand?")}</p>
-            <div class="seg">${modes.map((m) => `<button type="button" class="chip" data-opmode="${esc(entryId)}|${esc(m)}"
-              aria-pressed="${m === state.operating_mode}" ${dis}>${esc(t(MODE_NAMES[m] ?? m))}</button>`).join("")}</div>
-            <p class="sub">${esc(t(MODE_WHO[state.operating_mode] ?? ""))} - ${esc(t(MODE_HELP[state.operating_mode] ?? ""))}</p>
+            <div class="seg">${deviceModes.map((m) => `<button type="button" class="chip" data-opmode="${esc(entryId)}|${esc(m)}"
+              aria-pressed="${m === deviceMode}" ${dis}>${esc(t(DEVICE_MODE_NAMES[m]))}</button>`).join("")}</div>
+            <p class="sub">${deviceMode === "vcc"
+              ? T`VCC kiest de stand, met de werkwijze van de ruimte: ${esc(t(MODE_NAMES[state.operating_mode] ?? state.operating_mode))}. Die stel je in bij Instellingen > Ruimte-instellingen.`
+              : `${esc(t(MODE_WHO[state.operating_mode] ?? ""))} - ${esc(t(MODE_HELP[state.operating_mode] ?? ""))}`}</p>
           </div>
           <div class="detail-col">
-            <p class="sub">${t("Doorleren")}</p>
-            <div class="seg">
-              <button type="button" class="chip chip-good" data-keep="${esc(entryId)}|1" aria-pressed="${state.keep_learning !== false}" ${dis}>${t("Aan")}</button>
-              <button type="button" class="chip chip-amber" data-keep="${esc(entryId)}|0" aria-pressed="${state.keep_learning === false}" ${dis}>${t("Uit, bevriezen")}</button>
-            </div>
             <p class="sub">${t("Handmatige stand")}</p>
             <div class="seg">${(backendKind === "stage" ? MANUAL_POWERS : ["auto", "off"]).map((p) => `<button type="button" class="chip${p === "off" ? " chip-amber" : ""}" data-manual-power="${esc(entryId)}|${p}"
               aria-pressed="${(state.manual_power || "auto") === p}" ${dis}>${esc(t(MANUAL_POWER_LABEL[p]))}</button>`).join("")}</div>
@@ -2718,7 +2743,7 @@ class VccPanelDev extends HTMLElement {
     return `<div class="block-body">
         <p class="sub">${t("VCC leert per ruimte hoeveel vermogen de ruimte nodig heeft bij elke buitentemperatuur, uit rustige periodes van een half uur waarin de kamer stabiel is en er geen andere warmtebron is - alle apparaten in deze ruimte delen dezelfde geleerde cijfers. Kp bepaalt hoe sterk een tekort meteen bijstuurt; ki corrigeert trager na verloop van tijd.")}</p>
         ${roomBlock}
-        ${entries.length > 1 || admin ? `<div class="card settings-cat"><h4>${t("Doorleren per apparaat")}</h4>${perDevice}</div>` : ""}
+        ${entries.length > 1 || admin ? `<div class="card settings-cat"><h4>${t("Per apparaat")}</h4>${perDevice}</div>` : ""}
       </div>`;
   }
 
@@ -4004,6 +4029,9 @@ class VccPanelDev extends HTMLElement {
         .house-ov-icon { display: flex; opacity: .8; }
       </style>
       ${this._houseBar()}
+      ${this._backendVersion && this._backendVersion !== VCC_VERSION
+        ? `<p class="warn-line restart-needed" role="alert">${T`VCC is bijgewerkt (${esc(VCC_VERSION)}), maar Home Assistant draait nog versie ${esc(this._backendVersion)}. Herstart Home Assistant om de update af te maken; tot dan kan het paneel fouten geven.`}</p>`
+        : ""}
       ${this._error
         ? `<p class="error">${T`Ophalen is mislukt: ${esc(this._error)}`}</p>`
         : `<div class="layout">
@@ -5590,8 +5618,8 @@ const EN = {
     "Automatic lets VCC choose. A fixed stage expires after the configured time.",
   "Backup downloaden": "Download backup",
   "Backup herstellen": "Restore backup",
-  "Bediening bepaalt per apparaat of de thermostaat aan staat, wie de stand kiest (VCC automatisch, lerend, of de kachel zelf), of VCC blijft doorleren, en een eventuele handmatige stand.":
-    "Control determines, per device, whether the thermostat is on, who picks the stage (VCC automatic, learning, or the heater itself), whether VCC keeps learning, and any manual stage.",
+  "Bediening bepaalt per apparaat of de thermostaat aan staat, wie de stand kiest (VCC, of de kachel zelf), en een eventuele handmatige stand. De werkwijze en Doorleren gelden voor de hele ruimte: die staan bij Instellingen > Ruimte-instellingen.":
+    "Control sets per device whether the thermostat is on, who picks the stage (VCC, or the heater itself), and any manual stage. The way of working and Keep learning apply to the whole room: they are under Settings > Room settings.",
   
   "Dit is de enige plek om dit te wijzigen.": "This is the only place to change this.",
   "Anders dan Room-prioriteit (bij Instellingen per apparaat): dat bepaalt de volgorde tussen apparaten binnen één ruimte, dit bepaalt de volgorde tussen ruimtes.":
@@ -5727,6 +5755,12 @@ const EN = {
   "Thermostaat": "Thermostat",
   "Uit": "Off",
   "Uit, bevriezen": "Off, freeze",
+  "VCC regelt": "VCC controls",
+  "Werkwijze": "Way of working",
+  "VCC kiest de stand, met de werkwijze van de ruimte: {}. Die stel je in bij Instellingen > Ruimte-instellingen.": "VCC picks the stage, with the room's way of working: {}. Set it under Settings > Room settings.",
+  "Hoe VCC de stand kiest, voor elk apparaat hier dat op \"VCC regelt\" staat (Bediening).": "How VCC picks the stage, for every device here set to \"VCC controls\" (Control).",
+  "Of de ruimte blijft leren. Uit bevriest wat ze geleerd heeft; VCC regelt gewoon door met wat er al is.": "Whether the room keeps learning. Off freezes what it has learned; VCC keeps controlling with what is there.",
+  "VCC is bijgewerkt ({}), maar Home Assistant draait nog versie {}. Herstart Home Assistant om de update af te maken; tot dan kan het paneel fouten geven.": "VCC has been updated ({}), but Home Assistant still runs version {}. Restart Home Assistant to finish the update; until then the panel can show errors.",
   "Uitzoomen": "Zoom out",
   "VCC leert per apparaat hoeveel vermogen deze ruimte nodig heeft bij elke buitentemperatuur, uit rustige periodes van een half uur waarin de kamer stabiel is en er geen andere warmtebron is. Kp bepaalt hoe sterk een tekort meteen bijstuurt; ki corrigeert trager na verloop van tijd.":
     "VCC learns per device how much power this room needs at every outdoor temperature, from quiet half-hour periods in which the room is steady and there is no other heat source. Kp determines how strongly a shortfall corrects immediately; ki corrects more slowly over time.",
@@ -5809,7 +5843,7 @@ const EN = {
   "Verwarming": "Heating",
   "Leren": "Learning",
   "VCC leert per ruimte hoeveel vermogen de ruimte nodig heeft bij elke buitentemperatuur, uit rustige periodes van een half uur waarin de kamer stabiel is en er geen andere warmtebron is - alle apparaten in deze ruimte delen dezelfde geleerde cijfers. Kp bepaalt hoe sterk een tekort meteen bijstuurt; ki corrigeert trager na verloop van tijd.": "VCC learns per room how much power the room needs at each outdoor temperature, from quiet half-hour periods in which the room is stable and there is no other heat source - all devices in this room share the same learned figures. Kp sets how strongly a shortfall is corrected at once; ki corrects more slowly over time.",
-  "Doorleren per apparaat": "Keep learning per device",
+  "Per apparaat": "Per device",
   "Details": "Details",
   "Regelaar": "Controller",
   "CV-ketel + regelaar": "Boiler + controller",

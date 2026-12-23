@@ -13,12 +13,11 @@ from pathlib import Path
 import voluptuous as vol
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
 from homeassistant.helpers import area_registry as ar
-from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 import yaml
 
-from . import explain
+from . import explain, ha_compat
 from .const import DOMAIN
 
 SERVICE = "generate_dashboard"
@@ -137,7 +136,6 @@ async def async_resource_loaded(hass: HomeAssistant, name: str) -> bool | None:
 def heater_entities(hass: HomeAssistant) -> list[dict]:
     """Per heater: its name (the area when it has one) and the entity ids the cards use."""
     ents = er.async_get(hass)
-    devices = dr.async_get(hass)
     areas = ar.async_get(hass)
     found = []
     for ctrl in hass.data.get(DOMAIN, {}).values():
@@ -159,7 +157,7 @@ def heater_entities(hass: HomeAssistant) -> list[dict]:
         climate = entity("climate")
         if climate is None:
             continue
-        device = devices.async_get_device(identifiers={(DOMAIN, ctrl.entry.entry_id)})
+        device = ha_compat.vcc_device(hass, ctrl.entry.entry_id)
         area_id = device.area_id if device else None
         if area_id is None:
             physical = ents.async_get(ctrl.source)

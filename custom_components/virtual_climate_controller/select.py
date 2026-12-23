@@ -9,7 +9,7 @@ from homeassistant.core import callback
 from homeassistant.helpers.entity import EntityCategory
 
 from .const import DOMAIN
-from .controller import MANUAL_POWERS, OPERATING_MODES, manual_power_options
+from .controller import OPERATING_MODES, manual_power_options
 
 
 async def async_setup_entry(hass, entry, async_add_entities):

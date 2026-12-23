@@ -22,6 +22,7 @@ from homeassistant.const import PRECISION_TENTHS, UnitOfTemperature
 from homeassistant.core import callback
 
 from .const import BACKEND_STAGE, DOMAIN
+from .ha_compat import CLIMATE_NATIVE_TEMPERATURES
 from .controller import MANUAL_POWERS
 
 HEATING_STAGES = ("low", "medium", "high")
@@ -33,7 +34,12 @@ async def async_setup_entry(hass, entry, async_add_entities):
 
 class VirtualClimate(ClimateEntity):
     _attr_should_poll = False
-    _attr_temperature_unit = UnitOfTemperature.CELSIUS
+    # The temperature names Home Assistant knows (see ha_compat.py); the values come
+    # from _room_temperature()/_target() below either way.
+    if CLIMATE_NATIVE_TEMPERATURES:
+        _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
+    else:
+        _attr_temperature_unit = UnitOfTemperature.CELSIUS
 
     def __init__(self, ctrl):
         self.ctrl = ctrl
@@ -141,14 +147,29 @@ class VirtualClimate(ClimateEntity):
         if self._is_stage:
             await self.ctrl.set_fan(fan_mode)
 
-    @property
-    def current_temperature(self):
+    def _room_temperature(self):
         room = self.ctrl.room_temperature
         return round(room, 1) if room is not None else None
 
-    @property
-    def target_temperature(self):
+    def _target(self):
         return self.ctrl.target
+
+    if CLIMATE_NATIVE_TEMPERATURES:
+        @property
+        def native_current_temperature(self):
+            return self._room_temperature()
+
+        @property
+        def native_target_temperature(self):
+            return self._target()
+    else:
+        @property
+        def current_temperature(self):
+            return self._room_temperature()
+
+        @property
+        def target_temperature(self):
+            return self._target()
 
     def _physical_attr(self, key, default):
         state = self.ctrl.physical

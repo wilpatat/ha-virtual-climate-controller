@@ -3,7 +3,6 @@
 This observes HA-reported state, not independent hardware confirmation.
 """
 from dataclasses import dataclass
-from datetime import timedelta
 import logging
 from homeassistant.core import callback
 from .timers import call_later as async_call_later

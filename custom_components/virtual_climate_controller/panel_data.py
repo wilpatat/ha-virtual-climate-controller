@@ -14,6 +14,7 @@ import math
 from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er
 from homeassistant.util import dt as dt_util
 
+from . import ha_compat
 from .const import DOMAIN
 from .room_settings import ROOM_NUMBERS
 
@@ -61,13 +62,13 @@ def virtual_entity_id(hass, ctrl):
 
 def device_ids(hass, ctrl):
     """Device of the virtual climate (VCC) and of the physical Eurom, for links."""
-    vcc = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, ctrl.entry.entry_id)})
+    vcc = ha_compat.vcc_device(hass, ctrl.entry.entry_id)
     reg = er.async_get(hass).async_get(ctrl.source)
     return {"vcc": vcc.id if vcc else None, "eurom": reg.device_id if reg else None}
 
 
 def vcc_device(hass, ctrl):
-    return dr.async_get(hass).async_get_device(identifiers={(DOMAIN, ctrl.entry.entry_id)})
+    return ha_compat.vcc_device(hass, ctrl.entry.entry_id)
 
 
 def room_area(hass, ctrl):
