@@ -65,7 +65,9 @@ class OtherLoad:
         self._samples.clear()
 
 
-SETTLE_SECONDS = 60.0
+# The owner's P1 meter reports about every 10 s (2026-12-23): two reports, so at least one
+# fresh reading has come in after a step down. Was 60 s.
+SETTLE_SECONDS = 20.0
 
 
 class HeldDraw:
