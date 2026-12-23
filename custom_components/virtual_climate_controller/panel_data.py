@@ -15,6 +15,7 @@ from homeassistant.helpers import area_registry as ar, device_registry as dr, en
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
+from .room_settings import ROOM_NUMBERS
 
 PANEL_SCHEMA = 1
 
@@ -138,12 +139,15 @@ def _room_row(hass, key, name, ctrls):
     # room.py's own Room.house_priority already treats it as a room-level setting - the
     # first member's value speaks for the whole room (see room.py, same reasoning). Mirror
     # that here: one value and one entry_id (to write it) per room, not one per device.
-    house_priority = next((json_safe(c.values.get("house_priority")) for c in ctrls if getattr(c, "values", None)), None)
+    # The room's own settings (room_settings.py), kept once by the room: any member reads them.
+    settings = next((c.room_settings for c in ctrls if hasattr(c, "room_settings")), None)
+    house_priority = json_safe(settings.get("house_priority")) if settings else None
     house_priority_entry_id = ctrls[0].entry.entry_id if ctrls else None
     return {"key": key, "name": name, "demand_percent": demand, "expected_demand_percent": expected,
             "current_temperature": current_temperature, "target_temperature": target_temperature,
             "backend_kind": backend_kind, "devices": devices, "climate_entity_id": climate_entity_id,
-            "house_priority": house_priority, "house_priority_entry_id": house_priority_entry_id}
+            "house_priority": house_priority, "house_priority_entry_id": house_priority_entry_id,
+            "settings": json_safe(settings) if settings else None}
 
 
 def _device_rows(hass, ctrl):
@@ -269,7 +273,10 @@ def panel_state(hass, ctrl):
         "feedback": None if feedback is None else {
             "status": getattr(feedback, "status", None),
             "last_source": getattr(feedback, "last_source", None)},
-        "values": json_safe(dict(ctrl.values)),
+        # This device's settings plus its room's numbers (room_settings.py), read here for the
+        # panel; the room's are kept by the room, not by the device.
+        "values": json_safe({**ctrl.values, **{k: ctrl.room_settings.get(k) for k in ROOM_NUMBERS}}
+                            if hasattr(ctrl, "room_settings") else dict(ctrl.values)),
         # Phase D and C (optional until those land).
         "decision": json_safe(getattr(ctrl, "decision", None)),
         "measurement": _optional(measurement, "room_temperature", "room_source", "lead",

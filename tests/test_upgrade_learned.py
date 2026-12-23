@@ -139,8 +139,10 @@ async def test_a_real_09x_backup_restores_into_a_room(hass: HomeAssistant, eurom
     assert {k: v for k, v in ctrl.learner.sums.items() if v[1] != 0} == real
     assert set(ctrl.learner.sums) <= set(learned["sums"])
     assert ctrl.target == backup["settings"]["target"]
-    assert ctrl.values["intervention"] == backup["settings"]["intervention"]
+    # A room setting since 0.10 (room_settings.py): the restore made it the room's.
+    assert ctrl.room_settings["intervention"] == backup["settings"]["intervention"]
+    assert ctrl.room.settings["intervention"] == backup["settings"]["intervention"]
     # Settings that did not exist in 0.9.x get their defaults.
-    assert "room_priority" in ctrl.values and "house_priority" in ctrl.values
+    assert "room_priority" in ctrl.values and "house_priority" in ctrl.room_settings
     stored = await ctrl.room._store.async_load()
     assert stored["samples"] == learned["samples"]

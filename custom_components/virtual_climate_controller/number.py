@@ -1,6 +1,8 @@
 from homeassistant.components.number import NumberEntity
 from homeassistant.core import callback
+from homeassistant.helpers import entity_registry as er
 from .const import BACKEND_STAGE, DOMAIN, TUNING
+from .room_settings import ROOM_NUMBERS
 
 SPECS = {
     "medium": ("Medium threshold", 0.5, 10, 0.5, "°C"),
@@ -55,19 +57,39 @@ DESCRIPTIONS = {
     "room_max_power_watts": "Maximum combined power, in Watt, this room’s own group or fuse may draw (see house.py’s allocate_power()). 0 means no limit. Only matters once a heater in this room also has its own power on High set.",
 }
 
-# power_high_watts/room_max_power_watts are a Watt-based power limit for an
-# electrical stage heater (see controller.py's _power_capped_stage, only called
-# for BACKEND_STAGE) - a thermostatic valve/CV-zone has no wattage of its own, so it
-# gets no power-limit entities at all (a pure function so this is unit-testable
-# without a full config-entry setup).
+# Settings only an electric heater with stages uses: its stages and their power, the
+# Watt-based power limit (controller.py's _power_capped_stage, only for BACKEND_STAGE),
+# the "reads too warm" lead of its own sensor, its reading limit, and House priority
+# (since Beslissing 10 only the order in which heaters step down on a full connection).
+# A CV valve or thermostat has none of these. The panel hides the same keys
+# (vcc-panel-dev.js's STAGE_ONLY_KEYS); bouwplan V18, the owner, 2026-12-23.
+STAGE_ONLY_KEYS = ("power_low", "power_medium", "power_high_watts", "heater_limit", "lead_low", "lead_medium",
+                   "lead_high", "lead_cap", "lead_fade_after", "lag_minutes", "room_max_power_watts", "house_priority")
+# And the other way round: the setpoint boost only exists for a setpoint or valve backend.
+CV_ONLY_KEYS = ("anticipation_max",)
+
+
 def applicable_keys(backend_kind):
-    if backend_kind == BACKEND_STAGE:
-        return list(SPECS)
-    return [k for k in SPECS if k not in ("power_high_watts", "room_max_power_watts")]
+    """The number entities a device of this backend_kind gets (pure, unit-testable). None for
+    a room setting (room_settings.py): the room keeps those, not the device; the panel and the
+    set_room_setting action change them (bouwplan V25: no entities per room)."""
+    skip = CV_ONLY_KEYS if backend_kind == BACKEND_STAGE else STAGE_ONLY_KEYS
+    return [k for k in SPECS if k not in skip and k not in ROOM_NUMBERS]
+
 
 async def async_setup_entry(hass, entry, async_add_entities):
     ctrl = hass.data[DOMAIN][entry.entry_id]
-    async_add_entities([Setting(ctrl, key) for key in applicable_keys(ctrl.backend_kind)])
+    keys = applicable_keys(ctrl.backend_kind)
+    # Entities an earlier version created for keys this device does not use stay in the
+    # entity registry as "unavailable" otherwise: remove them. The stored values stay.
+    registry = er.async_get(hass)
+    for key in SPECS:
+        if key in keys:
+            continue
+        entity_id = registry.async_get_entity_id("number", DOMAIN, f"{DOMAIN}_{ctrl.source}_{key}")
+        if entity_id is not None:
+            registry.async_remove(entity_id)
+    async_add_entities([Setting(ctrl, key) for key in keys])
 
 class Setting(NumberEntity):
     _attr_should_poll = False
