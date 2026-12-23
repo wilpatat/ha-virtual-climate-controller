@@ -792,6 +792,14 @@ class Controller(StageBackend, LearningControl):
                     self.status = "Waiting for temperature"
                     self.notify()
                     return
+                if self.backend_kind in (BACKEND_SETPOINT, BACKEND_CV_ZONE) and not self.power_control_enabled:
+                    # 1:1 passthrough: the valve or thermostat decides itself; VCC only
+                    # forwards what the user asks (set_target, set_hvac). Sending VCC's own
+                    # target here (plus margin, or a low setpoint for off) would be read
+                    # back by the passthrough mirror as the device's own new target and
+                    # shared with the room: the room target then walked away on its own.
+                    self.status = "1:1 passthrough"
+                    return
                 if self.backend_kind == BACKEND_SETPOINT:
                     await self._evaluate_setpoint(d)
                     return
