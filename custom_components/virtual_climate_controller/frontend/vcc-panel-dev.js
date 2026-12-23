@@ -12,7 +12,7 @@ const DOMAIN = "virtual_climate_controller";
 // The version this panel file belongs to; equal to manifest.json's (tests/test_panel_version.py
 // checks that). After an update the files are new straight away but the backend only after a
 // restart: the panel then says so instead of failing on calls the old backend does not know.
-const VCC_VERSION = "0.10.0b2";
+const VCC_VERSION = "0.10.0b3";
 
 // Taal: volgt de taal van de Home Assistant-gebruiker, net als vcc-panel.js. Nederlands is
 // de brontekst in dit bestand zelf; EN (onderaan) houdt de Engelse vertaling per Nederlandse
