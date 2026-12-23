@@ -7,6 +7,15 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
 ## 0.10.0 - Setpoint/CV-zone backends, per-device panel icons (unreleased)
 
 ### Added
+- **The power limit counts the whole house with a P1 meter**: room for the electric heaters is
+  the house maximum minus what the rest of the house uses (P1 minus the heaters themselves), so
+  an oven or a charging car steps heaters down too. Stepping down happens at once, in House
+  priority order; stepping up again only after 5 minutes of room and with 200 W to spare, so a
+  kettle does not make heaters switch back and forth. A P1 reading older than 2 minutes counts
+  as none: then only the heaters count, as before, never "no limit". A meter in kW is read as
+  watts. The heater card, the Electric heating tab and the control path say why a heater is
+  held lower ("Stepped down: house connection full"), and the Electric heating tab shows the
+  rest of the house. The local test Home Assistant has a mock P1 meter for this.
 - **New backend types**: alongside the existing fan-mode/stage backend (e.g. a Eurom heater), an
   entry can now be a **setpoint** backend (a thermostat that takes a target temperature directly,
   e.g. a CV thermostat) or a **CV-zone** backend (several radiator valves in one room, each getting

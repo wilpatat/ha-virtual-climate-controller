@@ -56,8 +56,13 @@ def device_mode(value):
     """1:1 passthrough lets the Eurom heat to its own setpoint."""
     return "heat" if value == "auto" else value
 
+# Stepping up on a measured (P1) connection needs this much room to spare.
+POWER_STEP_UP_MARGIN_W = 200.0
+
+
 class Controller(StageBackend, LearningControl):
     def __init__(self, hass, entry):
+        self.power_limit = None  # why the power limit holds this heater lower, for the panel
         self.hass, self.entry = hass, entry
         self.source = entry.data[CONF_HEATER_ENTITY]
         self.name = entry.title
@@ -564,10 +569,9 @@ class Controller(StageBackend, LearningControl):
     @staticmethod
     def _claimed_percent(device):
         """What a stage device uses or has been told to use (0-100)."""
-        reported = getattr(device, "output_percent", 0) or 0
-        powers = getattr(device, "powers", None)
-        commanded = powers.get(getattr(device, "commanded", None), 0) if isinstance(powers, dict) else 0
-        return max(reported, commanded or 0)
+        from .house import House
+
+        return House.claimed_percent(device)
 
     def _watts_ahead(self, devices, priority_key):
         """Watts claimed by the stage devices that come before this one."""
@@ -624,15 +628,20 @@ class Controller(StageBackend, LearningControl):
         # 0 (the default, see const.py) means "not set" for power_high_watts/
         # room_max_power_watts - a NumberEntity cannot be literally blank, so 0 is
         # the same "no limit yet" sentinel as None everywhere a UI value is read here.
+        self.power_limit = None
         high_watts = self.values.get("power_high_watts") or None
         if high_watts is None:
             return desired
 
         house = self.hass.data.get(f"{DOMAIN}_house")
         house_budget = None
+        other_load = None
         if house is not None and house.max_power_watts is not None:
             others_watts = self._watts_ahead(self.hass.data.get(DOMAIN, {}).values(), "house_priority")
-            house_budget = max(0.0, house.max_power_watts - others_watts)
+            # Stap 6b: with a fresh P1 reading the rest of the house counts too (an oven,
+            # a charging car); without one, only the heaters, as before.
+            other_load = house.other_load_watts(self.hass) if hasattr(house, "other_load_watts") else None
+            house_budget = max(0.0, house.max_power_watts - others_watts - (other_load or 0.0))
 
         room_budget = None
         room_max = self.room.max_power_watts if self.room is not None else None
@@ -642,15 +651,41 @@ class Controller(StageBackend, LearningControl):
 
         if house_budget is None and room_budget is None:
             return desired
-        budget = min(b for b in (house_budget, room_budget) if b is not None)
 
-        desired_watts = stage_percent(desired, self.powers) / 100.0 * high_watts
-        if desired_watts <= budget + 1e-9:
-            return desired
-        for stage in ("high", "medium", "low", "off"):
-            if stage_percent(stage, self.powers) / 100.0 * high_watts <= budget + 1e-9:
-                return stage
-        return "off"
+        def watts(stage):
+            return stage_percent(stage, self.powers) / 100.0 * high_watts
+
+        # Stepping up on a measured connection needs some room to spare (P1 noise, a heater
+        # that uses a bit more than its label); stepping down never waits.
+        own_watts = self._claimed_percent(self) / 100.0 * high_watts
+        margin = POWER_STEP_UP_MARGIN_W if other_load is not None else 0.0
+
+        def fits(stage):
+            w = watts(stage)
+            up = w > own_watts + 1e-9
+            if house_budget is not None and w > house_budget - (margin if up else 0.0) + 1e-9:
+                return False
+            return room_budget is None or w <= room_budget + 1e-9
+
+        chosen = "off"
+        if fits(desired):
+            chosen = desired
+        else:
+            for stage in ("high", "medium", "low", "off"):
+                if watts(stage) <= watts(desired) and fits(stage):
+                    chosen = stage
+                    break
+        if chosen != desired:
+            up = watts(desired) > own_watts + 1e-9
+            by_house = house_budget is not None and watts(desired) > house_budget - (margin if up else 0.0) + 1e-9
+            self.power_limit = {
+                "by": "house" if by_house else "room",
+                "desired": desired,
+                "stage": chosen,
+                "budget_watts": round(house_budget if by_house else room_budget),
+                "other_load_watts": round(other_load) if other_load is not None else None,
+            }
+        return chosen
 
     async def evaluate(self):
         if not self._startup_ready:

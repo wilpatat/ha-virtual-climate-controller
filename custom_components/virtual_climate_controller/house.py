@@ -19,6 +19,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
 from .core.hot_water import DailyHotWater, liters, liters_per_minute
+from .core.house_load import HeldDraw, OtherLoad, watts_from
 
 STORAGE_VERSION = 1
 
@@ -34,6 +35,10 @@ BOILER_FIELDS = (
     "pressure",       # sensor, CV-waterdruk
     "burner_hours",   # sensor, branduren
 )
+
+
+# A change in the other load smaller than this is meter noise, not a reason to decide again.
+POWER_CHECK_STEP_W = 50.0
 
 
 class House:
@@ -71,6 +76,14 @@ class House:
         # begrenzing - een geraden ampèragewaarde is hier riskanter dan gewoon niets
         # doen totdat de eigenaar het echte getal instelt.
         self.max_power_watts = None
+        # Bouwplan stap 6b (2026-12-23): with a P1 meter the power limit also counts the rest
+        # of the house (an oven, a charging car), not only VCC's own heaters. See
+        # core/house_load.py; a stale or missing P1 reading falls back to the heaters alone.
+        self.other_load = OtherLoad()
+        self.held_draw = HeldDraw()
+        self._p1_unsubs = []
+        self._p1_tracked = None
+        self._p1_acted_on = None
         self._store = None
         # 2026-12-21, op verzoek van de eigenaar: gas_sensor kan een echte m3/h-
         # debietsensor zijn, of een cumulatieve m3-teller (zijn eigen testmeter is dat
@@ -213,6 +226,10 @@ class House:
             "return_temp": return_temp,
             "gas_split": split_gas_for_hot_water(gas_rate, hot_water_flow, self.gas_per_liter_hot_water),
             "hot_water_today": self.hot_water_today(),
+            # Stap 6b: what the rest of the house uses (P1 minus the heaters, held after a
+            # peak), as the power limit plans with it; None without a house maximum or a
+            # fresh P1 reading.
+            "other_load": self.other_load_watts(hass),
         }
 
     def _gas_rate(self, hass):
@@ -236,6 +253,108 @@ class House:
         rate = derive_gas_rate_m3_per_hour(self._gas_prev_reading, self._gas_prev_time, reading, now)
         self._gas_prev_reading, self._gas_prev_time = reading, now
         return rate
+
+    # --- Power limit with the P1 meter (bouwplan stap 6b) -----------------
+    @staticmethod
+    def claimed_percent(device):
+        """What a stage device uses or has been told to use (0-100): the higher of its
+        reported stage and the stage it was just commanded, so a High that was sent but not
+        yet confirmed is already counted (controller.py's power limit uses the same)."""
+        reported = getattr(device, "output_percent", 0) or 0
+        powers = getattr(device, "powers", None)
+        commanded = powers.get(getattr(device, "commanded", None), 0) if isinstance(powers, dict) else 0
+        return max(reported, commanded or 0)
+
+    def heaters_watts(self, hass, now=None):
+        """What VCC's electric heaters use as the P1 meter sees it, by their configured
+        power on High; with `now`, a heater that just stepped down still counts its old
+        draw until the meter caught up (core/house_load.py's HeldDraw)."""
+        total = 0.0
+        for key, device in hass.data.get(DOMAIN, {}).items():
+            if getattr(device, "backend_kind", None) != "stage":
+                continue
+            high = (getattr(device, "values", None) or {}).get("power_high_watts") or None
+            if high:
+                watts = self.claimed_percent(device) / 100.0 * high
+                total += watts if now is None else self.held_draw.value(key, now, watts)
+        return total
+
+    def p1_watts(self, hass):
+        """The P1 meter's current power in W (converted from kW if that is its unit)."""
+        state = hass.states.get(self.p1_power_sensor) if self.p1_power_sensor else None
+        if state is None:
+            return None
+        return watts_from(self._read(hass, self.p1_power_sensor), state.attributes.get("unit_of_measurement"))
+
+    def sample_p1(self, hass):
+        """Take the P1 meter's current reading into the other load, at the time HA last
+        heard from the meter (so a meter that stopped reporting goes stale)."""
+        watts = self.p1_watts(hass)
+        if watts is None:
+            return
+        state = hass.states.get(self.p1_power_sensor)
+        when = (getattr(state, "last_reported", None) or state.last_updated).timestamp()
+        self.other_load.add(when, watts, self.heaters_watts(hass, dt_util.utcnow().timestamp()))
+
+    def other_load_watts(self, hass):
+        """What the rest of the house uses, to keep free under the house maximum; None
+        without a house maximum, without a P1 meter, or with a stale reading."""
+        if self.max_power_watts is None or not self.p1_power_sensor:
+            return None
+        return self.other_load.value(dt_util.utcnow().timestamp())
+
+    def start_power_tracking(self, hass):
+        """Follow the P1 meter: on every reading (and every 30 s) update the other load, and
+        when it changed enough, let the electric heaters check the limit at once - a rise
+        steps them down straight away, a fall (after the hold) lets them step up again.
+        Idempotent; a changed P1 sensor is picked up."""
+        if self._p1_unsubs and self._p1_tracked == self.p1_power_sensor:
+            return
+        self.stop_power_tracking()
+        if not self.p1_power_sensor:
+            return
+        self._p1_tracked = self.p1_power_sensor
+
+        @callback
+        def _on_change(event):
+            self.power_check(hass)
+
+        @callback
+        def _on_interval(now):
+            self.power_check(hass)
+
+        self._p1_unsubs.append(async_track_state_change_event(hass, [self.p1_power_sensor], _on_change))
+        self._p1_unsubs.append(async_track_time_interval(hass, _on_interval, timedelta(seconds=30), cancel_on_shutdown=True))
+        self.power_check(hass)
+
+    def stop_power_tracking(self):
+        for unsub in self._p1_unsubs:
+            unsub()
+        self._p1_unsubs = []
+        self._p1_tracked = None
+        self.other_load.clear()
+        self.held_draw.clear()
+        self._p1_acted_on = None
+
+    @callback
+    def power_check(self, hass):
+        self.sample_p1(hass)
+        if self.max_power_watts is None:
+            return
+        value = self.other_load_watts(hass)
+        old = self._p1_acted_on
+        if old is not None and value is not None and abs(value - old) < POWER_CHECK_STEP_W:
+            return  # meter noise: not worth a new decision
+        if value == old:
+            return
+        self._p1_acted_on = value
+        for device in list(hass.data.get(DOMAIN, {}).values()):
+            if getattr(device, "backend_kind", None) != "stage" or not getattr(device, "_startup_ready", False):
+                continue
+            if not ((getattr(device, "values", None) or {}).get("power_high_watts") or None):
+                continue
+            if callable(getattr(device, "evaluate", None)):
+                hass.async_create_task(device.evaluate())
 
     def allocate_power(self, requests):
         """Stap 3: wraps core/power_allocation.py's pure allocate_house_power()

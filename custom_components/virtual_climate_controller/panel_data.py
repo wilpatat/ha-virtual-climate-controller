@@ -184,6 +184,9 @@ def _device_rows(hass, ctrl):
         # backend_kind). Already computed for the room-scene via _heating_on(ctrl);
         # just exposed here too.
         "heating_on": _heating_on(ctrl),
+        # Stap 6b: why the power limit holds this heater lower (house connection or room
+        # group full), or None - shown on the heater card and in the electric heating tab.
+        "power_limit": json_safe(getattr(ctrl, "power_limit", None)) if backend_kind == "stage" else None,
     }
     zone_entities = list(ctrl.zone_entities) if backend_kind == "cv_zone" and getattr(ctrl, "zone_entities", None) else None
     # So the dev UI can fetch this device's full panel/state (sensors, warnings, Regelpad)

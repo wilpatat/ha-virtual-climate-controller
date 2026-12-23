@@ -209,6 +209,7 @@ class LearningControl:
             "rest_seconds": round(self.executor.rest),
             "applied": "learning" if self.learning_active else "band",
             "stage": stage or self.commanded,
+            "power_limit": getattr(self, "power_limit", None),
         }
         self.decision["forecast"], self.decision["forecast_without"] = self._forecasts(room, outdoor, learned.base)
         self.decision["allocated"] = self.allocated_demand_percent

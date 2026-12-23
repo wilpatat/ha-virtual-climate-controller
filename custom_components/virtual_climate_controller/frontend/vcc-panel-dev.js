@@ -93,6 +93,14 @@ const num = (v) => (v === null || v === undefined || Number.isNaN(Number(v)) ? n
 const fmt = (v, digits = 0, unit = "") =>
   v === null || v === undefined || Number.isNaN(Number(v)) ? "–" : `${Number(v).toLocaleString(LOC, { minimumFractionDigits: digits, maximumFractionDigits: digits })}${unit}`;
 
+// Stap 6b: één zin waarom de vermogensgrens een kachel lager houdt (kachelkaart, tab
+// Elektrische verwarming, regelpad) - zelfde tekst op elke plek.
+function powerLimitText(limit, labels) {
+  const want = labels?.[limit.desired] ?? limit.desired;
+  return limit.by === "house" ? T`Teruggeschakeld: huisaansluiting vol (wil ${want}).`
+    : T`Teruggeschakeld: groep van de ruimte vol (wil ${want}).`;
+}
+
 class VccPanelDev extends HTMLElement {
   constructor() {
     super();
@@ -1309,7 +1317,9 @@ class VccPanelDev extends HTMLElement {
     const note = st === "off"
       ? (demand != null && demand > 0 ? T`Staat uit, vraag is ${fmt(demand, 0, "%")}.` : t("Geen vraag, staat uit."))
       : (demand == null ? T`Stand ${esc(STAGE_LABEL[st] ?? st)}.` : T`Stand ${esc(STAGE_LABEL[st] ?? st)} bij ${fmt(demand, 0, "%")} vraag.`);
-    return `<div class="device-visual"><div class="device-visual-top">${icon}<div class="stage-label">${esc(STAGE_LABEL[st] ?? st)}</div></div><p class="sub device-note">${note}</p></div>`;
+    // Stap 6b: waarom de vermogensgrens deze kachel lager houdt dan hij wil.
+    const limit = d.power_limit ? `<p class="sub device-note limit-note">${esc(powerLimitText(d.power_limit, STAGE_LABEL))}</p>` : "";
+    return `<div class="device-visual"><div class="device-visual-top">${icon}<div class="stage-label">${esc(STAGE_LABEL[st] ?? st)}</div></div><p class="sub device-note">${note}</p>${limit}</div>`;
   }
 
   // Setpoint/cv_zone-apparaat (CV-thermostaat/kraan): radiator-icoon zoals de kraankaarten
@@ -1635,12 +1645,13 @@ class VccPanelDev extends HTMLElement {
       const stand = STAGE_LABEL[state.actual_power] ?? state.commanded ?? "–";
       const calcSum = [d.requested != null ? T`gevraagd ${fmt(d.requested, 0, "%")}` : null, staged ? T`stand ${esc(stand)}` : null].filter(Boolean).join(" · ");
       const last = state.reason || state.last_action || state.status || "–";
+      const limit = staged && d.power_limit ? `<p class="sub limit-note">${esc(powerLimitText(d.power_limit, STAGE_LABEL))}</p>` : "";
       return `<div class="sensor-device">
           <h5>${esc(heading)}</h5>
           <div class="detail-cols">
             <p class="sub">${esc(calcSum)}</p>
             <p class="sub">${esc(T`Laatste keuze: ${last}`)}</p>
-          </div>
+          </div>${limit}
         </div>`;
     }).join("");
     return `<div class="device-stack">${rows}</div>`;
@@ -2975,7 +2986,9 @@ class VccPanelDev extends HTMLElement {
         .device-visual-top { display: flex; flex-direction: column; align-items: center; gap: 2px; }
         .device-visual svg { flex: none; }
         .stage-label { font-size: 0.78em; font-weight: 600; }
-        .device-note { color: var(--secondary-text-color); font-size: 0.68em; margin: 3px 0 0; line-height: 1.25; }
+        .limit-note{color:var(--warning-color,#e8b23c);margin-top:2px}
+        .elec-table .limit-note{white-space:normal;min-width:180px;max-width:260px}
+      .device-note { color: var(--secondary-text-color); font-size: 0.68em; margin: 3px 0 0; line-height: 1.25; }
         .boost-scale .t { margin-top: 4px; height: 6px; background: var(--divider-color, #ddd); border-radius: 3px; overflow: hidden; }
         .boost-scale .t span { display: block; height: 100%; background: var(--error-color, #c62828); }
         .device-meta { display: flex; justify-content: center; gap: 10px; margin: 6px 0 0; width: 100%; }
@@ -3179,6 +3192,7 @@ class VccPanelDev extends HTMLElement {
         high, prio: Number(setting(d.entry_id, "house_priority") ?? 0),
         roomMax: Number(setting(d.entry_id, "room_max_power_watts")) || null,
         reachable: !!states[d.source] && states[d.source].state !== "unavailable",
+        limit: d.power_limit,
       };
     }));
     if (!euroms.length) return `<p class="sub">${t("Geen elektrische kachels in het huis.")}</p>`;
@@ -3188,12 +3202,13 @@ class VccPanelDev extends HTMLElement {
     euroms.sort((a, b) => a.prio - b.prio || a.room.localeCompare(b.room));
     const total = euroms.every((e) => e.watts !== null || e.stand === "off") ? euroms.reduce((s, e) => s + (e.watts || 0), 0) : null;
     const p1 = this._house?.energy_snapshot?.p1_power;
+    const other = this._house?.energy_snapshot?.other_load;
     const max = Number(this._house?.max_power_watts) || 0;
     const w = (v) => (v == null ? "–" : `${esc(Math.round(v))} W`);
     const rows = euroms.map((e) => `<tr>
         <td>${esc(e.name)}${e.reachable ? "" : ` <span class="muted">(${t("onbereikbaar")})</span>`}</td>
         <td>${esc(e.room)}</td>
-        <td>${esc(t(STAND[e.stand] ?? e.stand ?? "–"))}</td>
+        <td>${esc(t(STAND[e.stand] ?? e.stand ?? "–"))}${e.limit ? `<div class="sub limit-note">${esc(powerLimitText(e.limit, STAND))}</div>` : ""}</td>
         <td class="num">${w(e.watts)}</td>
         <td class="num">${w(e.high)}</td>
         <td class="num">${w(e.roomMax)}</td>
@@ -3205,12 +3220,16 @@ class VccPanelDev extends HTMLElement {
             <div class="detail-row"><span>${t("Elektrische verwarming samen (geschat)")}</span><b>${loading ? t("Laden…") : w(total)}</b></div>
             <div class="detail-row"><span>${t("Hele huis (P1)")}</span><b>${p1 == null ? "–" : w(p1)}</b></div>
             <div class="detail-row"><span>${t("Huismaximum")}</span><b>${max > 0 ? w(max) : t("geen grens")}</b></div>
+            ${max > 0 && this._house?.p1_power_sensor ? `<div class="detail-row"><span>${t("Rest van het huis (P1 min kachels)")}</span><b>${other == null ? t("geen verse meting") : w(other)}</b></div>` : ""}
           </div></div>
           <div class="detail-col"><div class="detail-section">
             <div class="detail-heading"><span class="detail-icon">${ICONS_SM.target}</span><h4>${t("Terugschakelen")}</h4></div>
             <p class="sub">${max > 0
               ? t("Komt het huis boven het maximum, dan schakelt eerst de kachel onderaan de lijst terug (hoogste House-prioriteit). Bovenaan houdt zijn vermogen het langst.")
               : t("Er is geen huismaximum ingesteld, dus er schakelt niets terug. Stel het in bij Instellingen.")}</p>
+            ${max > 0 ? `<p class="sub">${this._house?.p1_power_sensor
+              ? t("Met de P1-meter telt ook de rest van het huis mee (oven, wasmachine, laadpaal). Terugschakelen gaat meteen; weer opschakelen pas na 5 minuten ruimte. Valt de meting weg, dan tellen alleen de kachels.")
+              : t("Zonder P1-meter tellen alleen de kachels zelf mee, niet de rest van het huis.")}</p>` : ""}
           </div></div>
         </div>
         <div class="table-scroll"><table class="elec-table">
@@ -4519,6 +4538,12 @@ const EN = {
   "{} verwacht": "{} expected",
   "Ophalen is mislukt: {}": "Fetching failed: {}",
   "Laatst bijgewerkt: {}": "Last updated: {}",
+  "Teruggeschakeld: huisaansluiting vol (wil {}).": "Stepped down: house connection full (wants {}).",
+  "Teruggeschakeld: groep van de ruimte vol (wil {}).": "Stepped down: the room's group is full (wants {}).",
+  "Rest van het huis (P1 min kachels)": "Rest of the house (P1 minus heaters)",
+  "geen verse meting": "no recent reading",
+  "Met de P1-meter telt ook de rest van het huis mee (oven, wasmachine, laadpaal). Terugschakelen gaat meteen; weer opschakelen pas na 5 minuten ruimte. Valt de meting weg, dan tellen alleen de kachels.": "With the P1 meter the rest of the house counts too (oven, washing machine, charging point). Stepping down happens at once; stepping up again only after 5 minutes of room. If the reading drops out, only the heaters count.",
+  "Zonder P1-meter tellen alleen de kachels zelf mee, niet de rest van het huis.": "Without a P1 meter only the heaters themselves count, not the rest of the house.",
 };
 
 customElements.define("vcc-panel-dev", VccPanelDev);
