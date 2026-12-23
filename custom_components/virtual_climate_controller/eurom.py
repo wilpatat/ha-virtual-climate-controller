@@ -24,8 +24,10 @@ class StageBackend:
                  "set_preset_mode": "preset_mode", "set_temperature": "temperature"}.get(service)
         if field and self.power_control_enabled:
             self.feedback.command_sent(field, kwargs[field])
+        # A CV zone has several valves; a 1:1 forwarded command is meant for all of them.
+        targets = self.zone_entities if getattr(self, "zone_entities", None) else self.source
         try:
-            await self.hass.services.async_call("climate", service, {"entity_id": self.source, **kwargs}, blocking=True)
+            await self.hass.services.async_call("climate", service, {"entity_id": targets, **kwargs}, blocking=True)
         except Exception:
             if field:
                 self.feedback.commands.pop(field, None)

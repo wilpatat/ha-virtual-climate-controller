@@ -103,6 +103,7 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
 
 ### Fixed
 
+- A valve or CV thermostat on 1:1 passthrough no longer gets VCC's own command (target plus margin, or off when the room is warm). That command was read back as the device's own target and shared with the room, so a room's target could walk away on its own (21 to 29 or 12 °C). A passthrough command now also reaches every valve of a CV zone, not just the first.
 - Panel: a browser tab left open while Home Assistant restarted after an update loaded the new panel file into a page that already had the old one, and the log showed "the name vcc-panel-dev has already been used". The panel now registers itself only once; the version line then says that this page runs another VCC version than Home Assistant and asks to restart Home Assistant (if that did not happen yet) and reload the page. It used to say only "restart", which was wrong for this case.
 - Home Assistant 2026.12 deprecations: the VCC device is looked up with `async_get_device_by_identifier` (the old `async_get_device` stops working in 2027.8) and the thermostat reports its temperatures under the `native_*` names (the old names stop working in 2027.11). Older Home Assistant versions keep using the old calls (`ha_compat.py`).
 - Developer documentation (`settings.md`, `panel.md`, `backup.md`) still described the room settings as per-device entities and options; it now has a Room settings section and the backup's `room` block. The Leren tab's "Keep learning per device" heading is now "Per device".
