@@ -16,14 +16,57 @@ async def test_a_device_with_no_outdoor_source_uses_the_house(hass, eurom, contr
     assert _diag(hass, "outdoor").attributes["source"] == "weather.buienradar"
 
 
-async def test_a_devices_own_outdoor_source_wins_over_the_house(hass, eurom, controller):
+async def _with_own_outdoor(hass, controller, **own):
+    """An entry as an older version left it: an outdoor source of its own in its options."""
+    entry = controller.entry
+    hass.config_entries.async_update_entry(entry, options={**entry.options, **own})
+    await hass.async_block_till_done()  # the update listener reloads the entry: the migration runs
+    return hass.data[DOMAIN][entry.entry_id]
+
+
+def _notes(hass):
+    return [s.attributes.get("message", "") for s in hass.states.async_all("persistent_notification")]
+
+
+async def test_an_old_own_outdoor_source_becomes_the_houses_when_it_has_none(hass, eurom, controller):
+    """Bouwplan V20: every room takes the house's outdoor source. A device's old own source
+    is moved to the house when the house has none, so nothing stops working."""
+    from homeassistant.components import persistent_notification
+
+    hass.states.async_set("sensor.eigen_buiten", "3.0", {"device_class": "temperature", "unit_of_measurement": "°C"})
+    notes = []
+    orig = persistent_notification.async_create
+    persistent_notification.async_create = lambda hass, message, **kw: notes.append(message)
+    try:
+        ctrl = await _with_own_outdoor(hass, controller, outdoor_sensor="sensor.eigen_buiten", outdoor_weather=None)
+    finally:
+        persistent_notification.async_create = orig
+    house = await async_get_house(hass)
+    assert house.outdoor_sensor == "sensor.eigen_buiten" and house.outdoor_weather is None
+    assert "outdoor_sensor" not in ctrl.entry.options and "outdoor_weather" not in ctrl.entry.options
+    assert float(_diag(hass, "outdoor").state) == 3.0
+    assert len(notes) == 1 and "now the house's outdoor source" in notes[0]
+
+
+async def test_an_old_own_outdoor_source_that_differs_is_dropped_with_a_notice(hass, eurom, controller):
+    from homeassistant.components import persistent_notification
+
     house = await async_get_house(hass)
     house.outdoor_weather = "weather.buienradar"
     hass.states.async_set("weather.buienradar", "cloudy", {"temperature": 7.5})
     hass.states.async_set("sensor.eigen_buiten", "3.0", {"device_class": "temperature", "unit_of_measurement": "°C"})
-    await _configure(hass, controller, [], outdoor_sensor="sensor.eigen_buiten")
-    assert float(_diag(hass, "outdoor").state) == 3.0
-    assert _diag(hass, "outdoor").attributes["source"] == "sensor.eigen_buiten"
+    notes = []
+    orig = persistent_notification.async_create
+    persistent_notification.async_create = lambda hass, message, **kw: notes.append(message)
+    try:
+        ctrl = await _with_own_outdoor(hass, controller, outdoor_sensor="sensor.eigen_buiten")
+    finally:
+        persistent_notification.async_create = orig
+    assert house.outdoor_weather == "weather.buienradar" and house.outdoor_sensor is None
+    assert "outdoor_sensor" not in ctrl.entry.options
+    assert float(_diag(hass, "outdoor").state) == 7.5
+    assert _diag(hass, "outdoor").attributes["source"] == "weather.buienradar"
+    assert len(notes) == 1 and "no longer used" in notes[0]
 
 
 async def test_without_a_house_outdoor_source_nothing_changes(hass, eurom, controller):

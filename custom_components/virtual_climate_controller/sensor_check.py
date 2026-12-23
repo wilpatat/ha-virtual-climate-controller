@@ -29,12 +29,20 @@ def sensor_used_elsewhere(hass, entry_id, entity_ids) -> dict:
     found = {}
     own_ctrl = hass.data.get(DOMAIN, {}).get(entry_id)
     own_area = room_area(hass, own_ctrl) if own_ctrl else None
+    for other_id, other_ctrl in hass.data.get(DOMAIN, {}).items():
+        if other_id == entry_id or not hasattr(other_ctrl, "room_settings"):
+            continue
+        if own_area and room_area(hass, other_ctrl) == own_area:
+            continue
+        # The room's sensors are a room setting (room_settings.py), kept by the room.
+        for item in other_ctrl.room_settings.get(CONF_ROOM_SENSORS) or []:
+            entity_id = item.get("entity_id") if isinstance(item, dict) else item
+            if entity_id in wanted:
+                found.setdefault(entity_id, other_ctrl.name)
     for entry in hass.config_entries.async_entries(DOMAIN):
-        if entry.entry_id == entry_id:
+        if entry.entry_id == entry_id or entry.entry_id in hass.data.get(DOMAIN, {}):
             continue
-        other_ctrl = hass.data.get(DOMAIN, {}).get(entry.entry_id)
-        if own_area and other_ctrl and room_area(hass, other_ctrl) == own_area:
-            continue
+        # Not loaded (yet): its room sensors may still be in its options, from before 0.10.
         for item in entry.options.get(CONF_ROOM_SENSORS, []) or []:
             entity_id = item.get("entity_id") if isinstance(item, dict) else item
             if entity_id in wanted:
