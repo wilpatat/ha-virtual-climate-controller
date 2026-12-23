@@ -74,6 +74,8 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
 
 ### Fixed
 
+- Panel, found in the end test: the wizard's screen after adding a device now has a Close button (it only offered "add another" and "go to the room"); the electric load bar on the House overview is purple like the rest of electric heating; on a phone the room list uses the full width.
+
 - CI now runs the panel's JS module tests too (`tests/test_js_modules.py` runs each `tests/js/*.mjs` with node); before, they only ran locally.
 - **Removing a device left its files behind**: its settings, learned data, forecasts, decision log
   (often several MB) and SHC log stayed in `.storage`. They are now removed with the device; the

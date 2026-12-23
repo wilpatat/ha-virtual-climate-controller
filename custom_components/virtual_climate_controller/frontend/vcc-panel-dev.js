@@ -1133,6 +1133,7 @@ class VccPanelDev extends HTMLElement {
       return `<div class="card detail-frame"><div class="card">${head}
         <p>${message}</p>
         <div class="wiz-buttons">
+          ${w.done.removed ? "" : `<button type="button" class="btn-pill" data-wiz="cancel">${t("Sluiten")}</button>`}
           <button type="button" class="btn-pill" data-wiz="${w.done.removed ? "cancel" : "again"}">${w.done.removed ? t("Sluiten") : edit ? t("Nog een wijzigen") : t("Nog een toevoegen")}</button>
           ${w.done.removed ? "" : `<button type="button" class="btn-pill primary" data-wiz="goto">${t("Naar de ruimte")}</button>`}
         </div></div></div>`;
@@ -3912,6 +3913,8 @@ class VccPanelDev extends HTMLElement {
         .room-stat-hint { font-size: 0.72em; color: var(--secondary-text-color); margin: -2px 0 4px; }
         .room-dial-big-sub { font-size: 0.75em; color: var(--secondary-text-color); }
         .room-dial-wrap > .room-dial-big-target { display: flex; justify-content: center; margin-top: 4px; }
+        .detail-progress.elec span { background: var(--vcc-power); }
+        @media (max-width: 720px) { .list { flex: 1 1 100%; } }
         .warn-line { color: var(--warning-color, #ffa600); margin: 4px 0; font-size: 0.9em; }
         .house-ov-col { flex: 1 1 340px; min-width: 300px; }
         .house-ov-head { display: flex; align-items: center; gap: 8px; margin: 0 0 2px; }
@@ -4498,7 +4501,7 @@ class VccPanelDev extends HTMLElement {
       : `<div class="detail-row"><span>${t("Nu")}</span><b>${p1 == null ? "–" : `${esc(Math.round(p1))} ${esc(p1Unit)}`}</b></div>
          <div class="detail-row"><span>${t("Huismaximum")}</span><b>${max > 0 ? `${esc(max)} W` : t("geen grens")}</b></div>
          ${load == null ? "" : `<div class="detail-row"><span>${t("Belasting")}</span><b>${esc(load)}%</b></div>
-         <div class="detail-progress"><span style="width:${Math.max(0, Math.min(100, load))}%"></span></div>`}`;
+         <div class="detail-progress elec"><span style="width:${Math.max(0, Math.min(100, load))}%"></span></div>`}`;
     // Gas (2026-12-22, op verzoek van de eigenaar): alleen de basis - debiet nu, verbruik
     // vandaag (meterstand nu min die van middernacht), en waarvoor nu (CV of tapwater) als de
     // opsplitsing te berekenen is. De rest staat in het netwerk en de tab CV.
