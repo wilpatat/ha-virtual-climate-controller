@@ -1,71 +1,63 @@
 # Roadmap
 
-Phases that are agreed but not started yet, so expectations are set before
-work on them begins. Finished releases are in [`CHANGELOG.md`](../CHANGELOG.md).
+Where VCC stands and what comes next. What changed per version is in
+[`CHANGELOG.md`](../CHANGELOG.md); the step-by-step build plan for the panel and the road to
+1.0 is kept with the owner. Updated 23 December 2026.
 
-## Setpoint thermostats (central heating)
+## Done
 
-Design agreed, not started: see [`docs/design/setpoint-thermostats.md`](design/setpoint-thermostats.md)
-for how a setpoint-only thermostat (Heat/Off plus a target, no stages; the first case is a Tado
-thermostat via Matter) joins fan-mode heaters under VCC. The domain rename below is done, so this can start.
+- **Domain rename** (0.9.0): `eurom_virtual_climate` became `virtual_climate_controller`; each
+  heater moves over with export/restore. See the README's "Upgrading from
+  `eurom_virtual_climate`".
+- **Export and restore** (0.9.0): one heater's settings, sources and learned data as one
+  validated JSON file.
+- **Setpoint thermostats and central-heating zones** (0.10): besides fan-mode heaters, VCC
+  controls a thermostat that only takes Heat/Off and a target, and a central-heating zone of one
+  or more radiator valves. Design: [`design/setpoint-thermostats.md`](design/setpoint-thermostats.md).
+- **Generic fan-mode control** (0.10): band, learning and block control work for any heater with
+  Low/Medium/High; the share of High per stage is a setting (default 40/60/100 %).
+- **Rooms** (0.10): devices in one Home Assistant area share one target, the room's sensors and
+  what the room has learned; *Room priority* decides which device delivers first, and the
+  devices in a room are filled by priority.
+- **House power limit** (0.10): watts per heater, a maximum per room and for the house, and the
+  order in which heaters step down (*House priority*). With a P1 meter the rest of the house
+  counts too, with a hold before stepping up and a fallback when the reading drops out.
+- **Learning fixes** (0.10): a room on a frost target no longer learns "no heat needed"; rooms
+  that only learned zeros start again once, at the first start after the update; the control
+  path store is about half its old size.
+- **New panel** (0.10): House page (network, charts, central heating, hot water, electric
+  heating, settings), a page per room, NL/EN, one set of colours, keyboard support.
+- **Setup wizard and system backup** (0.10): add, change or remove a device in the panel with
+  checks on valid combinations; the whole system in one backup file.
+- **Central heating, read-only** (0.10): OpenTherm Gateway boiler data, the SAT control loop per
+  house and per room, hot water today, gas split between heating and hot water.
 
-## Generic fan-mode control
+## Before 1.0
 
-Make the band/learning/block control that is now Eurom-specific as device-independent as
-practical, on the fixed assumption that every fan-mode heater has the same four stages in the
-same ratio (0/40/60/100 %). See the same design document as the setpoint phase above.
+- **Test in a real house**: the owner's own Home Assistant with the OpenTherm Gateway and SAT
+  shown one-to-one (read only), and the electric heater control validated again there, including
+  the house power limit with the real P1 meter. The local test Home Assistant has mocks for all
+  of this, but not real heating behaviour.
+- **Release path**: `develop` → a beta pre-release (0.10.0b1) → release tag. Never straight to
+  `main`.
+- **Checklist pass**: the whole panel against [`dashboard-richtlijnen.md`](dashboard-richtlijnen.md)
+  in Dutch and English, on desktop and phone.
 
-## Rename the integration domain (drop "eurom")
+## After 1.0
 
-Done. The domain is now `virtual_climate_controller` (was
-`eurom_virtual_climate`). Home Assistant cannot rename a config entry's
-domain in place, so this is not a silent upgrade: each heater needs a new
-config entry, carried over with the existing
-[export/restore](#settings-and-learned-data-export-restore) feature, and
-its entity IDs may change. See the README's "Upgrading from
-`eurom_virtual_climate`" section for the steps, and the changelog for this
-release for the breaking-change notice.
+- **VCC drives central heating per room.** VCC hands a target per room to SAT, which turns the
+  rooms into one boiler setpoint via the OpenTherm Gateway; the existing central-heating
+  thermostat stays the physical fallback. Researched design:
+  [`design/cv-ketelsturing-opentherm.md`](design/cv-ketelsturing-opentherm.md). Open point there:
+  SAT's own multi-area mode versus a VCC aggregator.
+- **Mixed devices in one room.** A backend that combines a radiator valve and an electric heater
+  in one room as one control loop, instead of two devices
+  that only share a target.
+- **Anticipation on central heating**: pre-heating learned per room, so a room is warm at the
+  scheduled time instead of starting then.
 
-## Settings and learned data export/restore
+## Direction, not planned
 
-Done. `backup.py` exports one heater's config entry options, settings and
-learned data as a single JSON-able object (`panel/export_settings`,
-`panel/import_settings`, admin only), validated on import. This both gives
-users a way to back up and restore a heater, and gives the domain-rename
-phase above a way to carry a heater's state across the rename without
-needing code that can read the old domain's storage.
-
-## Move the export button
-
-The export/restore action on the panel moves to Settings, as its own "Export" section; tracked in
-a separate thread.
-
-## Dashboard clarity pass, data retention, external-sensor calibration visibility
-
-Tracked separately; see the project thread for the current state of each.
-
-## README overhaul
-
-Done for 0.9.0: the README was restructured (what it is, HACS install, first setup,
-day-to-day use, the sidebar panel, learning control, the dashboard, upgrading from
-`eurom_virtual_climate`, troubleshooting) with screenshots captured from the local
-test Home Assistant instead of the old, now out-of-date ones.
-
-## Direction, not yet planned
-
-- Coordination between multiple controlled heat sources (a heater, central heating, radiator
-  valves) in the same room: relevant once radiator valves (TRVs) are added.
-- Anticipation/pre-heating on the central-heating setpoint as its own learning model (the first
-  version may also just pass the setpoint through 1:1).
-- **Future request: multi-zone central heating via OpenTherm.** See
-  [`docs/design/cv-ketelsturing-opentherm.md`](design/cv-ketelsturing-opentherm.md) for the
-  researched design: multiple central-heating zones (radiator valves) combined into one boiler
-  setpoint via an OpenTherm gateway, with the existing central-heating thermostat as physical
-  fallback. Comes after the single-thermostat setpoint phase above. This is a future request, not
-  an agreed build: hardware for it has been ordered, but implementation has not started and would
-  get its own branch when picked up.
-- **Several heaters in one room.** One target per room (the heaters in one area follow each
-  other's target); sharing a room sensor within a room (today one sensor belongs to one VCC
-  heater; sharing across different areas stays refused); learning the room's heat loss with all
-  its heaters together instead of per heater; and, with little demand, one heater heating first
-  with the others joining when it is not enough.
+- Per-heater power measurement (a smart plug) instead of the watts from the rating plate.
+- Removing the old `vcc-panel.js` from the repository once the new panel has run through a
+  release (it is no longer loaded).

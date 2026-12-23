@@ -12,6 +12,8 @@ Virtual Climate Controller (VCC) puts a plain, well-behaved thermostat in front 
 
 It was built for, and has only been tested with, a **Eurom** heater in Home Assistant. That heater has no reliable setpoint control (a setpoint switches it to its own Auto mode), reports its temperature in whole degrees from a sensor in the warm air stream, and has three power stages. VCC turns that into a normal room thermostat.
 
+Since 0.10 VCC thinks in **rooms**. A room can hold several devices: electric heaters with stages, a central-heating thermostat that takes a setpoint, and the radiator valves of a central-heating zone. The room learns how much heat it needs; each device translates that into what it can do. Electric heaters share the house's electricity connection, and VCC keeps them under the house maximum, with the real P1 measurement if you have one. Only electric heaters have been tested on real hardware so far; central heating is shown and controlled in the local test Home Assistant.
+
 ![The VCC panel's House page: the house bar, gas and electric heating at a glance, and the heating network with every room (local test data)](docs/images/panel-house.jpg)
 
 *Screenshots in this README come from the project's local test Home Assistant (see [docs/LOCAL_HA.md](docs/LOCAL_HA.md)) with a mock heater and made-up numbers — not a real home.*
@@ -24,6 +26,7 @@ It was built for, and has only been tested with, a **Eurom** heater in Home Assi
 - [Using VCC day to day](#using-vcc-day-to-day)
 - [The VCC sidebar panel](#the-vcc-sidebar-panel)
 - [Learning control](#learning-control)
+- [House power limit](#house-power-limit)
 - [A dashboard from standard cards](#a-dashboard-from-standard-cards)
 - [Using it with Smart Heating Control](#using-it-with-smart-heating-control)
 - [Settings reference](#settings-reference)
@@ -36,15 +39,19 @@ It was built for, and has only been tested with, a **Eurom** heater in Home Assi
 
 ## What you get
 
-Per heater, one device **Virtual Climate Controller** with:
+Per device (an electric heater, a central-heating thermostat or a central-heating zone), one **Virtual Climate Controller** device with:
 
 - **A virtual thermostat** (`climate`) with the controls of a normal thermostat card: modes **Off** and **Auto**, fan buttons **Auto, Low, Medium, High** as the manual stage, a target temperature, the room temperature to a tenth of a degree, and `hvac_action` (Heating / Idle / Off). There is deliberately no Heat mode: see [Using it with Smart Heating Control](#using-it-with-smart-heating-control).
 - **Operating mode** and **Manual power** selects that decide *how* the heater reaches the target.
 - **Learning control**: learns how much power your room needs per heater and can gradually take over from simple band control.
 - **Room sensor group and outdoor temperature**: the thermostat shows the real room temperature instead of the heater's own, too-warm reading.
+- **Rooms**: the devices in one Home Assistant area share one target and learn together. With several devices in a room, *Room priority* decides which one delivers first.
+- **A setup wizard** in the panel: add a device to a room, change it later, or remove it from VCC, with checks that only allow combinations that work.
+- **A house power limit** for electric heaters: watts per heater, a maximum per room (circuit) and for the house (connection), and the order in which heaters step down. With a P1 meter the rest of the house counts too.
 - **A sidebar panel "VCC"** with a House page (the heating network, charts, central heating, hot water, electric heating and house settings) and a page per room (thermostat, devices, the calculation path of every decision, charts, learning, sensors and settings).
 - **A dashboard builder** that turns those entities into a ready Lovelace dashboard of Home Assistant's own cards, with gauges for the requested and learned power.
 - **A few diagnostic sensors** for dashboards and history, and a decision log at Basis, Detail or Debug level.
+- **Backups**: one device, or the whole system in one file (house settings plus every device with its learned data).
 - **Physical change detection**: a stage, setpoint or Off chosen on the heater itself or in its app is recognised and handled as hand control.
 
 The integration domain is `virtual_climate_controller`. Versions before 0.9.0 used `eurom_virtual_climate`; see [Upgrading from `eurom_virtual_climate`](#upgrading-from-eurom_virtual_climate) if you still run that version.
@@ -73,10 +80,21 @@ New versions then appear under **Settings → Updates**, with their release note
 
 ## First setup
 
-1. **Settings → Devices & services → Add integration → Virtual Climate Controller**, and pick the physical `climate` entity of the heater.
-2. Open **Configure** on the integration to add room temperature sensors and an outdoor source (optional, but needed for learning control; see [Room and outdoor temperature](#room-and-outdoor-temperature)).
+1. Open **VCC** in the sidebar, go to **Huis** and choose **Apparaat toevoegen** (Add device). The wizard walks through:
+   - **Device**: an electric heater with stages, a thermostat with a setpoint, or radiator valves; then the entity. Only entities that fit the chosen kind, and that VCC does not control yet, are offered.
+   - **Room**: an existing Home Assistant area or a new one. Devices already in that room are shown; the new one shares their target and learned values.
+   - **Starting point**: default values, a copy of an existing device, or a backup file (optionally with its learned data, only for the same device in the same room).
+   - **Power** (electric heaters only): the watts on High (required, see the heater's rating plate), Low and Medium as a share of High, the room's maximum and, the first time, the house maximum. These keep a circuit or the house connection from being overloaded.
+   - **Temperature**: room sensors from the same area (or without an area).
+   - **Control**: learning or band control, the intervention factor (start at 0 %), the target and the priorities.
+   - **Check**: a summary before anything is saved.
+
+   *Next* stays disabled, with the reason shown, until a step is valid. **Apparaat wijzigen** (Change device) runs the same steps for an existing device and can also remove it from VCC (with an offer to download a backup first; the Home Assistant device itself stays).
+2. Set the house-wide parts under **Huis → Instellingen**: the outdoor temperature source, the house maximum and, if you have one, the P1 power sensor.
 3. Point your scheduler or dashboard at the **virtual** thermostat, not at the heater.
-4. For a first test, open the heater's room in the sidebar panel, open **Instellingen**, and choose Operating mode **Band control** or **1:1 passthrough**, check that the heater responds as expected, and only then switch to **Learning control**.
+4. For a first test, open the room in the sidebar panel, open **Bediening**, choose Operating mode **Band control** or **1:1 passthrough**, check that the heater responds as expected, and only then switch to **Learning control**.
+
+Adding the integration under **Settings → Devices & services** still works too; the wizard creates the same kind of entry and then applies its settings.
 
 ## Using VCC day to day
 
@@ -101,6 +119,8 @@ After installation a **VCC** entry appears in the sidebar. It follows your Home 
 
 At the top, the **house bar** sums up the whole house: central heating, electric heating, outside temperature, rooms at target and which rooms are heating. Click a segment to open its part of the House page. On the left are **Huis** (House) and the rooms, grouped by floor; the panel remembers what you had open, per browser.
 
+Each room in the list has a ring around its temperature: an arc over 5–30 °C with a dot on the target. A room heated by central heating has a red ring, one with electric heaters a purple ring, and a room with both has two (central heating outside, electric inside); a ring is full while that source heats and tinted while it does not. A coloured dot before the room's line says *on target*, *too cold*, *device unreachable* or *no reading*. The colours are the same everywhere in the panel: central heating red (supply) and blue (return), electricity purple, gas amber, hot water light blue. Rooms and cards work with the keyboard (Tab, Enter) and have a label for screen readers.
+
 **Huis (House).** A short overview of gas (now and today, and how much went to heating and to hot water when a split is available), electric heating (now, the house maximum and the load) and anything that needs attention. Below it, buttons open the parts you want to see; any combination can be open at once:
 
 | Button | What you see |
@@ -109,10 +129,10 @@ At the top, the **house bar** sums up the whole house: central heating, electric
 | **Grafieken** (Charts) | Outside temperature with every room's heat demand, house electricity and gas use, boiler temperatures and modulation, and hot water. Each chart can be zoomed and its lines switched on and off. |
 | **CV** (Central heating) | The boiler (temperatures, flame, modulation, pressure, burner hours) and the SAT control loop, a 24-hour trend, and buttons that open the raw sensors in Home Assistant. |
 | **Tapwater** (Hot water) | Hot water flow and today's use, with a trend. |
-| **Elektrische verwarming** (Electric heating) | Every electric heater with its stage, estimated power, room maximum and house priority, next to the whole house's electricity (P1), and how VCC steps heaters down near the house maximum. |
-| **Instellingen** (Settings) | The house-wide settings: outdoor temperature, house power limit, boiler and hot water sensors. |
+| **Elektrische verwarming** (Electric heating) | Every electric heater with its stage, estimated power, room maximum and house priority, next to the whole house's electricity (P1) and the rest of the house; why a heater was stepped down; see [House power limit](#house-power-limit). |
+| **Instellingen** (Settings) | The house-wide settings: outdoor temperature, house power limit, P1 meter, boiler and hot water sensors, and the backup of the whole system. |
 
-**A room.** The thermostat dial and what the room asks for now and in the coming hour, a detail card (temperatures, heating, learning, sensors), and a card per device in the room (an electric heater's stage, a radiator valve, a central heating zone). Buttons open **Bediening** (control: mode, target, manual power), **Regelpad** (the calculation path of each decision), **SAT**, **Grafieken** (the room and each device's temperatures and stages over time), **Optimalisatie** (learning status and the heater model; admins can reset learned values here), **Sensoren** (each room sensor with value, correction and weight, and the outdoor sources) and **Instellingen** (every setting of the device, with a short explanation where you change it; backup, restore and the control-path export for bug reports live here too).
+**A room.** The thermostat dial and what the room asks for now and in the coming hour, a detail card (temperatures, heating, learning, sensors), and a card per device in the room (an electric heater's stage, a radiator valve, a central heating zone). Buttons open **Bediening** (control: mode, target, manual power), **Regelpad** (the calculation path of each decision), **SAT**, **Grafieken** (the room and each device's temperatures and stages over time), **Optimalisatie** (learning status and the heater model; admins can reset learned values here), **Sensoren** (each room sensor with value, correction and weight, and the outdoor sources; admins add and remove room sensors here, with the same rules as the wizard) and **Instellingen** (every setting of the device, with a short explanation where you change it; backup, restore and the control-path export for bug reports live here too).
 
 ![A room: the thermostat, the detail card and the cards of the devices in that room (local test data)](docs/images/panel-room.jpg)
 
@@ -124,9 +144,19 @@ The panel is responsive and works the same on a phone:
 
 ## Learning control
 
-Learning control watches calm 30-minute periods while the heater runs and learns how much power the room needs per °C of difference between room and outdoor, separately for each 2 °C band of outdoor temperature. Older data fades with a 7-day half-life. Periods with another heat source (for example central heating) or without room or outdoor values are skipped.
+Learning control watches calm 30-minute periods while the heater runs and learns how much power the room needs per °C of difference between room and outdoor, separately for each 2 °C band of outdoor temperature. The room learns, not the device: all devices in a room share the learned values. Periods when the room is more than 1 °C above its target (for example a frost target with the heater off) are not learned, so a low target does not teach the room that it needs no heat. Older data fades with a 7-day half-life. Periods with another heat source (for example central heating) or without room or outdoor values are skipped.
 
-Its advice is that base power, plus a correction for the remaining shortfall and a slow integrator. The **Intervention factor** (0–100 %) sets how much of the advice is used: 0 % is band control only, 100 % is the learned advice only. Start at 0 %, watch **Optimalisatie** on the room's page, and raise the factor step by step once the advice looks sensible.
+Its advice is that base power, plus a correction for the remaining shortfall and a slow integrator. The **Intervention factor** (0–100 %) sets how much of the advice is used:
+
+| Intervention factor | What VCC does |
+|---:|---|
+| 0 % | Band control only. VCC watches and learns. |
+| 25 % | Three quarters band, one quarter learned advice. When band control says off, the heater goes off. |
+| 50 % | Half and half. When band control says off, the learned share carries on until just above the target. |
+| 75 % | One quarter band, three quarters learned advice; otherwise as at 50 %. |
+| 100 % | Learned advice only. |
+
+The same table is shown next to the setting in the panel. Start at 0 %, watch **Optimalisatie** on the room's page, and raise the factor step by step once the advice looks sensible.
 
 The requested percentage is carried out in 30-minute blocks between two adjacent stages (for example 20 minutes Medium and 10 minutes Low), at least 5 minutes per stage. The remainder carries over to the next block.
 
@@ -140,6 +170,18 @@ Open **Sensoren** on the room's page, or **Settings → Devices & services → V
 - Without room sensors, the heater's own reading is the truth, minus a small correction because its sensor reads too warm while it heats (*Maximum reads too warm*, default 1 °C). A safety net fades even that maximum correction out when heating keeps relying on it.
 - **Calibrate** without a permanent sensor: link a room sensor for a while and let each stage run for about an hour; VCC measures how much that stage really reads too warm and keeps the result after you remove the sensor (Instellingen → *This heater*, Reset calibration).
 - **Weather entity** and **Outdoor temperature sensor**: the weather entity is used first; the last good value is kept for at most 3 hours.
+
+## House power limit
+
+Electric heaters share the house's electricity connection, and often one circuit (group) per room. VCC keeps them under both limits:
+
+- **Watts on High** per heater (required in the wizard; VCC derives Low and Medium from their share of High), a **room maximum** per room (the circuit or fuse) and a **house maximum** (the connection, for example 3 × 25 A × 230 V = 17250 W).
+- When the room is too small, heaters step down in the order of **House priority**: a lower number keeps its power longest. Within one room, **Room priority** decides which device delivers first.
+- **Without a P1 meter** VCC only counts what its own heaters draw.
+- **With a P1 meter** (Huis → Instellingen) the rest of the house counts too: room for the heaters = house maximum − (P1 − what the heaters draw). An oven, a washing machine or a charging car then also steps the heaters down. Stepping down happens at once; stepping up again only once the rest of the house has stayed low for 5 minutes and 200 W is to spare, so a kettle does not make the heaters switch back and forth. After a step down, VCC keeps counting the heater's old draw for a minute, because the meter reports with a delay. A reading older than 2 minutes counts as none: then only the heaters count again, never "no limit". A meter in kW is read as watts.
+- The reason ("Teruggeschakeld: huisaansluiting vol (wil High)" — stepped down: house connection full, wants High) is on the heater's card, in **Elektrische verwarming** and in the **Regelpad**.
+
+This is a convenience, **not a protection**: keep the fuses and the heaters' own protection, and set the maximums with some margin.
 
 ## A dashboard from standard cards
 
@@ -188,7 +230,11 @@ All settings are entities of the device (the *Configuration* section) and are ex
 
 ## Export and restore
 
-An admin can export one heater's settings, room/outdoor sources and learned data as a single backup from **Instellingen** on the room's page, and restore it on the same or a re-added heater. Restoring validates the backup first (version, domain, and every value) and refuses it, unchanged, if anything fails that check; a valid restore reloads the heater. A backup made under the old `eurom_virtual_climate` domain is still accepted, which is what the domain rename below relies on. **Instellingen** also offers *Export control path* (the same diagnostic export used for bug reports) to everyone, not just admins.
+**The whole system** (admins, **Huis → Instellingen**): *Alles downloaden* saves the house settings and every device with its settings, sources and learned data in one file. *Alles terugzetten* restores every device from that file that exists here (the same heater or valve) and names the ones it could not place; the wizard can add those from the same file.
+
+**One device**: an admin can export one heater's settings, room/outdoor sources and learned data as a single backup from **Instellingen** on the room's page, and restore it on the same or a re-added heater. Restoring validates the backup first (version, domain, and every value) and refuses it, unchanged, if anything fails that check; a valid restore reloads the heater. A backup made under the old `eurom_virtual_climate` domain is still accepted, which is what the domain rename below relies on. **Instellingen** also offers *Export control path* (the same diagnostic export used for bug reports) to everyone, not just admins.
+
+Removing a device from VCC (in the wizard, or under Settings → Devices & services) also removes its stored learned data and control path. Download a backup first if you may want it back; the wizard offers that before it removes anything.
 
 ## Upgrading from `eurom_virtual_climate`
 
@@ -240,6 +286,7 @@ This is experimental software, **not a safety device**. If Home Assistant, the n
 - **Start with the sidebar panel, not the logs.** The room's **Regelpad** shows what VCC measured and decided, and why; *Regelpad exporteren* under **Instellingen** saves the last 7 days of decisions as a JSON file for a bug report.
 - **The heater does not react.** Check the room's **Regelpad** first: a recent manual change on the device (hand control), or a scheduler command, can be holding the stage.
 - **The room temperature looks wrong.** Check **Sensoren** on the room's page: a sensor shown as not *used* has dropped out (unavailable, or claimed by another VCC heater). Without a room sensor, see *Maximum reads too warm* and *Calibrate* under [Room and outdoor temperature](#room-and-outdoor-temperature).
+- **A heater stays on a lower stage than expected.** Look for "Teruggeschakeld" on its card or in **Elektrische verwarming**: the room or house maximum is reached. See [House power limit](#house-power-limit).
 - **Learning control looks like it is doing nothing.** At 0 % intervention factor it behaves exactly like band control by design; raise it gradually once the advice under **Optimalisatie** looks sensible.
 - **A dashboard action fails or looks outdated.** Re-run **Virtual Climate Controller: Make dashboard** after adding a heater or moving one between areas; see [docs/dashboard.md](docs/dashboard.md) for the Home Assistant and Mushroom versions it needs.
 - Still stuck? See [Known issues, feedback and development](#known-issues-feedback-and-development) below.
@@ -251,7 +298,7 @@ This is experimental software, **not a safety device**. If Home Assistant, the n
 - [Report a problem](https://github.com/wilpatat/ha-virtual-climate-controller/issues/new?template=bug_report.md): include the version, Operating mode, and a Regelpad export or Detail logs. Never post tokens, IP addresses, hostnames or personal identifiers.
 - [docs/TESTING.md](docs/TESTING.md): the automated tests, the hardware checklist and which hardware tests have passed.
 - [docs/documentation/](docs/documentation/README.md): developer documentation — which module does what and how the control chain, learning and the panel fit together.
-- [docs/ROADMAP.md](docs/ROADMAP.md): phases that are agreed but not started yet.
+- [docs/ROADMAP.md](docs/ROADMAP.md): what is done, what is left before 1.0, and what comes after.
 - [docs/RELEASING.md](docs/RELEASING.md): branches, beta versions and releases.
 
 ## License
