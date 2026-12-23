@@ -4,7 +4,7 @@
 // de cutover naar het nieuwe ontwerp klaar is.
 import { buildRiserSegments } from "./vcc-pipes.js";
 import { rankEntities } from "./vcc-sensors.js";
-import { KINDS, wizardSteps, editSteps, keptSensors, candidateEntities, roomSensorChoices, templatesFromFile, canKeepLearned, buildBackup, roomOf, wizardProblem, templateClass, fittingKinds } from "./vcc-wizard.js";
+import { KINDS, wizardSteps, editSteps, keptSensors, candidateEntities, roomSensorChoices, templatesFromFile, canKeepLearned, buildBackup, roomOf, wizardProblem, templateClass, fittingKinds, roomPowerNotice } from "./vcc-wizard.js";
 import { colorVars, colorVar, roomStatus, ringSvg } from "./vcc-colors.js";
 import { houseChartSources, sourceIds, houseChartSeries, gasIsMeter, numericPoints, houseHeatKinds } from "./vcc-house-charts.js";
 
@@ -1230,6 +1230,13 @@ class VccPanelDev extends HTMLElement {
           : numberField("house_max", `${t("Huismaximum")} *`, "W", 0, 50000, 100, "", t("Wat de hele huisaansluiting mag leveren. Bijvoorbeeld 3 × 25 A × 230 V = 17250 W."))}
         ${numberField("power_low", t("Laag, deel van Hoog"), "%", 5, 95, 1, "40", t("Leeg laten = 40%."))}
         ${numberField("power_medium", t("Midden, deel van Hoog"), "%", 5, 95, 1, "60", t("Leeg laten = 60%."))}</div>`;
+      const sum = roomPowerNotice(w, this._wizardRoomStageIds(w).map((id) => ({
+        name: this._wizardRoomOthers(w).find((d) => d.entry_id === id)?.name || id,
+        watts: Number(this._deviceSettings[id]?.specs?.find((x) => x.key === "power_high_watts")?.value) || 0,
+      })));
+      if (sum) {
+        body += `<p class="warn-line">${T`Samen met ${esc(sum.others.map((o) => `${o.name} (${o.watts} W)`).join(", "))} komt deze ruimte op ${esc(sum.total)} W, boven het maximum van ${esc(sum.room)} W. Dat mag: willen ze tegelijk, dan verdeelt de Room-prioriteit het vermogen en blijft de groep onder het maximum.`}</p>`;
+      }
     } else if (step === "temperatuur") {
       line = t("Een kamersensor maakt de regeling nauwkeuriger. Zonder sensor gebruikt VCC de meting van het apparaat. Alleen sensoren in deze ruimte (of zonder ruimte) zijn te kiezen.");
       // Een sensor van een apparaat in dezelfde ruimte mag ook (de ruimte heeft één lijst, V13/V23).
@@ -5204,6 +5211,8 @@ const EN = {
   "Een prioriteit is een heel getal van 0 tot 9.": "A priority is a whole number from 0 to 9.",
   "Overgenomen van de ruimte ({}). Een wijziging geldt voor alle kachels hier.": "Taken from the room ({}). A change applies to every heater here.",
   "Overgenomen van de ruimte ({}). Een wijziging geldt voor de hele ruimte.": "Taken from the room ({}). A change applies to the whole room.",
+  "Samen met {} komt deze ruimte op {} W, boven het maximum van {} W. Dat mag: willen ze tegelijk, dan verdeelt de Room-prioriteit het vermogen en blijft de groep onder het maximum.":
+    "Together with {} this room comes to {} W, above its maximum of {} W. That is allowed: when they all want to heat, the room priority shares the power and the group stays under its maximum.",
   "Geldt voor de hele ruimte.": "Applies to the whole room.",
   "Volgorde waarin kachels terugschakelen als de huisaansluiting vol raakt: een lager nummer houdt zijn vermogen het langst.": "Order in which heaters step down when the house connection is full: a lower number keeps its power longest.",
   "Volgorde tussen de apparaten in deze ruimte (nu: {}): een lager nummer levert eerst.": "Order between the devices in this room (now: {}): a lower number delivers first.",

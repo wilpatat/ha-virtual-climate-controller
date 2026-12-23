@@ -91,10 +91,14 @@ export function ringSvg({ size, current, target, rings }) {
     out += `<path d="${arcPath(c, c, r, 1)}" fill="none" stroke="var(--divider-color, #555)" stroke-width="${n2(w)}" stroke-linecap="round" opacity="0.55"/>`;
     if (f !== null && f > 0) out += `<path d="${arcPath(c, c, r, f)}" fill="none" stroke="${colorVar(ring.color)}" stroke-width="${n2(w)}" stroke-linecap="round" opacity="${ring.on ? 1 : 0.45}"/>`;
   });
+  // The target as a dot on every ring, at the same angle: the inner (electric) ring
+  // has its own dot too, not only the outer one (owner, 2026-12-23).
   const ft = ringFraction(target);
   if (ft !== null) {
-    const [tx, ty] = polar(c, c, c - w / 2 - 0.5, START + SWEEP * ft);
-    out += `<circle cx="${n2(tx)}" cy="${n2(ty)}" r="${n2(w * 0.7)}" fill="var(--primary-text-color, #fff)" stroke="var(--card-background-color, #1b1b1b)" stroke-width="1.2"/>`;
+    list.forEach((ring, i) => {
+      const [tx, ty] = polar(c, c, c - w / 2 - 0.5 - i * (w + gap), START + SWEEP * ft);
+      out += `<circle cx="${n2(tx)}" cy="${n2(ty)}" r="${n2(w * 0.7)}" fill="var(--primary-text-color, #fff)" stroke="var(--card-background-color, #1b1b1b)" stroke-width="1.2"/>`;
+    });
   }
   return `<svg class="ring" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true">${out}</svg>`;
 }
