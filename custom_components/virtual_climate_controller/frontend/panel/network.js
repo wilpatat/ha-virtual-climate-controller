@@ -623,7 +623,7 @@ export const networkMethods = {
   // minWidth: zie de toelichting bij _houseNetwork hierboven - zelfde reden, zelfde mechanisme.
   _euromNetwork(minWidth) {
     const cardW = 150;
-    const cardH = 134;
+    const cardH = 150; // zelfde als de cv-ruimtekaart
     const colGap = 22;
     const colWidth = cardW + colGap;
     const maxCols = 4;
@@ -661,14 +661,22 @@ export const networkMethods = {
         <line x1="${riserX}" y1="0" x2="${riserX}" y2="${height}" stroke="${elecColor}" stroke-width="4" stroke-linecap="round"/>
       </svg>`;
 
+    // Zelfde extra hoogte als de cv-kaart: elke twee kachels een tegelrij erbij (RAD_ROW_H 86).
+    const roomExtra = (room) => (Math.ceil(room.devices.length / 2) - 1) * 86;
     const sections = groups.map((group) => {
       const subRows = Math.ceil(group.rooms.length / maxCols);
+      // Een rij ruimtes is zo hoog als de hoogste kaart in die rij.
+      const rowHeights = Array.from({ length: subRows }, (_, s) =>
+        subRowH + Math.max(0, ...group.rooms.slice(s * maxCols, (s + 1) * maxCols).map(roomExtra)));
+      const subOffsets = rowHeights.map((_, s) => rowHeights.slice(0, s).reduce((a, b) => a + b, 0));
+      const total = rowHeights.reduce((a, b) => a + b, 0);
       return {
         group,
         open: !this._collapsedFloors.has(`eurom-${group.name}`),
         subRows,
-        bodyHeight: branchY + subRows * subRowH + 10,
-        lastBranchY: branchY + (subRows - 1) * subRowH,
+        subOffsets,
+        bodyHeight: branchY + total + 10,
+        lastBranchY: branchY + subOffsets[subRows - 1],
       };
     });
     const segments = buildRiserSegments(
@@ -719,45 +727,64 @@ export const networkMethods = {
         group.rooms.forEach((room, i) => {
           const subRow = Math.floor(i / maxCols);
           const col = i % maxCols;
-          const rowBranchY = subRow === 0 ? branchY : branchY + subRow * subRowH;
+          const rowBranchY = branchY + section.subOffsets[subRow];
           const x = cardsX + col * colWidth;
           const cardY = rowBranchY + 14;
-          const colsInRow = Math.min(n - subRow * maxCols, maxCols);
-          const tileRows = Math.ceil(room.devices.length / 2);
-          const roomH = 38 + tileRows * 86 + 6;
+          const colsInRow = Math.min(group.rooms.length - subRow * maxCols, maxCols);
+          const n = room.devices.length;
+          const roomH = cardH + roomExtra(room);
+          const tilePct = (d) => {
+            const stand = d.actual_power || "off";
+            return stand === "high" ? 100
+              : stand === "medium" ? (Number(d.power_medium) || STAGE_PCT.medium)
+              : stand === "low" ? (Number(d.power_low) || STAGE_PCT.low) : 0;
+          };
           const onCount = room.devices.filter((d) => (d.actual_power || "off") !== "off").length;
+          const roomPct = n ? room.devices.reduce((a, d) => a + tilePct(d), 0) / n : 0;
 
           if (col === 0) {
             const rowRightX = cardsX + colsInRow * colWidth - colGap;
             // Een tweede rij: eerst terug naar de stam op de vorige rij, dan recht omlaag (zie e6ba6ee).
-            if (subRow > 0) linePath += ` L ${riserX} ${branchY + (subRow - 1) * subRowH} L ${riserX} ${rowBranchY}`;
+            if (subRow > 0) linePath += ` L ${riserX} ${branchY + section.subOffsets[subRow - 1]} L ${riserX} ${rowBranchY}`;
             linePath += ` L ${rowRightX} ${rowBranchY}`;
           }
 
+          // Tegels in een rooster van twee, zoals de radiatoren op de cv-kaart (56x58, rij 86 px, label eronder).
+          const tw = 56, th = 58, tgap = 6, perRow = 2, tRowH = 86;
           const tiles = room.devices.map((d, k) => {
+            const row = Math.floor(k / perRow);
+            const inRow = Math.min(perRow, n - row * perRow);
+            const c = k - row * perRow;
+            const step = inRow === 1 ? 0 : Math.min(tw + tgap, (cardW - 12 - tw) / (inRow - 1));
+            const tx = x + (cardW - (tw + step * (inRow - 1))) / 2 + c * step;
+            const ty = cardY + 38 + row * tRowH;
             const stand = d.actual_power || "off";
             const on = stand !== "off";
-            const pct = stand === "high" ? 100
-              : stand === "medium" ? (Number(d.power_medium) || STAGE_PCT.medium)
-              : stand === "low" ? (Number(d.power_low) || STAGE_PCT.low) : 0;
-            const tx = x + 12 + (k % 2) * 66;
-            const ty = cardY + 38 + Math.floor(k / 2) * 86;
+            const pct = tilePct(d);
             const full = String(d.name ?? "–");
-            const short = full.length > 13 ? `${full.slice(0, 12)}…` : full;
-            return `${this._euromIcon(tx, ty, 56, 58, pct, on)}
-              <text x="${tx + 28}" y="${ty + 70}" text-anchor="middle" font-size="9" fill="var(--primary-text-color)"><title>${esc(full)}</title>${esc(short)}</text>
-              <text x="${tx + 28}" y="${ty + 82}" text-anchor="middle" font-size="9" fill="${on ? elecColor : "var(--secondary-text-color)"}">${fmt(pct, 0, "%")}</text>`;
+            const short = full.length > 12 ? `${full.slice(0, 11)}…` : full;
+            const cx = tx + tw / 2;
+            return `${this._euromIcon(tx, ty, tw, th, pct, on)}
+              <text x="${cx}" y="${ty + th + 10}" text-anchor="middle" font-size="8" fill="var(--secondary-text-color)"><title>${esc(full)}</title>${esc(short)}</text>
+              <text x="${cx}" y="${ty + th + 20}" text-anchor="middle" font-size="7" fill="${on ? elecColor : "var(--secondary-text-color)"}">${on ? t("aan") : t("uit")} · ${fmt(pct, 0, "%")}</text>`;
           }).join("");
+
+          const barX = x + 11;
+          const barW = cardW - 22;
+          const barY = cardY + roomH - 16;
 
           cardsSvg += `
             <g data-room="${esc(room.roomKey ?? "")}" class="svg-room" style="cursor:pointer" role="button" tabindex="0"
-               aria-label="${esc(`${room.roomName ?? ""}: ${onCount} van ${room.devices.length} aan`)}">
+               aria-label="${esc(`${room.roomName ?? ""}: ${onCount} van ${n} aan`)}">
               <line x1="${x + 8}" y1="${rowBranchY}" x2="${x + 8}" y2="${cardY}" stroke="${elecColor}" stroke-width="2.5"/>
               <rect x="${x}" y="${cardY}" width="${cardW}" height="${roomH}" rx="10"
                     fill="var(--card-background-color, #fff)" stroke="var(--divider-color, #ccc)"/>
-              <text x="${x + 10}" y="${cardY + 18}" fill="var(--primary-text-color)" font-size="12" font-weight="600">${esc(room.roomName ?? "")}</text>
-              <text x="${x + 10}" y="${cardY + 31}" fill="var(--secondary-text-color)" font-size="10">${esc(t("Kachels aan"))} ${onCount} ${esc(t("van"))} ${room.devices.length}</text>
+              <text x="${x + cardW / 2}" y="${cardY + 18}" text-anchor="middle" fill="var(--primary-text-color)" font-size="12" font-weight="600">${esc(room.roomName ?? "")}</text>
+              <text x="${x + cardW / 2}" y="${cardY + 33}" text-anchor="middle" fill="var(--secondary-text-color)" font-size="11">${esc(t("Kachels aan"))} ${onCount} ${esc(t("van"))} ${n}</text>
               ${tiles}
+              <text x="${x + 8}" y="${cardY + roomH - 22}" fill="${elecColor}" font-size="11" font-weight="600">${fmt(roomPct, 0, "%")}</text>
+              <rect x="${barX}" y="${barY}" width="${barW}" height="${barH}" rx="3" fill="var(--divider-color, #ddd)"/>
+              <rect x="${barX}" y="${barY}" width="${barW * roomPct / 100}" height="${barH}" rx="3" fill="${elecColor}"/>
             </g>`;
         });
         linePath += ` M ${riserX} ${section.lastBranchY} L ${riserX} ${seg.height}`;
