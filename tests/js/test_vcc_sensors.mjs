@@ -139,3 +139,13 @@ test("fitsField decides for one entity what the picker may show, and never VCC's
   assert.equal(fitsField("p1_power_sensor", ent("sensor.own", { device_class: "power" }), { "sensor.own": { platform: "virtual_climate_controller" } }), false);
   assert.equal(fitsField("boiler_modulation", ent("sensor.m", { unit_of_measurement: "%" }), {}), true);
 });
+
+// Regressie: Huis → Instellingen vraagt deze velden; zonder regel gooit rankEntities en laadt de pagina niet.
+test("the house boiler settings fields for gas exist", () => {
+  for (const field of ["boiler_gas_ch", "boiler_gas_dhw"]) {
+    assert.doesNotThrow(() => rankEntities(field, {}, {}));
+    assert.ok(SENSOR_FIELDS[field], field);
+  }
+  assert.equal(fitsField("boiler_gas_ch", { entity_id: "sensor.g", attributes: { unit_of_measurement: "m³/h" } }, {}), true);
+  assert.equal(fitsField("boiler_gas_dhw", { entity_id: "sensor.g", attributes: { unit_of_measurement: "L/min" } }, {}), false);
+});
