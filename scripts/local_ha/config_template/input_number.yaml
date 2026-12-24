@@ -161,3 +161,14 @@ mock_room_temp_zolder:
   initial: 18.0
   icon: mdi:home-thermometer
 
+
+# Extra belasting voor het testen van limieten (eigenaar 24-12): verhoog dit om de huisgrens te raken.
+mock_p1_extra_belasting:
+  name: Mock extra belasting huis (P1)
+  min: 0
+  max: 25000
+  step: 50
+  unit_of_measurement: "W"
+  initial: 0
+  icon: mdi:flash
+
