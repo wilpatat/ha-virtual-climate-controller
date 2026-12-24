@@ -13,6 +13,108 @@
       unit_of_measurement: "°C"
       device_class: temperature
       state: "{{ states('input_number.mock_outdoor_temp') }}"
+    - name: "Mock ruimtesensor Bijkeuken kachel"
+      unique_id: mock_ruimtesensor_bijkeuken_kachel
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state_class: measurement
+      state: "{{ (states('input_number.mock_room_temp_bijkeuken') | float + 0.0) | round(1) }}"
+    - name: "Mock ruimtesensor Bijkeuken 1"
+      unique_id: mock_ruimtesensor_bijkeuken_1
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state_class: measurement
+      state: "{{ (states('input_number.mock_room_temp_bijkeuken') | float + 0.2) | round(1) }}"
+    - name: "Mock ruimtesensor Douche 1"
+      unique_id: mock_ruimtesensor_douche_1
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state_class: measurement
+      state: "{{ (states('input_number.mock_room_temp_douche') | float + 0.0) | round(1) }}"
+    - name: "Mock ruimtesensor Douche 2"
+      unique_id: mock_ruimtesensor_douche_2
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state_class: measurement
+      state: "{{ (states('input_number.mock_room_temp_douche') | float + 0.3) | round(1) }}"
+    - name: "Mock ruimtesensor Hal 1"
+      unique_id: mock_ruimtesensor_hal_1
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state_class: measurement
+      state: "{{ (states('input_number.mock_room_temp_hal') | float + 0.0) | round(1) }}"
+    - name: "Mock ruimtesensor Hal 2"
+      unique_id: mock_ruimtesensor_hal_2
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state_class: measurement
+      state: "{{ (states('input_number.mock_room_temp_hal') | float - 0.2) | round(1) }}"
+    - name: "Mock ruimtesensor Keuken 1"
+      unique_id: mock_ruimtesensor_keuken_1
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state_class: measurement
+      state: "{{ (states('input_number.mock_room_temp_keuken') | float + 0.0) | round(1) }}"
+    - name: "Mock ruimtesensor Keuken 2"
+      unique_id: mock_ruimtesensor_keuken_2
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state_class: measurement
+      state: "{{ (states('input_number.mock_room_temp_keuken') | float + 0.2) | round(1) }}"
+    - name: "Mock ruimtesensor Logeerkamer 1"
+      unique_id: mock_ruimtesensor_logeerkamer_1
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state_class: measurement
+      state: "{{ (states('input_number.mock_room_temp_logeerkamer') | float + 0.0) | round(1) }}"
+    - name: "Mock ruimtesensor Logeerkamer 2"
+      unique_id: mock_ruimtesensor_logeerkamer_2
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state_class: measurement
+      state: "{{ (states('input_number.mock_room_temp_logeerkamer') | float + 0.3) | round(1) }}"
+    - name: "Mock ruimtesensor Overloop 1"
+      unique_id: mock_ruimtesensor_overloop_1
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state_class: measurement
+      state: "{{ (states('input_number.mock_room_temp_overloop') | float + 0.0) | round(1) }}"
+    - name: "Mock ruimtesensor Overloop 2"
+      unique_id: mock_ruimtesensor_overloop_2
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state_class: measurement
+      state: "{{ (states('input_number.mock_room_temp_overloop') | float - 0.2) | round(1) }}"
+    - name: "Mock ruimtesensor Slaapkamer 1 a"
+      unique_id: mock_ruimtesensor_slaapkamer_1a
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state_class: measurement
+      state: "{{ (states('input_number.mock_room_temp_slaapkamer') | float + 0.0) | round(1) }}"
+    - name: "Mock ruimtesensor Slaapkamer 1 b"
+      unique_id: mock_ruimtesensor_slaapkamer_1b
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state_class: measurement
+      state: "{{ (states('input_number.mock_room_temp_slaapkamer') | float + 0.6) | round(1) }}"
+    - name: "Mock ruimtesensor Slaapkamer 2"
+      unique_id: mock_ruimtesensor_slaapkamer_2
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state_class: measurement
+      state: "{{ (states('input_number.mock_room_temp_slaapkamer') | float + 0.2) | round(1) }}"
+    - name: "Mock ruimtesensor Slaapkamer 3"
+      unique_id: mock_ruimtesensor_slaapkamer_3
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state_class: measurement
+      state: "{{ (states('input_number.mock_room_temp_slaapkamer') | float - 0.3) | round(1) }}"
+    - name: "Mock ruimtesensor Zolder 1"
+      unique_id: mock_ruimtesensor_zolder_1
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state_class: measurement
+      state: "{{ (states('input_number.mock_room_temp_zolder') | float + 0.0) | round(1) }}"
     # Mock OpenTherm Gateway, see input_number.yaml: real name endings, made-up device.
     - name: "Demo ketel Boiler flow water temperature"
       unique_id: demo_ketel_boiler_flow_water_temperature

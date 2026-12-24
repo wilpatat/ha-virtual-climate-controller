@@ -88,3 +88,12 @@
         entity_id: climate.mock_kraan_slaapkamer
       data:
         value: "{{ trigger.to_state.state }}"
+
+# Kamersimulatie (test): elke minuut verwarmen de Euroms hun kamer, en verliest de kamer warmte naar buiten.
+# Zie python_scripts/sim_rooms.py. Alleen de testomgeving; de eigenaar-HA heeft dit niet.
+- alias: "Mock kamersimulatie: Euroms verwarmen de kamers"
+  trigger:
+    - platform: time_pattern
+      minutes: "/1"
+  action:
+    - service: python_script.sim_rooms

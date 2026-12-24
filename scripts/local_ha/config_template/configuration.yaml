@@ -24,3 +24,4 @@ climate: !include climate.yaml
 template: !include template.yaml
 input_number: !include input_number.yaml
 automation: !include automation.yaml
+python_script:
