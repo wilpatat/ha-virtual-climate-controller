@@ -50,3 +50,6 @@
   name: Mock Eurom Douche 2
 - platform: mock_eurom
   name: Mock Eurom Slaapkamer 3
+- platform: mock_setpoint_thermostat
+  name: Mock kraan vrij
+  # Vrije mock-kraan (nog niet aan een ruimte gekoppeld): om de Kraan-koppelen-stap te testen (punt B3).
