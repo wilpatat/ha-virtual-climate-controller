@@ -1,6 +1,6 @@
 # Known issues and limitations
 
-Last reviewed for v0.10 (before the first beta, 23 December 2026). Which hardware tests have passed is listed in [docs/TESTING.md](docs/TESTING.md#hardware-status-for-081).
+Current version: 0.10.0b9 (beta). Partly checked against the code on 24 December 2026. Which hardware tests have passed is listed in [docs/TESTING.md](docs/TESTING.md#hardware-status-for-081).
 
 This file lists what is known to be limited or unverified **in the current version**. Fixed problems are described in the [changelog](CHANGELOG.md), not here. Open work that someone can pick up (a bug to reproduce, a hardware test to run) belongs in [GitHub issues](https://github.com/wilpatat/ha-virtual-climate-controller/issues).
 
@@ -15,9 +15,9 @@ This file lists what is known to be limited or unverified **in the current versi
 | KI-08 | Band control assumes `fan_mode` values `low`, `medium` and `high`; Eurom Eco assumes a preset `eco`. Only the Eurom setup of the developer has been tested. | Check the supported attributes and the real behavior before using another device. |
 | KI-10 | `hvac_action` is derived from the reported fan stage (the Eurom has no `hvac_action` of its own). It says the heater was asked to heat, not that it produced heat. | Compare with measured power if you have a power plug. |
 | KI-11 | The linked physical thermostat cannot be opened from the standard climate dialog. | Use the dashboard button in the README. |
-| KI-13 | Without a room sensor the Eurom's own reading is the room temperature, with at most a small *reads too warm* correction (default 1 °C, since 0.8.1). The Eurom reports whole degrees, so about one degree of swing around the target remains. A Eurom that really reads much more than 1 °C too warm then heats too little (in the simulator about 1.5 °C short at 3.5 °C). | Place a second room sensor at sitting height, away from the heater, or calibrate with a temporary sensor (Leren → Kachelmodel). Learning control needs a real room temperature anyway. |
+| KI-13 | Without a room sensor the Eurom's own reading is the room temperature, with at most a small *reads too warm* correction (default 1 °C, since 0.8.1). The Eurom reports whole degrees, so about one degree of swing around the target remains. A Eurom that really reads much more than 1 °C too warm then heats too little (in the simulator about 1.5 °C short at 3.5 °C). | Place a second room sensor at sitting height, away from the heater, or calibrate with a temporary sensor (see *Calibrate* in the README). Learning control needs a real room temperature anyway. |
 | KI-22 | The house power limit counts each heater's draw from its *Watts on High* and the share of High per stage (the rating plate), not from a measurement per heater. Two heaters with the same *House priority* that start in the same second can both step up for a moment before the first one steps down (seen only in the simulator, under a second). | Set the watts with some margin, give heaters different House priorities, and keep the fuses: the limit is a convenience, not a protection. |
-| KI-14 | The forecast in *Verwacht en gedaan* uses a rough room model (one time constant of 10 hours). It shows direction, not an exact prediction. | Judge it by the average forecast error on the Regelpad tab. |
+| KI-14 | The forecast in *Verwacht en gedaan* uses a rough room model (one time constant of 10 hours). It shows direction, not an exact prediction. | Judge it by the average forecast error on the room's Regelpad. |
 
 ## Open or unverified
 
@@ -30,7 +30,7 @@ This file lists what is known to be limited or unverified **in the current versi
 | KI-12 | Unverified | Changing several settings at once while a manual change is being grouped has not been exercised on hardware. |
 | KI-15 | Unverified | Learning control above 0 % intervention has only run in the simulator. How quickly it learns a real room, and how it copes with sun, open doors or other heat sources, is not yet known. |
 | KI-16 | Design limitation | The Regelpad keeps decisions, forecasts and Smart Heating Control commands for 7 days (at most 4000 decisions), saved every 5 minutes. A crash can lose the last few minutes. Older history is only in Home Assistant's own history. |
-| KI-17 | Unverified | The VCC page's control panel (new in 0.8.0) and saving sensors from the Sensoren tab passed automated tests and a browser check with simulated data, not yet a check in a real Home Assistant (H23, H24). |
+| KI-17 | Unverified | The VCC page's control panel (new in 0.8.0) and saving sensors from the room's Sensoren panel passed automated tests and a browser check with simulated data, not yet a check in a real Home Assistant (H23, H24). |
 | KI-18 | Unverified | New in 0.8.1 and only in automated tests and the simulator: the *reads too warm* maximum and safety net (H25, H26), the room sensor watch with Repairs issues (H27), one sensor per room (H28), calibration with a temporary sensor (H29) and the dashboard from standard cards (H30). |
 | KI-20 | Unverified | Central heating (a setpoint thermostat, a zone of radiator valves, the OpenTherm Gateway and SAT panels, hot water today, the gas split) has only run in automated tests and the local test Home Assistant with mock devices. |
 | KI-21 | Unverified | The house power limit with a P1 meter has only run in automated tests and the local test Home Assistant with a mock meter. A real meter's update interval and delay are not known yet; VCC assumes it catches up within a minute after a step down and treats a reading older than 2 minutes as missing. |

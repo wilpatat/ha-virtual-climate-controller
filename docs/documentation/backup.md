@@ -62,7 +62,8 @@ the entry) or reloads the config entry directly.
 
 `panel_settings.py`'s `ws_export_settings`/`ws_import_settings` (websocket commands
 `panel/export_settings`/`panel/import_settings`) are the admin-only backup/restore actions behind
-the Instellingen tab's *Export*/*Restore* buttons. The Instellingen tab's same Export section also
-has *Export control path*, open to every user, which is a separate, client-side JSON export built
-directly from the panel's current state (`vcc-panel.js`'s `_export()`) — the decision/forecast
+the Instellingen panel's *Export*/*Restore* buttons. The Instellingen panel's same Export section also
+has *Regelpad exporteren* (English: *Export control path*), open to every user, which is a separate,
+client-side JSON export built directly from the panel's current state (`frontend/panel/settings.js`,
+`data-export-regelpad`) — the decision/forecast
 history for a bug report, not this settings/learned-data backup.

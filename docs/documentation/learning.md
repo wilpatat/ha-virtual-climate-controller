@@ -83,5 +83,5 @@ A fan stage is a whole level (Low/Medium/High), but the mixed advice is a percen
 
 `LearningControl._run_learning()` (in `learning.py`) is what calls `Executor.stage()` with the
 mixed percent on every tick and returns the resulting stage to `Controller.evaluate()` for actual
-commanding. The Optimalisatie tab's description of "20 minutes Medium and 10 minutes Low" in the
+commanding. The Optimalisatie panel's description of "20 minutes Medium and 10 minutes Low" in the
 README is exactly one `BlockPlan`.

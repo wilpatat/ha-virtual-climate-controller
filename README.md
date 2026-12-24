@@ -81,7 +81,7 @@ New versions then appear under **Settings → Updates**, with their release note
 ## First setup
 
 1. Open **VCC** in the sidebar, go to **Huis** and choose **Apparaat toevoegen** (Add device). The wizard walks through:
-   - **Device**: an electric heater with stages, a thermostat with a setpoint, or radiator valves; then the entity. Only entities that fit the chosen kind, and that VCC does not control yet, are offered.
+   - **Device**: an electric heater with stages, a thermostat with a setpoint, or radiator valves; then the entity. Only entities that fit the chosen kind, and that VCC does not control yet, are offered. A radiator without a valve is only a name and a room: it gets no device in Home Assistant or VCC, and VCC does not control it. When you add a valve, the wizard offers the radiators that have none, under *Kraan koppelen* (Link valve), to link it to.
    - **Room**: an existing Home Assistant area or a new one. Devices already in that room are shown; the new one shares their target and learned values.
    - **Starting point**: default values, a copy of an existing device, or a backup file (optionally with its learned data, only for the same device in the same room).
    - **Power** (electric heaters only): the watts on High (required, see the heater's rating plate), Low and Medium as a share of High, the room's maximum and, the first time, the house maximum. These keep a circuit or the house connection from being overloaded.
@@ -90,7 +90,7 @@ New versions then appear under **Settings → Updates**, with their release note
    - **Check**: a summary before anything is saved.
 
    *Next* stays disabled, with the reason shown, until a step is valid. **Apparaat wijzigen** (Change device) runs the same steps for an existing device and can also remove it from VCC (with an offer to download a backup first; the Home Assistant device itself stays).
-2. Set the house-wide parts under **Huis → Instellingen**: the outdoor temperature source, the house maximum and, if you have one, the P1 power sensor.
+2. Set the house-wide parts under **Huis → Instellingen**: the outdoor temperature source, the house maximum and, if you have them, the sensors of your house: the P1 power meter, the gas meter (a cumulative meter in m³; VCC works out the rate from two readings), the boiler's maximum gas use, the hot water flow or water meter, the supply and return temperatures, the boiler's OpenTherm Gateway sensors (flame, central heating, hot water, fault, modulation, pressure and burner hours) and the SAT climate entity. Each one is offered with the sensors that fit it. Leave out what you do not have; VCC then shows no value for it.
 3. Point your scheduler or dashboard at the **virtual** thermostat, not at the heater.
 4. For a first test, open the room in the sidebar panel, open **Bediening**, choose Operating mode **Band control** or **1:1 passthrough**, check that the heater responds as expected, and only then switch to **Learning control**.
 
@@ -129,10 +129,10 @@ Each room in the list has a ring around its temperature: an arc over 5–30 °C 
 | **Grafieken** (Charts) | Outside temperature with every room's heat demand, house electricity and gas use, boiler temperatures and modulation, and hot water. Each chart can be zoomed and its lines switched on and off. |
 | **CV** (Central heating) | The boiler (temperatures, flame, modulation, pressure, burner hours) and the SAT control loop, a 24-hour trend, and buttons that open the raw sensors in Home Assistant. |
 | **Tapwater** (Hot water) | Hot water flow and today's use, with a trend. |
-| **Elektrische verwarming** (Electric heating) | Every electric heater with its stage, estimated power, room maximum and house priority, next to the whole house's electricity (P1) and the rest of the house; why a heater was stepped down; see [House power limit](#house-power-limit). |
-| **Instellingen** (Settings) | The house-wide settings: outdoor temperature, house power limit, P1 meter, boiler and hot water sensors, and the backup of the whole system. |
+| **Vermogen** (Power) | Every electric heater with its stage, estimated power, room maximum and house priority, next to the whole house's electricity (P1) and the rest of the house; why a heater was stepped down; see [House power limit](#house-power-limit). |
+| **Instellingen** (Settings) | The house-wide settings: outdoor temperature, house power limit, the house sensors (P1 meter, gas meter, boiler, hot water and SAT), and the backup of the whole system. |
 
-**A room.** The thermostat dial and what the room asks for now and in the coming hour, a detail card (temperatures, heating, learning, sensors), and a card per device in the room (an electric heater's stage, a radiator valve, a central heating zone). Buttons open **Bediening** (control: mode, target, manual power), **Regelpad** (the calculation path of each decision), **SAT**, **Grafieken** (the room and each device's temperatures and stages over time), **Optimalisatie** (learning status and the heater model; admins can reset learned values here), **Sensoren** (each room sensor with value, correction and weight, and the outdoor sources; admins add and remove room sensors here, with the same rules as the wizard) and **Instellingen** (every setting of the device, with a short explanation where you change it; backup, restore and the control-path export for bug reports live here too).
+**A room.** The thermostat dial and what the room asks for now and in the coming hour, a detail card (temperatures, heating, learning, sensors), and a card per device in the room (an electric heater's stage, a radiator valve, a central heating zone). Buttons open **Bediening** (control: mode, target, manual power), **Regelpad** (the calculation path of each decision), **SAT** (only in a room with a central-heating valve or thermostat), **Grafieken** (the room and each device's temperatures and stages over time), **Optimalisatie** (learning status and the heater model; admins can reset learned values here), **Sensoren** (each room sensor with value, correction and weight, and the outdoor sources; admins add and remove room sensors here, with the same rules as the wizard) and **Instellingen** (every setting of the device, with a short explanation where you change it; backup, restore and the control-path export for bug reports live here too).
 
 ![A room: the thermostat, the detail card and the cards of the devices in that room (local test data)](docs/images/panel-room.jpg)
 
@@ -226,13 +226,13 @@ All settings are entities of the device (the *Configuration* section) and are ex
 | Physical Setpoint Override Enabled | On | Adopt changes made on the heater itself or in its app |
 | Logging level | Basis | Basis / Detail / Debug |
 | Learning response to shortfall, slow correction | 30 %/°C, 10 %/°C/h | Tuning of the learned advice (entities disabled by default) |
-| Heater lead on Low / Medium / High, lead lag | 2.3 / 3.5 / 5.9 °C, 22 min | Heater model for the room estimate (entities disabled by default) |
+| Heater lead on Low / Medium / High, lead lag | 0 / 0 / 0 °C (calibrated per heater), 22 min | Heater model for the room estimate (entities disabled by default) |
 
 ## Export and restore
 
 **The whole system** (admins, **Huis → Instellingen**): *Alles downloaden* saves the house settings and every device with its settings, sources and learned data in one file. *Alles terugzetten* restores every device from that file that exists here (the same heater or valve) and names the ones it could not place; the wizard can add those from the same file.
 
-**One device**: an admin can export one heater's settings, room/outdoor sources and learned data as a single backup from **Instellingen** on the room's page, and restore it on the same or a re-added heater. Restoring validates the backup first (version, domain, and every value) and refuses it, unchanged, if anything fails that check; a valid restore reloads the heater. A backup made under the old `eurom_virtual_climate` domain is still accepted, which is what the domain rename below relies on. **Instellingen** also offers *Export control path* (the same diagnostic export used for bug reports) to everyone, not just admins.
+**One device**: an admin can export one heater's settings, room/outdoor sources and learned data as a single backup from **Instellingen** on the room's page, and restore it on the same or a re-added heater. Restoring validates the backup first (version, domain, and every value) and refuses it, unchanged, if anything fails that check; a valid restore reloads the heater. A backup made under the old `eurom_virtual_climate` domain is still accepted, which is what the domain rename below relies on. **Instellingen** also offers *Regelpad exporteren* (Export control path in English; the same diagnostic export used for bug reports) to everyone, not just admins.
 
 Removing a device from VCC (in the wizard, or under Settings → Devices & services) also removes its stored learned data and control path. Download a backup first if you may want it back; the wizard offers that before it removes anything.
 
@@ -260,6 +260,7 @@ The VCC sidebar panel shows every detail of a decision. The device keeps only a 
 | Requested power percent | yes | Attributes: every step of the calculation (the forecasts are not stored in the recorder). |
 | Situation | yes | Not diagnostic. What the heater does in one word (Heating, At target, Too warm, …), with the reason in plain words in the attribute `explanation`, in your Home Assistant language. Used by the dashboard. |
 | Heater lead | yes (new installs) | How much too warm the Eurom reads. Shown on the dashboard; existing installs keep their setting. |
+| Tapwater vandaag (Hot water today) | yes | A house sensor (device *VCC Huis*, not a heater): litres of hot water today, from the water meter, or counted from the flow where there is no meter. |
 | Band advice, Learned advice | no | Enable them under the device's entities if you want their history. |
 
 The physical thermostat is not reachable from the standard climate dialog. To open it from a dashboard, add a button:

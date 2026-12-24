@@ -53,6 +53,9 @@ own lives in small, pure modules next to it, each with a test in `tests/js/` (ru
   for the pickers under Instellingen.
 - **`vcc-house-charts.js`**: the sources and series of the House charts (outdoor, room demand,
   P1, gas, boiler, hot water), including the gas rate derived from a meter.
+- **`vcc-regelpad.js`**: the layered calculation path (measure, decide, mix, execute, effect) per room and device.
+- **`vcc-electric.js`**: the electric heater's view of stage, power and house limit.
+- **`vcc-colors.js`**: the one place for the panel's colours (`COLORS`); no other colour codes in the panel.
 
 `panel.py` hashes these files into the panel's version, so a browser fetches a new copy after an
 update. The previous panel, `vcc-panel.js`, is still in the repository as a reference but is no
@@ -69,7 +72,7 @@ longer registered.
 | `switch.py` | `PhysicalOverride` | *Physical Setpoint Override Enabled* (Keep learning is a room setting, see [settings.md](settings.md#room-settings)) |
 | `number.py` | Every tunable setting | Thresholds, delays, the learning/lead tuning entities (several disabled by default — see [settings.md](settings.md)) |
 | `sensor.py` | `Diagnosis` (room/outdoor temperature, control status, requested power percent, heater lead, band/learned advice), `Situation` | `Situation` is not a diagnostic sensor: it drives the dashboard's plain-language explanation (see [the README's diagnostic entities section](../../README.md#diagnostic-entities)) |
-| `button.py` | `ResetLearning` (*Clear learned data*) | Export/restore and *Export control path* are panel actions (`panel_settings.py`), not Home Assistant entities |
+| `button.py` | `ResetLearning` (*Clear learned data*) | Export/restore and *Regelpad exporteren* (Export control path) are panel actions (`panel_settings.py`), not Home Assistant entities |
 
 For exactly which sensors are enabled by default and what their attributes contain, see the
 README's [Diagnostic entities](../../README.md#diagnostic-entities) table — this page only maps

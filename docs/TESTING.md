@@ -34,7 +34,7 @@ pytest
 | `tests/test_house_power_simulation.py` | Three 2000 W heaters under a 3680 W house maximum, with ordered and equal House priorities: never above the limit, and the lowest number gets the most energy. |
 | `tests/test_core_house_load.py`, `tests/test_p1_power_limit.py` | The P1-based limit: the rest of the house held for 5 minutes, stale readings, kW meters, no double counting of the heaters, the margin for stepping up, and a meter that reports late after a step down. |
 | `tests/test_remove_entry.py` | Removing a device from VCC also removes its stored learned data, forecasts and control path. |
-| `tests/test_js_modules.py` | Runs the panel's pure JS module tests (`tests/js/*.mjs`: network pipes, sensor rules, wizard, house charts, colours) with node, so CI runs them too. |
+| `tests/test_js_modules.py` | Runs the panel's pure JS module tests (`tests/js/*.mjs`, 13 files: among others network pipes, sensor rules, wizard, house charts, colours, regelpad, electric, power balance, radiator without valve) with node, so CI runs them too. |
 
 `tests/conftest.py` contains a fake Eurom that behaves like the real device: no setpoint without firmware Auto, fan off together with HVAC off, Medium and High switch it on, and optionally late state reports.
 

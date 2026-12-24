@@ -1,34 +1,36 @@
 # Dashboard-richtlijnen (VCC-paneel)
 
-Regels voor elke wijziging aan het zijpaneel (`frontend/vcc-panel.js`). Zo blijft het paneel overal hetzelfde. Wijk je ervan af, zeg dan in de PR waarom.
+Regels voor elke wijziging aan het zijpaneel. Sinds de cutover (2026-12-17) is het live paneel `frontend/vcc-panel-dev.js` (sidebar "VCC", zie `panel.py`); `vcc-panel.js` staat alleen nog als referentie. Zo blijft het paneel overal hetzelfde. Wijk je ervan af, zeg dan in de PR waarom.
 
 ![Overzicht met ruimtebalk en het plaatje van de woonkamer](images/panel-overzicht.png)
 
 ## 1. Navigatie
-- **Ruimtebalk bovenaan.** Elke Home Assistant-ruimte met een kachel is een knop met naam, gemiddelde kamertemperatuur, standen en het aantal kachels. Eén klik wisselt van ruimte; de keuze wordt onthouden.
-- De ruimte van een kachel is de ruimte van het VCC-apparaat, anders die van de kachel. Wijzigen kan in *Bediening → Ruimte* (zet de ruimte van het VCC-apparaat, net als *Apparaten* in HA). Kachels zonder ruimte staan onder *Zonder ruimte*, achteraan.
-- **Tabbladen onder de balk** blijven: Overzicht, Regelpad, Optimalisatie, Sensoren, Instellingen, SHC-koppeling. Elk tabblad toont alleen de kachels van de gekozen ruimte, elk als inklapbaar blok.
-- Geen terugknop nodig: de balk is altijd zichtbaar (sticky).
+- **Ruimtebalk bovenaan (oud paneel).** Elke Home Assistant-ruimte met een kachel is een knop met naam, gemiddelde kamertemperatuur, standen en het aantal kachels. Eén klik wisselt van ruimte; de keuze wordt onthouden. *Dev-paneel (controle 24-12):* de ruimtelijst staat links, als kaartje per ruimte met wijzerplaat, naam, doel en vraag%; er is geen sticky balk bovenaan.
+- De ruimte van een kachel is de ruimte van het VCC-apparaat, anders die van de kachel. Wijzigen kan in *Bediening → Ruimte* (zet de ruimte van het VCC-apparaat, net als *Apparaten* in HA; *Bediening → Ruimte* is in het dev-paneel niet teruggevonden). Kachels zonder ruimte staan onder *Zonder ruimte*, achteraan (dit staat in het dev-paneel als optiegroep in de instellingen).
+- **Tabbladen onder de balk** blijven (oud paneel): Overzicht, Regelpad, Optimalisatie, Sensoren, Instellingen, SHC-koppeling. Elk tabblad toont alleen de kachels van de gekozen ruimte, elk als inklapbaar blok. *Dev-paneel:* de tabs zijn er niet; per ruimte zijn er knoppen (Bediening, Regelpad, SAT, Grafieken, Optimalisatie, Sensoren, Instellingen) die een paneel openen. De SHC-koppeling is vervallen (zie §10).
+- (Oud paneel) Geen terugknop nodig: de balk is altijd zichtbaar (sticky). Het dev-paneel heeft geen sticky balk.
 
 ## 2. Kaarten en blokken
-- Alles is een **inklapbaar blok** (`_sec`) met een titel en een samenvatting van één regel, zodat je ingeklapt toch het belangrijkste ziet.
+- Alles is een **inklapbaar blok** (oud paneel: `_sec`; dev-paneel: een paneel via een `block-btn`-knop) met een titel en een samenvatting van één regel, zodat je ingeklapt toch het belangrijkste ziet.
 - Kerngetallen staan in **kaarten**: titel (klein, grijs), groot getal, één regel uitleg eronder. Hooguit vier naast elkaar; op een telefoon twee.
-- Gebruik de laagkleuren van het regelpad: meten blauw, beslissen paars, mengen geel, uitvoeren groen, effect rood (`layer-*`).
+- Gebruik de laagkleuren van het regelpad: meten blauw, beslissen groenblauw, mengen oranje, uitvoeren groen, effect rood (`layer-*`; zie `vcc-colors.js`). Paars is alleen stroom en komt in het Regelpad niet voor.
 
 ## 3. Uitleg in gewone taal
-- Elk tabblad begint met **In gewone taal**: wat er nu gebeurt en **waarom**, in hele zinnen.
+- Elk tabblad begint met **In gewone taal** (oud paneel; in het dev-paneel niet teruggevonden): wat er nu gebeurt en **waarom**, in hele zinnen.
 - Leg uit waarom een regel bestaat, niet alleen wat hij doet (bijvoorbeeld: waarom 3 metingen, waarom een rustige periode een half uur is).
 - Niet te kort: liever drie duidelijke zinnen dan één vage. Formules, ruwe getallen en logs staan **ingeklapt** eronder, nooit weggelaten.
 - Getallen in uitleg moeten kloppen met de code (`core/`). Controleer ze; verzin geen drempels.
 
 ## 4. Grafieken
-- Tijdgrafieken hebben altijd: bereikknoppen **Laatste uur, 4, 6, 12 en 24 uur** plus **Eigen periode**, de zoombalk (+ − ◀ ▶, Hele periode), de schuifbalk eronder, slepen om in te zoomen, hover en vastzetten van de tooltip, en legenda-knoppen die een lijn verbergen.
+- Tijdgrafieken hebben altijd: bereikknoppen **Laatste uur, 4, 6, 12 en 24 uur** plus **Eigen periode** (dev-paneel, `panel/rooms.js`: Laatste uur, 2, 6 en 12 uur; de 4 en 24 uur van deze regel zijn in het dev-paneel niet teruggevonden), de zoombalk (+ − ◀ ▶, Hele periode), de schuifbalk eronder, slepen om in te zoomen, hover en vastzetten van de tooltip, en legenda-knoppen die een lijn verbergen.
 - Andere grafieken (zoals *Warmte nodig per buitentemperatuur*) hebben een vaste legenda, assen met eenheden en een zin eronder die zegt hoe je hem leest.
 - Grafieken zijn SVG op pixelbreedte (`_chartWidth()`) en schalen mee met de breedte.
 
 ![Warmte nodig per buitentemperatuur](images/panel-leren-warmte.png)
 
 ## 5. Plaatjes
+
+*Let op (controle 24-12): deze sectie beschrijft het oude paneel. In het dev-paneel is het ruimteplaatje (doorsnede) nog niet gebouwd.*
 - Het **ruimteplaatje** is een doorsnede van één ruimte: kachels met hun meting en stand (golfjes: 1 Low, 2 Medium, 3 High), hoeveel elke kachel te warm meet, de geschatte kamer, het doel, buiten en het warmteverlies (pijlen door de muur, dikker bij meer verlies, met het geleerde verlies). Geen heel huis.
 - Elk onderdeel van een plaatje toont details bij aanwijzen, tikken of focus (toetsenbord). Tikken zet ze vast, tikken ernaast sluit. De details blijven open als de pagina ververst.
 - Bewegingen stoppen bij `prefers-reduced-motion`. Elk plaatje heeft een `aria-label`.
@@ -37,7 +39,7 @@ Regels voor elke wijziging aan het zijpaneel (`frontend/vcc-panel.js`). Zo blijf
 ![Drempels als schaal rond het doel](images/panel-instellingen-schaal.png)
 
 ## 6. Kleuren
-- Gebruik de CSS-variabelen bovenin `STYLE`: `--vcc-room` (kamer), `--vcc-eurom`, `--vcc-target` (doel), `--vcc-forecast`, `--vcc-without`, `--vcc-requested`, `--vcc-delivered` (geleerd/gedaan), `--vcc-low/medium/high` (standen), en `--vcc-wall/inside/ground` voor plaatjes.
+- Gebruik de CSS-variabelen bovenin `STYLE` (oud paneel): `--vcc-room` (kamer), `--vcc-eurom`, `--vcc-target` (doel), `--vcc-forecast`, `--vcc-without`, `--vcc-requested`, `--vcc-delivered` (geleerd/gedaan), `--vcc-low/medium/high` (standen), en `--vcc-wall/inside/ground` voor plaatjes. In het dev-paneel komen de kleuren uit `vcc-colors.js` (zie §12.3); `--vcc-wall/inside/ground` bestaat daar niet.
 - Altijd ook leesbaar in het donkere thema: kleur via HA-variabelen of `color-mix` met `--card-background-color`, geen vaste witte vlakken.
 
 ## 7. Woorden
@@ -45,13 +47,15 @@ Regels voor elke wijziging aan het zijpaneel (`frontend/vcc-panel.js`). Zo blijf
 - **Kamer, geschat**: kachelmeting min te warm gemeten, of de kamersensor(groep).
 - **Rustige periode**: een half uur waarin VCC zuiver kan meten. **Ingrijpfactor**: hoeveel het geleerde meebeslist.
 - Standen heten Uit, Low, Medium, High, Automatisch. Een nieuw begrip krijgt de eerste keer een korte uitleg.
+- Controle 24-12: *Kamer, geschat* en *Rustige periode* zijn in het dev-paneel niet teruggevonden. *Ingrijpfactor* en *Te warm gemeten* wel.
 
 ## 8. Per kachel
-- Geleerde waarden (verliesgetal, te warm gemeten), vermogen per stand, naijltijd, de ingrijpfactor en de harde grens horen bij **één kachel**: er kan later een bij komen.
+- Te warm gemeten (lead), vermogen per stand, naijltijd en de harde grens horen bij **één kachel**: er kan later een bij komen.
+- Het verliesgetal en de geleerde periodes horen bij de **ruimte** (één `Learner` per ruimte, `room.py`). De ingrijpfactor, werkwijze, Doorleren, House-prioriteit, ruimtemaximum en kamersensoren horen ook bij de ruimte (`room_settings.py`).
 - Gedeelde instellingen staan apart met de melding dat opslaan voor alle kachels geldt.
 
 ## 9. Taal
-- Nederlands is de brontekst. Elke tekst gaat via `t()` of ``T`…` ``; de Engelse tekst staat in `EN`. Na een wijziging mag het controlescript geen ontbrekende sleutels melden en mag de Engelse pagina geen Nederlandse woorden tonen.
+- Nederlands is de brontekst. Elke tekst gaat via `t()` of ``T`…` ``; de Engelse tekst staat in `EN` (`frontend/panel/common.js`). Na een wijziging mag het controlescript geen ontbrekende sleutels melden en mag de Engelse pagina geen Nederlandse woorden tonen.
 
 ## 10. Niets weghalen
 - Bestaande functies blijven: bediening met modusknoppen, handmatige stand, doel, Doorleren, ruimte; Regelpad met Rekenpad en Beslissingen; Verwacht en gedaan; Overgeslagen periodes; leerdata wissen; de lijst met alle instellingen; de grafiekfuncties uit punt 4.
@@ -76,23 +80,23 @@ Regels voor elke wijziging aan het zijpaneel (`frontend/vcc-panel.js`). Zo blijf
 
 ## 12. Dev-paneel (`vcc-panel-dev.js`, fase 4e) - aanvullende ontwerpregels
 
-Deze sectie geldt specifiek voor het nieuwe, nog niet gecutoverde dev-paneel ("VCC
-(nieuw)"). Het herontwerpt de schermindeling (kaders, kleuren, knoppen) bewust anders
-dan hierboven voor `vcc-panel.js` staat - zie sectie 10's uitzondering. Zodra fase 4e
-klaar is en vervangt, worden deze regels de nieuwe sectie 1-9 voor het enige paneel dat
-overblijft; tot die tijd staan ze apart, zodat niemand ze per ongeluk op het oude
-paneel toepast.
+Deze sectie geldt voor het live paneel `vcc-panel-dev.js`. Fase 4e is gecutoverd
+(2026-12-17): dat paneel staat nu als enige in de sidebar, en de regels hieronder gelden
+daarvoor. Secties 1-9 beschrijven het oude `vcc-panel.js` (onder meer de SHC-koppeling-
+tab en de tabbladen Overzicht/Regelpad/...) en zijn op een aantal punten niet meer van
+toepassing op het live paneel; die herschrijving is nog niet gedaan. Het herontwerp
+(kaders, kleuren, knoppen) wijkt bewust af van wat daar staat - zie sectie 10's uitzondering.
 
 ### 12.1 Kaderstructuur (kader-in-kader)
 - Elke pagina heeft één **totaalkader** (`.detail-frame`, eigen achtergrondkleur zodat
   geneste kaarten van dezelfde kleur niet in elkaar overlopen): de ruimtepagina (hoofd-
-  plus detailkaart, apparaten, panelenrij+panelen) en de Huis-tab (Overzicht én
-  Instellingen) delen hetzelfde totaalkader.
+  plus detailkaart, apparaten, panelenrij+panelen) en de Huis-pagina (de knoppenrij
+  Netwerk, Grafieken, CV, Tapwater, Vermogen en Instellingen) delen hetzelfde totaalkader.
 - Binnen het totaalkader krijgt elk afzonderlijk onderdeel zijn eigen kader (`.card`):
   Buitentemperatuur / House-prioriteit / Algemeen op Huis-Instellingen, elk apparaat-
   blok, elk open paneel (Bediening/Regelpad/...), de Huis-netwerk-kaart.
-- **Knoppenrijen**: een rij die tussen *weergaven of standen* kiest (Overzicht/
-  Instellingen, Thermostaat Uit/Automatisch, Doorleren Aan/Uit, en de panelen-
+- **Knoppenrijen**: een rij die tussen *weergaven of standen* kiest (Netwerk/
+  Instellingen op de Huis-pagina, Thermostaat Uit/Automatisch, Doorleren Aan/Uit, en de panelen-
   schakelrij Bediening/Regelpad/Grafieken/...) krijgt zelf ook een kader
   (`.card.blocks-frame` resp. een `.seg`-rij binnen een gekaderd blok) - zo'n rij ís
   zelf al een bedienelement, geen louter decoratieve koptekst. Een rij met losse,
@@ -135,12 +139,12 @@ paneel toepast.
   transparante kleurtint (~20%, `color-mix`) als achtergrond - niet opnieuw vlak donker.
   Kleur naar functie:
   - **uitzetten/stoppen/pauzeren/uitschakelen** → amber (`.chip-amber`,
-    `--vcc-eurom`) - bijv. Thermostaat "Uit", Doorleren "Uit, bevriezen", Handmatige
+    `--vcc-attention`, `#e0a800`) - bijv. Thermostaat "Uit", Doorleren "Uit, bevriezen", Handmatige
     stand "Uit".
   - **aanzetten/inschakelen** → groen (`.chip-good`, `--vcc-delivered`) - bijv.
     Doorleren "Aan".
   - **gewone bediening/navigatie-keuze** → blauw (standaard, `--primary-color`) - bijv.
-    Automatisch, een paneeltab, Overzicht/Instellingen.
+    Automatisch, een paneeltab, Netwerk/Instellingen op de Huis-pagina.
   - **neutraal** (geen van bovenstaande) → donker met neutrale rand, witte tekst, geen
     kleurtint.
   - **destructief** (reset/wissen) → rood (`.chip-action.danger`, `--error-color`),
