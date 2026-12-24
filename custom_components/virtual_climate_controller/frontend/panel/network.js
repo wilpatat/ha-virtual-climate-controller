@@ -142,7 +142,7 @@ export const networkMethods = {
     const valves = Math.max(1, (room?.devices || []).filter((d) => d.backend_kind === "cv_zone" || d.backend_kind === "setpoint").length);
     const names = noValveRadiators(room);
     const n = valves + names.length;
-    const w = 56, h = 58, perRow = 2, gap = 6, rowH = 64;
+    const w = 56, h = 58, perRow = 2, gap = 6, rowH = 78;
     const slots = Array.from({ length: n }, (_, i) => {
       const row = Math.floor(i / perRow);
       const inRow = Math.min(perRow, n - row * perRow);
@@ -151,15 +151,22 @@ export const networkMethods = {
       const left = x + (cardW - (w + step * (inRow - 1))) / 2;
       return { x: left + col * step, y: cardY + 38 + row * rowH, w, h };
     });
+    // Naam klein onder elke radiator (eigenaar, 24-12). Lang wordt afgekapt (12 tekens); de volle naam staat in de tooltip.
+    const label = (slot, full) => {
+      const v = String(full || "–");
+      const short = v.length > 12 ? `${v.slice(0, 11)}…` : v;
+      return `<text x="${slot.x + slot.w / 2}" y="${slot.y + slot.h + 10}" text-anchor="middle" font-size="8" fill="var(--secondary-text-color)"><title>${esc(v)}</title>${esc(short)}</text>`;
+    };
+    const valveNames = (room?.devices || []).filter((d) => d.backend_kind === "cv_zone" || d.backend_kind === "setpoint").map((d) => d.name);
     let out = "";
     for (let i = 0; i < valves; i += 1) {
       const s = slots[i];
-      out += this._radiatorIcon(s.x, s.y, s.w, s.h, demand, room.target_temperature, on);
+      out += this._radiatorIcon(s.x, s.y, s.w, s.h, demand, room.target_temperature, on) + label(s, valveNames[i]);
     }
     if (names.length) {
-      const grey = names.map((_, j) => {
+      const grey = names.map((name, j) => {
         const s = slots[valves + j];
-        return this._radiatorIcon(s.x, s.y, s.w, s.h, this._noValveFraction(room), null, false, false);
+        return this._radiatorIcon(s.x, s.y, s.w, s.h, this._noValveFraction(room), null, false, false) + label(s, name);
       }).join("");
       out += `<g data-no-valve-radiators="${names.length}"><title>${esc(names.join(", "))}</title>${grey}</g>`;
     }
@@ -392,7 +399,7 @@ export const networkMethods = {
     // Radiatoren per kaart (V37, 24-12): twee naast elkaar op het gewone formaat; de derde en
     // volgende komen op een tweede rij binnen dezelfde ruimtekaart, die dan hoger wordt.
     const RAD_PER_ROW = 2;
-    const RAD_ROW_H = 64;
+    const RAD_ROW_H = 78; // ruimte voor de naam onder elke radiator (zie _roomRadiators)
     const roomItems = (room) => Math.max(1, (room.devices || []).filter((d) => d.backend_kind === "cv_zone" || d.backend_kind === "setpoint").length)
       + noValveRadiators(room).length;
     const roomExtra = (room) => (Math.ceil(roomItems(room) / RAD_PER_ROW) - 1) * RAD_ROW_H;
