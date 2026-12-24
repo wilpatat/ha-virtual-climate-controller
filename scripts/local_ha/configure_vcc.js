@@ -14,7 +14,30 @@ const USERNAME = process.env.LOCAL_HA_USER || 'admin';
 const PASSWORD = process.env.LOCAL_HA_PASSWORD || 'localtest123';
 const HEATER_ENTITY = 'climate.mock_eurom_kachel';
 const SETPOINT_ENTITY = 'climate.mock_cv_thermostaat';
-const ROOM_SENSOR = 'sensor.mock_room_sensor';
+const P1_SENSOR = 'sensor.mock_p1_gesimuleerd';
+const MAX_POWER_WATTS = 22000;
+// De kamersensoren van de testomgeving (sensor.mock_ruimtesensor_*, template.yaml). Elke Eurom krijgt de
+// sensor van zijn eigen ruimte; Slaapkamer 1 telt twee sensoren mee (gewicht 1 en 2). Eén sensor hoort bij
+// één kachel: de optiestap weigert een sensor die al bij een andere kachel hoort.
+const sensor = (key) => `sensor.mock_ruimtesensor_${key}`;
+const ROOM_SENSORS = {
+  'climate.mock_eurom_kachel': [[sensor('bijkeuken_kachel'), 1]],
+  'climate.mock_eurom_bijkeuken_1': [[sensor('bijkeuken_1'), 1]],
+  'climate.mock_eurom_keuken_1': [[sensor('keuken_1'), 1]],
+  'climate.mock_eurom_keuken_2': [[sensor('keuken_2'), 1]],
+  'climate.mock_eurom_hal_1': [[sensor('hal_1'), 1]],
+  'climate.mock_eurom_hal_2': [[sensor('hal_2'), 1]],
+  'climate.mock_eurom_logeerkamer_1': [[sensor('logeerkamer_1'), 1]],
+  'climate.mock_eurom_logeerkamer_2': [[sensor('logeerkamer_2'), 1]],
+  'climate.mock_eurom_douche_1': [[sensor('douche_1'), 1]],
+  'climate.mock_eurom_douche_2': [[sensor('douche_2'), 1]],
+  'climate.mock_eurom_overloop_1': [[sensor('overloop_1'), 1]],
+  'climate.mock_eurom_overloop_2': [[sensor('overloop_2'), 1]],
+  'climate.mock_eurom_zolder_1': [[sensor('zolder_1'), 1]],
+  'climate.mock_eurom_slaapkamer_1': [[sensor('slaapkamer_1_a'), 1], [sensor('slaapkamer_1_b'), 2]],
+  'climate.mock_eurom_slaapkamer_2': [[sensor('slaapkamer_2'), 1]],
+  'climate.mock_eurom_slaapkamer_3': [[sensor('slaapkamer_3'), 1]],
+};
 const OUTDOOR_SENSOR = 'sensor.mock_outdoor_sensor';
 
 // One cv_zone entry per room with a radiator valve (IKEA-TRV mock profile),
@@ -55,7 +78,7 @@ const EXTRA_EUROMS = {
   await page.waitForTimeout(2500);
 
   const result = await page.evaluate(
-    async ({ HEATER_ENTITY, SETPOINT_ENTITY, ROOM_SENSOR, OUTDOOR_SENSOR, ROOMS, EXTRA_EUROMS }) => {
+    async ({ HEATER_ENTITY, SETPOINT_ENTITY, OUTDOOR_SENSOR, ROOMS, EXTRA_EUROMS, ROOM_SENSORS, P1_SENSOR, MAX_POWER_WATTS }) => {
       const hass = document.querySelector('home-assistant').hass;
       const existing = await hass.callApi('GET', 'config/config_entries/entry');
       const vccEntries = existing.filter((e) => e.domain === 'virtual_climate_controller');
@@ -126,36 +149,47 @@ const EXTRA_EUROMS = {
         zoneEntries[room] = zoneEntry;
       }
 
-      // Every VCC entry gets the mock outdoor sensor, so the forecast/lead
-      // model has outdoor context everywhere, not just on the Eurom. Only
-      // the Eurom's stage entry also gets the living room's Tado-style room
-      // sensor, which feeds the whole-house room estimate; every zone's own
-      // valve(s) already report their own temperature, like a real TRV.
-      async function setOutdoorSensor(entry, { withRoomSensor } = {}) {
+      // Elke VCC-entry krijgt de buitensensor. Een Eurom krijgt daarnaast de kamersensor(en) van zijn eigen
+      // ruimte (ROOM_SENSORS). De optiestap vraagt per sensor om include, gewicht en correctie.
+      async function setRoomSensors(entry, sensors, extra = {}) {
         const optFlow = await hass.callApi(
           'POST', 'config/config_entries/options/flow', { handler: entry.entry_id },
         );
-        const payload = withRoomSensor
-          ? { room_sensors: [ROOM_SENSOR], outdoor_sensor: OUTDOOR_SENSOR }
-          : { outdoor_sensor: OUTDOOR_SENSOR };
+        const list = sensors || [];
         const step1 = await hass.callApi(
-          'POST', `config/config_entries/options/flow/${optFlow.flow_id}`, payload,
+          'POST', `config/config_entries/options/flow/${optFlow.flow_id}`,
+          { room_sensors: list.map(([id]) => id), ...extra },
         );
-        if (step1.type === 'create_entry') {
+        if (step1.type === 'create_entry' || list.length === 0) {
           return step1;
         }
+        const payload = {};
+        for (const [id, weight] of list) {
+          payload[`${id} include`] = true;
+          payload[`${id} weight`] = weight;
+          payload[`${id} correction`] = 0.0;
+        }
         return await hass.callApi(
-          'POST', `config/config_entries/options/flow/${step1.flow_id}`,
-          {
-            [`${ROOM_SENSOR} include`]: true,
-            [`${ROOM_SENSOR} weight`]: 1.0,
-            [`${ROOM_SENSOR} correction`]: 0.0,
-          },
+          'POST', `config/config_entries/options/flow/${step1.flow_id}`, payload,
         );
       }
 
-      const stageOptions = await setOutdoorSensor(stageEntry, { withRoomSensor: true });
+      async function setOutdoorSensor(entry) {
+        return await setRoomSensors(entry, [], { outdoor_sensor: OUTDOOR_SENSOR });
+      }
+
+      const stageOptions = await setRoomSensors(
+        stageEntry, ROOM_SENSORS[HEATER_ENTITY], { outdoor_sensor: OUTDOOR_SENSOR },
+      );
       const setpointOptions = await setOutdoorSensor(setpointEntry);
+
+      // Huis: de gesimuleerde P1-meter en de huisgrens (zie de buffer, 24-12). Het huis luistert
+      // daarna naar sensor.mock_p1_gesimuleerd, niet naar de oude sensor.p1_meter_power.
+      await hass.connection.sendMessagePromise({
+        type: 'virtual_climate_controller/panel/set_house',
+        max_power_watts: MAX_POWER_WATTS,
+        p1_power_sensor: P1_SENSOR,
+      });
 
       // Extra Euroms: een eigen stage-entry per kachel, met de titel uit de friendly name (zoals de wizard).
       for (const heaters of Object.values(EXTRA_EUROMS)) {
@@ -165,10 +199,8 @@ const EXTRA_EUROMS = {
           if (!extraEntry) {
             extraEntry = await createEntry('stage', heater);
           }
-          // Deze kachels krijgen geen kamersensor en geen buitensensor-stap in dit formulier: de optiestap
-          // met een lege kamersensorlijst is genoeg (de buitensensor-optie verschijnt pas met een kamersensor).
-          const extraOpt = await hass.callApi('POST', 'config/config_entries/options/flow', { handler: extraEntry.entry_id });
-          await hass.callApi('POST', `config/config_entries/options/flow/${extraOpt.flow_id}`, { room_sensors: [] });
+          // Elke kachel krijgt de kamersensor(en) van zijn eigen ruimte (ROOM_SENSORS).
+          await setRoomSensors(extraEntry, ROOM_SENSORS[heater]);
         }
       }
       const zoneOptions = {};
@@ -215,7 +247,7 @@ const EXTRA_EUROMS = {
         options_result: { stage: stageOptions, setpoint: setpointOptions, zones: zoneOptions },
       };
     },
-    { HEATER_ENTITY, SETPOINT_ENTITY, ROOM_SENSOR, OUTDOOR_SENSOR, ROOMS, EXTRA_EUROMS },
+    { HEATER_ENTITY, SETPOINT_ENTITY, OUTDOOR_SENSOR, ROOMS, EXTRA_EUROMS, ROOM_SENSORS, P1_SENSOR, MAX_POWER_WATTS },
   );
 
   console.log(JSON.stringify(result, null, 2));

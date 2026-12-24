@@ -495,7 +495,15 @@ export const wizardMethods = {
         ? `<div class="wiz-list">${list.map((id) => check("zone", id, name(id), w.sources.includes(id))).join("") || `<p class="sub">${t("Geen vrij apparaat van dit soort gevonden.")}</p>`}</div>`
         : `<select data-wiz-field="source"><option value="">${t("Kies…")}</option>${list.map((id) => `<option value="${esc(id)}" ${w.sources[0] === id ? "selected" : ""}>${name(id)}</option>`).join("")}</select>
            ${list.length ? "" : `<p class="sub">${t("Geen vrij apparaat van dit soort gevonden.")}</p>`}`;
-      body = `<div class="grid wfields">
+      // Kraan koppelen (buffer 24-12, eigenaar: "dat was verhuist naar de wizard"): de radiatoren zonder kraan
+      // die al in VCC staan, elk met de knop om er de kraan bij te koppelen (opent de wizard als CV-kraan).
+      const linkable = (this._rooms || []).flatMap((r) => (r.settings?.radiators_no_valve || []).map((n) => ({ n, key: r.key, room: r.name || r.key })));
+      const linkCard = linkable.length
+        ? `<div class="card wfield"><div class="wlabel"><b>${t("Radiator zonder kraan koppelen")}</b></div>
+            <p class="sub">${t("Een radiator die al in VCC staat zonder kraan. Koppel hier de kraan die erbij hoort.")}</p>
+            ${linkable.map((x) => `<div><button type="button" class="chip chip-action" data-radiator-link="${esc(x.n)}" data-room-key="${esc(x.key)}">${T`Kraan koppelen: ${esc(x.n)}`}</button> <span class="sub">${esc(x.room)}</span></div>`).join("")}</div>`
+        : "";
+      body = `<div class="grid wfields">${linkCard}
         <div class="card wfield"><div class="wlabel"><b>${t("Soort")}</b></div>${[...KINDS, "radiator"].map((k) => radio("kind", k, t(KIND_NAMES[k]))).join("")}</div>
         <div class="card wfield"><div class="wlabel"><b>${w.kind === "cv_zone" ? t("Kranen") : w.kind === "radiator" ? t("Radiator") : t("Apparaat")}</b></div>${picker}${deviceNameField}${w.kind === "radiator" ? `<div class="wlabel"><b>${t("Naam van de radiator")}</b></div><input type="text" data-wiz-field="zoneName" value="${esc(w.zoneName || "")}" placeholder="${t("Bijvoorbeeld: Erker")}"><p class="sub">${t("Zo heet de radiator in VCC. Hij krijgt geen kraan.")}</p>` : w.kind === "cv_zone" ? `<div class="wlabel" style="margin-top:10px"><b>${t("Naam")}</b></div><input type="text" data-wiz-field="zoneName" value="${esc(w.zoneName || "")}" placeholder="${t("Bijvoorbeeld: Erker")}"><p class="sub">${t("Zo heet de kraan in VCC. Leeg laten geeft de naam van de HA-entiteit.")}</p>` : ""}
         ${others.length ? `<div class="wiz-other"><p class="sub">${t("Past niet bij deze soort:")}</p>${others.slice(0, 6).map((id) => `<div class="wiz-other-row"><span>${name(id)}</span>

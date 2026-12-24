@@ -167,6 +167,8 @@ class VccPanelDev extends HTMLElement {
         this._changeRoomSensors(sensorRemove.dataset.sensorRemove, (list) => list.filter((s) => s.entity_id !== gone));
         return;
       }
+      const linkBtn = e.target.closest("[data-radiator-link]");
+      if (linkBtn) { this._linkRadiator(linkBtn.dataset.radiatorLink, linkBtn.dataset.roomKey); return; }
       const wiz = e.target.closest("[data-wiz]");
       if (wiz) { this._wizardAction(wiz.dataset.wiz, wiz); return; }
       const tab = e.target.closest("[data-view]");

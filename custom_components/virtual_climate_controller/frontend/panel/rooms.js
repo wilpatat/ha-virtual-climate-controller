@@ -2,7 +2,6 @@
 // Geen logica-wijziging: ze worden in vcc-panel-dev.js op VccPanelDev.prototype gezet.
 import { ICONS_SM, LOC, MODE_NAMES, T, bandReasonText, esc, fmt, mixReasonText, powerLimitText, t } from "./common.js";
 import { ringSvg } from "../vcc-colors.js";
-import { boilerSummary } from "../vcc-house-charts.js";
 import { PATH_WINDOWS_HOURS, bundleRoomPath } from "./path.js";
 import { deviceLayers, firstDecision, noValveRadiators, roomLayers } from "../vcc-regelpad.js";
 
@@ -217,17 +216,11 @@ export const roomsMethods = {
   // kraan"): hetzelfde vul-naar-vraagpercentage-concept dat _euromIcon al had, hier via
   // _radiatorIcon (dezelfde functie die de Huis-netwerk-kraankaarten al gebruiken). Blijft
   // naast de bestaande boost-marge-regel staan (ander cijfer, geen dubbeling).
-  // Verwarming aan (V37, 24-12, eigenaar: "puur ter indicatie verwarming aan"): de CV-ketel aan als
-  // die er is (ook met OpenTherm, boilerSummary); anders vraagt een ruimte warmte.
-  _heatingOn() {
-    const b = boilerSummary(this._house, this._hass?.states, this._rooms);
-    if (b?.present && b.on != null) return !!b.on;
-    return (this._rooms || []).some((r) => Number(r.demand_percent) > 0);
-  },
-
-  // De kleur van een radiator zonder kraan: vol warm als de verwarming aan staat, grijs als uit.
-  _noValveFraction() {
-    return this._heatingOn() ? 100 : 0;
+  // De kleur van een radiator zonder kraan: de vraagkleur van de ruimte (0-100), zoals in het CV-overzicht
+  // (network.js _roomRadiators). Eerst stond hier "vol als de verwarming aan staat", en dat week af.
+  _noValveFraction(room) {
+    const demand = Number(room?.demand_percent);
+    return Number.isFinite(demand) ? Math.max(0, Math.min(100, demand)) : 0;
   },
 
   _boostCardVisual(d, room) {
