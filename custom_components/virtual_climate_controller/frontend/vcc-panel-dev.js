@@ -162,6 +162,13 @@ function btnIcon(name) {
   return `<svg class="btn-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${BTN_ICONS[name]}</svg>`;
 }
 
+// Vergelijkingssleutel van een apparaat-stand: alles behalve het tijdstempel "updated".
+function stateSig(st) {
+  if (!st) return "null";
+  const { updated, ...rest } = st; // eslint-disable-line no-unused-vars
+  return JSON.stringify(rest);
+}
+
 class VccPanelDev extends HTMLElement {
   constructor() {
     super();
@@ -1589,6 +1596,7 @@ class VccPanelDev extends HTMLElement {
   // ophalen (meerdere apparaatkaarten van één cv_zone-controller delen hun entry_id, dus dat
   // haalt niet dubbel op); geen live-subscriptie hier, dat is voor de volledige Regelpad-stap.
   async _ensureDeviceStates() {
+    this._syncStateSubs();
     const room = (this._rooms || []).find((r) => r.key === this._selected);
     const entryIds = [...new Set((room?.devices || []).map((d) => d.entry_id).filter(Boolean))];
     const missing = entryIds.filter((id) => !this._deviceStates[id]);
@@ -2135,24 +2143,48 @@ class VccPanelDev extends HTMLElement {
       </div></div></div>`;
   }
 
-  // Apparaatstatus van de geselecteerde ruimte opnieuw ophalen. Geeft true terug als er iets veranderd is.
-  async _refreshDeviceStates() {
-    const room = (this._rooms || []).find((r) => r.key === this._selected);
-    const ids = [...new Set((room?.devices || []).map((d) => d.entry_id).filter(Boolean))];
-    const fresh = {};
-    await Promise.all(ids.map(async (id) => {
-      try { fresh[id] = await this._hass.callWS({ type: `${DOMAIN}/panel/state`, entry_id: id }); } catch (_err) { /* volgende ronde */ }
-    }));
-    const before = JSON.stringify(ids.map((id) => this._deviceStates[id] ?? null));
-    Object.assign(this._deviceStates, fresh);
-    const after = JSON.stringify(ids.map((id) => this._deviceStates[id] ?? null));
-    return before !== after;
-  }
-
   // De stand van de gasmeter zoals die nu in hass staat: die verandert zonder dat de backend-data verandert.
   _gasNowSig() {
     const id = this._house?.gas_sensor;
     return id ? this._hass?.states?.[id]?.state ?? null : null;
+  }
+
+  // Stand van de apparaten van de gekozen ruimte via een abonnement (panel/subscribe, zoals
+  // vcc-panel.js). De backend stuurt de stand meteen en daarna bij elke wijziging, dus geen polling.
+  _syncStateSubs() {
+    const room = (this._rooms || []).find((r) => r.key === this._selected);
+    const wanted = new Set((room?.devices || []).map((d) => d.entry_id).filter(Boolean));
+    this._stateSubs = this._stateSubs || {};
+    for (const id of Object.keys(this._stateSubs)) if (!wanted.has(id)) this._dropStateSub(id);
+    for (const id of wanted) {
+      if (this._stateSubs[id] !== undefined) continue;
+      this._stateSubs[id] = null; // aanvraag loopt
+      this._hass.connection.subscribeMessage(
+        (state) => this._onPushedState(id, state),
+        { type: `${DOMAIN}/panel/subscribe`, entry_id: id },
+      ).then((unsub) => {
+        if (this._stateSubs[id] === undefined) { unsub(); return; } // ondertussen niet meer nodig
+        this._stateSubs[id] = unsub;
+      }).catch(() => { delete this._stateSubs[id]; });
+    }
+  }
+
+  _dropStateSub(id) {
+    const unsub = this._stateSubs[id];
+    delete this._stateSubs[id];
+    if (typeof unsub === "function") unsub();
+  }
+
+  // Een gepushte stand: alleen tekenen als hij echt veranderd is. Tijdens de wizard of een actief
+  // invoerveld wordt de tekening uitgesteld tot de volgende live-ronde.
+  _onPushedState(entryId, state) {
+    if (!this._stateSubs || this._stateSubs[entryId] === undefined) return;
+    const before = stateSig(this._deviceStates[entryId]);
+    this._deviceStates[entryId] = state;
+    if (stateSig(state) === before) return;
+    const active = this.shadowRoot?.activeElement;
+    if (this._wizard || (active && /^(INPUT|SELECT|TEXTAREA)$/.test(active.tagName))) { this._stalePush = true; return; }
+    this._render();
   }
 
   // Alle data die de open panelen nodig hebben, voor het eerst of opnieuw. Bij openen (init) en bij de
@@ -2190,7 +2222,6 @@ class VccPanelDev extends HTMLElement {
       this._rooms = rooms.rooms || [];
       this._backendVersion = rooms.version || null;
       this._house = house;
-      const stateChanged = await this._refreshDeviceStates();
       const now = Date.now();
       let heavy = false;
       if (!this._slowAt || now - this._slowAt > 5 * 60 * 1000) {
@@ -2200,7 +2231,7 @@ class VccPanelDev extends HTMLElement {
         this._deviceSettings = {};
       }
       this._loadOpenData();
-      if (changed || stateChanged || heavy) this._render();
+      if (changed || heavy || this._stalePush) { this._stalePush = false; this._render(); }
     } catch (_err) {
       // Bij een fout probeert de volgende ronde het opnieuw; het scherm blijft zoals het was.
     } finally {
@@ -2210,6 +2241,7 @@ class VccPanelDev extends HTMLElement {
 
   disconnectedCallback() {
     if (this._liveTimer) { clearInterval(this._liveTimer); this._liveTimer = null; }
+    for (const id of Object.keys(this._stateSubs || {})) this._dropStateSub(id);
   }
 
   async _init() {
