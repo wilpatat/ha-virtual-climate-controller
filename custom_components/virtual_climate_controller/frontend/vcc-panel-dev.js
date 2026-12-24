@@ -7,6 +7,7 @@ import { rankEntities, fitsField, SENSOR_FIELDS } from "./vcc-sensors.js";
 import { KINDS, wizardSteps, editSteps, keptSensors, candidateEntities, roomSensorChoices, templatesFromFile, canKeepLearned, buildBackup, roomOf, wizardProblem, templateClass, fittingKinds, roomPowerNotice } from "./vcc-wizard.js";
 import { colorVars, colorVar, roomStatus, ringSvg, heatColor } from "./vcc-colors.js";
 import { roomLayers, deviceLayers, firstDecision, interventionRelevant, noValveRadiators } from "./vcc-regelpad.js";
+import { roomLayers, deviceLayers, firstDecision, interventionRelevant, lossDotRadius, fewPeriods } from "./vcc-regelpad.js";
 import { encodeAddress, decodeAddress } from "./vcc-address.js";
 import { electricSummary, meterFraction } from "./vcc-electric.js";
 import { houseChartSources, sourceIds, houseChartSeries, gasIsMeter, numericPoints, houseHeatKinds, cvRooms, boilerSummary } from "./vcc-house-charts.js";
@@ -49,6 +50,31 @@ const MODE_HELP = {
 };
 const MANUAL_POWERS = ["auto", "off", "low", "medium", "high"];
 const MANUAL_POWER_LABEL = { auto: "Automatisch", off: "Uit", low: "Low", medium: "Medium", high: "High" };
+
+// V31, variant A (24-12): de legenda onder de Optimalisatie-grafiek, in de plaats van de
+// losse uitleg eronder. Elk symbool is een klein SVG dat dezelfde stijl herhaalt als de grafiek.
+function lossSwatch(kind) {
+  const shapes = {
+    dot: '<circle cx="9" cy="6" r="4" fill="var(--vcc-delivered)" fill-opacity=".85"/>',
+    line: '<line x1="0" x2="18" y1="6" y2="6" stroke="var(--primary-text-color, #fff)" stroke-width="1.6"/>',
+    dash: '<line x1="0" x2="18" y1="6" y2="6" stroke="var(--secondary-text-color, #999)" stroke-width="1.2" stroke-dasharray="2 4"/>',
+    amber: '<line x1="0" x2="18" y1="6" y2="6" stroke="rgba(230,160,90,.9)" stroke-dasharray="4 4"/>',
+    bar: '<rect x="0" y="2" width="18" height="8" rx="2" fill="var(--vcc-delivered)" fill-opacity=".6"/>',
+    now: '<circle cx="9" cy="6" r="4" fill="var(--vcc-room)"/>',
+  };
+  return `<svg width="18" height="12" viewBox="0 0 18 12" aria-hidden="true" style="flex:none">${shapes[kind]}</svg>`;
+}
+function lossLegend() {
+  const items = [
+    ["dot", t("stip = een buitentemperatuurband; groter = meer periodes")],
+    ["line", t("volle lijn = wat VCC eruit afleidt")],
+    ["dash", t("stippellijn = startaanname")],
+    ["amber", t("gele streep = Low")],
+    ["bar", t("balk onder de grafiek = periodes per band (donker = meer)")],
+    ["now", t("nu = de buitentemperatuur nu")],
+  ];
+  return `<ul class="loss-legend" style="list-style:none;margin:6px 0 0;padding:0;display:grid;gap:4px 14px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));font-size:12px;color:var(--secondary-text-color, #999)">${items.map(([k, label]) => `<li style="display:flex;align-items:center;gap:6px">${lossSwatch(k)}<span>${esc(label)}</span></li>`).join("")}</ul>`;
+}
 
 // Instellingen: letterlijke port van vcc-panel.js's SPEC_NAMES/SPEC_DESC_NL (de Nederlandse
 // namen/uitleg voor number.SPECS, die zelf alleen Engels teruggeeft), aangevuld met de drie
@@ -3115,7 +3141,7 @@ class VccPanelDev extends HTMLElement {
       const q = w > 0 ? wq / w : null;
       const label = k === "none" ? t("zonder buitentemperatuur") : T`${k} tot ${Number(k) + 2}°C buiten`;
       const value = k === "none" ? fmt(q, 0, "%") : `${fmt(q, 2)} %/°C`;
-      return `<tr><td>${esc(label)}</td><td>${value}</td><td>${T`${fmt(w, 1)} periodes`}</td></tr>`;
+      return `<tr><td>${esc(label)}</td><td>${value}</td><td>${T`${fmt(w, 1)} periodes`}${fewPeriods(w) ? ` · <span class="sub">${t("weinig periodes")}</span>` : ""}</td></tr>`;
     }).join("");
     const admin = this._hass?.user?.is_admin;
     const confirming = this._confirmResetLearning === room.key;
@@ -3128,13 +3154,19 @@ class VccPanelDev extends HTMLElement {
         <p class="sub">${t("Wist het verliesgetal, kp/ki en alle verzamelde periodes voor deze hele ruimte (niet de kalibratie van losse apparaten). Niet ongedaan te maken - overweeg eerst een instellingen-backup (zie Instellingen) te downloaden.")}</p>
         <button type="button" class="chip chip-action danger" data-reset-learning="${esc(room.key)}">${confirming ? t("Zeker weten? Klik nogmaals om te wissen") : t("Geleerde waarden wissen")}</button>
       </div>` : "";
-    return `<div class="card room-chart">
-        <p class="sub">${T`${L.samples ?? 0} bruikbare periodes geleerd`} · ${esc(REASONS[L.last_reason] ?? L.last_reason ?? "–")}</p>
-        <p class="sub">${t("kp (ingrijpfactor per °C tekort)")}: ${fmt(v.kp, 1, "%/°C")} · ${t("ki (trage correctie)")}: ${fmt(v.ki, 1, "%/°C/h")}</p>
-        ${bandRows ? `<table class="sensor-table"><tr><th>${t("Buitentemperatuur")}</th><th>${t("Verliesgetal")}</th><th>${t("Periodes")}</th></tr>${bandRows}</table>`
-          : `<p class="sub">${t("Nog niets geleerd; VCC gebruikt het startgetal.")}</p>`}
-        ${this._skippedTable(L, REASONS)}
-        <div data-chart-box="loss-${esc(room.key)}">${this._lossChart(state, this._cw(`loss-${room.key}`))}</div>
+    return `<div class="room-chart">
+        <div class="card">
+          <h4>${t("Geleerd per buitentemperatuur")}</h4>
+          <p class="sub">${T`${L.samples ?? 0} bruikbare periodes geleerd`} · ${esc(REASONS[L.last_reason] ?? L.last_reason ?? "–")}</p>
+          <p class="sub">${t("kp (ingrijpfactor per °C tekort)")}: ${fmt(v.kp, 1, "%/°C")} · ${t("ki (trage correctie)")}: ${fmt(v.ki, 1, "%/°C/h")}</p>
+          ${bandRows ? `<table class="sensor-table"><tr><th>${t("Buitentemperatuur")}</th><th>${t("Verliesgetal")}</th><th>${t("Periodes")}</th></tr>${bandRows}</table>`
+            : `<p class="sub">${t("Nog niets geleerd; VCC gebruikt het startgetal.")}</p>`}
+          ${this._skippedTable(L, REASONS)}
+        </div>
+        <div class="card">
+          <h4>${t("Vermogen nodig per buitentemperatuur")}</h4>
+          <div data-chart-box="loss-${esc(room.key)}">${this._lossChart(state, this._cw(`loss-${room.key}`))}</div>
+        </div>
         ${resetBlock}
       </div>`;
   }
@@ -3157,29 +3189,38 @@ class VccPanelDev extends HTMLElement {
     const bands = Object.entries(sums).filter(([k, v]) => k !== "none" && v && v[0] > 0).map(([k, [w, wq]]) => ({ b: Number(k), w, q: wq / w }));
     const tw = bands.reduce((a, x) => a + x.w, 0), tq = bands.reduce((a, x) => a + x.w * x.q, 0);
     const qAll = (tq + 0.5 * 4) / (tw + 0.5);
-    const W = Math.max(260, Math.min(560, width)), H = 230, Lm = 48, R = 12, Tm = 10, B = 44;
-    const x0 = -6, x1 = 18, x = (v) => Lm + (v - x0) / (x1 - x0) * (W - Lm - R), y = (v) => Tm + (100 - Math.max(0, Math.min(100, v))) / 100 * (H - Tm - B);
+    // V31, variant A (24-12): as-titels in de grafiek zelf, en de uitleg eronder is een legenda.
+    // De stip groeit met het aantal periodes (lossDotRadius); weinig periodes = stippellijn-ring.
+    const W = Math.max(260, Math.min(560, width)), H = 214, Lm = 56, R = 12, Tm = 10, B = 54;
+    const plotBottom = H - B;
+    const x0 = -6, x1 = 18, x = (v) => Lm + (v - x0) / (x1 - x0) * (W - Lm - R), y = (v) => Tm + (100 - Math.max(0, Math.min(100, v))) / 100 * (plotBottom - Tm);
     let g = "";
     for (let v = 0; v <= 100; v += 25) g += `<line x1="${Lm}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--vcc-line, #444)"/><text x="${Lm - 6}" y="${y(v) + 4}" text-anchor="end" style="font-size:11px" fill="currentColor" fill-opacity="0.7">${v}%</text>`;
-    for (let v = -6; v <= 18; v += 6) g += `<text x="${x(v)}" y="${y(0) + 16}" text-anchor="middle" style="font-size:11px" fill="currentColor" fill-opacity="0.7">${v}°</text>`;
-    const by = H - 10;
+    for (let v = -6; v <= 18; v += 6) g += `<text x="${x(v)}" y="${plotBottom + 14}" text-anchor="middle" style="font-size:11px" fill="currentColor" fill-opacity="0.7">${v}°</text>`;
+    g += `<text x="${(Lm + W - R) / 2}" y="${plotBottom + 28}" text-anchor="middle" style="font-size:11px" fill="currentColor" fill-opacity="0.8">${esc(t("buitentemperatuur (°C)"))}</text>`;
+    g += `<text transform="translate(14 ${(Tm + plotBottom) / 2}) rotate(-90)" text-anchor="middle" style="font-size:11px" fill="currentColor" fill-opacity="0.8">${esc(t("% van High"))}</text>`;
+    const stripY = plotBottom + 36;
     let cells = "";
     for (let b = -6; b < 18; b += 2) {
       const n = sums[String(b)]?.[0] || 0;
-      cells += `<rect x="${x(b) + 1}" y="${by - 7}" width="${x(b + 2) - x(b) - 2}" height="12" rx="2" fill="${n > 0.05 ? `color-mix(in srgb, var(--vcc-delivered) ${Math.round(Math.min(100, 25 + n * 12))}%, transparent)` : "var(--vcc-line, #444)"}"/>`;
+      cells += `<rect x="${x(b) + 1}" y="${stripY}" width="${x(b + 2) - x(b) - 2}" height="10" rx="2" fill="${n > 0.05 ? `color-mix(in srgb, var(--vcc-delivered) ${Math.round(Math.min(100, 25 + n * 12))}%, transparent)` : "var(--vcc-line, #444)"}"/>`;
     }
     const need = (q, v) => q * (target - v);
     const low = num(P.low) ?? 40;
-    const dots = bands.map((d) => `<circle cx="${x(d.b + 1)}" cy="${y(need(d.q, d.b + 1))}" r="${3 + Math.min(5, d.w)}" fill="var(--vcc-delivered)" fill-opacity=".85" stroke="var(--card-background-color, #1b1b1b)" stroke-width="1.5"><title>${esc(T`${d.b} tot ${d.b + 2} °C buiten: ${fmt(d.q, 2)} %/°C uit ${fmt(d.w, 1)} periodes`)}</title></circle>`).join("");
+    const dots = bands.map((d) => {
+      const few = fewPeriods(d.w), r = lossDotRadius(d.w);
+      const ring = few ? `<circle cx="${x(d.b + 1)}" cy="${y(need(d.q, d.b + 1))}" r="${r + 3}" fill="none" stroke="var(--vcc-delivered)" stroke-dasharray="2 2"/>` : "";
+      return `${ring}<circle cx="${x(d.b + 1)}" cy="${y(need(d.q, d.b + 1))}" r="${r}" fill="var(--vcc-delivered)" fill-opacity="${few ? 0.4 : 0.85}" stroke="var(--card-background-color, #1b1b1b)" stroke-width="1.5"><title>${esc(T`${d.b} tot ${d.b + 2} °C buiten: ${fmt(d.q, 2)} %/°C uit ${fmt(d.w, 1)} periodes`)}${few ? esc(t(" · weinig periodes")) : ""}</title></circle>`;
+    }).join("");
     const nowDot = outNow === null ? "" : `<line x1="${x(outNow)}" x2="${x(outNow)}" y1="${y(need(qAll, outNow))}" y2="${y(0)}" stroke="var(--vcc-room)" stroke-dasharray="3 3"/>
       <circle cx="${x(outNow)}" cy="${y(need(qAll, outNow))}" r="5" fill="var(--vcc-room)" stroke="var(--card-background-color, #1b1b1b)" stroke-width="1.5"/>`;
-    return `<svg width="100%" viewBox="0 0 ${W} ${H}" style="max-width:${W}px;display:block" role="img" aria-label="${esc(t("Vermogen nodig per buitentemperatuur"))}">${g}${cells}
+    return `<p class="sub">${T`Vermogen nodig om ${fmt(target, 1, " °C")} te houden, als deel van High, per buitentemperatuur (2 °C breed).`}</p>
+      <svg width="100%" viewBox="0 0 ${W} ${H}" style="max-width:${W}px;display:block" role="img" aria-label="${esc(t("Vermogen nodig per buitentemperatuur"))}">${g}${cells}
         <line x1="${Lm}" x2="${W - R}" y1="${y(low)}" y2="${y(low)}" stroke="rgba(230,160,90,.9)" stroke-dasharray="4 4"/>
         <path d="M${x(x0)} ${y(need(4, x0))}L${x(x1)} ${y(need(4, x1))}" stroke="var(--secondary-text-color, #999)" stroke-width="1.2" stroke-dasharray="2 4"/>
         <path d="M${x(x0)} ${y(need(qAll, x0))}L${x(x1)} ${y(need(qAll, x1))}" stroke="var(--primary-text-color, #fff)" stroke-width="1.6"/>
         ${dots}${nowDot}</svg>
-      <p class="sub">${T`Vermogen nodig om ${fmt(target, 1, " °C")} te houden, als deel van High, per buitentemperatuur (2 °C breed).`}
-        ${t("Stippellijn = startaanname, volle lijn = wat VCC eruit afleidt, gele streep = Low.")}</p>`;
+      ${lossLegend()}`;
   }
 
   // Stap C: per apparaat (gegroepeerd op entry_id, zodat de twee kranen van één cv_zone
@@ -6294,6 +6335,17 @@ const EN = {
   "VCC leert per apparaat hoeveel vermogen deze ruimte nodig heeft bij elke buitentemperatuur, uit rustige periodes van een half uur waarin de kamer stabiel is en er geen andere warmtebron is. Kp bepaalt hoe sterk een tekort meteen bijstuurt; ki corrigeert trager na verloop van tijd.":
     "VCC learns per device how much power this room needs at every outdoor temperature, from quiet half-hour periods in which the room is steady and there is no other heat source. Kp determines how strongly a shortfall corrects immediately; ki corrects more slowly over time.",
   "Verliesgetal": "Loss figure",
+  "Geleerd per buitentemperatuur": "Learned per outdoor temperature",
+  "weinig periodes": "few periods",
+  " · weinig periodes": " · few periods",
+  "% van High": "% of High",
+  "buitentemperatuur (°C)": "outdoor temperature (°C)",
+  "stip = een buitentemperatuurband; groter = meer periodes": "dot = one outdoor-temperature band; bigger = more periods",
+  "volle lijn = wat VCC eruit afleidt": "solid line = what VCC derives from it",
+  "stippellijn = startaanname": "dotted line = starting assumption",
+  "gele streep = Low": "amber line = Low",
+  "balk onder de grafiek = periodes per band (donker = meer)": "bar below the chart = periods per band (darker = more)",
+  "nu = de buitentemperatuur nu": "now = current outdoor temperature",
   "Vermogen": "Power",
   "Vermogen nodig per buitentemperatuur": "Power needed per outdoor temperature",
   "Verwacht vs. gedaan": "Expected vs. actual",
