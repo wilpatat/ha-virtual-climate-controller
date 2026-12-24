@@ -562,10 +562,11 @@ export const networkMethods = {
             : (r.current_temperature === null || r.current_temperature === undefined
                 ? t("Onbekend")
                 : `${fmt(r.current_temperature, 1, "°")} → ${r.target_temperature == null ? "–" : Math.round(r.target_temperature) + "°"}`);
-          const barX = x + 11;
-          const barW = cardW - 22;
+          // De balk staat onder de radiatoren van deze ruimte, met hun breedte (eigenaar, 24-12).
+          const barW = Math.min(cardW - 22, 118);
+          const barX = x + (cardW - barW) / 2;
           const roomH = cardH + roomExtra(r);
-          const barY = cardY + roomH - 16;
+          const barY = cardY + 116 + roomExtra(r);
 
           cardsSvg += `
             <g data-room="${esc(r.key)}" class="svg-room" style="cursor:pointer" role="button" tabindex="0" aria-label="${esc(this._roomSpoken(r))}">
@@ -578,7 +579,7 @@ export const networkMethods = {
               <text x="${x + cardW / 2}" y="${cardY + 18}" text-anchor="middle" fill="var(--primary-text-color)" font-size="12" font-weight="600">${esc(r.name ?? r.key ?? "–")}</text>
               <text x="${x + cardW / 2}" y="${cardY + 33}" text-anchor="middle" fill="var(--secondary-text-color)" font-size="11">${esc(statusText)}</text>
               ${this._roomRadiators(r, x, cardY, demand, on, cardW)}
-              <text x="${x + 8}" y="${cardY + roomH - 22}" fill="${waiting ? "var(--secondary-text-color)" : supplyBase}" font-size="11" font-weight="600">${fmt(demand, 0, "%")}</text>
+              <text x="${barX + barW + 6}" y="${barY + barH}" fill="${waiting ? "var(--secondary-text-color)" : supplyBase}" font-size="11" font-weight="600">${fmt(demand, 0, "%")}</text>
               <rect x="${barX}" y="${barY}" width="${barW}" height="${barH}" rx="3" fill="var(--divider-color, #ddd)"/>
               <rect x="${barX}" y="${barY}" width="${barW * demand / 100}" height="${barH}" rx="3" fill="${supplyBase}"/>
             </g>`;
