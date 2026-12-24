@@ -287,7 +287,11 @@ class House:
         from .core.gas_split import split_gas_for_hot_water
 
         p1_power = self._read(hass, self.p1_power_sensor)
-        gas_rate = self._gas_rate_now if self._gas_rate_now is not None else self._gas_rate(hass)
+        # Een cumulatieve gasmeter krijgt zijn debiet van de minuut-tick (gas_check). Hier niet
+        # opnieuw afleiden: _gas_rate schrijft het vorige meetpunt weg, en elke paneel-update zou dat
+        # dan steeds verversen, waardoor de tick nooit meer een interval van minstens 30 s ziet (de
+        # gaskaart bleef "–"). Een sensor die al een debiet geeft, wordt gewoon direct gelezen.
+        gas_rate = self._gas_rate_now if self._cumulative_gas(hass) else self._read(hass, self.gas_sensor)
         hot_water_flow = self._read(hass, self.hot_water_flow_sensor)
         supply_temp = self._read(hass, self.supply_temp_sensor)
         return_temp = self._read(hass, self.return_temp_sensor)
@@ -333,6 +337,12 @@ class House:
         if since is None or dt_util.utcnow() - since < timedelta(minutes=GAS_MISMATCH_MINUTES):
             return None
         return {"since": since.isoformat(), "diff": self._gas_diff_now}
+
+    def _cumulative_gas(self, hass):
+        """True when the gas sensor reports a cumulative meter stand (state_class total or
+        total_increasing), so its flow rate has to be derived from two readings."""
+        state = hass.states.get(self.gas_sensor) if self.gas_sensor else None
+        return state is not None and state.attributes.get("state_class") in ("total", "total_increasing")
 
     def _gas_rate(self, hass):
         """gas_sensor's own reading, read like any other sensor here, unless its own

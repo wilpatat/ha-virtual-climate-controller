@@ -4,6 +4,8 @@ sturing. Zie docs/design/cv-ketelsturing-opentherm.md's "Huis-energie"-sectie.
 """
 from datetime import timedelta
 
+import pytest
+
 from homeassistant.util import dt as dt_util
 
 from custom_components.virtual_climate_controller.house import House, async_get_house
@@ -84,12 +86,35 @@ async def test_cumulative_gas_meter_derives_rate_from_two_readings(hass):
     house.gas_sensor = "sensor.gasmeter_stand"
     hass.states.async_set("sensor.gasmeter_stand", "1000.0",
                            {"state_class": "total_increasing", "unit_of_measurement": "m³"})
-    assert house.energy_snapshot(hass)["gas_rate"] is None  # no previous reading yet
+    house.gas_check(hass, dt_util.utcnow())  # the minute tick: the first reading, no rate yet
+    assert house.energy_snapshot(hass)["gas_rate"] is None
 
     house._gas_prev_time = dt_util.utcnow() - timedelta(hours=1)
     hass.states.async_set("sensor.gasmeter_stand", "1002.0",
                            {"state_class": "total_increasing", "unit_of_measurement": "m³"})
+    house.gas_check(hass, dt_util.utcnow())
     assert house.energy_snapshot(hass)["gas_rate"] == 2.0
+
+
+async def test_panel_updates_do_not_reset_the_gas_rate_window(hass):
+    """Regression: energy_snapshot() is called on every panel update. It used to derive the
+    rate too, which moved the previous reading forward each time, so the minute tick never
+    saw a 30 s interval and the rate stayed None (the gas card showed "–")."""
+    house = await async_get_house(hass)
+    house.gas_sensor = "sensor.gasmeter_stand"
+    hass.states.async_set("sensor.gasmeter_stand", "1000.0",
+                           {"state_class": "total_increasing", "unit_of_measurement": "m³"})
+    house.gas_check(hass, dt_util.utcnow())
+    house._gas_prev_time = dt_util.utcnow() - timedelta(hours=1)
+    house._gas_prev_reading = 1000.0
+    hass.states.async_set("sensor.gasmeter_stand", "1000.2",
+                           {"state_class": "total_increasing", "unit_of_measurement": "m³"})
+    before = house._gas_prev_time
+    for _ in range(3):
+        house.energy_snapshot(hass)
+    assert house._gas_prev_time == before
+    house.gas_check(hass, dt_util.utcnow())
+    assert house.energy_snapshot(hass)["gas_rate"] == pytest.approx(0.2, rel=0.01)
 
 
 async def test_gas_rate_sensor_without_total_state_class_is_read_directly(hass):
