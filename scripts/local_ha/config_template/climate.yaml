@@ -40,3 +40,13 @@
   name: Mock Eurom Douche 1
 - platform: mock_eurom
   name: Mock Eurom Bijkeuken 1
+- platform: mock_eurom
+  name: Mock Eurom Overloop 1
+- platform: mock_eurom
+  name: Mock Eurom Overloop 2
+- platform: mock_eurom
+  name: Mock Eurom Zolder 1
+- platform: mock_eurom
+  name: Mock Eurom Douche 2
+- platform: mock_eurom
+  name: Mock Eurom Slaapkamer 3

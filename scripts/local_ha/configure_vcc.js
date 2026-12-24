@@ -37,10 +37,12 @@ const ROOMS = {
 const EXTRA_EUROMS = {
   Keuken: ['climate.mock_eurom_keuken_1', 'climate.mock_eurom_keuken_2'],
   Hal: ['climate.mock_eurom_hal_1', 'climate.mock_eurom_hal_2'],
-  Slaapkamer: ['climate.mock_eurom_slaapkamer_1', 'climate.mock_eurom_slaapkamer_2'],
   Logeerkamer: ['climate.mock_eurom_logeerkamer_1', 'climate.mock_eurom_logeerkamer_2'],
-  Douche: ['climate.mock_eurom_douche_1'],
+  Douche: ['climate.mock_eurom_douche_1', 'climate.mock_eurom_douche_2'],
   Bijkeuken: ['climate.mock_eurom_bijkeuken_1'],
+  Overloop: ['climate.mock_eurom_overloop_1', 'climate.mock_eurom_overloop_2'],
+  Zolder: ['climate.mock_eurom_zolder_1'],
+  Slaapkamer: ['climate.mock_eurom_slaapkamer_1', 'climate.mock_eurom_slaapkamer_2', 'climate.mock_eurom_slaapkamer_3'],
 };
 
 (async () => {
@@ -181,7 +183,8 @@ const EXTRA_EUROMS = {
       for (const area of existingAreas) {
         areaIdByName[area.name] = area.area_id;
       }
-      for (const room of Object.keys(ROOMS)) {
+      // Ook de ruimtes die alleen een extra Eurom krijgen (Overloop, Zolder) moeten een area hebben.
+      for (const room of [...new Set([...Object.keys(ROOMS), ...Object.keys(EXTRA_EUROMS)])]) {
         if (!areaIdByName[room]) {
           const created = await hass.connection.sendMessagePromise({
             type: 'config/area_registry/create', name: room,
