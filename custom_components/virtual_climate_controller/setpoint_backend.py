@@ -26,6 +26,11 @@ _LOGGER = logging.getLogger(__name__)
 VERIFY_SECONDS = 10
 
 
+# Late echo window for VCC's own setpoint: the cloud reports a command seconds late
+# (the same allowance as feedback.py's side-effect window). See on_physical_change.
+ECHO_SECONDS = 17
+
+
 @dataclass
 class _PendingCommand:
     expected: object
@@ -52,6 +57,9 @@ class SetpointBackend:
         self.source = source
         self._log = log or (lambda msg, level="basis", error=False: None)
         self.commands: dict[str, _PendingCommand] = {}
+        # The last value VCC sent per field, kept after its command was confirmed, so a
+        # late echo of it can be told apart from a hand change.
+        self._last_sent: dict[str, tuple] = {}
         self._verify_timers: dict[str, object] = {}
         self.status = "Idle"
         # Set by on_physical_change when HA reports a field VCC did not just
@@ -85,6 +93,7 @@ class SetpointBackend:
 
     async def _call(self, service, field, value, **kwargs):
         self.commands[field] = _PendingCommand(value, dt_util.utcnow())
+        self._last_sent[field] = (value, dt_util.utcnow())
         self.status = f"Pending {field}={value}"
         self._log(f"Command sent {field}={value}")
         try:
@@ -174,6 +183,13 @@ class SetpointBackend:
             if cmd and (cmd.expected == value or rounded):
                 self.commands.pop(field, None)
                 self.status = f"Confirmed {field}={value}"
+                continue
+            last = self._last_sent.get(field)
+            if last and last[0] == value and (dt_util.utcnow() - last[1]).total_seconds() <= ECHO_SECONDS:
+                # VCC's own setpoint, reported late by the cloud after its command was already
+                # confirmed: not a hand change (feedback.py does the same for the Eurom).
+                self.status = f"Echo of own {field}={value} ignored"
+                self._log(self.status)
                 continue
             self.manual_override = (field, value)
             self.status = f"Physical change: {field}={value}"
