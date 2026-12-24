@@ -558,8 +558,11 @@ export const networkMethods = {
             if (subRow > 0) {
               // Eén doorlopend path, inclusief de knik naar de volgende sub-rij kaarten --
               // geen los lijnstuk dat toevallig op dezelfde plek eindigt.
-              aanvoerPath += ` L ${riserX} ${rowBranchY}`;
-              retourPath += ` L ${riserX + riserGap} ${rowBranchY + branchGap}`;
+              // Eerst terug langs de stam op de vorige rij, dan pas omlaag: anders loopt de leiding
+              // schuin van het einde van de vorige rij naar de nieuwe rij (zelfde fout als e6ba6ee).
+              const prevY = branchY + section.subOffsets[subRow - 1];
+              aanvoerPath += ` L ${riserX} ${prevY} L ${riserX} ${rowBranchY}`;
+              retourPath += ` L ${riserX + riserGap} ${prevY + branchGap} L ${riserX + riserGap} ${rowBranchY + branchGap}`;
             }
             aanvoerPath += ` L ${rowRightX} ${rowBranchY}`;
             retourPath += ` L ${rowRightX} ${rowBranchY + branchGap}`;
