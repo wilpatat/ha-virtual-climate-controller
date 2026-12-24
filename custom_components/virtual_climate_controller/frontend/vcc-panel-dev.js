@@ -524,7 +524,7 @@ class VccPanelDev extends HTMLElement {
   // Stap C: de sensorstatus komt van panel/state (hetzelfde als vcc-panel.js's this._state),
   // niet van panel/rooms - dat geeft alleen de samenvatting. Eén keer per apparaat per sessie
   // ophalen (meerdere apparaatkaarten van één cv_zone-controller delen hun entry_id, dus dat
-  // haalt niet dubbel op); geen live-subscriptie hier, dat is voor de volledige Regelpad-stap.
+  // haalt niet dubbel op). Daarna blijft de stand actueel via het abonnement van _syncStateSubs.
   async _ensureDeviceStates() {
     this._syncStateSubs();
     const room = (this._rooms || []).find((r) => r.key === this._selected);
@@ -872,9 +872,10 @@ class VccPanelDev extends HTMLElement {
     for (const key of this._openHouseBlocks) this._houseBlockOpened(key);
     this._ensureGasToday();
   }
-  // Live verversen (2026-12-24, de eigenaar: de stand moet zichtbaar zijn zonder herladen): elke
-  // 15 s de ruimtes en het huis opnieuw ophalen en tekenen. Overgeslagen als er een invoerveld actief
-  // is of de wizard openstaat, zodat ingetypte waarden niet verdwijnen.
+  // Live verversen: ruimtes, huis en de stand van de apparaten komen via abonnementen (push), dus zonder
+  // periodieke opvraging. De 15-seconden-ronde doet alleen het bijwerken van de open blokken; elke 5 min
+  // komen daar de zware data en de zekerheidsopvraging van de ruimtes bij. Overgeslagen als er een
+  // invoerveld actief is of de wizard openstaat, zodat ingetypte waarden niet verdwijnen.
   _startLive() {
     this._subscribeHouse();
     this._subscribeRooms();
