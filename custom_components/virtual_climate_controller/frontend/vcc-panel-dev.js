@@ -6,7 +6,7 @@ import { buildRiserSegments } from "./vcc-pipes.js";
 import { rankEntities, fitsField, SENSOR_FIELDS } from "./vcc-sensors.js";
 import { KINDS, wizardSteps, editSteps, keptSensors, candidateEntities, roomSensorChoices, templatesFromFile, canKeepLearned, buildBackup, roomOf, wizardProblem, templateClass, fittingKinds, roomPowerNotice } from "./vcc-wizard.js";
 import { colorVars, colorVar, roomStatus, ringSvg, heatColor } from "./vcc-colors.js";
-import { roomLayers, deviceLayers, firstDecision, interventionRelevant } from "./vcc-regelpad.js";
+import { roomLayers, deviceLayers, firstDecision, interventionRelevant, deviceInfluence } from "./vcc-regelpad.js";
 import { encodeAddress, decodeAddress } from "./vcc-address.js";
 import { electricSummary, meterFraction } from "./vcc-electric.js";
 import { houseChartSources, sourceIds, houseChartSeries, gasIsMeter, numericPoints, houseHeatKinds, cvRooms, boilerSummary } from "./vcc-house-charts.js";
@@ -3080,7 +3080,15 @@ class VccPanelDev extends HTMLElement {
       if (!state) return `<div class="detail-row"><span>${esc(heading)}</span><b>${t("Laden…")}</b></div>`;
       if (state.error) return `<div class="detail-row"><span>${esc(heading)}</span><b>${T`Niet beschikbaar: ${esc(state.error)}`}</b></div>`;
       const calConfirming = this._confirmResetCalibration === entryId;
+      const inf = deviceInfluence(state.decision, state);
+      const stageLabel = inf.stage ? (MANUAL_POWER_LABEL[inf.stage] ?? inf.stage) : null;
+      const influence = inf.requested === null ? t("nog geen beslissing")
+        : inf.reduced && stageLabel ? T`Vraagt ${fmt(inf.requested, 0, "%")} · krijgt na voorrang ${fmt(inf.allocated, 0, "%")} · stand ${stageLabel}`
+        : inf.reduced ? T`Vraagt ${fmt(inf.requested, 0, "%")} · krijgt na voorrang ${fmt(inf.allocated, 0, "%")}`
+        : stageLabel ? T`Vraagt ${fmt(inf.requested, 0, "%")} · stand ${stageLabel}`
+        : T`Vraagt ${fmt(inf.requested, 0, "%")}`;
       return `<div class="detail-row"><span>${esc(heading)}</span><b>${state.learning_active ? t("stuurt mee bij het kiezen van de stand") : t("kijkt nog alleen mee")}</b></div>
+        <div class="detail-row"><span>${t("Invloed op de ruimte")}</span><b>${esc(influence)}</b></div>
         ${admin ? `<div class="detail-row"><span>${t("Kalibratie (te warm gemeten door de kachel)")}</span>
           <button type="button" class="chip chip-action danger" data-reset-calibration="${esc(entryId)}">${calConfirming ? t("Zeker weten? Klik nogmaals") : t("Kalibratie wissen")}</button></div>` : ""}`;
     }).join("");
@@ -6280,6 +6288,12 @@ const EN = {
   "VCC leert per apparaat hoeveel vermogen deze ruimte nodig heeft bij elke buitentemperatuur, uit rustige periodes van een half uur waarin de kamer stabiel is en er geen andere warmtebron is. Kp bepaalt hoe sterk een tekort meteen bijstuurt; ki corrigeert trager na verloop van tijd.":
     "VCC learns per device how much power this room needs at every outdoor temperature, from quiet half-hour periods in which the room is steady and there is no other heat source. Kp determines how strongly a shortfall corrects immediately; ki corrects more slowly over time.",
   "Verliesgetal": "Loss figure",
+  "Invloed op de ruimte": "Influence on the room",
+  "nog geen beslissing": "no decision yet",
+  "Vraagt {} · krijgt na voorrang {} · stand {}": "Asks {} · gets {} after priority · stand {}",
+  "Vraagt {} · krijgt na voorrang {}": "Asks {} · gets {} after priority",
+  "Vraagt {} · stand {}": "Asks {} · stand {}",
+  "Vraagt {}": "Asks {}",
   "Vermogen": "Power",
   "Vermogen nodig per buitentemperatuur": "Power needed per outdoor temperature",
   "Verwacht vs. gedaan": "Expected vs. actual",
