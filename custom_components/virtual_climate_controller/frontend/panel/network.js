@@ -731,7 +731,9 @@ export const networkMethods = {
 
           if (col === 0) {
             const rowRightX = cardsX + colsInRow * colWidth - colGap;
-            if (subRow > 0) linePath += ` L ${riserX} ${rowBranchY}`;
+            // Een tweede rij: eerst terug naar de stam op de vorige rij, dan recht omlaag naar deze rij.
+            // Zonder die stap liep de lijn schuin van het einde van de vorige rij naar de stam (buffer, 24-12).
+            if (subRow > 0) linePath += ` L ${riserX} ${branchY + (subRow - 1) * subRowH} L ${riserX} ${rowBranchY}`;
             linePath += ` L ${rowRightX} ${rowBranchY}`;
           }
 
