@@ -185,7 +185,11 @@ class SetpointBackend:
                 self.status = f"Confirmed {field}={value}"
                 continue
             last = self._last_sent.get(field)
-            if last and last[0] == value and (dt_util.utcnow() - last[1]).total_seconds() <= ECHO_SECONDS:
+            # A valve rounds VCC's fractional setpoint to its own step (18.37 -> 18.5 or 18.0):
+            # within the same 0.5 °C tolerance as the pending-command check above, that is still
+            # VCC's own value. A real hand change to another value is taken over as before.
+            same = last is not None and (last[0] == value or (field == "temperature" and _close(last[0], value)))
+            if same and (dt_util.utcnow() - last[1]).total_seconds() <= ECHO_SECONDS:
                 # VCC's own setpoint, reported late by the cloud after its command was already
                 # confirmed: not a hand change (feedback.py does the same for the Eurom).
                 self.status = f"Echo of own {field}={value} ignored"
