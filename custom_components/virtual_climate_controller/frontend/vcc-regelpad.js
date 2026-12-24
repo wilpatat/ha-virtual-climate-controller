@@ -116,6 +116,22 @@ export function noValveRadiators(room) {
   const names = room?.settings?.radiators_no_valve;
   return Array.isArray(names) ? names.filter((n) => typeof n === "string" && n !== "") : [];
 }
+// Per apparaat, zonder grafiek (24-12, eigenaar: wil zien welke invloed elk apparaat heeft):
+// wat dit apparaat aan de ruimte vraagt (requested), wat het na voorrang van een ander apparaat
+// in dezelfde ruimte nog krijgt (allocated), en welke stand het nu krijgt. Dat zijn getallen
+// per apparaat; de geleerde lijn is per ruimte en staat daarom niet hier.
+export function deviceInfluence(decision, state) {
+  const d = decision || {};
+  const s = state || {};
+  const requested = num(d.requested);
+  const allocated = num(d.allocated);
+  return {
+    requested,
+    allocated,
+    reduced: requested !== null && allocated !== null && allocated < requested,
+    stage: str(d.stage) || str(s.actual_power),
+  };
+}
 // Optimalisatie-kaart (V31, variant A, 24-12): de stip per buitentemperatuurband groeit met het
 // aantal periodes waarop het getal rust, met een plafond. Een band met minder dan FEW_PERIODS
 // periodes krijgt een stippellijn-ring en de tekst "weinig periodes".
