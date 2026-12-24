@@ -36,8 +36,13 @@ Eerder in deze ronde (al in b8): #145 tot en met #154, en #156 tot en met #158.
 1. **Testen in de eigen HA met 0.10.0** (eigenaar). Let op: entity-ID's hebben het voorvoegsel `virtual_`;
    dashboards en automatiseringen met de oude ID's moeten worden bijgewerkt. Bevindingen komen als
    nieuwe, kleine PR's.
-2. **Nog te testen in de test-HA:** een apparaat dat onbereikbaar is in de gezondheidscheck; de Engelse
-   tekst van het paneel; de knopstijl in detail (richtlijn 12.4); de twee ringen van de temperatuurweergave.
+2. **Gecontroleerd in de test-HA (24 december):** een onbereikbaar apparaat komt in de gezondheidscheck
+   als rode bevinding "Apparaat niet bereikbaar" (de status is daarna weer hersteld). De primaire knop
+   (Apparaat toevoegen, Opslaan, Volgende) had een volle vulling en is vlak gemaakt (PR #178).
+   **Nog open:** de Engelse tekst is niet compleet: op het Huis- en het ruimte-scherm staan nog
+   Nederlandse teksten zoals "Verwarmt nu", "Doorleren", "Alle sensoren…", "Historie" en "Huis"
+   (richtlijn 12.11: elke tekst via `t()` met een Engelse sleutel). De rode tekst van de knop
+   Gezondheidscheck bij een fout is een ontwerpkeuze die de eigenaar moet bevestigen.
 3. **Ringen bewegen los van elkaar** (ontwerpkeuze van de eigenaar): nu krijgen beide ringen een doelstip
    op dezelfde hoek (zie `frontend/vcc-colors.js`). Wacht op een besluit van de eigenaar.
 4. **Oude afbeeldingen in `docs/images/`** opruimen: alleen na akkoord van de eigenaar, want ze staan in
