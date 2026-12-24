@@ -50,7 +50,14 @@ WS_IMPORT_SYSTEM = f"{DOMAIN}/panel/import_system"
 async def ws_health(hass, connection, msg):
     """The gezondheidscheck: read-only, what the setup still needs and where to set it."""
     data = await health_check.collect(hass)
-    connection.send_result(msg["id"], {"findings": health_check.findings(data["house"], data["rooms"])})
+    connection.send_result(msg["id"], {
+        "findings": health_check.findings(data["house"], data["rooms"]),
+        # What is linked where, so the page can show each sensor and device next to its finding.
+        "house": data["house"],
+        "rooms": [{"key": r["key"], "name": r["name"], "sensors": r["sensors"],
+                   "devices": [{"entry_id": d["entry_id"], "name": d["name"], "backend_kind": d["backend_kind"]}
+                               for d in r["devices"]]} for r in data["rooms"]],
+    })
 
 
 def async_register(hass):

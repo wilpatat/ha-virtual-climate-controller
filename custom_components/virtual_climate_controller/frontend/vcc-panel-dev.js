@@ -5,6 +5,7 @@ import { houseChartSources, sourceIds, gasIsMeter, numericPoints, houseHeatKinds
 import { DOMAIN, ICONS_SM, PREFS_KEY, T, btnIcon, esc, fmt, loadPrefs, noticeBox, num, setLang, stateSig, t } from "./panel/common.js";
 import { wizardMethods } from "./panel/wizard.js";
 import { settingsMethods } from "./panel/settings.js";
+import { healthMethods } from "./panel/health.js";
 import { chartsMethods } from "./panel/charts.js";
 import { networkMethods } from "./panel/network.js";
 import { roomsMethods } from "./panel/rooms.js";
@@ -121,15 +122,30 @@ class VccPanelDev extends HTMLElement {
     // beslissingen, dus die hoeven niet dubbel opgehaald te worden.
     this._deviceForecasts = {};
     this._devicePath = {};
+    // Een open vak (de prioriteitstabel) blijft open bij een nieuwe weergave, bijvoorbeeld na Opslaan.
+    // "toggle" bubbelt niet, daarom luisteren we in de capture-fase.
+    this.shadowRoot.addEventListener("toggle", (e) => {
+      if (e.target instanceof HTMLDetailsElement && e.target.classList.contains("prio-details")) this._prioOpen = e.target.open;
+    }, true);
     this.shadowRoot.addEventListener("click", (e) => {
       // V29: de vraag bij het wegnavigeren (Opslaan / Negeren / Annuleren).
       const leave = e.target.closest("[data-leave]");
       if (leave) { this._handleLeave(leave.dataset.leave); return; }
       // V29: Opslaan of Negeren van één wijziging (de knop onder het veld).
       const saveOne = e.target.closest("[data-save-one]");
-      if (saveOne) { this._saveOne(saveOne.dataset.saveOne); return; }
+      if (saveOne) { const sigs = saveOne.dataset.saveOne.split("|"); (async () => { for (const s of sigs) await this._saveOne(s); })(); return; }
       const discardOne = e.target.closest("[data-discard-one]");
-      if (discardOne) { this._pending.delete(discardOne.dataset.discardOne); this._render(); return; }
+      if (discardOne) {
+        for (const s of discardOne.dataset.discardOne.split("|")) {
+          // Negeren zet het veld terug op de opgeslagen waarde (de waarde uit de weergave), anders blijft de getypte staan.
+          const p = this._pending.get(s);
+          const el = p && [...this.shadowRoot.querySelectorAll(`[${p.attr}]`)].find((x) => x.getAttribute(p.attr) === p.value);
+          if (el && "value" in el) el.value = el.defaultValue;
+          this._pending.delete(s);
+        }
+        this._render();
+        return;
+      }
       // V36c: het beste voorstel met één klik, en "toon alle sensoren" zet het filter uit.
       const pickBest = e.target.closest("[data-pick-best]");
       if (pickBest) {
@@ -158,18 +174,19 @@ class VccPanelDev extends HTMLElement {
       if (sensorAdd) {
         const id = sensorAdd.dataset.sensorAdd;
         const pick = [...this.shadowRoot.querySelectorAll("[data-sensor-pick]")].find((s) => s.dataset.sensorPick === id);
-        if (pick?.value) this._changeRoomSensors(id, (list) => [...list, { entity_id: pick.value, include: true, weight: 1, correction: 0 }]);
+        if (pick?.value) this._stageRoomSensors(id, (list) => [...list, { entity_id: pick.value, include: true, weight: 1, correction: 0 }]);
         return;
       }
       const sensorRemove = e.target.closest("[data-sensor-remove]");
       if (sensorRemove) {
         const gone = sensorRemove.dataset.sensorId;
-        this._changeRoomSensors(sensorRemove.dataset.sensorRemove, (list) => list.filter((s) => s.entity_id !== gone));
+        this._stageRoomSensors(sensorRemove.dataset.sensorRemove, (list) => list.filter((s) => s.entity_id !== gone));
         return;
       }
       const linkBtn = e.target.closest("[data-radiator-link]");
       if (linkBtn) { this._linkRadiator(linkBtn.dataset.radiatorLink, linkBtn.dataset.roomKey); return; }
-      if (e.target.closest("[data-health-refresh]")) { this._health = undefined; this._render(); return; }
+      const healthEl = e.target.closest("[data-health]");
+      if (healthEl) { this._healthAction(healthEl.dataset.health, healthEl); return; }
       const wiz = e.target.closest("[data-wiz]");
       if (wiz) { this._wizardAction(wiz.dataset.wiz, wiz); return; }
       const tab = e.target.closest("[data-view]");
@@ -497,6 +514,20 @@ class VccPanelDev extends HTMLElement {
         const raw = housePrio.value;
         this._stage(housePrio, "data-house-priority", key, () => this._setHousePriority(key, Number(raw)));
       }
+      // Gezondheidscheck: een apparaatwaarde (Vermogen hoog) meteen invullen; "key|entry_id".
+      const deviceSet = e.target.closest("[data-device-set]");
+      if (deviceSet) {
+        const [key, id] = deviceSet.dataset.deviceSet.split("|");
+        const raw = deviceSet.value;
+        if (raw.trim() !== "") this._stage(deviceSet, "data-device-set", id, () => this._setValue(id, key, Number(raw)));
+        return;
+      }
+      const devicePrio = e.target.closest("[data-device-prio]");
+      if (devicePrio) {
+        const id = devicePrio.dataset.devicePrio;
+        const raw = devicePrio.value;
+        this._stage(devicePrio, "data-device-prio", id, () => this._setValue(id, "room_priority", Number(raw)));
+      }
       const roomSetting = e.target.closest("[data-room-setting]");
       if (roomSetting) {
         const [roomKey, key] = roomSetting.dataset.roomSetting.split("|");
@@ -641,18 +672,43 @@ class VccPanelDev extends HTMLElement {
     this._pending.set(`${attr}=${value}`, { attr, value, raw: el.value, apply });
     this._markDirty();
   }
+  _saveBarHtml(sig, list) {
+    return `<div class="save-bar" data-save-sig="${esc(sig)}"><span>${t("Niet opgeslagen")}</span>
+      <button type="button" class="btn-pill primary" data-save-one="${esc(list)}">${t("Opslaan")}</button>
+      <button type="button" class="btn-pill" data-discard-one="${esc(list)}">${t("Negeren")}</button></div>`;
+  }
   _markDirty() {
+    const perBox = new Map();
     for (const [sig, p] of this._pending) {
       const el = [...this.shadowRoot.querySelectorAll(`[${p.attr}]`)].find((x) => x.getAttribute(p.attr) === p.value);
       if (!el) continue;
       if ("value" in el) el.value = p.raw;
+      // De prioriteitstabel: één balk per ruimte-kader, met alle gewijzigde waarden van die ruimte (de eigenaar, 2026-12-24).
+      const table = el.closest(".prio-details");
+      if (table) {
+        table.classList.add("unsaved"); // ook als het vak dicht is: de samenvatting krijgt het randje (regel 17)
+        const box = el.closest(".prio-room") || table;
+        box.classList.add("unsaved");
+        if (!perBox.has(box)) perBox.set(box, []);
+        perBox.get(box).push(sig);
+        continue;
+      }
       const card = el.closest(".card") || el.parentElement;
       if (!card) continue;
       card.classList.add("unsaved");
       if (![...card.querySelectorAll(".save-bar")].some((b) => b.dataset.saveSig === sig)) {
-        card.insertAdjacentHTML("beforeend", `<div class="save-bar" data-save-sig="${esc(sig)}"><span>${t("Niet opgeslagen")}</span>
-          <button type="button" class="btn-pill primary" data-save-one="${esc(sig)}">${t("Opslaan")}</button>
-          <button type="button" class="btn-pill" data-discard-one="${esc(sig)}">${t("Negeren")}</button></div>`);
+        card.insertAdjacentHTML("beforeend", this._saveBarHtml(sig, sig));
+      }
+    }
+    for (const [box, sigs] of perBox) {
+      const list = sigs.join("|");
+      const bar = box.querySelector(":scope > .save-bar");
+      if (bar) {
+        bar.dataset.saveSig = list;
+        bar.querySelector("[data-save-one]").dataset.saveOne = list;
+        bar.querySelector("[data-discard-one]").dataset.discardOne = list;
+      } else {
+        box.insertAdjacentHTML("beforeend", this._saveBarHtml(list, list));
       }
     }
   }
@@ -1056,8 +1112,9 @@ class VccPanelDev extends HTMLElement {
     // apparaten en de knoppenrij+panelen staan nu samen in ÉÉN totaalkader (`.detail-frame`),
     // net als het linkermenu één `.nav-frame` heeft met de ruimte-kaartjes erin - elk
     // onderdeel blijft zelf ook een eigen kader (kader-in-kader), de knoppen zelf niet.
+    // De gezondheidscheck staat alleen op de huispagina (de eigenaar, 2026-12-24).
     const detail = this._view === "house"
-      ? (this._wizard ? this._wizardView() : this._housePage())
+      ? (this._wizard ? this._wizardView() : this._healthView ? this._healthPage() : this._housePage())
       : selected
         ? `<div class="card detail-frame">
              ${this._roomHoofdkaart(selected)}
@@ -1175,6 +1232,14 @@ class VccPanelDev extends HTMLElement {
           background: var(--card-background-color, transparent); color: var(--primary-text-color, #fff); cursor: pointer; }
         .block-btn:hover { border-color: var(--primary-color, #03a9f4); }
         .card.unsaved { box-shadow: inset 4px 0 0 var(--warning-color, #e0a800); }
+        /* Gewijzigd in de prioriteitstabel: de gele rand om het vak zelf, niet om de hele kaart (regel 17). */
+        /* Waarschuwing in het prioriteitsvak: de dichte samenvatting krijgt een oranje kader (ontwerpregel 9). */
+        .prio-details.warn:not([open]) > summary { border: 1px solid var(--warning-color, #ffa726); border-radius: 6px;
+          padding: 6px 10px; background: color-mix(in srgb, var(--warning-color, #ffa726) 8%, transparent); }
+        /* Niet opgeslagen: alleen het ruimtekader krijgt de gele rand, het vak eromheen niet (regel 17). */
+        .prio-room.unsaved { border-left-color: var(--warning-color, #e0a800); }
+        /* Dicht vak met niet opgeslagen wijzigingen: een rechte balk links op de samenvatting (regel 17 en 24). */
+        .prio-details.unsaved:not([open]) > summary { border-left: 5px solid var(--warning-color, #e0a800); border-radius: 6px; padding-left: 8px; }
         .save-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; font-size: 0.9em; }
         .save-bar span { color: var(--warning-color, #e0a800); font-weight: 600; }
         .leave-ask { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.5); display: flex; align-items: center; justify-content: center; z-index: 50; }
@@ -1323,6 +1388,89 @@ class VccPanelDev extends HTMLElement {
         .warnbox p { color: var(--warning-color, #ffa726); font-size: 0.85em; margin: 2px 0; }
         .warnbox p.state-limit { box-shadow: inset 4px 0 0 var(--warning-color, #ffa726); padding-left: 8px; }
         .warnbox p.state-fault { color: var(--error-color, #c62828); box-shadow: inset 4px 0 0 var(--error-color, #c62828); padding-left: 8px; }
+        /* Info (een suggestie): grijs, niet oranje - de eigenaar 2026-12-24: categorieën moeten te zien zijn. */
+        .warnbox p.state-info { color: var(--secondary-text-color, #9e9e9e); box-shadow: inset 4px 0 0 var(--secondary-text-color, #9e9e9e); padding-left: 8px; }
+        .warnbox p b { font-weight: 600; }
+        .health-btn.health-fault { border-color: var(--error-color, #c62828); color: var(--error-color, #c62828); font-weight: 600; }
+        .health-btn.health-limit { border-color: var(--warning-color, #ffa726); color: var(--warning-color, #ffa726); font-weight: 600; }
+        .health-btn.health-ok { border-color: var(--success-color, #43a047); color: var(--success-color, #43a047); font-weight: 600; }
+        .health-chip.fault { color: var(--error-color, #c62828); }
+        .health-chip.limit { color: var(--warning-color, #ffa726); }
+        .health-chip.ok { color: var(--success-color, #43a047); }
+        .health-cat { margin: 12px 0 4px; font-size: 0.95em; }
+        .health-cat.state-fault { color: var(--error-color, #c62828); }
+        .health-cat.state-limit { color: var(--warning-color, #ffa726); }
+        .health-cat.state-info { color: var(--secondary-text-color, #9e9e9e); }
+        /* Label/waarde-rij als vast raster (dashboard 12.6): de waarde begint op dezelfde plek. */
+        .health-row { display: grid; grid-template-columns: minmax(90px, 1fr) minmax(0, auto); gap: 12px; align-items: baseline; padding: 4px 0; border-bottom: 1px solid var(--divider-color, #333); font-size: 0.9em; }
+        .health-row > span:last-child { text-align: right; overflow-wrap: anywhere; }
+        .health-kind { display: block; font-size: 0.92em; }
+        /* Stap Klaar: punten met aandacht krijgen een rand in hun kleur, de rest geen rand (ontwerpregel 14). */
+        .health-step.fault { box-shadow: inset 4px 0 0 var(--error-color, #db4437); padding-left: 8px; }
+        .health-step.limit { box-shadow: inset 4px 0 0 var(--warning-color, #ffa726); padding-left: 8px; }
+        .health-frame { min-width: 0; max-width: 100%; box-sizing: border-box; }
+        .health-frame .wiz-foot { flex-wrap: wrap; }
+        .health-where { margin: 4px 0 0; }
+        .health-go { margin-top: 4px; }
+        /* Eén balk per melding: de rand in de kleur van de ernst, zodat elk probleem los te zien is. */
+        .health-item { --vcc-edge: var(--secondary-text-color, #9e9e9e); border-left: 5px solid var(--vcc-edge);
+          border-radius: 6px; padding: 6px 10px 4px; margin: 8px 0;
+          background: color-mix(in srgb, var(--vcc-edge) 8%, transparent); }
+        .health-item.fault { --vcc-edge: var(--error-color, #db4437); }
+        .health-item.limit { --vcc-edge: var(--warning-color, #ffa726); }
+        .health-item.info { --vcc-edge: var(--secondary-text-color, #9e9e9e); }
+        /* Ruimte-overzicht (gezondheidscheck, stap Ruimtes): één kaart per ruimte, rand in de ernst. */
+        /* Rand en achtergrond alleen bij een punt dat aandacht vraagt (ontwerpregel 14): in orde = geen rand. */
+        .health-room { --vcc-edge: transparent; border-left: 5px solid var(--vcc-edge);
+          border-radius: 6px; padding: 6px 10px; margin: 6px 0; }
+        .health-room.fault { --vcc-edge: var(--error-color, #db4437); background: color-mix(in srgb, var(--vcc-edge) 6%, transparent); }
+        .health-room.limit { --vcc-edge: var(--warning-color, #ffa726); background: color-mix(in srgb, var(--vcc-edge) 6%, transparent); }
+        .health-room-head { font-weight: 600; margin-bottom: 2px; }
+        .room-sensor { font-size: 0.92em; padding: 1px 0; overflow-wrap: anywhere; }
+        .room-sensor.ok { color: var(--secondary-text-color); }
+        .room-sensor.fault { color: var(--error-color, #db4437); }
+        .room-sensor.limit { color: var(--warning-color, #ffa726); }
+        /* Gezondheidscheck: samenvatting bovenaan, zijmenu links met de stappen, de meldingen rechts. */
+        .health-summary { --vcc-edge: var(--success-color, #43a047); border-left: 5px solid var(--vcc-edge);
+          border-radius: 6px; padding: 8px 12px; margin: 8px 0 12px; background: color-mix(in srgb, var(--vcc-edge) 8%, transparent); }
+        .health-summary.fault { --vcc-edge: var(--error-color, #db4437); }
+        .health-summary.limit { --vcc-edge: var(--warning-color, #ffa726); }
+        .health-body { display: grid; grid-template-columns: minmax(150px, 200px) minmax(0, 1fr); gap: 12px; align-items: start; }
+        .health-nav { display: flex; flex-direction: column; gap: 4px; border: 1px solid var(--divider-color, #444);
+          border-radius: 8px; padding: 6px; }
+        .health-nav-item { --vcc-edge: var(--divider-color, #444); display: flex; justify-content: space-between; align-items: center;
+          gap: 8px; text-align: left; background: transparent; color: inherit; font: inherit; cursor: pointer;
+          border: 0; border-left: 4px solid var(--vcc-edge); border-radius: 6px; padding: 6px 8px; flex-wrap: wrap; }
+        .health-nav-item > span { white-space: nowrap; min-width: 0; }
+        .health-nav-item > b { font-size: 0.8em; font-weight: 500; white-space: nowrap; }
+        .health-nav-item.fault { --vcc-edge: var(--error-color, #db4437); }
+        .health-nav-item.limit { --vcc-edge: var(--warning-color, #ffa726); }
+        .health-nav-item.ok { --vcc-edge: var(--success-color, #43a047); }
+        /* Geselecteerde stap: de kleur van de status, maar doorzichtig (regel 20), niet grijs. */
+        .health-nav-item[aria-pressed="true"] { font-weight: 600;
+          background: color-mix(in srgb, var(--vcc-edge) 15%, transparent); }
+        .health-main { min-width: 0; }
+        @media (max-width: 640px) { .health-body { grid-template-columns: minmax(0, 1fr); } }
+        .health-item .warnbox { padding: 0; }
+        .health-item .warnbox p { box-shadow: none; padding-left: 0; }
+        /* Prioriteiten op het Vermogen-blok: één kader per ruimte; de rand is paars (elektrische kachel, ontwerpregel 10). */
+        .prio-rooms { display: grid; gap: 8px; margin-top: 8px; min-width: 0; }
+        .prio-room { border-left: 5px solid var(--vcc-power, #9c6ade); border-radius: 6px; padding: 6px 10px 8px; min-width: 0;
+          background: color-mix(in srgb, var(--vcc-power, #9c6ade) 6%, transparent); }
+        .prio-room-head { font-weight: 600; margin-bottom: 6px; overflow-wrap: anywhere; }
+        .prio-room-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+        .prio-field { display: grid; gap: 2px; min-width: 0; }
+        .prio-field input { width: 100%; max-width: 100%; box-sizing: border-box; min-width: 0; }
+        .prio-lbl { font-size: 0.8em; color: var(--secondary-text-color); }
+        .prio-dev-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(90px, 130px); gap: 8px; align-items: end;
+          margin-top: 6px; padding: 6px 0 0 12px; border-top: 1px solid var(--divider-color, #333); }
+        .prio-dev-name { overflow-wrap: anywhere; font-size: 0.92em; }
+        @media (max-width: 560px) { .prio-room-fields { grid-template-columns: minmax(0, 1fr); } }
+        /* Prioriteitstabel: vaste kolommen, namen mogen afbreken, invoer past in de cel. */
+        .prio-name, .prio-val { min-width: 0; overflow-wrap: anywhere; }
+        .prio-dev-name { padding-left: 14px; font-size: 0.92em; color: var(--secondary-text-color); }
+        .prio-head { font-size: 0.85em; font-weight: 600; color: var(--secondary-text-color); }
+        .prio-val input { font: inherit; }
         .block-body.sub { color: var(--secondary-text-color); font-size: 0.9em; }
         .tgt-stepper { display: inline-flex; align-items: center; gap: 8px; }
         .tgt-stepper b { font-size: 1.1em; }
@@ -1604,9 +1752,11 @@ class VccPanelDev extends HTMLElement {
       : `<div class="card block-panel" data-house-panel="${b.key}"><h3>${esc(t(b.label))}</h3>${body(b.key)}</div>`).join("");
     return `
       <div class="card detail-frame">
-        ${this._hass?.user?.is_admin ? `<div class="wiz-open-row">
+        <div class="wiz-open-row">
+          ${this._healthButton()}
+          ${this._hass?.user?.is_admin ? `
           ${this._allEntryIds().length ? `<button type="button" class="btn-pill" data-wiz="edit">${btnIcon("edit")}${t("Apparaat wijzigen")}</button>` : ""}
-          <button type="button" class="btn-pill primary" data-wiz="open">${btnIcon("add")}${t("Apparaat toevoegen")}</button></div>` : ""}
+          <button type="button" class="btn-pill primary" data-wiz="open">${btnIcon("add")}${t("Apparaat toevoegen")}</button>` : ""}</div>
         ${this._houseBasis()}
         <div class="card blocks-frame"><div class="block-buttons">${buttons}</div>${panels}</div>
       </div>`;
@@ -1830,5 +1980,5 @@ class VccPanelDev extends HTMLElement {
   }
 }
 
-Object.assign(VccPanelDev.prototype, wizardMethods, settingsMethods, chartsMethods, networkMethods, roomsMethods, houseMethods);
+Object.assign(VccPanelDev.prototype, wizardMethods, settingsMethods, healthMethods, chartsMethods, networkMethods, roomsMethods, houseMethods);
 if (!customElements.get("vcc-panel-dev")) customElements.define("vcc-panel-dev", VccPanelDev);

@@ -12,7 +12,7 @@ a missing maximum or reading or a limit that intervenes, info = a suggestion.
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
 
-from .const import BACKEND_STAGE, DOMAIN
+from .const import BACKEND_CV_ZONE, BACKEND_STAGE, DOMAIN
 from .house import async_get_house
 from .panel_data import display_name, room_area
 
@@ -40,23 +40,38 @@ def findings(house: dict, rooms: list[dict]) -> list[dict]:
                         learned_samples, warnings: [{code, ...}, ...]}]}]
     """
     out = []
+    # Rood (FAULT): moet gekoppeld of ingesteld zijn voordat de regeling klopt.
+    # Oranje (LIMIT): een waarschuwing, de regeling werkt maar niet optimaal.
+    # Info (INFO): een suggestie.
     if house.get("max_power_watts") in (None, 0):
-        out.append(_f(LIMIT, "house_max_missing", "house", "house"))
+        out.append(_f(FAULT, "house_max_missing", "house", "house"))
     if not house.get("p1_power_sensor"):
-        out.append(_f(LIMIT, "house_p1_missing", "house", "house"))
+        out.append(_f(FAULT, "house_p1_missing", "house", "house"))
     if not (house.get("outdoor_weather") or house.get("outdoor_sensor")):
-        out.append(_f(INFO, "outdoor_missing", "house", "house"))
+        out.append(_f(LIMIT, "outdoor_missing", "house", "house"))
 
     priorities = {r.get("house_priority") or 0 for r in rooms}
     if len(rooms) > 1 and len(priorities) == 1:
-        out.append(_f(INFO, "priorities_equal", "house", "house"))
+        out.append(_f(INFO, "priorities_equal", "house", "priorities"))
 
     for room in rooms:
         key, name = room["key"], room.get("name") or room["key"]
         devices = room.get("devices") or []
         has_stage = any(d.get("backend_kind") == BACKEND_STAGE for d in devices)
-        if not room.get("sensors"):
-            out.append(_f(LIMIT, "room_sensor_missing", "room", key, name))
+        configured = room.get("sensors") or []
+        unusable = set(room.get("sensors_unusable") or [])
+        usable = [s for s in configured if s not in unusable]
+        if not usable:
+            # Rood alleen als de ruimte geen kamermeting heeft. Meldt een kraan er wel een, dan is het oranje.
+            # Alleen een kraan telt als kamermeting (de eigenaar, 2026-12-24). Een thermostaat of kachel
+            # die een temperatuur meldt, telt niet: die ruimte blijft rood.
+            if any(d.get("temperature") is not None and d.get("backend_kind") == BACKEND_CV_ZONE for d in devices):
+                out.append(_f(LIMIT, "room_sensor_device_only", "room", key, name))
+            else:
+                out.append(_f(FAULT, "room_sensor_missing", "room", key, name))
+        elif unusable:
+            # Een van de kamersensoren is weg of onbeschikbaar, een andere werkt nog: oranje, en het zegt welke.
+            out.append(_f(LIMIT, "room_sensor_gone", "room", key, name, missing=len(unusable)))
         if has_stage and len(devices) > 1 and not room.get("room_max_power_watts"):
             out.append(_f(LIMIT, "room_max_missing", "room", key, name))
         for device in devices:
@@ -64,7 +79,7 @@ def findings(house: dict, rooms: list[dict]) -> list[dict]:
             if device.get("available") is False:
                 out.append(_f(FAULT, "device_unavailable", "device", dkey, dname))
             if device.get("backend_kind") == BACKEND_STAGE and not device.get("power_high_watts"):
-                out.append(_f(LIMIT, "power_high_missing", "device", dkey, dname))
+                out.append(_f(FAULT, "power_high_missing", "device", dkey, dname))
             if device.get("backend_kind") == BACKEND_STAGE and not device.get("learned_samples"):
                 out.append(_f(INFO, "learning_not_started", "device", dkey, dname))
             for warning in device.get("warnings") or []:
@@ -96,12 +111,14 @@ async def collect(hass: HomeAssistant) -> dict:
         first = members[0]
         name = areas.get(key) or display_name(hass, first)
         devices = [_device(hass, c) for c in members]
+        sensors = sorted({s.entity_id for s in first.measurement.group if s.include and s.weight > 0})
         rooms.append({
             "key": key,
             "name": name,
             "house_priority": _setting(first, "house_priority") or 0,
             "room_max_power_watts": _setting(first, "room_max_power_watts"),
-            "sensors": sorted({s.entity_id for s in first.measurement.group if s.include and s.weight > 0}),
+            "sensors": sensors,
+            "sensors_unusable": [s for s in sensors if not _sensor_usable(hass, s)],
             "devices": devices,
         })
     return {"house": house_data, "rooms": sorted(rooms, key=lambda r: str(r["name"]).lower())}
@@ -114,6 +131,12 @@ def _setting(ctrl, key):
         return None
 
 
+def _sensor_usable(hass, entity_id: str) -> bool:
+    """A room sensor counts when HA has it and it gives a value (not gone, not unavailable)."""
+    state = hass.states.get(entity_id)
+    return state is not None and state.state not in ("unavailable", "unknown")
+
+
 def _device(hass, ctrl):
     state = hass.states.get(ctrl.source) if ctrl.source else None
     available = state is not None and state.state != "unavailable"
@@ -124,6 +147,7 @@ def _device(hass, ctrl):
         "backend_kind": ctrl.backend_kind,
         "power_high_watts": (ctrl.values or {}).get("power_high_watts") if ctrl.backend_kind == BACKEND_STAGE else None,
         "available": available,
+        "temperature": getattr(ctrl, "current", None),
         "learned_samples": getattr(learner, "samples", 0) if learner is not None else 0,
         "warnings": list(ctrl.measurement.warnings),
     }

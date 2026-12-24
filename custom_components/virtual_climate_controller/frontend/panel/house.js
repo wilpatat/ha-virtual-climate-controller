@@ -27,6 +27,55 @@ export const houseMethods = {
   // van de eigenaar): het Nu-overzicht en de uitleg over terugschakelen uit het oude blok, het
   // huismaximum als balk, en de kachels per verdieping en ruimte. De rekenregels staan in
   // vcc-power-balance.js (getest in tests/js). Meldingen bij grenzen die nog niet zijn ingesteld: setupGaps.
+  // Uitklapbare tabel met alle ruimtes en hun apparaten, op prioriteit (de eigenaar, 2026-12-24).
+  // Laagste getal = hoogste prioriteit: die kachel houdt zijn vermogen het langst, dus bij een tekort
+  // schakelt eerst de kachel onderaan terug. Huisprioriteit en ruimte-maximum gaan via dezelfde
+  // handlers als Instellingen (data-house-priority, data-room-max-power); de volgorde binnen de
+  // ruimte via room_priority per apparaat (data-device-prio). Zonder beheerdersrecht alleen lezen.
+  _priorityTable() {
+    const admin = this._hass?.user?.is_admin;
+    const setting = (entryId, key) => this._deviceSettings[entryId]?.specs?.find((x) => x.key === key)?.value;
+    const rooms = (this._rooms || [])
+      .filter((r) => (r.devices || []).some((d) => d.backend_kind === "stage"))
+      .map((r) => ({ ...r, prio: Number(r.house_priority ?? 0) }))
+      .sort((a, b) => a.prio - b.prio || String(a.name).localeCompare(String(b.name)));
+    if (!rooms.length) return "";
+    // Invoer past in zijn kader (dashboard 12.7). Per ruimte één kader (ontwerpregel 9 en 11): de huisprioriteit
+    // en het ruimte-maximum bovenaan, daaronder de volgorde van de kachels in die ruimte.
+    const field = (attrs, value, step = "1", max = "") => admin
+      ? `<input type="number" min="0" ${max ? `max="${max}"` : ""} step="${step}" value="${esc(value ?? "")}" ${attrs}>`
+      : `<b>${esc(value ?? "–")}</b>`;
+    const cards = rooms.map((r) => {
+      const stage = (r.devices || []).filter((d) => d.backend_kind === "stage");
+      const roomMax = setting(stage[0]?.entry_id, "room_max_power_watts") ?? "";
+      const devs = stage.map((d) => `<div class="prio-dev-row">
+          <span class="prio-dev-name">${esc(d.name)}</span>
+          <label class="prio-field"><span class="prio-lbl">${esc(t("Volgorde in ruimte"))}</span>${field(`data-device-prio="${esc(d.entry_id)}"`, setting(d.entry_id, "room_priority") ?? 0)}</label>
+        </div>`).join("");
+      return `<div class="prio-room">
+        <div class="prio-room-head"><b>${esc(r.name)}</b></div>
+        <div class="prio-room-fields">
+          <label class="prio-field"><span class="prio-lbl">${esc(t("Huisprioriteit"))}</span>${field(`data-house-priority="${esc(r.key)}"`, r.prio, "1", "9")}</label>
+          <label class="prio-field"><span class="prio-lbl">${esc(t("Maximum ruimte"))}</span>${field(`data-room-max-power="${esc(r.key)}"`, roomMax, "100")}</label>
+        </div>
+        ${devs}
+      </div>`;
+    }).join("");
+    // Een waarschuwing binnen het vak (een ruimte met meerdere kachels zonder ruimtemaximum) maakt de samenvatting
+    // een oranje kader, ook als het vak dicht is (ontwerpregel 9).
+    const warn = rooms.some((r) => {
+      const stage = (r.devices || []).filter((d) => d.backend_kind === "stage");
+      return stage.length > 1 && !Number(setting(stage[0]?.entry_id, "room_max_power_watts"));
+    });
+    // Niet opgeslagen wijzigingen in dit vak: de samenvatting krijgt een randje, ook als het vak dicht is (ontwerpregel 17).
+    const dirty = [...(this._pending || new Map()).values()].some((p) => /^data-(house-priority|room-max-power|device-prio)$/.test(p.attr));
+    return `<details class="prio-details ${warn ? "warn" : ""} ${dirty ? "unsaved" : ""}" ${this._prioOpen ? "open" : ""} style="margin-top:12px;min-width:0">
+      <summary style="cursor:pointer;font-weight:600">${esc(t("Prioriteiten per ruimte en apparaat"))}</summary>
+      <p class="sub">${esc(t("Laagste getal = hoogste prioriteit: die kachel houdt zijn vermogen het langst. Bij een tekort schakelt eerst de kachel onderaan terug."))}</p>
+      <div class="prio-rooms">${cards}</div>
+    </details>`;
+  },
+
   _housePowerPanel() {
     const max = Number(this._house?.max_power_watts) || 0;
     const setting = (entryId, key) => this._deviceSettings[entryId]?.specs?.find((x) => x.key === key)?.value;
@@ -166,6 +215,7 @@ export const houseMethods = {
         <div class="detail-cols">${nowBlock}${terugBlock}</div>
         <p class="sub">${t("De elektrische kachels samen blijven onder het huismaximum. Het balkje is dat maximum: de gekleurde delen zijn de kachels, het lege deel is wat nog vrij is. Bij een tekort houdt de kachel bovenaan de lijst zijn vermogen het langst; een kachel lager op de lijst staat lager omdat het budget op is.")}</p>
         <p class="sub"><b>${esc(summary)}</b></p>
+        ${this._priorityTable()}
         ${gapBox}
         ${bar}
         <div aria-label="${esc(t("Kachels per verdieping en ruimte"))}">${floors}</div>
