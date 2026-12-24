@@ -203,6 +203,11 @@ paneel toepast.
   onderwerp (paars voor elektrische kachels); oranje (`--warning-color`) zodra een grens ingrijpt of een
   maximum of vermogen op Hoog ontbreekt. Oranje betekent overal hetzelfde; "Niet opgeslagen" in de
   instellingen is een eigen melding.
+- **Rood is een echte fout** (een apparaat dat niet bereikbaar is), en oranje is een beperking of een
+  ontbrekende instelling; een beperking is dus geen fout. Dezelfde twee kleuren gelden voor de
+  navigatielinks in het linkermenu (de ruimte-kaartjes krijgen een rand links: oranje of rood),
+  voor de apparaatkaarten, voor Aandacht op het Huis-overzicht en voor de alarmen in het Regelpad.
+  Het linkermenu is gedaan; de andere plekken volgen in de review (buffer F).
 
 ### 12.11 Controle en taal
 - Controleer elke wijziging op 1530×940, 1280×800 en 375px (mobiel), licht/donker waar

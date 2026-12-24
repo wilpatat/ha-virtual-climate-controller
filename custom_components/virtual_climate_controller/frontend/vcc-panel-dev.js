@@ -995,7 +995,13 @@ class VccPanelDev extends HTMLElement {
       const on = this._roomCvOn(r);
       const elecOn = this._roomElecOn(r);
       const sel = this._view !== "house" && r.key === this._selected;
-      return `<div class="room-card${sel ? " selected" : ""}" data-room="${esc(r.key)}" role="button" tabindex="0"
+      // Kleurregel (ontwerpregel 11): een echte fout is rood, een beperking door de huisgrens of het
+      // ruimte-maximum is oranje. Een rand links, zoals de ruimte-kaders.
+      const devs = r.devices || [];
+      const fault = devs.some((d) => d.available === false);
+      const limited = devs.some((d) => d.power_limit);
+      const state = fault ? " state-fault" : limited ? " state-limit" : "";
+      return `<div class="room-card${sel ? " selected" : ""}${state}" data-room="${esc(r.key)}" role="button" tabindex="0"
           aria-label="${esc(this._roomSpoken(r))}"${sel ? ' aria-current="page"' : ""}>
           <span class="room-dial ring-dial">${ringSvg({ size: 40, current: r.current_temperature, target: r.target_temperature, rings: this._roomRings(r) })}<span>${fmt(r.current_temperature, 0, "°")}</span></span>
           <div class="room-card-info">
@@ -1094,6 +1100,9 @@ class VccPanelDev extends HTMLElement {
         .room-card.selected { background: color-mix(in srgb, var(--primary-color, #03a9f4) 16%, transparent);
           border-color: var(--primary-color, #03a9f4); }
         .room-card.selected .room-card-name { color: var(--primary-color, #03a9f4); }
+        /* Kleurregel (ontwerpregel 11): rood = echte fout (apparaat onbereikbaar), oranje = beperking. */
+        .room-card.state-fault { box-shadow: inset 4px 0 0 var(--error-color, #db4437); }
+        .room-card.state-limit { box-shadow: inset 4px 0 0 var(--warning-color, #ffa726); }
         .room-dial { width: 36px; height: 36px; border-radius: 50%; flex: none; display: flex; align-items: center;
           justify-content: center; font-size: 0.72em; font-weight: 600; border: 2px solid var(--divider-color, #555);
           color: var(--primary-text-color); }

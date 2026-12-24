@@ -36,6 +36,15 @@ exports and hardware checklist in [TESTING.md](TESTING.md).
   cv_zone entry driving both with the same target, independently, no
   master/slave), plus one each for the kitchen, utility room, hall, guest
   room, shower room and bedroom.
+- One free mock valve, `Mock kraan vrij` (not assigned to a room): it appears
+  in the setup wizard under Kranen, so the "Kraan koppelen" step (radiator
+  without a valve) can be tried end-to-end. `Mock kraan spaarkamer` is already
+  coupled to a room and does not count as free.
+- A mock gas meter: `sensor.demo_meter_gas` (total_increasing, m³) driven by
+  the slider `input_number.mock_gas_total`. Move the slider up to give VCC a gas
+  rate; VCC derives the m³/h from two readings a minute apart, so the gas card
+  shows a rate only after the second reading. Pick it as the house gas sensor
+  under Instellingen (Huis-energiesensoren) if it is not set yet.
 - A mock house layout: one area per room (Woonkamer, Keuken, Bijkeuken, Hal,
   Logeerkamer, Douche, Slaapkamer), with every valve assigned to its room,
   the Eurom assigned to the utility room alongside its valve, and a VCC
