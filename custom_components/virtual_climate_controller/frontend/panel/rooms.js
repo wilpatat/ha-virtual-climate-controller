@@ -1,0 +1,599 @@
+// Stap 6 (opsplitsing van vcc-panel-dev.js): de methoden van het onderwerp 'rooms'.
+// Geen logica-wijziging: ze worden in vcc-panel-dev.js op VccPanelDev.prototype gezet.
+import { ICONS_SM, LOC, MODE_NAMES, T, bandReasonText, esc, fmt, mixReasonText, powerLimitText, t } from "./common.js";
+import { ringSvg } from "../vcc-colors.js";
+import { boilerSummary } from "../vcc-house-charts.js";
+import { deviceLayers, firstDecision, noValveRadiators, roomLayers } from "../vcc-regelpad.js";
+
+export const roomsMethods = {
+
+  async _stepRoomTarget(delta) {
+    const room = (this._rooms || []).find((r) => r.key === this._selected);
+    const entity = room?.climate_entity_id;
+    const t = Number(room?.target_temperature);
+    if (!entity || !Number.isFinite(t)) return;
+    try {
+      await this._hass.callService("climate", "set_temperature", { entity_id: entity, temperature: Math.round((t + delta) * 2) / 2 });
+      await this._refetchRooms();
+    } catch (err) {
+      this._error = err?.message || String(err);
+      this._render();
+    }
+  },
+
+  async _backToRoom(entity) {
+    const room = (this._rooms || []).find((r) => r.key === this._selected);
+    const t0 = Number(room?.target_temperature);
+    if (!entity || !Number.isFinite(t0)) return;
+    try {
+      await this._hass.callService("climate", "set_temperature", { entity_id: entity, temperature: t0 });
+      await this._refetchRooms();
+    } catch (err) {
+      this._error = err?.message || String(err);
+      this._render();
+    }
+  },
+
+  // Eén regel van de rollup hierboven: tijd, welk apparaat, en zijn notitie of stand ·
+  // status - geen uitklap naar het rekenpad (dat blijft bij het apparaat zelf eronder).
+  _roomPathRow(r) {
+    const st = r.state || {};
+    const STAGE_LABEL = { off: t("Uit"), low: "Low", medium: "Medium", high: "High" };
+    const when = new Date(r.time).toLocaleTimeString(LOC, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    const stand = STAGE_LABEL[st.pending ?? st.commanded] ?? (st.pending ?? st.commanded) ?? "–";
+    const what = r.note
+      ? `<b>${esc(r.note)}</b>${r.user ? ` <span class="muted">${esc(T`door ${r.user}`)}</span>` : ""}`
+      : `<b>${esc(stand)}</b>${st.status ? ` · ${esc(st.status)}` : ""}`;
+    return `<p class="sub">${esc(when)} - <b>${esc(r._heater)}</b>: ${what}</p>`;
+  },
+
+  // Namen van backend_kind, voor het basisinfo-blok en de apparaatkaarten.
+  _deviceKindLabel(kind) {
+    return t({ stage: "Kachel (standen)", setpoint: "CV-thermostaat", cv_zone: "Radiatorkraan" }[kind] ?? kind ?? "–");
+  },
+
+  // House-prioriteit heeft maar één bewerkplek (de Huis-tab, zie _houseSettingsPage) - op
+  // uitdrukkelijke instructie van de eigenaar (2026-12-16): één instelling bewerk je op één
+  // plek, nooit op twee (dat overschreef elkaar stilletjes). Hier dus alleen de waarde + een
+  // verwijzing, geen tweede invoerveld.
+  _housePriorityField(room) {
+    if (room.house_priority_entry_id == null) return "–";
+    return `${fmt(room.house_priority, 0)} <span class="sub" style="display:inline">(${t("ingesteld op de Huis-tab")})</span>`;
+  },
+
+  // De ruimte-brede regelaar (het gedeelde doel, fase 2 - niet een losse regelaar per
+  // apparaat): dezelfde ±0.5-stepper als vcc-panel.js's ".ctl .tgt" (_controlPanel daar),
+  // hier op room.climate_entity_id i.p.v. een los apparaat. Zet het doel via
+  // climate.set_temperature, dat Room.broadcast_target binnen de ruimte verder verspreidt.
+  _roomTargetStepper(room) {
+    if (room.climate_entity_id == null) return fmt(room.target_temperature, 0, "°");
+    const admin = this._hass?.user?.is_admin;
+    const dis = admin ? "" : "disabled";
+    return `<span class="tgt-stepper">
+        <button type="button" class="chip" data-room-target="-0.5" ${dis}>－</button>
+        <b>${fmt(room.target_temperature, 1, "°")}</b>
+        <button type="button" class="chip" data-room-target="0.5" ${dis}>＋</button>
+      </span>`;
+  },
+
+  // Fase 4: één kaart per apparaat, met tekenlogica die bewust hetzelfde beeld gebruikt
+  // als vcc-panel.js (golfjes + stand-stippen voor stage, ronde wijzerplaat voor setpoint/
+  // cv_zone -- zie _heaterIcon/_stageDots/_valveIcon daar) i.p.v. een nieuwe visuele taal
+  // te verzinnen voor iets dat al bestaat. Gedeelde velden (doel, kamersensor, buitentemp)
+  // staan al in _baseInfoBlock en worden hier niet herhaald.
+  _deviceCards(room) {
+    const devices = room.devices || [];
+    if (!devices.length) return "";
+    // Eigen kader "Apparaten" binnen het totaalkader (2026-12-16, elfde ronde) - elk
+    // apparaat behoudt zijn eigen kaartje daarbinnen (kader-in-kader).
+    return `<div class="card device-cards-frame">
+        <h3>${t("Apparaten")}</h3>
+        <div class="device-cards">${devices.map((d) => this._deviceCard(d, room)).join("")}${noValveRadiators(room).map((n) => this._noValveRadiatorCard(n, room)).join("")}</div>
+      </div>`;
+  },
+
+  // Een radiator zonder kraan (V37, 24-12, eigenaar: "in de ruimte moet ook de radiator zonder
+  // kraan komen"): dezelfde kaart en hetzelfde radiator-icoon als een kraan-kaart, maar zonder
+  // kop en zonder de regelinfo (vraag-balk, boost, Levert): er valt niets te regelen.
+  _noValveRadiatorCard(name, room) {
+    return `<div class="device-card device-card-noval" data-no-valve-card="${esc(name)}">
+        <div class="device-name" title="${esc(name)}">${esc(name)}</div>
+        <div class="device-kind">${esc(t("Radiator zonder kraan"))}</div>
+        <div class="device-visual"><div class="device-visual-top">${this._radiatorCardIcon(room, false, false, this._noValveFraction(room))}</div>
+          <p class="sub device-note">${esc(t("Geen kraan: VCC stuurt hem niet aan."))}</p></div>
+      </div>`;
+  },
+
+  // Compacte, vierkante kaart (±4 per rij -- bijgesteld 2026-12-15 op verzoek van de
+  // eigenaar: de eerdere kaarten waren vollebreedte en te groot). Prioriteit en Levert%
+  // staan altijd zichtbaar onderaan, niet weggestopt achter nog een knop.
+  // Meer dan één regelaar (entry) in de ruimte? Dan pas betekent Room-prioriteit iets. Twee
+  // kranen van één CV-zone zijn samen één regelaar.
+  _roomHasSiblings(room) {
+    return new Set((room?.devices || []).map((d) => d.entry_id).filter(Boolean)).size > 1;
+  },
+
+  _deviceCard(d, room) {
+    const priority = d.room_priority == null ? "–" : fmt(d.room_priority, 0);
+    const output = d.output_percent == null ? "–" : fmt(d.output_percent, 0, "%");
+    const visual = d.backend_kind === "setpoint" || d.backend_kind === "cv_zone" ? this._boostCardVisual(d, room) : this._stageCardVisual(d, room);
+    // Een apparaatkaart opent nu ook zijn eigen thermostaat (2026-12-16, tiende ronde: "de
+    // thermostaten om de ruimte zelf" misten dit nog, alleen de grote dial deed het al) -
+    // zelfde hass-more-info-event, rechtstreeks op deze ene climate-entiteit.
+    const clickable = d.climate_entity_id ? ` data-thermostat-pick="${esc(d.climate_entity_id)}" title="${esc(t("Open de thermostaat"))}"` : "";
+    return `<div class="device-card"${clickable}>
+        <div class="device-name" title="${esc(d.name ?? "–")}">${esc(d.name ?? "–")}</div>
+        <div class="device-kind">${esc(this._deviceKindLabel(d.backend_kind))}</div>
+        ${visual}
+        ${this._deviationNote(d, room)}
+        <dl class="device-meta">
+          <dt>${t("Levert")}</dt><dd>${output}</dd>
+          ${this._roomHasSiblings(room) ? `<dt>${t("Prioriteit")}</dt><dd>${priority}</dd>` : ""}
+        </dl>
+      </div>`;
+  },
+
+  // V27: met de hand op het apparaat zelf gezet geldt alleen voor dit apparaat. De kaart zegt
+  // het, met een knop terug naar het ruimtedoel (zelfde VCC-entiteit als SHC gebruikt: een
+  // doel daarop is weer het ruimtedoel, Controller.set_climate_request).
+  _deviationNote(d, room) {
+    if (!d.deviating || d.target == null) return "";
+    const back = this._hass?.user?.is_admin && d.climate_entity_id && room?.target_temperature != null
+      ? `<button type="button" class="chip" data-back-to-room="${esc(d.climate_entity_id)}">${t("Terug naar de ruimte")}</button>` : "";
+    return `<p class="sub device-note deviation-note">${T`Met de hand op het apparaat gezet: doel ${fmt(d.target, 1, "°")}, de ruimte ${fmt(room?.target_temperature, 1, "°")}. De andere apparaten regelen bij; een nieuw ruimtedoel zet dit terug.`}</p>${back}`;
+  },
+
+  // Stage-apparaat (Eurom-achtig): golfjes-icoon + stand-stippen, zelfde beeldtaal als
+  // vcc-panel.js's _heaterIcon/_stageDots. Bijgesteld 2026-12-15: de eerdere drie
+  // vermogensbalken (Low/Medium/High) zeiden de eigenaar niets ("doe een check op
+  // zinvolle info") -- vervangen door wat het bestaande paneel wél als zinvolle info
+  // toont voor een kachel: de stand in tekst, en één zin die 'm koppelt aan de
+  // werkelijke vraag van de ruimte (room.demand_percent, al beschikbaar, niets nieuws
+  // berekend) -- zelfde soort uitleg als vcc-panel.js's _heaterSum/calcSum.
+  _stageCardVisual(d, room) {
+    const STAGE_LABEL = { off: t("Uit"), low: "Low", medium: "Medium", high: "High" };
+    const st = d.actual_power || "off";
+    const waveN = { off: 0, low: 1, medium: 2, high: 3 };
+    // Amber (--vcc-eurom), niet rood: rood is voor CV (kranen/vlam), elektrisch
+    // (Eurom/stage) krijgt overal dezelfde amberkleur (2026-12-16, kleurcorrectie).
+    const waves = Array.from({ length: (waveN[st] ?? 0) * 2 }, (_, j) => `
+      <path d="M${10 + (j % 2) * 16} 18 q 4 -6 0 -12 q -4 -6 0 -12" fill="none" stroke="var(--vcc-eurom)" stroke-width="2" stroke-linecap="round"/>`).join("");
+    const dots = ["low", "medium", "high"].map((s, k) => `<circle cx="${14 + k * 10}" cy="40" r="3" fill="${(waveN[st] ?? 0) > k ? "var(--vcc-eurom)" : "var(--divider-color, #999)"}"/>`).join("");
+    const icon = `<svg width="48" height="48" viewBox="0 0 48 48">
+        <rect x="2" y="2" width="44" height="44" rx="7" fill="#3b4048"/>${waves}${dots}
+      </svg>`;
+    const demand = room?.demand_percent;
+    const note = st === "off"
+      ? (demand != null && demand > 0 ? T`Staat uit, vraag is ${fmt(demand, 0, "%")}.` : t("Geen vraag, staat uit."))
+      : (demand == null ? T`Stand ${esc(STAGE_LABEL[st] ?? st)}.` : T`Stand ${esc(STAGE_LABEL[st] ?? st)} bij ${fmt(demand, 0, "%")} vraag.`);
+    // Stap 6b: waarom de vermogensgrens deze kachel lager houdt dan hij wil.
+    const limit = d.power_limit ? `<p class="sub device-note limit-note">${esc(powerLimitText(d.power_limit, STAGE_LABEL))}</p>` : "";
+    return `<div class="device-visual"><div class="device-visual-top">${icon}<div class="stage-label">${esc(STAGE_LABEL[st] ?? st)}</div></div><p class="sub device-note">${note}</p>${limit}</div>`;
+  },
+
+  // Setpoint/cv_zone-apparaat (CV-thermostaat/kraan): radiator-icoon zoals de kraankaarten
+  // in het Huis-netwerk al hadden (_radiatorIcon, zelfde tekenfunctie hergebruikt i.p.v. een
+  // tweede visuele taal te verzinnen), plus een boost-schaal: hoeveel van de toegestane marge
+  // boven het doel (anticipation_max) nu wordt gebruikt (zie Controller.output_percent).
+  // Vraagbalk toegevoegd (2026-12-16, elfde ronde: de kraankaart miste het "warmtevraag"-
+  // concept dat de Eurom-kaart al had) - zelfde opzet, vraag% + balk, CV-rood i.p.v. amber,
+  // uit room.demand_percent (al bestaand veld, niets nieuws). Het icoon zelf vulde toen nog
+  // niet mee met de vraag (bleef een vlak aan/uit-rondje) - bijgesteld (2026-12-16, twaalfde
+  // ronde, op verzoek van de eigenaar: "eurom geeft aan hoeveel heat vraag, dat mis ik bij de
+  // kraan"): hetzelfde vul-naar-vraagpercentage-concept dat _euromIcon al had, hier via
+  // _radiatorIcon (dezelfde functie die de Huis-netwerk-kraankaarten al gebruiken). Blijft
+  // naast de bestaande boost-marge-regel staan (ander cijfer, geen dubbeling).
+  // Verwarming aan (V37, 24-12, eigenaar: "puur ter indicatie verwarming aan"): de CV-ketel aan als
+  // die er is (ook met OpenTherm, boilerSummary); anders vraagt een ruimte warmte.
+  _heatingOn() {
+    const b = boilerSummary(this._house, this._hass?.states, this._rooms);
+    if (b?.present && b.on != null) return !!b.on;
+    return (this._rooms || []).some((r) => Number(r.demand_percent) > 0);
+  },
+
+  // De kleur van een radiator zonder kraan: vol warm als de verwarming aan staat, grijs als uit.
+  _noValveFraction() {
+    return this._heatingOn() ? 100 : 0;
+  },
+
+  _boostCardVisual(d, room) {
+    const on = (d.output_percent ?? 0) > 0;
+    const demand = room?.demand_percent;
+    const demandPct = demand == null ? 0 : Math.max(0, Math.min(100, Number(demand)));
+    const icon = this._radiatorCardIcon(room, on);
+    const demandBar = demand == null ? "" : `
+        <div class="boost-scale demand-scale"><div class="t"><span style="width:${demandPct}%"></span></div></div>
+        <p class="sub device-note">${T`Vraag ${fmt(demand, 0, "%")}`}</p>`;
+    const cap = d.anticipation_max == null ? null : Number(d.anticipation_max);
+    const used = d.output_percent == null ? 0 : Math.max(0, Math.min(100, Number(d.output_percent)));
+    const scale = cap == null
+      ? (demand == null ? `<p class="sub device-note">${t("Geen boost-marge ingesteld.")}</p>` : "")
+      : `<div class="boost-scale"><div class="t"><span style="width:${used}%"></span></div></div>
+        <p class="sub device-note">+${fmt((cap * used) / 100, 1, "°")} van +${fmt(cap, 1, "°")}</p>`;
+    return `<div class="device-visual"><div class="device-visual-top">${icon}</div>${demandBar}${scale}</div>`;
+  },
+
+  // Hoofdkaart van de ruimte-overzichtspagina (2026-12-16, zesde ronde - SHC-concept):
+  // naam + werkwijze-badge (uit de eerste apparaat-state, alleen als die al geladen is -
+  // geen placeholder-tekst verzinnen) + vlam, een grote wijzerplaat met kamertemperatuur en
+  // de bestaande ±0,5°-stepper op het gedeelde doel, en twee kleine statusblokjes: "Nu"
+  // (vraag%, gemiddeld Levert% over de apparaten, Doorleren aan/uit) en "Verwacht komend
+  // uur" (room.expected_demand_percent - al bestaand veld, zelfde als in Regelpad). Een
+  // "standaard min/°C"-cijfer stond in de vraag maar heeft geen duidelijk bestaand veld;
+  // bewust weggelaten i.p.v. verzonnen, zie het rapport terug naar de eigenaar.
+  // Tweede statusicoon naast de vlam (2026-12-16, tiende ronde): vlam = CV verwarmt (een
+  // cv_zone/setpoint-apparaat met output > 0, bestaande demand_percent-logica), dit icoon =
+  // een elektrische kachel (stage-apparaat, bv. Eurom) verwarmt - zelfde "verwarmt nu"-regel,
+  // nu per backend_kind gesplitst i.p.v. generiek. Beide kunnen tegelijk aan staan.
+  _roomElecOn(room) {
+    return (room.devices || []).some((d) => d.backend_kind === "stage" && (Number(d.output_percent) || 0) > 0);
+  },
+
+  // CV-specifiek (2026-12-16, twaalfde ronde correctie): room.demand_percent is de
+  // ruimte's warmtevraag in het algemeen, ongeacht welk apparaattype die invult. De rode
+  // vlam/ring betekende tot nu toe "er is vraag", dus een ruimte met ALLEEN een Eurom
+  // (geen kraan/cv_zone) kreeg ook de rode CV-vlam met tekst "CV verwarmt" - niet waar.
+  // d.output_percent is voor setpoint/cv_zone de boost-marge-benutting, niet "verwarmt
+  // nu" (zie Controller.output_percent) - dat zou bij gewone vraag zonder boost ten
+  // onrechte 0 geven. d.heating_on (panel_data.py's _heating_on, al in elk apparaat
+  // dat geen stage is) is wel precies "ctrl.physical.state == heat" - de juiste bron.
+  _roomCvOn(room) {
+    return (room.devices || []).some((d) => (d.backend_kind === "setpoint" || d.backend_kind === "cv_zone") && d.heating_on === true);
+  },
+
+  // Kleine keuzelijst onder de wijzerplaat als een ruimte meer dan één apparaat met een
+  // climate-entiteit heeft (2026-12-16, achtste ronde) - bij precies één apparaat opent de
+  // dial direct, dit wordt dan niet getoond (zie de click-listener in de constructor).
+  _thermostatPicker(room) {
+    const devices = (room.devices || []).filter((d) => d.climate_entity_id);
+    if (!devices.length) return "";
+    return `<div class="thermostat-picker">
+        ${devices.map((d) => `<button type="button" class="chip" data-thermostat-pick="${esc(d.climate_entity_id)}">${esc(d.name ?? d.climate_entity_id)}</button>`).join("")}
+      </div>`;
+  },
+
+  _roomHoofdkaart(room) {
+    const demand = Number(room.demand_percent) || 0;
+    const cvOn = this._roomCvOn(room);
+    const elecOn = this._roomElecOn(room);
+    const devices = room.devices || [];
+    const firstEntry = devices.find((d) => d.entry_id)?.entry_id;
+    const firstState = firstEntry ? this._deviceStates[firstEntry] : null;
+    const modeBadge = firstState?.operating_mode
+      ? `<span class="room-mode-badge">${esc(t(MODE_NAMES[firstState.operating_mode] ?? firstState.operating_mode))}</span>`
+      : "";
+    const outputs = devices.map((d) => Number(d.output_percent)).filter((n) => !Number.isNaN(n));
+    const avgOutput = outputs.length ? outputs.reduce((a, b) => a + b, 0) / outputs.length : null;
+    const learningOn = devices.some((d) => d.entry_id && this._deviceStates[d.entry_id]?.learning_active);
+    // Ringen (stap 6d, zie _roomRings): CV rood buiten, elektrisch paars binnen; vol als die
+    // bron nu verwarmt, getint als niet.
+    return `<div class="card room-hoofdkaart">
+        <div class="room-hoofd-head">
+          <h2>${esc(room.name ?? room.key ?? "–")}</h2>
+          ${modeBadge}
+          ${cvOn ? `<span class="room-card-flame room-hoofd-flame" title="${esc(t("CV verwarmt"))}">${ICONS_SM.flame}</span>` : ""}
+          ${elecOn ? `<span class="room-card-elec room-hoofd-flame" title="${esc(t("Elektrische kachel verwarmt"))}">${ICONS_SM.elecHeat}</span>` : ""}
+        </div>
+        ${(room.devices || []).some((d) => d.backend_kind === "stage") ? `<p class="sub room-hoofd-sub">${t("House-prioriteit")}: ${this._housePriorityField(room)}</p>` : ""}
+        <div class="room-hoofd-body">
+          <div class="room-dial-wrap">
+            <div class="room-dial-big ring-dial" data-dial-thermostat="${esc(room.key)}" title="${esc(t("Open de thermostaat"))}">
+              ${ringSvg({ size: 120, current: room.current_temperature, target: room.target_temperature, rings: this._roomRings(room) })}
+              <div class="room-dial-big-temp">${room.current_temperature == null ? "–" : fmt(room.current_temperature, 1, "°")}</div>
+              <div class="room-dial-big-sub">${T`doel ${fmt(room.target_temperature, 1, "°")}`}</div>
+            </div>
+            <div class="room-dial-big-target">${this._roomTargetStepper(room)}</div>
+            ${this._thermostatPickerFor === room.key ? this._thermostatPicker(room) : ""}
+          </div>
+          <div class="room-hoofd-stats">
+            <div class="room-stat-block">
+              <div class="room-stat-label">${t("Nu")}</div>
+              <div class="room-stat-row"><span>${t("Vraag")}</span><b>${fmt(demand, 0, "%")}</b></div>
+              <div class="room-stat-hint">${t("zoveel warmte heeft de ruimte nu nodig")}</div>
+              <div class="room-stat-row"><span>${t("Levert")}</span><b>${avgOutput == null ? "–" : fmt(avgOutput, 0, "%")}</b></div>
+              <div class="room-stat-hint">${t("zoveel geven de apparaten nu")}</div>
+              <div class="room-stat-row"><span>${t("Doorleren")}</span><b>${devices.length ? (learningOn ? t("Aan") : t("Uit")) : "–"}</b></div>
+              <div class="room-stat-hint">${t("VCC blijft bijleren wat de ruimte nodig heeft")}</div>
+            </div>
+            <div class="room-stat-block">
+              <div class="room-stat-label">${t("Verwacht komend uur")}</div>
+              <div class="room-stat-row"><span>${t("Vraag")}</span><b>${fmt(room.expected_demand_percent, 0, "%")}</b></div>
+              <div class="room-stat-hint">${t("zoveel is er straks nodig, volgens het weer en wat VCC leerde")}</div>
+            </div>
+          </div>
+        </div>
+      </div>`;
+  },
+
+  // Fase 3: de vier vaste blokken van een ruimte-detail, als knoppenrij i.p.v. losse
+  // klapkoppen (zie de constructor). Regelpad en Sensoren tonen de echte velden die
+  // panel/rooms al meegeeft; Optimalisatie en Instellingen bestaan in de productiepaneel
+  // (vcc-panel.js) maar zijn in dit dev-paneel nog niet geport -- dat wordt eerlijk gezegd
+  // i.p.v. verzonnen cijfers te tonen (zie CLAUDE.md: nooit cijfers fabriceren).
+  _roomDetailBlocks(room) {
+    // "Grafieken" staat sinds de zesde ronde altijd zichtbaar in een eigen Grafiekkaart
+    // (zie _roomGrafiekkaart) i.p.v. achter een knop - daarom niet meer in deze lijst.
+    // Vaste volgorde (2026-12-16, achtste ronde): de panelen hieronder staan altijd in
+    // DEZE volgorde, ongeacht de volgorde waarin de knoppen zijn aangezet - geen dialoog
+    // meer (dat was de zevende ronde, expliciet teruggedraaid: "de popups moeten geen
+    // popups zijn maar vensters die eronder worden weergegeven of niet, vaste volgorde").
+    const BLOCKS = [
+      { key: "bediening", label: "Bediening" },
+      { key: "regelpad", label: "Regelpad" },
+      // SAT-deel (bouwplan stap 4, V1/V3): in elke ruimte, voor uniformiteit (de eigenaar,
+      // 2026-12-22) - ook zonder CV-kraan, dan zegt het paneel dat SAT hier niets regelt.
+      { key: "sat", label: "SAT" },
+      { key: "grafieken", label: "Grafieken" },
+      { key: "optimalisatie", label: "Optimalisatie" },
+      { key: "sensoren", label: "Sensoren" },
+      { key: "instellingen", label: "Instellingen" },
+    ];
+    // V28 (2026-12-23, de eigenaar: verbergen): de SAT-knop alleen in een ruimte met een
+    // CV-kraan of CV-thermostaat. Een elektrische ruimte krijgt hem niet.
+    const hasCv = (room.devices || []).some((d) => d.backend_kind === "cv_zone" || d.backend_kind === "setpoint");
+    const shown = BLOCKS.filter((b) => b.key !== "sat" || hasCv);
+    const buttons = shown.map((b) => `
+      <button type="button" class="block-btn${this._openBlocks.has(b.key) ? " active" : ""}" data-block-toggle="${b.key}">${esc(t(b.label))}</button>`).join("");
+    const panels = shown.filter((b) => this._openBlocks.has(b.key)).map((b) => `
+      <div class="card block-panel">
+        <h3>${esc(t(b.label))}</h3>
+        ${this._roomBlockBody(room, b.key)}
+      </div>`).join("");
+    // Eigen totaalkader om de knoppenrij + open panelen (2026-12-16, elfde ronde) - de
+    // knoppen zelf blijven ongekaderd, de panelen behouden hun eigen kader daarbinnen.
+    return `<div class="card blocks-frame"><div class="block-buttons">${buttons}</div>${panels}</div>`;
+  },
+
+  // Inhoud van de vijf panelen - ongewijzigd gebleven tijdens de dialoog-ronde en nu weer
+  // inline getoond i.p.v. in een overlay (zie _roomDetailBlocks hierboven).
+  _roomBlockBody(room, key) {
+    if (key === "bediening") return this._controlBlock(room);
+    if (key === "sat") return this._roomSatPanel(room);
+    if (key === "regelpad") {
+      const entryIds = [...new Set((room.devices || []).map((d) => d.entry_id).filter(Boolean))];
+      const path = entryIds.length > 1 ? this._roomPath[room.key] : undefined;
+      const roomPathSec = entryIds.length > 1 ? `<div class="card roompath">
+          <h4>${esc(T`Regelpad van ${room.name}`)}</h4>
+          <p class="sub">${t("Laatste keuzes van alle apparaten in deze ruimte, nieuwste eerst.")}</p>
+          ${path === undefined || path === null ? `<p class="sub">${t("Laden…")}</p>`
+            : path.length ? path.map((r) => this._roomPathRow(r)).join("")
+            : `<p class="sub">${t("Nog geen beslissingen van de apparaten in deze ruimte.")}</p>`}
+        </div>` : "";
+      return `<p class="sub">${t("Regelpad laat per apparaat zien wat deze ruimte nu vraagt en welke keuze het apparaat daarop maakte.")}
+        ${room.demand_percent != null ? ` ${T`Nu vraagt deze ruimte ${fmt(room.demand_percent, 0, "%")} van het vermogen.`}` : ""}
+        ${t("Aandeel is het deel van de totale CV-vraag van het huis dat deze ruimte op dit moment krijgt.")}</p>
+      <dl class="block-body two-col">
+        <dt>${t("Vraag nu")}</dt><dd>${fmt(room.demand_percent, 0, "%")}</dd>
+        <dt>${t("Verwachte vraag")}</dt><dd>${fmt(room.expected_demand_percent, 0, "%")}</dd>
+        <dt>${t("Aandeel")}</dt><dd>${fmt(room.share_percent, 0, "%")}</dd>
+      </dl>${roomPathSec}${this._pathBlock(room)}`;
+    }
+    if (key === "grafieken") return this._chartsBlock(room);
+    if (key === "optimalisatie") return this._learningBlock(room);
+    if (key === "sensoren") return this._sensorsBlock(room);
+    if (key === "instellingen") return this._settingsBlock(room);
+    return `<p class="block-body sub">${t("Nog niet beschikbaar in dit dev-paneel (staat wel in het bestaande paneel).")}</p>`;
+  },
+
+  // Altijd-zichtbare detailkaart (2026-12-16, zevende ronde, SHC-concept): alleen-lezen
+  // samenvatting met vaste kopjes, uit dezelfde state/accessor-functies als de bestaande
+  // onderdelen hierboven - geen nieuwe databron, geen tweede websocket-koppeling.
+  // "Verwarmingstijd vandaag" en "vraagt warmte sinds" bestaan niet als veld in panel/rooms
+  // of panel/state; bewust weggelaten i.p.v. verzonnen (zie CLAUDE.md).
+  _roomDetailkaart(room) {
+    const devices = room.devices || [];
+    const firstEntry = devices.find((d) => d.entry_id)?.entry_id;
+    const firstState = firstEntry ? this._deviceStates[firstEntry] : null;
+    const byEntry = new Map();
+    for (const d of devices) {
+      if (!d.entry_id) continue;
+      if (!byEntry.has(d.entry_id)) byEntry.set(d.entry_id, []);
+      byEntry.get(d.entry_id).push(d.name);
+    }
+    const STAGE_LABEL = { off: t("Uit"), low: "Low", medium: "Medium", high: "High" };
+    const verwarmingRows = [...byEntry.entries()].map(([entryId, names]) => {
+      const state = this._deviceStates[entryId];
+      const heading = names.join(", ");
+      if (!state) return `<div class="detail-row"><span>${esc(heading)}</span><b>${t("Laden…")}</b></div>`;
+      if (state.error) return `<div class="detail-row"><span>${esc(heading)}</span><b>${T`Niet beschikbaar: ${esc(state.error)}`}</b></div>`;
+      const d = state.decision || {};
+      // Alleen een apparaat met standen (stage) heeft een stand; bij een kraan of CV-thermostaat
+      // stond hier "stand unknown" (2026-12-22).
+      const staged = devices.some((x) => x.entry_id === entryId && x.backend_kind === "stage");
+      const stand = STAGE_LABEL[state.actual_power] ?? state.commanded ?? "–";
+      const last = state.reason || state.last_action || state.status || "–";
+      const parts = [d.requested != null ? T`gevraagd ${fmt(d.requested, 0, "%")}` : null, staged ? `${t("stand")} ${esc(stand)}` : null].filter(Boolean);
+      return `<div class="detail-row"><span>${esc(heading)}</span><b>${parts.join(", ") || "–"}</b></div>
+        <div class="detail-row"><span>${t("Laatste beslissing")}</span><b>${esc(last)}</b></div>`;
+    }).join("");
+    const learnRows = [...byEntry.entries()].map(([entryId, names]) => {
+      const state = this._deviceStates[entryId];
+      const heading = names.join(", ");
+      if (!state || state.error || !state.learner) return "";
+      const L = state.learner;
+      const total = L.samples ?? 0;
+      const pct = Math.max(0, Math.min(100, total));
+      return `<div class="detail-row"><span>${esc(heading)}</span><b>${T`${total} periodes geleerd`}${state.learning_active ? ` · ${t("stuurt mee")}` : ` · ${t("kijkt nog alleen mee")}`}</b></div>
+        <div class="detail-progress"><span style="width:${pct}%"></span></div>`;
+    }).join("");
+    const sensorWarnings = devices.flatMap((d) => {
+      const state = d.entry_id ? this._deviceStates[d.entry_id] : null;
+      if (!state || state.error) return [];
+      const m = state.measurement || {};
+      return (Array.isArray(m.warnings) ? m.warnings : []).map((w) => (typeof w === "string" ? { code: w } : w || {})).filter((w) => w.code);
+    });
+    return `<div class="card room-detailkaart">
+        <div class="detail-cols">
+          <div class="detail-col">
+            <div class="detail-section">
+              <div class="detail-heading"><span class="detail-icon">${ICONS_SM.target}</span><h4>${t("Temperaturen")}</h4></div>
+              <div class="detail-row"><span>${t("Kamer")}</span><b>${room.current_temperature == null ? "–" : fmt(room.current_temperature, 1, "°")}</b></div>
+              <div class="detail-row"><span>${t("Doel")}</span><b>${fmt(room.target_temperature, 1, "°")}</b></div>
+              <div class="detail-row"><span>${t("Buiten")}</span><b>${this._outdoorShort()}</b></div>
+            </div>
+            <div class="detail-section">
+              <div class="detail-heading"><span class="detail-icon">${ICONS_SM.flame}</span><h4>${t("Verwarming")}</h4></div>
+              <div class="detail-row"><span>${t("Vraag nu")}</span><b>${fmt(room.demand_percent, 0, "%")}</b></div>
+              ${verwarmingRows || `<p class="sub">${t("Geen apparaten in deze ruimte.")}</p>`}
+            </div>
+          </div>
+          <div class="detail-col">
+            <div class="detail-section">
+              <div class="detail-heading"><span class="detail-icon">${ICONS_SM.network}</span><h4>${t("Leren")}</h4></div>
+              ${learnRows || `<p class="sub">${t("Nog niets geleerd of leerstatus nog niet geladen.")}</p>`}
+              <button type="button" class="chip" data-block-toggle="optimalisatie">${t("Resetten in Optimalisatie…")}</button>
+            </div>
+            <div class="detail-section">
+              <div class="detail-heading"><span class="detail-icon">${ICONS_SM.outdoor}</span><h4>${t("Sensoren")}</h4></div>
+              ${this._detailSensorSummary(room, devices)}
+              ${sensorWarnings.length ? `<div class="warnbox">${sensorWarnings.map((w) => `<p>⚠ ${esc(this._warnText(w))}</p>`).join("")}</div>` : ""}
+            </div>
+          </div>
+        </div>
+      </div>`;
+  },
+
+  // Sensoren in de Detailkaart: echte per-sensor meetwaarden i.p.v. alleen "Beschikbaar/
+  // Niet beschikbaar" (2026-12-16, elfde ronde correctie - dat zei niets). Letterlijke
+  // uitlezing van state.room_sensors/measurement.group_result, dezelfde bron als
+  // _sensorsForDevice/vcc-panel.js's sensortabel - geen nieuwe databron, geen verzonnen
+  // cijfers. Bij precies één device-groep tonen we die rechtstreeks (compact, past in de
+  // Detailkaart); bij meerdere groepen (zelden verschillende sensor-sets per apparaat in
+  // dezelfde ruimte) alleen een korte samenvatting, de volledige tabel staat al in het
+  // Sensoren-paneel.
+  _detailSensorSummary(room, devices) {
+    const byEntry = new Map();
+    for (const d of devices) {
+      if (!d.entry_id) continue;
+      if (!byEntry.has(d.entry_id)) byEntry.set(d.entry_id, []);
+      byEntry.get(d.entry_id).push(d.name);
+    }
+    const entries = [...byEntry.keys()];
+    if (!entries.length) return `<p class="sub">${t("Geen apparaten in deze ruimte.")}</p>`;
+    if (entries.length > 1) {
+      const rows = entries.map((entryId) => {
+        const state = this._deviceStates[entryId];
+        const heading = byEntry.get(entryId).join(", ");
+        if (!state) return `<div class="detail-row"><span>${esc(heading)}</span><b>${t("Laden…")}</b></div>`;
+        if (state.error) return `<div class="detail-row"><span>${esc(heading)}</span><b>${T`Niet beschikbaar: ${esc(state.error)}`}</b></div>`;
+        const sensors = state.room_sensors || [];
+        const used = new Set(state.measurement?.group_result?.used || []);
+        return `<div class="detail-row"><span>${esc(heading)}</span><b>${T`${sensors.filter((s) => used.has(s.entity_id)).length} van ${sensors.length} sensoren gebruikt`}</b></div>`;
+      }).join("");
+      return rows + `<button type="button" class="chip" data-block-toggle="sensoren">${t("Alle sensoren…")}</button>`;
+    }
+    const state = this._deviceStates[entries[0]];
+    if (!state) return `<p class="sub">${t("Laden…")}</p>`;
+    if (state.error) return `<p class="sub">${T`Niet beschikbaar: ${esc(state.error)}`}</p>`;
+    return this._sensorRows(state);
+  },
+
+  // V32 (bouwplan, besloten 23-12 door de eigenaar, "compact"): het rekenpad in twee lagen. De
+  // ruimte één keer (Meten en Beslissen: de ruimte leert ook), daaronder per apparaat (Mengen,
+  // Uitvoeren, Effect). Elke stap is ingeklapt één regel met de kerngetallen; uitklappen op
+  // verzoek (_openLayers). De getallen komen uit learning.py's update_decision via
+  // vcc-regelpad.js. Ontbreekt er één, dan staat er "–": nooit iets verzinnen.
+  _pathBlock(room) {
+    const devices = room.devices || [];
+    if (!devices.length) return "";
+    const byEntry = new Map();
+    for (const d of devices) {
+      if (!d.entry_id) continue;
+      if (!byEntry.has(d.entry_id)) byEntry.set(d.entry_id, []);
+      byEntry.get(d.entry_id).push(d.name);
+    }
+    const entries = [...byEntry.keys()];
+    const M = roomLayers(firstDecision(entries.map((id) => this._deviceStates[id])));
+    const SOURCE = {
+      sensor_group: t("kamersensoren"),
+      heater_minus_lead: t("kachelmeting, min te warm gemeten"),
+      heater_reading: t("kachelmeting, nog zonder correctie"),
+      none: t("geen meting"),
+    };
+    const STAGE_LABEL = { off: t("Uit"), low: "Low", medium: "Medium", high: "High" };
+    const APPLIED = { learning: t("geleerd advies"), band: t("bandadvies") };
+    const meten = M.meten;
+    const beslissen = M.beslissen;
+    const roomSteps = `
+        ${this._layerStep(`${room.key}/meten`, "meten", t("Meten"),
+          `${t("kamer")} ${fmt(meten.room, 1, "°")} · ${t("doel")} ${fmt(meten.target, 1, "°")} · ${t("tekort")} ${fmt(meten.shortfall, 1, "°")}`,
+          [
+            [t("Kamer"), fmt(meten.room, 1, "°")],
+            [t("Bron van de kamertemperatuur"), meten.roomSource ? esc(SOURCE[meten.roomSource] ?? meten.roomSource) : "–"],
+            [t("Buiten"), fmt(meten.outdoor, 1, "°")],
+            [t("Doel"), fmt(meten.target, 1, "°")],
+            [t("Tekort"), fmt(meten.shortfall, 1, "°")],
+          ])}
+        ${this._layerStep(`${room.key}/beslissen`, "beslissen", t("Beslissen"),
+          `${t("band")} ${fmt(beslissen.band, 0, "%")} · ${t("geleerd")} ${fmt(beslissen.learned, 0, "%")}`,
+          [
+            [t("Bandadvies"), `${esc(STAGE_LABEL[beslissen.bandStage] ?? beslissen.bandStage ?? "–")} · ${fmt(beslissen.band, 0, "%")}`],
+            [t("Bandadvies, waarom"), beslissen.bandReason ? bandReasonText(beslissen.bandReason, STAGE_LABEL) : "–"],
+            [t("Geleerd advies"), fmt(beslissen.learned, 1, "%")],
+            [t("Basis (geleerd vermogen bij dit doel)"), `${fmt(beslissen.base, 1, "%")}${beslissen.baseSource ? ` · ${esc(beslissen.baseSource)}` : ""}`],
+            [t("Correctie op het tekort"), fmt(beslissen.correction, 1, "%")],
+            [t("Trage correctie"), fmt(beslissen.slow, 1, "%")],
+          ])}`;
+    const deviceBlocks = entries.map((entryId) => {
+      const heading = esc(byEntry.get(entryId).join(", "));
+      const state = this._deviceStates[entryId];
+      if (!state) return `<div class="sensor-device"><h5>${heading}</h5><p class="sub">${t("Laden…")}</p></div>`;
+      if (state.error) return `<div class="sensor-device"><h5>${heading}</h5><p class="sub">${T`Niet beschikbaar: ${esc(state.error)}`}</p></div>`;
+      const L = deviceLayers(state.decision, state);
+      const staged = devices.some((x) => x.entry_id === entryId && x.backend_kind === "stage");
+      const stand = staged ? (STAGE_LABEL[L.uitvoeren.stage] ?? L.uitvoeren.stage ?? "–") : "–";
+      const applied = L.uitvoeren.applied ? (APPLIED[L.uitvoeren.applied] ?? L.uitvoeren.applied) : "–";
+      const limit = L.uitvoeren.powerLimit ? `<p class="sub limit-note">${esc(powerLimitText(L.uitvoeren.powerLimit, STAGE_LABEL))}</p>` : "";
+      const last = L.effect.lastAction ?? "–";
+      return `<div class="sensor-device layer-device">
+          <h5>${heading}</h5>
+          ${this._layerStep(`${entryId}/mengen`, "mengen", t("Mengen"),
+            `${t("ingreep")} ${fmt(L.mengen.intervention, 0, "%")} · ${t("gevraagd")} ${fmt(L.mengen.requested, 0, "%")}`,
+            [
+              [t("Bandadvies"), fmt(L.mengen.band, 0, "%")],
+              [t("Geleerd advies"), fmt(L.mengen.learned, 0, "%")],
+              [t("Ingrijpfactor"), fmt(L.mengen.intervention, 0, "%")],
+              [t("Gevraagd"), fmt(L.mengen.requested, 0, "%")],
+              [t("Toelichting"), L.mengen.mixReason ? mixReasonText(L.mengen.mixReason) : "–"],
+            ])}
+          ${this._layerStep(`${entryId}/uitvoeren`, "uitvoeren", t("Uitvoeren"),
+            `${staged ? `${t("stand")} ${esc(stand)} · ` : ""}${esc(applied)}`,
+            [
+              ...(staged ? [[t("Stand"), esc(stand)]] : []),
+              [t("Toegepast"), esc(applied)],
+              [t("Plan"), L.uitvoeren.plan ? esc(L.uitvoeren.plan) : "–"],
+              [t("Wachttijd"), L.uitvoeren.restSeconds == null ? "–" : fmt(L.uitvoeren.restSeconds, 0, " s")],
+            ])}${limit}
+          ${this._layerStep(`${entryId}/effect`, "effect", t("Effect"),
+            esc(last),
+            [
+              [t("Toegewezen vraag"), fmt(L.effect.allocated, 0, "%")],
+              [t("Verdeling over het huis"), fmt(L.effect.houseAllocated, 0, "%")],
+              [t("Laatste actie"), esc(last)],
+            ])}
+        </div>`;
+    }).join("");
+    return `<div class="device-stack layers">
+        <div class="sensor-device layer-room"><h5>${esc(t("Ruimte"))}</h5>${roomSteps}</div>
+        ${deviceBlocks}
+      </div>`;
+  },
+
+  // Eén stap van het rekenpad (V32): een kopregel met de naam en één regel met de kerngetallen,
+  // en uitgeklapt de losse waarden. rows: [label, waarde-als-HTML]; de aanroeper zet dynamische
+  // tekst door esc(). Standaard ingeklapt; _openLayers onthoudt wat open staat.
+  _layerStep(key, layer, title, summaryHtml, rows) {
+    const open = this._openLayers.has(key);
+    const body = open
+      ? `<dl class="layer-body">${rows.map(([label, value]) => `<dt>${esc(label)}</dt><dd>${value}</dd>`).join("")}</dl>`
+      : "";
+    return `<div class="layer-step layer-${layer}${open ? " open" : ""}">
+        <button type="button" class="layer-head" data-layer-toggle="${esc(key)}" aria-expanded="${open ? "true" : "false"}">
+          <span class="layer-title">${esc(title)}</span>
+          <span class="layer-sum">${summaryHtml}</span>
+          <span class="layer-chev" aria-hidden="true">${open ? "▾" : "▸"}</span>
+        </button>${body}
+      </div>`;
+  },
+
+};
