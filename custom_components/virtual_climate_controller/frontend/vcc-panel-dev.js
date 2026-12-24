@@ -1323,6 +1323,10 @@ class VccPanelDev extends HTMLElement {
         .layer-body dd { margin: 0; padding: 0; text-align: right; line-height: 1.4; overflow-wrap: anywhere; }
         .elec-table .limit-note{white-space:normal;min-width:180px;max-width:260px}
       .device-note { color: var(--secondary-text-color); font-size: 0.68em; margin: 3px 0 0; line-height: 1.25; }
+        /* Beperking door de huisgrens of het ruimte-maximum: oranje kader met een rand links (ontwerpregel 9 en 11).
+           Staat na .device-note, zodat de kleur niet grijs wordt. */
+        .device-note.limit-note { color: var(--warning-color,#e8b23c); font-size: 0.78em; padding: 3px 0 3px 9px; border-radius: 4px;
+          box-shadow: inset 3px 0 0 var(--warning-color,#e8b23c); }
         .boost-scale .t { margin-top: 4px; height: 6px; background: var(--divider-color, #ddd); border-radius: 3px; overflow: hidden; }
         .boost-scale .t span { display: block; height: 100%; background: var(--error-color, #c62828); }
         .device-meta { display: flex; justify-content: center; gap: 10px; margin: 6px 0 0; width: 100%; }
