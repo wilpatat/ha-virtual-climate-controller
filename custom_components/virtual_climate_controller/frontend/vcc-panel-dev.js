@@ -4895,9 +4895,11 @@ class VccPanelDev extends HTMLElement {
       const key = el.dataset.chartBox;
       if (w > 120 && Math.abs((this._chartWidths[key] || 320) - w) > 12) { this._chartWidths[key] = w; changed = true; }
     });
+    // Synchroon opnieuw tekenen: de browser schildert pas als deze stap klaar is, dus er is maar één
+    // zichtbare tekening (met de echte breedte). De vlag voorkomt een herhaling.
     if (changed && !this._chartRedraw) {
       this._chartRedraw = true;
-      requestAnimationFrame(() => { this._chartRedraw = false; this._render(); });
+      try { this._render(); } finally { this._chartRedraw = false; }
     }
   }
 
