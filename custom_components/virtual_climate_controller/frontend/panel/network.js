@@ -628,6 +628,9 @@ export const networkMethods = {
       const cols = Math.min(group.items.length, maxCols);
       width = Math.max(width, cardsX + cols * colWidth - colGap + 16);
     }
+    // Elektrische verwarming naast de aansluiting (eigenaar, 24-12): de breedte moet die kaart ook passen.
+    const elecX = riserX + 196;
+    width = Math.max(width, elecX + 190 + 16);
     const displayWidth = width + 220;
 
     const pipeRow = (height) => `
@@ -652,6 +655,7 @@ export const networkMethods = {
 
     const rows = [];
     const anchorH = 96;
+    // Eén rij: de aansluiting links, de elektrische verwarming rechts ervan, met een verbinding op middelhoogte.
     rows.push(`
       <svg class="click-card" viewBox="0 0 ${width} ${anchorH}" width="100%" style="max-width:${displayWidth}px;display:block">
         <line x1="${riserX}" y1="${anchorH - 18}" x2="${riserX}" y2="${anchorH}" stroke="${elecColor}" stroke-width="4" stroke-linecap="round"/>
@@ -660,11 +664,10 @@ export const networkMethods = {
         <text x="${riserX + 6}" y="15" fill="${elecColor}" font-size="9" font-weight="700" letter-spacing="0.03em">${esc(t("ELEKTRA-AANSLUITING"))}</text>
         <text x="${riserX + 6}" y="29" fill="var(--primary-text-color)" font-size="10">${this._house?.energy_snapshot?.p1_power == null ? esc(this._house?.p1_power_sensor ? "–" : t("Niet gekoppeld")) : `${esc(Math.round(this._house.energy_snapshot.p1_power))} ${esc(this._hass?.states?.[this._house?.p1_power_sensor]?.attributes?.unit_of_measurement || "W")}`}</text>
         ${this._meterIcon(riserX + 6, 36, 36, elecColor, meterFraction(this._house?.energy_snapshot?.p1_power, this._house?.max_power_watts))}
+        ${sections.length ? `<line x1="${riserX + 184}" y1="${anchorH / 2 - 9}" x2="${elecX}" y2="${anchorH / 2 - 9}" stroke="${elecColor}" stroke-width="3" stroke-linecap="round"/>
+        <g transform="translate(${elecX},0)">${this._electricContent(elecColor)}</g>` : ""}
       </svg>`);
-    if (sections.length) {
-      rows.push(this._electricCard(displayWidth, width, elecColor, riserX, cardsX));
-      rows.push(pipeRow(connectorH));
-    }
+    if (sections.length) rows.push(pipeRow(connectorH));
 
     if (!groups.length) {
       rows.push(`<p class="sub">${t("Geen elektrische kachels gevonden.")}</p>`);
@@ -860,14 +863,10 @@ export const networkMethods = {
     return rows + warn;
   },
 
-  // De kaart "Elektrische verwarming" in het Euroms-schema, tussen de elektra-aansluiting en de
-  // leiding, net als de ketelkaart bij de CV. Nu één SVG met de aansluiting en de leiding (zelfde
-  // lijndikte, zelfde schaal als de rest van het netwerk), en een compact kader met een paar
-  // getallen in plaats van de hele rijenkaart (eigenaar, 24-12: "het kader met info is niet
-  // hellemaal wat we willen; de CV-weergave is nice"). De volledige lijst blijft in het detail.
-  _electricCard(displayWidth, width, color, riserX) {
+  // De inhoud van de kaart "Elektrische verwarming" in het Euroms-schema, naast de elektra-aansluiting
+  // (zie de rij hierboven). Een compact kader met een paar getallen; de volledige lijst blijft in het detail.
+  _electricContent(color) {
     const s = this._electricSummary();
-    const h = 92;
     const W = (v) => (v == null ? "–" : `${esc(Math.round(v))} W`);
     const rows = [
       [t("Kachels aan"), T`${s.onCount} van ${s.total}`],
@@ -876,13 +875,10 @@ export const networkMethods = {
     ];
     if (s.unknown?.length) rows.push([t("Vermogen onbekend"), `${esc(s.unknown.length)}`]);
     const rowsSvg = rows.map(([label, value], i) => `
-        <text x="${riserX + 6}" y="${31 + i * 13}" fill="var(--secondary-text-color)" font-size="10">${esc(label)}</text>
-        <text x="${riserX + 180}" y="${31 + i * 13}" text-anchor="end" fill="var(--primary-text-color)" font-size="10" font-weight="600">${value}</text>`).join("");
-    return `<svg viewBox="0 0 ${width} ${h}" width="100%" style="max-width:${displayWidth}px;display:block" role="img" aria-label="${esc(t("Elektrische verwarming"))}">
-        <line x1="${riserX}" y1="0" x2="${riserX}" y2="${h}" stroke="${color}" stroke-width="4" stroke-linecap="round"/>
-        <rect x="${riserX - 6}" y="0" width="190" height="${h - 18}" rx="10" fill="var(--card-background-color, #fff)" stroke="${color}" stroke-width="2"/>
-        <text x="${riserX + 6}" y="15" fill="${color}" font-size="9" font-weight="700" letter-spacing="0.03em">${esc(t("ELEKTRISCHE VERWARMING"))}</text>${rowsSvg}
-      </svg>`;
+        <text x="6" y="${31 + i * 13}" fill="var(--secondary-text-color)" font-size="10">${esc(label)}</text>
+        <text x="180" y="${31 + i * 13}" text-anchor="end" fill="var(--primary-text-color)" font-size="10" font-weight="600">${value}</text>`).join("");
+    return `<rect x="0" y="0" width="190" height="78" rx="10" fill="var(--card-background-color, #fff)" stroke="${color}" stroke-width="2"/>
+        <text x="6" y="15" fill="${color}" font-size="9" font-weight="700" letter-spacing="0.03em">${esc(t("ELEKTRISCHE VERWARMING"))}</text>${rowsSvg}`;
   },
 
   _houseBasis() {
