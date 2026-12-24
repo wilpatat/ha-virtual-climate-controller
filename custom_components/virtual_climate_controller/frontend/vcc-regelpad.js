@@ -126,3 +126,15 @@ export function deviceInfluence(decision, state) {
     stage: str(d.stage) || str(s.actual_power),
   };
 }
+// Optimalisatie-kaart (V31, variant A, 24-12): de stip per buitentemperatuurband groeit met het
+// aantal periodes waarop het getal rust, met een plafond. Een band met minder dan FEW_PERIODS
+// periodes krijgt een stippellijn-ring en de tekst "weinig periodes".
+export const FEW_PERIODS = 3;
+export function lossDotRadius(periods) {
+  const w = Number(periods);
+  if (!(w > 0)) return 3;
+  return 3 + Math.min(8, 2 * Math.sqrt(w));
+}
+export function fewPeriods(periods) {
+  return Number(periods) < FEW_PERIODS;
+}
