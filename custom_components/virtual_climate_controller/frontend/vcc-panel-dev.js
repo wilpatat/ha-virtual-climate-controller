@@ -1188,6 +1188,8 @@ class VccPanelDev extends HTMLElement {
         .chip-action { border-width: 1.5px; color: var(--primary-text-color, #fff); }
         .chip-action.amber { border-color: var(--vcc-attention); background: color-mix(in srgb, var(--vcc-attention) 18%, transparent); }
         .chip-action.amber:hover { background: color-mix(in srgb, var(--vcc-attention) 28%, transparent); }
+        /* Uit (thermostaat, handmatige stand, doorleren): grijs, geen melding-kleur en niet het blauw van "geselecteerd". */
+        .chip-off[aria-pressed="true"] { border-color: #8d9096; background: color-mix(in srgb, #8d9096 22%, transparent); }
         .chip-action.danger { border-color: var(--error-color, #c62828); background: color-mix(in srgb, var(--error-color, #c62828) 18%, transparent); }
         .chip-action.danger:hover { background: color-mix(in srgb, var(--error-color, #c62828) 28%, transparent); }
         .chip-action.good { border-color: var(--vcc-delivered); background: color-mix(in srgb, var(--vcc-delivered) 18%, transparent); }

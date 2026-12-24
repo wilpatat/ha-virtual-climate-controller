@@ -340,7 +340,7 @@ export const settingsMethods = {
     const keep = rs.keep_learning !== false;
     fields.push(`<div class="card wfield"><div class="wlabel"><b>${t("Doorleren")}</b></div>
         <p class="sub">${t("Of de ruimte blijft leren. Uit bevriest wat ze geleerd heeft; VCC regelt gewoon door met wat er al is.")}</p>
-        <div class="seg">${choice("keep_learning", "1", t("Aan"), " chip-good", keep)}${choice("keep_learning", "0", t("Uit, bevriezen"), " chip-amber", !keep)}</div></div>`);
+        <div class="seg">${choice("keep_learning", "1", t("Aan"), " chip-good", keep)}${choice("keep_learning", "0", t("Uit, bevriezen"), " chip-off", !keep)}</div></div>`);
     const intervention = specOf(entryIds, "intervention");
     // V33 (eigenaar, 24-12): alleen tonen waar de factor echt iets doet (vcc-regelpad.js
     // interventionRelevant); bij een CV-kraan of thermostaat met een uitleg over de voorsprong,
@@ -528,7 +528,7 @@ export const settingsMethods = {
           <div class="detail-col">
             <p class="sub">${t("Thermostaat")}</p>
             <div class="seg">
-              <button type="button" class="chip chip-amber" data-hvac="${esc(entryId)}|off" aria-pressed="${facade === "off"}" ${dis}>${t("Uit")}</button>
+              <button type="button" class="chip chip-off" data-hvac="${esc(entryId)}|off" aria-pressed="${facade === "off"}" ${dis}>${t("Uit")}</button>
               <button type="button" class="chip" data-hvac="${esc(entryId)}|auto" aria-pressed="${facade === "auto"}" ${dis}>${t("Automatisch")}</button>
             </div>
             <p class="sub">${t("Regeling: wie kiest de stand?")}</p>
@@ -540,7 +540,7 @@ export const settingsMethods = {
           </div>
           <div class="detail-col">
             <p class="sub">${t("Handmatige stand")}</p>
-            <div class="seg">${(backendKind === "stage" ? MANUAL_POWERS : ["auto", "off"]).map((p) => `<button type="button" class="chip${p === "off" ? " chip-amber" : ""}" data-manual-power="${esc(entryId)}|${p}"
+            <div class="seg">${(backendKind === "stage" ? MANUAL_POWERS : ["auto", "off"]).map((p) => `<button type="button" class="chip${p === "off" ? " chip-off" : ""}" data-manual-power="${esc(entryId)}|${p}"
               aria-pressed="${(state.manual_power || "auto") === p}" ${dis}>${esc(t(MANUAL_POWER_LABEL[p]))}</button>`).join("")}</div>
             <p class="sub">${t("Automatisch laat VCC kiezen. Een vaste stand loopt na de ingestelde tijd af.")}</p>
           </div>
