@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 JS_DIR = Path(__file__).parent / "js"
+FRONTEND_DIR = Path(__file__).parent.parent / "custom_components" / "virtual_climate_controller" / "frontend"
 NODE = shutil.which("node") or (str(Path.home() / ".local/node/bin/node") if (Path.home() / ".local/node/bin/node").exists() else None)
 
 
@@ -27,3 +28,16 @@ def test_js_module(script: Path) -> None:
 
 def test_js_tests_exist() -> None:
     assert len(list(JS_DIR.glob("*.mjs"))) >= 5
+
+
+@pytest.mark.parametrize("script", sorted(FRONTEND_DIR.glob("*.js")), ids=lambda p: p.name)
+def test_frontend_file_parses(script: Path, tmp_path: Path) -> None:
+    """node --check reads a file without running it. The module tests above load only the pure
+    modules, so a SyntaxError in the panel itself (for example a duplicate import, which stops the
+    whole panel from loading) would otherwise pass CI. Copied to .mjs: the component has no package.json."""
+    if NODE is None:
+        pytest.skip("node is not installed")
+    copy = tmp_path / (script.stem + ".mjs")
+    copy.write_text(script.read_text(encoding="utf-8"), encoding="utf-8")
+    result = subprocess.run([NODE, "--check", str(copy)], capture_output=True, text=True, timeout=60, check=False)
+    assert result.returncode == 0, result.stderr
