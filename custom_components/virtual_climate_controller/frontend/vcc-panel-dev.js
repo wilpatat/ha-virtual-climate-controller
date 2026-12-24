@@ -2027,7 +2027,7 @@ class VccPanelDev extends HTMLElement {
     LANG = lang.toLowerCase().startsWith("nl") ? "nl" : "en";
     LOC = lang;
     this._hass = hass;
-    if (first) this._init();
+    if (first) { this._init(); this._startLive(); }
   }
 
   set narrow(v) { this.toggleAttribute("narrow", !!v); }
@@ -2135,6 +2135,57 @@ class VccPanelDev extends HTMLElement {
       </div></div></div>`;
   }
 
+  // Alle data die de open panelen nodig hebben, voor het eerst of opnieuw. Bij openen (init) en bij de
+  // live-verversing, zodat beide dezelfde regels volgen.
+  _loadOpenData() {
+    this._ensureDeviceStates(); // detailkaart, altijd zichtbaar - zie de ruimte-klik
+    if (this._openBlocks.has("regelpad")) this._ensureRoomPath();
+    if ([...this._openBlocks].some((k) => this._HISTORY_BLOCKS.has(k))) { this._ensureDeviceHistories(); this._ensureDeviceForecasts(); }
+    if ([...this._openBlocks].some((k) => this._SETTINGS_BLOCKS.has(k))) this._ensureDeviceSettings();
+    for (const key of this._openHouseBlocks) this._houseBlockOpened(key);
+    this._ensureGasToday();
+  }
+
+  // Live verversen (2026-12-24, de eigenaar: de stand moet zichtbaar zijn zonder herladen): elke
+  // 15 s de ruimtes en het huis opnieuw ophalen en tekenen. Overgeslagen als er een invoerveld actief
+  // is of de wizard openstaat, zodat ingetypte waarden niet verdwijnen.
+  _startLive() {
+    if (this._liveTimer) return;
+    this._liveTimer = setInterval(() => this._liveTick(), 15000);
+  }
+
+  async _liveTick() {
+    if (!this.isConnected || document.hidden || !this._hass || !this._rooms || this._wizard || this._liveBusy) return;
+    const active = this.shadowRoot?.activeElement;
+    if (active && /^(INPUT|SELECT|TEXTAREA)$/.test(active.tagName)) return;
+    this._liveBusy = true;
+    try {
+      const [rooms, house] = await Promise.all([
+        this._hass.callWS({ type: `${DOMAIN}/panel/rooms` }),
+        this._hass.callWS({ type: `${DOMAIN}/panel/house` }),
+      ]);
+      this._rooms = rooms.rooms || [];
+      this._backendVersion = rooms.version || null;
+      this._house = house;
+      this._deviceStates = {};
+      const now = Date.now();
+      if (!this._slowAt || now - this._slowAt > 5 * 60 * 1000) {
+        this._slowAt = now;
+        this._deviceHistory = {}; this._deviceForecasts = {}; this._roomPath = {}; this._houseHistory = null;
+      }
+      this._loadOpenData();
+      this._render();
+    } catch (_err) {
+      // Bij een fout probeert de volgende ronde het opnieuw; het scherm blijft zoals het was.
+    } finally {
+      this._liveBusy = false;
+    }
+  }
+
+  disconnectedCallback() {
+    if (this._liveTimer) { clearInterval(this._liveTimer); this._liveTimer = null; }
+  }
+
   async _init() {
     this._render();
     try {
@@ -2154,14 +2205,7 @@ class VccPanelDev extends HTMLElement {
       // Bestaat de onthouden ruimte niet meer, dan Huis i.p.v. een willekeurige ruimte.
       if (this._view === "rooms" && !remembered) this._view = "house";
       this._fetchedAt = new Date();
-      // Data voor panelen die (onthouden) al open staan - de klik die ze normaal ophaalt
-      // is er bij het openen van het paneel niet.
-      this._ensureDeviceStates(); // detailkaart, altijd zichtbaar - zie de ruimte-klik
-      if (this._openBlocks.has("regelpad")) this._ensureRoomPath();
-      if ([...this._openBlocks].some((k) => this._HISTORY_BLOCKS.has(k))) { this._ensureDeviceHistories(); this._ensureDeviceForecasts(); }
-      if ([...this._openBlocks].some((k) => this._SETTINGS_BLOCKS.has(k))) this._ensureDeviceSettings();
-      for (const key of this._openHouseBlocks) this._houseBlockOpened(key);
-      this._ensureGasToday();
+      this._loadOpenData();
     } catch (err) {
       this._error = err?.message || String(err);
     }
