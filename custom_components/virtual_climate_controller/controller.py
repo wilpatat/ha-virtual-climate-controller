@@ -99,6 +99,7 @@ class Controller(StageBackend, LearningControl):
         self._reconciling = False
         self._resync = True
         self._last_physical_available = False
+        self._fault_notice = False  # a Notificaties entry is shown for this device (see _update_fault_notice)
         self._last_debug = None
         self._force_apply = False
         self._awaiting_fan = None
@@ -324,6 +325,7 @@ class Controller(StageBackend, LearningControl):
         # Never send control commands before Home Assistant has started.
         if self.hass.state == CoreState.running:
             self._startup_ready = True
+            self._update_fault_notice()
             self._unsub_timer = async_call_later(self.hass, 0.5, self._on_timer)
         else:
             self.status = "Waiting for Home Assistant startup"
@@ -334,8 +336,33 @@ class Controller(StageBackend, LearningControl):
     def _on_started(self, event):
         self._startup_unsub = None
         self._startup_ready = True
+        self._update_fault_notice()
         self.log("Home Assistant started; physical synchronization enabled")
         self._unsub_timer = async_call_later(self.hass, 0.5, self._on_timer)
+
+    def _update_fault_notice(self):
+        """Een echte storing (het apparaat is niet bereikbaar) komt in Notificaties, en de melding
+        gaat weg zodra het apparaat weer bereikbaar is. Alleen fouten: een beperking door de huisgrens
+        is geen storing en krijgt geen melding (besluit eigenaar, 2026-12-24)."""
+        from homeassistant.components import persistent_notification
+        faulted = self._startup_ready and not self.available
+        if faulted == self._fault_notice:
+            return
+        self._fault_notice = faulted
+        notification_id = f"{DOMAIN}_unavailable_{self.entry.entry_id}"
+        if faulted:
+            persistent_notification.async_create(
+                self.hass, f"{self.name} is not reachable. Check the device in Home Assistant.",
+                title="Virtual Climate Controller", notification_id=notification_id)
+        else:
+            persistent_notification.async_dismiss(self.hass, notification_id)
+
+    def _clear_fault_notice(self):
+        """Bij het afsluiten van dit apparaat (reload, verwijderen) hoort de melding weg te gaan."""
+        from homeassistant.components import persistent_notification
+        if self._fault_notice:
+            self._fault_notice = False
+            persistent_notification.async_dismiss(self.hass, f"{DOMAIN}_unavailable_{self.entry.entry_id}")
 
     async def save(self):
         data = {"target": self.target, "mode": self.mode, "preset": self.preset, "fan": self.fan, "log_level": self.log_level, "power_control_enabled": self.power_control_enabled, "physical_override_enabled": self.physical_override_enabled, "deviating": self.deviating, "room_target": self.room_target, "fan_expires": self.fan_expires.isoformat() if self.fan_expires else None, **self.values}
@@ -355,6 +382,7 @@ class Controller(StageBackend, LearningControl):
         self.feedback.stop()
         self._cancel_fan_expiry()
         self._cancel_hold_timer()
+        self._clear_fault_notice()
         if self._startup_unsub:
             self._startup_unsub()
             self._startup_unsub = None
@@ -485,6 +513,7 @@ class Controller(StageBackend, LearningControl):
             self.status = "Waiting for physical heater"
             self.log("Physical heater unavailable")
         self._last_physical_available = available
+        self._update_fault_notice()
         if available and self._awaiting_fan is not None:
             actual = self.actual_power
             if actual == self._awaiting_fan:
