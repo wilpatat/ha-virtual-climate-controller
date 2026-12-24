@@ -26,6 +26,7 @@ from .panel_data import vcc_device
 
 WS_SETTINGS = f"{DOMAIN}/panel/settings"
 WS_HOUSE = f"{DOMAIN}/panel/house"
+WS_HOUSE_SUBSCRIBE = f"{DOMAIN}/panel/house/subscribe"
 WS_SET_HOUSE = f"{DOMAIN}/panel/set_house"
 WS_SET_VALUE = f"{DOMAIN}/panel/set_value"
 WS_SET_MODE = f"{DOMAIN}/panel/set_operating_mode"
@@ -44,7 +45,7 @@ WS_IMPORT_SYSTEM = f"{DOMAIN}/panel/import_system"
 @callback
 def async_register(hass):
     for handler in (ws_settings, ws_set_value, ws_set_mode, ws_set_options, ws_reset_learning, ws_reset_calibration,
-                     ws_keep_learning, ws_set_area, ws_export_settings, ws_import_settings, ws_house, ws_set_house,
+                     ws_keep_learning, ws_set_area, ws_export_settings, ws_import_settings, ws_house, ws_house_subscribe, ws_set_house,
                      ws_export_system, ws_import_system, ws_set_room_setting):
         websocket_api.async_register_command(hass, handler)
 
@@ -335,15 +336,9 @@ async def ws_import_system(hass, connection, msg):
     connection.send_result(msg["id"], result)
 
 
-@websocket_api.websocket_command({vol.Required("type"): WS_HOUSE})
-@websocket_api.async_response
-async def ws_house(hass, connection, msg):
-    """Fase 4d: the house's own outdoor fallback, used by any device that sets none itself.
-    Plus the huis-energie sensors (2026-12-21, UI-koppeling van wat sinds "Huis-energie
-    stap 1-2" al in House/energy_snapshot() bestaat) and a live energy_snapshot() so the
-    Huis-netwerk-tekening kan tonen wat echt gemeten wordt, in plaats van te verzinnen."""
-    house = await async_get_house(hass)
-    connection.send_result(msg["id"], {
+def house_payload(hass, house):
+    """The house as the panel shows it (panel/house and panel/house/subscribe)."""
+    return {
         "outdoor_weather": house.outdoor_weather, "outdoor_sensor": house.outdoor_sensor,
         "max_power_watts": house.max_power_watts,
         "gas_max_m3h": house.gas_max_m3h,
@@ -355,7 +350,33 @@ async def ws_house(hass, connection, msg):
         "sat_climate": house.sat_climate,
         "supply_temp_sensor": house.supply_temp_sensor, "return_temp_sensor": house.return_temp_sensor,
         "energy_snapshot": house.energy_snapshot(hass),
-    })
+    }
+
+
+@websocket_api.websocket_command({vol.Required("type"): WS_HOUSE_SUBSCRIBE})
+@websocket_api.async_response
+async def ws_house_subscribe(hass, connection, msg):
+    """Stap 3: the house payload at once, then on every change of its readings or settings."""
+    house = await async_get_house(hass)
+
+    @callback
+    def _send():
+        connection.send_message(websocket_api.event_message(msg["id"], house_payload(hass, house)))
+
+    connection.subscriptions[msg["id"]] = house.add_house_listener(hass, _send)
+    connection.send_result(msg["id"])
+    _send()
+
+
+@websocket_api.websocket_command({vol.Required("type"): WS_HOUSE})
+@websocket_api.async_response
+async def ws_house(hass, connection, msg):
+    """Fase 4d: the house's own outdoor fallback, used by any device that sets none itself.
+    Plus the huis-energie sensors (2026-12-21, UI-koppeling van wat sinds "Huis-energie
+    stap 1-2" al in House/energy_snapshot() bestaat) and a live energy_snapshot() so the
+    Huis-netwerk-tekening kan tonen wat echt gemeten wordt, in plaats van te verzinnen."""
+    house = await async_get_house(hass)
+    connection.send_result(msg["id"], house_payload(hass, house))
 
 
 @websocket_api.require_admin
@@ -401,6 +422,8 @@ async def ws_set_house(hass, connection, msg):
         else:
             house.boiler.pop(key, None)
     await house.save(hass)
+    house.rewatch_house(hass)  # de gekoppelde sensoren kunnen veranderd zijn
+    house.notify_house()
     changed = set(msg) - {"id", "type"}
     if changed in ({"max_power_watts"}, {"gas_max_m3h"}, {"gas_other_appliances"}):
         # Only the power limit: nothing to reload, but every heater checks the
@@ -414,16 +437,4 @@ async def ws_set_house(hass, connection, msg):
         # all, the same way a single device's own options change reloads it.
         for entry_id in list(hass.data.get(DOMAIN, {})):
             await hass.config_entries.async_reload(entry_id)
-    connection.send_result(msg["id"], {
-        "outdoor_weather": house.outdoor_weather, "outdoor_sensor": house.outdoor_sensor,
-        "max_power_watts": house.max_power_watts,
-        "gas_max_m3h": house.gas_max_m3h,
-        "gas_other_appliances": house.gas_other_appliances,
-        "p1_power_sensor": house.p1_power_sensor, "gas_sensor": house.gas_sensor,
-        "hot_water_flow_sensor": house.hot_water_flow_sensor,
-        "water_meter_sensor": house.water_meter_sensor,
-        "boiler": dict(house.boiler),
-        "sat_climate": house.sat_climate,
-        "supply_temp_sensor": house.supply_temp_sensor, "return_temp_sensor": house.return_temp_sensor,
-        "energy_snapshot": house.energy_snapshot(hass),
-    })
+    connection.send_result(msg["id"], house_payload(hass, house))

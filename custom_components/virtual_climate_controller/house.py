@@ -74,6 +74,8 @@ class House:
         self.hot_water = DailyHotWater()
         self._hw_unsubs = []
         self._hw_listeners = []
+        self._house_listeners = []  # panel/house/subscribe (stap 3)
+        self._house_unsub = None
         self.supply_temp_sensor = None  # sensor.* in °C, aanvoertemperatuur CV-hoofdleiding
         self.return_temp_sensor = None  # sensor.* in °C, retourtemperatuur CV-hoofdleiding
         # Kalibratiefactor voor de gasmeter-opsplitsing (m3 gas per liter tapwater), None tot
@@ -175,6 +177,7 @@ class House:
         def _on_interval(now):
             self.hot_water_tick(hass)
             self.gas_check(hass, dt_util.utcnow())
+            self.notify_house()
 
         @callback
         def _on_change(event):
@@ -192,6 +195,47 @@ class House:
         self._hw_unsubs = []
         if self._store is not None:
             hass.async_create_task(self._store.async_save(self._data()))
+
+    # --- Abonnement van het huisoverzicht (stap 3: push i.p.v. polling) ---------
+    def add_house_listener(self, hass, listener):
+        """Called on every change of the house's readings or settings (panel/house/subscribe).
+        The sensors are watched only while somebody listens."""
+        self._house_listeners.append(listener)
+        if self._house_unsub is None:
+            self._house_unsub = self._watch_house(hass)
+
+        def _unsub():
+            if listener in self._house_listeners:
+                self._house_listeners.remove(listener)
+            if not self._house_listeners and self._house_unsub is not None:
+                self._house_unsub()
+                self._house_unsub = None
+        return _unsub
+
+    def rewatch_house(self, hass):
+        """The coupled sensors may have changed (set_house): watch the current ones."""
+        if self._house_unsub is not None:
+            self._house_unsub()
+        self._house_unsub = self._watch_house(hass) if self._house_listeners else None
+        # De P1-volging (other load, heaters' limit check) volgt ook de nieuwe meter. start_power_tracking
+        # is idempotent: zelfde meter = niets, andere meter = opnieuw abonneren.
+        self.start_power_tracking(hass)
+
+    def _watch_house(self, hass):
+        watched = [e for e in (self.p1_power_sensor, self.gas_sensor, self.hot_water_flow_sensor,
+                               self.water_meter_sensor, self.supply_temp_sensor, self.return_temp_sensor) if e]
+        if not watched:
+            return None
+
+        @callback
+        def _on_change(event):
+            self.notify_house()
+        return async_track_state_change_event(hass, watched, _on_change)
+
+    @callback
+    def notify_house(self):
+        for listener in list(self._house_listeners):
+            listener()
 
     def add_hot_water_listener(self, listener):
         self._hw_listeners.append(listener)
@@ -212,6 +256,7 @@ class House:
             self._store.async_delay_save(self._data, 60)
         for listener in list(self._hw_listeners):
             listener()
+        self.notify_house()
 
     def hot_water_today(self):
         """Today's liters for the panel, or None when nothing was ever counted."""
@@ -242,7 +287,11 @@ class House:
         from .core.gas_split import split_gas_for_hot_water
 
         p1_power = self._read(hass, self.p1_power_sensor)
-        gas_rate = self._gas_rate_now if self._gas_rate_now is not None else self._gas_rate(hass)
+        # Een cumulatieve gasmeter krijgt zijn debiet van de minuut-tick (gas_check). Hier niet
+        # opnieuw afleiden: _gas_rate schrijft het vorige meetpunt weg, en elke paneel-update zou dat
+        # dan steeds verversen, waardoor de tick nooit meer een interval van minstens 30 s ziet (de
+        # gaskaart bleef "–"). Een sensor die al een debiet geeft, wordt gewoon direct gelezen.
+        gas_rate = self._gas_rate_now if self._cumulative_gas(hass) else self._read(hass, self.gas_sensor)
         hot_water_flow = self._read(hass, self.hot_water_flow_sensor)
         supply_temp = self._read(hass, self.supply_temp_sensor)
         return_temp = self._read(hass, self.return_temp_sensor)
@@ -288,6 +337,12 @@ class House:
         if since is None or dt_util.utcnow() - since < timedelta(minutes=GAS_MISMATCH_MINUTES):
             return None
         return {"since": since.isoformat(), "diff": self._gas_diff_now}
+
+    def _cumulative_gas(self, hass):
+        """True when the gas sensor reports a cumulative meter stand (state_class total or
+        total_increasing), so its flow rate has to be derived from two readings."""
+        state = hass.states.get(self.gas_sensor) if self.gas_sensor else None
+        return state is not None and state.attributes.get("state_class") in ("total", "total_increasing")
 
     def _gas_rate(self, hass):
         """gas_sensor's own reading, read like any other sensor here, unless its own

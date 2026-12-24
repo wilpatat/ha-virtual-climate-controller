@@ -19,6 +19,12 @@
 | `dashboard.py` | The dashboard-builder service — see [dashboard-builder.md](dashboard-builder.md) |
 | `backup.py` | Export/restore — see [backup.md](backup.md) |
 | `config_flow.py`, `number.py`, `select.py`, `switch.py` | Config entry setup and the settings entities — see [settings.md](settings.md) |
+| `room.py`, `room_settings.py`, `room_service.py` | `Room`: devices in one area share one target and one `Learner`. The room's own settings are kept once per room, and `room_service.py` is the `set_room_setting` action |
+| `house.py`, `storage.py` | `House`: the house-wide settings (outdoor source, house maximum, P1, gas, boiler, hot water, SAT) and its live energy snapshot. `storage.py` is the versioned settings store |
+| `backend.py`, `setpoint_backend.py`, `cv_zone_backend.py` | The actuator-backend contract, the only code that commands a physical device. `setpoint_backend.py` (Heat/Off and a target) and `cv_zone_backend.py` (central-heating radiator valves) are the non-fan-mode backends |
+| `core/power_limit.py`, `core/house_load.py` | The pure power-limit arithmetic, and what the rest of the house draws according to the P1 meter |
+| `core/hot_water.py`, `core/gas_rate.py`, `core/gas_split.py` | Hot water today, the gas rate from a cumulative meter, and the gas split between heating and hot water |
+| `measuring.py`, `explain.py`, `sensor_check.py` | Feeds live states into the estimators; the situation in plain words for dashboards; room-sensor checks (one sensor belongs to one room, warnings go to Repairs) |
 
 ## One decision, end to end
 

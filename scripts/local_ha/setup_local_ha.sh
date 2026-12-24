@@ -68,6 +68,8 @@ fi
 echo "==> Writing configuration to $CONFIG_DIR"
 mkdir -p "$CONFIG_DIR"
 cp "$SCRIPT_DIR"/config_template/*.yaml "$CONFIG_DIR/"
+mkdir -p "$CONFIG_DIR/python_scripts"
+cp "$SCRIPT_DIR"/config_template/python_scripts/*.py "$CONFIG_DIR/python_scripts/"
 
 # Symlinked, not copied, so a code change is picked up on the next restart
 # with no extra step, and so there is no copy right before Home Assistant

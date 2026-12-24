@@ -32,7 +32,7 @@ Run it again after adding a heater or moving one to another area: the views foll
 | Needs | Version | Checked by |
 |---|---|---|
 | Home Assistant | 2024.10.0 or newer (heading card, tile `state_content`, card features) | `hacs.json` (HACS refuses older), and a repair issue *Home Assistant is too old for the VCC dashboard* at startup for manual installs |
-| Mushroom (only for `style: mushroom`) | 5.0.0 or newer, written against 5.4.0 | The action looks for a Mushroom dashboard resource; when it is missing it warns in the response and raises the repair issue *Mushroom cards are missing*, which clears itself the next time Mushroom is found |
+| Mushroom (only for `style: mushroom`) | 5.0.0 or newer, written against 5.5.0 | The action looks for a Mushroom dashboard resource; when it is missing it warns in the response and raises the repair issue *Mushroom cards are missing*, which clears itself the next time Mushroom is found |
 
 The versions live in `custom_components/virtual_climate_controller/dashboard_dependencies.json`; a test keeps the Home Assistant version equal to `hacs.json`.
 

@@ -24,10 +24,10 @@ _PANEL_DONE = f"{DOMAIN}_panel_registered"
 
 
 def _panel_version():
-    """Cachebuster: hash the panel's own files, so every edit forces a fresh fetch
-    instead of a browser restart alone keeping an old cached vcc-panel-dev.js."""
+    """Cachebuster: hash every panel file (also the modules in frontend/panel/), so every edit forces a
+    fresh fetch instead of a browser restart alone keeping an old cached file."""
     try:
-        data = b"".join((FRONTEND_DIR / name).read_bytes() for name in ("vcc-panel-dev.js", "vcc-pipes.js", "vcc-sensors.js", "vcc-house-charts.js", "vcc-wizard.js", "vcc-colors.js"))
+        data = b"".join(path.read_bytes() for path in sorted(FRONTEND_DIR.rglob("*.js")))
         return hashlib.sha1(data).hexdigest()[:12]
     except OSError:
         return "0"

@@ -68,9 +68,11 @@ class _FakeRoom:
         self.max_power_watts = max_power_watts
         self.members = members
         self.settings = defaults()  # the room's own settings (room_settings.py)
+        self.room_temperature = 20.0  # the climate entity reads it when the panel is told (notify)
 
 
 async def test_room_max_power_watts_caps_even_without_a_house_max(hass, controller):
+    controller.notify = lambda: None  # these tests read the budgets; the panel is not under test
     controller.values["power_high_watts"] = 2000.0
     controller.room = _FakeRoom(max_power_watts=1000.0, members=[controller])
     try:
@@ -81,6 +83,7 @@ async def test_room_max_power_watts_caps_even_without_a_house_max(hass, controll
 
 
 async def test_room_budget_ignores_a_lower_priority_roommate(hass, controller):
+    controller.notify = lambda: None  # this test reads the budgets; the panel is not under test
     controller.values["power_high_watts"] = 2000.0
     controller.values["room_priority"] = 0
     roommate = _FakeSibling(house_priority=0, power_high_watts=2000.0, output_percent=100)
@@ -93,6 +96,7 @@ async def test_room_budget_ignores_a_lower_priority_roommate(hass, controller):
 
 
 async def test_a_higher_priority_roommates_output_reduces_the_room_budget(hass, controller):
+    controller.notify = lambda: None  # these tests read the budgets; the panel is not under test
     controller.values["power_high_watts"] = 2000.0
     controller.values["room_priority"] = 1
     roommate = _FakeSibling(house_priority=0, power_high_watts=2000.0, output_percent=60)  # 1200 W already used
@@ -106,6 +110,7 @@ async def test_a_higher_priority_roommates_output_reduces_the_room_budget(hass, 
 
 
 async def test_the_stricter_of_house_and_room_budget_wins(hass, controller):
+    controller.notify = lambda: None  # these tests read the budgets; the panel is not under test
     house = await async_get_house(hass)
     house.max_power_watts = 2000.0  # house alone would allow "high"
     controller.values["power_high_watts"] = 2000.0
@@ -213,3 +218,39 @@ async def test_claiming_more_power_makes_the_other_heaters_check_at_once(hass, c
     controller._nudge_power_peers()
     await hass.async_block_till_done()
     assert calls == ["p"]
+
+
+async def test_a_limit_that_appears_or_ends_notifies_the_panel(hass, controller):
+    # Zonder melding zou de oranje rand van de ruimte pas bij een latere ronde verschijnen: een
+    # limiet die de stand vasthoudt, verandert de stand niet en dus geen andere melding.
+    house = await async_get_house(hass)
+    house.max_power_watts = 1000.0
+    controller.values["power_high_watts"] = 2000.0
+    seen = []
+    unsub = controller.subscribe(lambda: seen.append(controller.power_limit))
+    controller._power_capped_stage("high")
+    assert controller.power_limit is not None and seen[-1] is not None
+    count = len(seen)
+    controller._power_capped_stage("high")  # the same limit again: nothing new to tell
+    assert len(seen) == count
+    house.max_power_watts = 5000.0
+    controller._power_capped_stage("high")
+    assert controller.power_limit is None
+    assert seen[-1] is None
+    unsub()
+
+
+async def test_a_changed_allowance_notifies_the_panel(hass, controller):
+    # "Mag nu max" verandert met de huisgrens; zonder melding ziet de ruimte-pagina het pas later.
+    house = await async_get_house(hass)
+    house.max_power_watts = 2000.0
+    controller.values["power_high_watts"] = 2000.0
+    controller._refresh_allowance()
+    seen = []
+    unsub = controller.subscribe(lambda: seen.append(controller.allowance_watts))
+    house.max_power_watts = 1000.0
+    controller._refresh_allowance()
+    assert seen == [1000.0], seen
+    controller._refresh_allowance()  # unchanged: no new message
+    assert seen == [1000.0], seen
+    unsub()

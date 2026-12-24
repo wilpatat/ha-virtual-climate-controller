@@ -3,6 +3,8 @@ import asyncio
 from homeassistant.loader import async_get_integration
 
 from homeassistant.helpers import config_validation as cv
+from homeassistant.core import callback
+from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
@@ -11,7 +13,7 @@ from .controller import Controller
 from .house import adopt_device_outdoor, async_get_house
 from . import room_service, room_settings as rs
 from .sensor import HOT_WATER_HOST
-from .panel_data import room_area
+from .panel_data import notify_rooms, room_area
 from .room import Room
 from .sensor_check import clear_issues
 from . import dashboard
@@ -44,6 +46,13 @@ async def async_setup(hass, config):
             await _sync_rooms(hass)
         hass.data[f"{DOMAIN}_room_listener"] = hass.bus.async_listen(
             dr.EVENT_DEVICE_REGISTRY_UPDATED, _on_device_registry_updated)
+
+        # A renamed area changes the room's name on the panel (panel_data.rooms_overview) and is
+        # not a device-registry change, so it gets its own notice to the rooms subscribers.
+        @callback
+        def _on_area_registry_updated(event):
+            notify_rooms(hass)
+        hass.bus.async_listen(ar.EVENT_AREA_REGISTRY_UPDATED, _on_area_registry_updated)
     return True
 
 
@@ -80,6 +89,7 @@ async def _sync_rooms(hass):
     lock = hass.data.setdefault(f"{DOMAIN}_rooms_lock", asyncio.Lock())
     async with lock:
         await _sync_rooms_locked(hass)
+    notify_rooms(hass)
 
 
 async def _sync_rooms_locked(hass):

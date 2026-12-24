@@ -20,3 +20,36 @@
   name: Mock kraan slaapkamer
 - platform: mock_setpoint_thermostat
   name: Mock kraan spaarkamer
+- platform: mock_eurom
+  name: Mock Eurom Keuken 1
+- platform: mock_eurom
+  name: Mock Eurom Keuken 2
+- platform: mock_eurom
+  name: Mock Eurom Hal 1
+- platform: mock_eurom
+  name: Mock Eurom Hal 2
+- platform: mock_eurom
+  name: Mock Eurom Slaapkamer 1
+- platform: mock_eurom
+  name: Mock Eurom Slaapkamer 2
+- platform: mock_eurom
+  name: Mock Eurom Logeerkamer 1
+- platform: mock_eurom
+  name: Mock Eurom Logeerkamer 2
+- platform: mock_eurom
+  name: Mock Eurom Douche 1
+- platform: mock_eurom
+  name: Mock Eurom Bijkeuken 1
+- platform: mock_eurom
+  name: Mock Eurom Overloop 1
+- platform: mock_eurom
+  name: Mock Eurom Overloop 2
+- platform: mock_eurom
+  name: Mock Eurom Zolder 1
+- platform: mock_eurom
+  name: Mock Eurom Douche 2
+- platform: mock_eurom
+  name: Mock Eurom Slaapkamer 3
+- platform: mock_setpoint_thermostat
+  name: Mock kraan vrij
+  # Vrije mock-kraan (nog niet aan een ruimte gekoppeld): om de Kraan-koppelen-stap te testen (punt B3).

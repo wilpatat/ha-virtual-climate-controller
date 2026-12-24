@@ -16,9 +16,9 @@ exports and hardware checklist in [TESTING.md](TESTING.md).
 ## What it sets up
 
 - Home Assistant core 2026.12.1 (Python 3.14), in its own venv — no
-  Home Assistant OS, no Docker. Kept in step with `requirements_test.txt`'s
-  `pytest-homeassistant` pin, so the local test HA and the automated test
-  suite run the same Home Assistant version.
+  Home Assistant OS, no Docker. `requirements_test.txt`'s `pytest-homeassistant`
+  pin is 2026.12.2, one patch release higher, so the local test HA and the
+  automated test suite are not on exactly the same version (controle 24-12).
 - Virtual Climate Controller (`custom_components/virtual_climate_controller`,
   symlinked from this checkout, so an edit is picked up on the next restart).
 - A mock Eurom heater (`scripts/local_ha/custom_components/mock_eurom`):
@@ -36,10 +36,24 @@ exports and hardware checklist in [TESTING.md](TESTING.md).
   cv_zone entry driving both with the same target, independently, no
   master/slave), plus one each for the kitchen, utility room, hall, guest
   room, shower room and bedroom.
+- One free mock valve, `Mock kraan vrij` (not assigned to a room): it appears
+  in the setup wizard under Kranen, so the "Kraan koppelen" step (radiator
+  without a valve) can be tried end-to-end. `Mock kraan spaarkamer` (in
+  `climate.yaml`) does not count as free either, and `configure_vcc.js` does not
+  couple it to a room.
+- A mock gas meter: `sensor.demo_meter_gas` (total_increasing, m³) driven by
+  the slider `input_number.mock_gas_total`. Move the slider up to give VCC a gas
+  rate; VCC derives the m³/h from two readings a minute apart, so the gas card
+  shows a rate only after the second reading. Pick it as the house gas sensor
+  under Instellingen (Huis-energiesensoren) if it is not set yet.
 - A mock house layout: one area per room (Woonkamer, Keuken, Bijkeuken, Hal,
   Logeerkamer, Douche, Slaapkamer), with every valve assigned to its room,
   the Eurom assigned to the utility room alongside its valve, and a VCC
-  cv_zone entry per room's valve(s). `scripts/local_ha/configure_vcc.js`
+  cv_zone entry per room's valve(s). The extra mock Euroms in `climate.yaml`
+  (Keuken 1 and 2, Hal 1 and 2, Slaapkamer 1 to 3, Logeerkamer 1 and 2, Douche 1
+  and 2, Bijkeuken 1, Overloop 1 and 2, Zolder 1) get a stage entry and the area
+  of their room from `configure_vcc.js`; Overloop and Zolder are areas of their own.
+  `scripts/local_ha/configure_vcc.js`
   creates the areas and entries; rerunning it is safe.
 - A mock room sensor and outdoor sensor, each backed by a slider
   (`input_number.mock_room_temp`, `input_number.mock_outdoor_temp`) so a

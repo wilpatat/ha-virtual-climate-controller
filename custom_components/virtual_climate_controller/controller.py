@@ -9,6 +9,7 @@ from homeassistant.util import dt as dt_util
 from .const import BACKEND_CV_ZONE, BACKEND_SETPOINT, BACKEND_STAGE, CONF_BACKEND_TYPE, CONF_HEATER_ENTITY, CONF_ROOM_SENSORS, CONF_ZONE_ENTITIES, DEFAULTS, DOMAIN, OLD_LEAD_DEFAULTS, TUNING
 from . import room_settings as rs
 from .core.band import BandSettings, band_advice, stage_percent
+from .core import power_limit as pl
 from .measuring import Measurement
 from .feedback import FeedbackMonitor, PENDING_GRACE_SECONDS
 from .eurom import StageBackend
@@ -64,6 +65,8 @@ POWER_STEP_UP_MARGIN_W = 200.0
 class Controller(StageBackend, LearningControl):
     def __init__(self, hass, entry):
         self.power_limit = None  # why the power limit holds this heater lower, for the panel
+        self.requested_watts = None  # load balancing: the stage this heater asks for now, in W (reserved)
+        self.allowance_watts = None  # load balancing: the most this heater may use now, in W (for the panel)
         self.hass, self.entry = hass, entry
         self.source = entry.data[CONF_HEATER_ENTITY]
         self.name = entry.title
@@ -96,6 +99,7 @@ class Controller(StageBackend, LearningControl):
         self._reconciling = False
         self._resync = True
         self._last_physical_available = False
+        self._fault_notice = False  # a Notificaties entry is shown for this device (see _update_fault_notice)
         self._last_debug = None
         self._force_apply = False
         self._awaiting_fan = None
@@ -321,6 +325,7 @@ class Controller(StageBackend, LearningControl):
         # Never send control commands before Home Assistant has started.
         if self.hass.state == CoreState.running:
             self._startup_ready = True
+            self._update_fault_notice()
             self._unsub_timer = async_call_later(self.hass, 0.5, self._on_timer)
         else:
             self.status = "Waiting for Home Assistant startup"
@@ -331,8 +336,40 @@ class Controller(StageBackend, LearningControl):
     def _on_started(self, event):
         self._startup_unsub = None
         self._startup_ready = True
+        self._update_fault_notice()
         self.log("Home Assistant started; physical synchronization enabled")
         self._unsub_timer = async_call_later(self.hass, 0.5, self._on_timer)
+
+    def _update_fault_notice(self):
+        """Een echte storing (het apparaat is niet bereikbaar) komt in Notificaties, en de melding
+        gaat weg zodra het apparaat weer bereikbaar is. Alleen fouten: een beperking door de huisgrens
+        is geen storing en krijgt geen melding (besluit eigenaar, 2026-12-24)."""
+        from homeassistant.components import persistent_notification
+        faulted = self._startup_ready and not self.available
+        if faulted == self._fault_notice:
+            return
+        self._fault_notice = faulted
+        notification_id = f"{DOMAIN}_unavailable_{self.entry.entry_id}"
+        if faulted:
+            persistent_notification.async_create(
+                self.hass, f"{self.name} is not reachable. Check the device in Home Assistant.",
+                title="Virtual Climate Controller", notification_id=notification_id)
+        else:
+            persistent_notification.async_dismiss(self.hass, notification_id)
+
+    def dismiss_fault_notice(self):
+        """Dempen vanuit het Huis-overzicht (eigenaar, 2026-12-24): de melding gaat uit Notificaties,
+        maar voor deze storing blijft het zo. _fault_notice blijft waar, dus er komt geen nieuwe
+        melding tot het apparaat weer bereikbaar is en daarna opnieuw wegvalt."""
+        from homeassistant.components import persistent_notification
+        persistent_notification.async_dismiss(self.hass, f"{DOMAIN}_unavailable_{self.entry.entry_id}")
+
+    def _clear_fault_notice(self):
+        """Bij het afsluiten van dit apparaat (reload, verwijderen) hoort de melding weg te gaan."""
+        from homeassistant.components import persistent_notification
+        if self._fault_notice:
+            self._fault_notice = False
+            persistent_notification.async_dismiss(self.hass, f"{DOMAIN}_unavailable_{self.entry.entry_id}")
 
     async def save(self):
         data = {"target": self.target, "mode": self.mode, "preset": self.preset, "fan": self.fan, "log_level": self.log_level, "power_control_enabled": self.power_control_enabled, "physical_override_enabled": self.physical_override_enabled, "deviating": self.deviating, "room_target": self.room_target, "fan_expires": self.fan_expires.isoformat() if self.fan_expires else None, **self.values}
@@ -352,6 +389,7 @@ class Controller(StageBackend, LearningControl):
         self.feedback.stop()
         self._cancel_fan_expiry()
         self._cancel_hold_timer()
+        self._clear_fault_notice()
         if self._startup_unsub:
             self._startup_unsub()
             self._startup_unsub = None
@@ -482,6 +520,7 @@ class Controller(StageBackend, LearningControl):
             self.status = "Waiting for physical heater"
             self.log("Physical heater unavailable")
         self._last_physical_available = available
+        self._update_fault_notice()
         if available and self._awaiting_fan is not None:
             actual = self.actual_power
             if actual == self._awaiting_fan:
@@ -702,20 +741,27 @@ class Controller(StageBackend, LearningControl):
 
         return House.claimed_percent(device)
 
-    def _watts_ahead(self, devices, priority_key):
-        """Watts claimed by the stage devices that come before this one."""
-        own = self._order_key(self, priority_key)
-        total = 0.0
-        for other in devices:
-            if other is self or getattr(other, "backend_kind", None) != BACKEND_STAGE:
-                continue
-            if self._order_key(other, priority_key) >= own:
-                continue
-            high = other.values.get("power_high_watts") or None
-            if high is None:
-                continue
-            total += self._claimed_percent(other) / 100.0 * high
-        return total
+    def _balanced_grant(self, devices, priority_key, budget_watts):
+        """Load balancing (2026-12-24): what this heater may use within budget_watts, shared out in
+        priority order by core/power_allocation.py's allocate_house_power. Each stage heater asks for
+        the larger of what it claims now and what it requests now, so a higher priority heater's
+        request is reserved before a lower one gets any of it. None when this heater is not in it.
+        """
+        members = [
+            d for d in devices
+            if (d is self or getattr(d, "backend_kind", None) == BACKEND_STAGE)
+            and (getattr(d, "values", None) or {}).get("power_high_watts")
+        ]
+        if not any(d is self for d in members):
+            members.append(self)
+        ordered = sorted(members, key=lambda d: self._order_key(d, priority_key))
+        requests = []
+        for device in ordered:
+            high = float(device.values.get("power_high_watts") or 0.0)
+            claimed = pl.claimed_watts(self._claimed_percent(device), high)
+            requested = float(getattr(device, "requested_watts", None) or 0.0)
+            requests.append((id(device), self._order_key(device, priority_key), claimed, requested))
+        return pl.granted_for(id(self), requests, budget_watts)
 
     def _nudge_power_peers(self):
         """A stage device that just claimed more power makes the other stage
@@ -729,6 +775,46 @@ class Controller(StageBackend, LearningControl):
             if not getattr(other, "_startup_ready", False) or not callable(getattr(other, "evaluate", None)):
                 continue
             self.hass.async_create_task(other.evaluate())
+
+    async def _sync_comfort(self, power):
+        """The Eurom command itself lives in StageBackend (eurom.py), which does not know its peers.
+        Here, in the coordinator, a stage heater that just claimed more power makes the others check
+        the limit at once."""
+        if self.backend_kind != BACKEND_STAGE:
+            return await super()._sync_comfort(power)
+        claimed_before = self.powers.get(self.commanded, 0)
+        await super()._sync_comfort(power)
+        if self.powers.get(power, 0) > claimed_before:
+            self._nudge_power_peers()
+
+    def _budgets(self):
+        """(huis-toekenning, ruimte-toekenning, andere belasting) van deze kachel, nu. None = geen grens."""
+        house = self.hass.data.get(f"{DOMAIN}_house")
+        house_budget = None
+        other_load = None
+        if house is not None and house.max_power_watts is not None:
+            # Stap 6b: with a fresh P1 reading the rest of the house counts too (an oven,
+            # a charging car); without one, only the heaters, as before.
+            other_load = house.other_load_watts(self.hass) if hasattr(house, "other_load_watts") else None
+            house_budget = self._balanced_grant(
+                self.hass.data.get(DOMAIN, {}).values(), "house_priority",
+                max(0.0, house.max_power_watts - (other_load or 0.0)),
+            )
+        room_budget = None
+        room_max = self.room.max_power_watts if self.room is not None else None
+        if room_max is not None:
+            room_budget = self._balanced_grant(self.room.members, "room_priority", room_max)
+        return house_budget, room_budget, other_load
+
+    def _refresh_allowance(self):
+        """Het 'mag nu max' voor het paneel, ook als deze kachel uit staat en niets vraagt: de
+        toekenning hangt niet af van de eigen vraag. Wordt bij elke evaluatie bijgewerkt."""
+        high_watts = self.values.get("power_high_watts") or None
+        if self.backend_kind != BACKEND_STAGE or high_watts is None:
+            self._set_allowance(None)
+            return
+        house_budget, room_budget, _ = self._budgets()
+        self._set_allowance(pl.allowance(house_budget, room_budget))
 
     def _power_capped_stage(self, desired):
         """Stap 3 (Huis-energie, zie docs/design/cv-ketelsturing-opentherm.md's
@@ -757,66 +843,60 @@ class Controller(StageBackend, LearningControl):
         # 0 (the default, see const.py) means "not set" for power_high_watts/
         # room_max_power_watts - a NumberEntity cannot be literally blank, so 0 is
         # the same "no limit yet" sentinel as None everywhere a UI value is read here.
-        self.power_limit = None
+        limit = None
         high_watts = self.values.get("power_high_watts") or None
         if high_watts is None:
+            self._set_power_limit(limit)
             return desired
 
-        house = self.hass.data.get(f"{DOMAIN}_house")
-        house_budget = None
-        other_load = None
-        if house is not None and house.max_power_watts is not None:
-            others_watts = self._watts_ahead(self.hass.data.get(DOMAIN, {}).values(), "house_priority")
-            # Stap 6b: with a fresh P1 reading the rest of the house counts too (an oven,
-            # a charging car); without one, only the heaters, as before.
-            other_load = house.other_load_watts(self.hass) if hasattr(house, "other_load_watts") else None
-            house_budget = max(0.0, house.max_power_watts - others_watts - (other_load or 0.0))
-
-        room_budget = None
-        room_max = self.room.max_power_watts if self.room is not None else None
-        if room_max is not None:
-            others_watts = self._watts_ahead(self.room.members, "room_priority")
-            room_budget = max(0.0, room_max - others_watts)
+        # Load balancing (2026-12-24): what this heater asks for now is reserved, and the budget
+        # is shared out in priority order (see _balanced_grant). Lower priority heaters no longer
+        # take power a higher priority heater is about to need.
+        self.requested_watts = stage_percent(desired, self.powers) / 100.0 * high_watts
+        house_budget, room_budget, other_load = self._budgets()
 
         if house_budget is None and room_budget is None:
+            self._set_allowance(None)
+            self._set_power_limit(limit)
             return desired
-
-        def watts(stage):
-            return stage_percent(stage, self.powers) / 100.0 * high_watts
+        self._set_allowance(pl.allowance(house_budget, room_budget))
 
         # Stepping up on a measured connection needs some room to spare (P1 noise, a heater
-        # that uses a bit more than its label); stepping down never waits.
-        own_watts = self._claimed_percent(self) / 100.0 * high_watts
+        # that uses a bit more than its label); stepping down never waits. The rules themselves
+        # live in core/power_limit.py.
+        own_watts = pl.claimed_watts(self._claimed_percent(self), high_watts)
         margin = POWER_STEP_UP_MARGIN_W if other_load is not None else 0.0
-
-        def fits(stage):
-            w = watts(stage)
-            up = w > own_watts + 1e-9
-            if house_budget is not None and w > house_budget - (margin if up else 0.0) + 1e-9:
-                return False
-            return room_budget is None or w <= room_budget + 1e-9
-
-        chosen = "off"
-        if fits(desired):
-            chosen = desired
-        else:
-            for stage in ("high", "medium", "low", "off"):
-                if watts(stage) <= watts(desired) and fits(stage):
-                    chosen = stage
-                    break
+        chosen, by_house = pl.stage_within_budgets(
+            desired, self.powers, high_watts, own_watts, house_budget, room_budget, margin)
         if chosen != desired:
-            up = watts(desired) > own_watts + 1e-9
-            by_house = house_budget is not None and watts(desired) > house_budget - (margin if up else 0.0) + 1e-9
-            self.power_limit = {
+            limit = {
                 "by": "house" if by_house else "room",
                 "desired": desired,
                 "stage": chosen,
                 "budget_watts": round(house_budget if by_house else room_budget),
                 "other_load_watts": round(other_load) if other_load is not None else None,
             }
+        self._set_power_limit(limit)
         return chosen
 
+    def _set_allowance(self, watts):
+        """Zet het 'mag nu max' voor het paneel, en meldt het als het verandert: anders ziet de ruimte-pagina
+        een nieuw maximum pas bij een latere ronde (zelfde reden als _set_power_limit)."""
+        if watts != self.allowance_watts:
+            self.allowance_watts = watts
+            self.notify()
+
+    def _set_power_limit(self, limit):
+        """Zet de reden van de stroomlimiet, en meldt het aan het paneel als die verandert. Een
+        limiet die de stand vasthoudt, verandert de stand niet, dus komt er dan geen andere melding:
+        zonder dit zou de oranje rand pas bij een latere ronde verschijnen (zie buffer F)."""
+        if limit != self.power_limit:
+            self.power_limit = limit
+            self.notify()
+
     async def evaluate(self):
+        self.requested_watts = None
+        self._refresh_allowance()
         if not self._startup_ready:
             self.status = "Waiting for Home Assistant startup"
             self.notify()

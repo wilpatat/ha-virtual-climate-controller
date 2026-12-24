@@ -56,7 +56,7 @@ room, steady_seconds, lag_minutes, ...)`:
 `value(stage)` only returns a learned value once enough weight has accumulated
 (`LEAD_MIN_SAMPLES`, in exact-sample units); until then `LeadEstimator` keeps using the
 configured default. `calibrated(stage)` reports whether that threshold has been reached — this
-is what the Optimalisatie tab shows per stage, and what `learning.py:apply_tuning()` checks to
+is what the Optimalisatie panel shows per stage, and what `learning.py:apply_tuning()` checks to
 decide whether a stage gets the learned value and `CALIBRATION_MARGIN` cap, or the configured
 default and cap.
 
