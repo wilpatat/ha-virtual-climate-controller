@@ -1,6 +1,6 @@
 # Dashboard-richtlijnen (VCC-paneel)
 
-Regels voor elke wijziging aan het zijpaneel (`frontend/vcc-panel.js`). Zo blijft het paneel overal hetzelfde. Wijk je ervan af, zeg dan in de PR waarom.
+Regels voor elke wijziging aan het zijpaneel. Sinds de cutover (2026-12-17) is het live paneel `frontend/vcc-panel-dev.js` (sidebar "VCC", zie `panel.py`); `vcc-panel.js` staat alleen nog als referentie. Zo blijft het paneel overal hetzelfde. Wijk je ervan af, zeg dan in de PR waarom.
 
 ![Overzicht met ruimtebalk en het plaatje van de woonkamer](images/panel-overzicht.png)
 
@@ -76,23 +76,23 @@ Regels voor elke wijziging aan het zijpaneel (`frontend/vcc-panel.js`). Zo blijf
 
 ## 12. Dev-paneel (`vcc-panel-dev.js`, fase 4e) - aanvullende ontwerpregels
 
-Deze sectie geldt specifiek voor het nieuwe, nog niet gecutoverde dev-paneel ("VCC
-(nieuw)"). Het herontwerpt de schermindeling (kaders, kleuren, knoppen) bewust anders
-dan hierboven voor `vcc-panel.js` staat - zie sectie 10's uitzondering. Zodra fase 4e
-klaar is en vervangt, worden deze regels de nieuwe sectie 1-9 voor het enige paneel dat
-overblijft; tot die tijd staan ze apart, zodat niemand ze per ongeluk op het oude
-paneel toepast.
+Deze sectie geldt voor het live paneel `vcc-panel-dev.js`. Fase 4e is gecutoverd
+(2026-12-17): dat paneel staat nu als enige in de sidebar, en de regels hieronder gelden
+daarvoor. Secties 1-9 beschrijven het oude `vcc-panel.js` (onder meer de SHC-koppeling-
+tab en de tabbladen Overzicht/Regelpad/...) en zijn op een aantal punten niet meer van
+toepassing op het live paneel; die herschrijving is nog niet gedaan. Het herontwerp
+(kaders, kleuren, knoppen) wijkt bewust af van wat daar staat - zie sectie 10's uitzondering.
 
 ### 12.1 Kaderstructuur (kader-in-kader)
 - Elke pagina heeft één **totaalkader** (`.detail-frame`, eigen achtergrondkleur zodat
   geneste kaarten van dezelfde kleur niet in elkaar overlopen): de ruimtepagina (hoofd-
-  plus detailkaart, apparaten, panelenrij+panelen) en de Huis-tab (Overzicht én
-  Instellingen) delen hetzelfde totaalkader.
+  plus detailkaart, apparaten, panelenrij+panelen) en de Huis-pagina (de knoppenrij
+  Netwerk, Grafieken, CV, Tapwater, Vermogen en Instellingen) delen hetzelfde totaalkader.
 - Binnen het totaalkader krijgt elk afzonderlijk onderdeel zijn eigen kader (`.card`):
   Buitentemperatuur / House-prioriteit / Algemeen op Huis-Instellingen, elk apparaat-
   blok, elk open paneel (Bediening/Regelpad/...), de Huis-netwerk-kaart.
-- **Knoppenrijen**: een rij die tussen *weergaven of standen* kiest (Overzicht/
-  Instellingen, Thermostaat Uit/Automatisch, Doorleren Aan/Uit, en de panelen-
+- **Knoppenrijen**: een rij die tussen *weergaven of standen* kiest (Netwerk/
+  Instellingen op de Huis-pagina, Thermostaat Uit/Automatisch, Doorleren Aan/Uit, en de panelen-
   schakelrij Bediening/Regelpad/Grafieken/...) krijgt zelf ook een kader
   (`.card.blocks-frame` resp. een `.seg`-rij binnen een gekaderd blok) - zo'n rij ís
   zelf al een bedienelement, geen louter decoratieve koptekst. Een rij met losse,
@@ -135,12 +135,12 @@ paneel toepast.
   transparante kleurtint (~20%, `color-mix`) als achtergrond - niet opnieuw vlak donker.
   Kleur naar functie:
   - **uitzetten/stoppen/pauzeren/uitschakelen** → amber (`.chip-amber`,
-    `--vcc-eurom`) - bijv. Thermostaat "Uit", Doorleren "Uit, bevriezen", Handmatige
+    `--vcc-attention`, `#e0a800`) - bijv. Thermostaat "Uit", Doorleren "Uit, bevriezen", Handmatige
     stand "Uit".
   - **aanzetten/inschakelen** → groen (`.chip-good`, `--vcc-delivered`) - bijv.
     Doorleren "Aan".
   - **gewone bediening/navigatie-keuze** → blauw (standaard, `--primary-color`) - bijv.
-    Automatisch, een paneeltab, Overzicht/Instellingen.
+    Automatisch, een paneeltab, Netwerk/Instellingen op de Huis-pagina.
   - **neutraal** (geen van bovenstaande) → donker met neutrale rand, witte tekst, geen
     kleurtint.
   - **destructief** (reset/wissen) → rood (`.chip-action.danger`, `--error-color`),

@@ -38,8 +38,9 @@ exports and hardware checklist in [TESTING.md](TESTING.md).
   room, shower room and bedroom.
 - One free mock valve, `Mock kraan vrij` (not assigned to a room): it appears
   in the setup wizard under Kranen, so the "Kraan koppelen" step (radiator
-  without a valve) can be tried end-to-end. `Mock kraan spaarkamer` is already
-  coupled to a room and does not count as free.
+  without a valve) can be tried end-to-end. `Mock kraan spaarkamer` (in
+  `climate.yaml`) does not count as free either, and `configure_vcc.js` does not
+  couple it to a room.
 - A mock gas meter: `sensor.demo_meter_gas` (total_increasing, m³) driven by
   the slider `input_number.mock_gas_total`. Move the slider up to give VCC a gas
   rate; VCC derives the m³/h from two readings a minute apart, so the gas card
