@@ -167,8 +167,6 @@ class VccPanelDev extends HTMLElement {
         this._changeRoomSensors(sensorRemove.dataset.sensorRemove, (list) => list.filter((s) => s.entity_id !== gone));
         return;
       }
-      const linkBtn = e.target.closest("[data-radiator-link]");
-      if (linkBtn) { this._linkRadiator(linkBtn.dataset.radiatorLink, linkBtn.dataset.roomKey); return; }
       const wiz = e.target.closest("[data-wiz]");
       if (wiz) { this._wizardAction(wiz.dataset.wiz, wiz); return; }
       const tab = e.target.closest("[data-view]");
@@ -495,12 +493,6 @@ class VccPanelDev extends HTMLElement {
         const [roomKey, key] = roomSetting.dataset.roomSetting.split("|");
         const raw = roomSetting.value;
         this._stage(roomSetting, "data-room-setting", roomSetting.dataset.roomSetting, () => this._setRoomSetting(roomKey, key, Number(raw)));
-      }
-      const roomRadiators = e.target.closest("[data-room-radiators]");
-      if (roomRadiators) {
-        const roomKey = roomRadiators.dataset.roomRadiators;
-        const names = roomRadiators.value.split(",").map((s) => s.trim()).filter(Boolean);
-        this._stage(roomRadiators, "data-room-radiators", roomKey, () => this._setRoomSetting(roomKey, "radiators_no_valve", names));
       }
       const roomMaxPower = e.target.closest("[data-room-max-power]");
       if (roomMaxPower) {

@@ -979,6 +979,12 @@ export const networkMethods = {
         if (!st || st.state === "unavailable") items.add(T`${esc(d.name)} onbereikbaar`);
       }
     }
+    // Huisgrens overschreden: de P1-meting ligt boven de ingestelde huisgrens (eigenaar 24-12: niet "Alles in orde").
+    const p1Now = Number(this._house?.energy_snapshot?.p1_power);
+    const maxW = Number(this._house?.max_power_watts) || 0;
+    if (maxW > 0 && Number.isFinite(p1Now) && p1Now > maxW) {
+      items.add(T`Huisgrens overschreden: ${esc(String(Math.round(p1Now)))} W van ${esc(String(Math.round(maxW)))} W`);
+    }
     const attention = !this._rooms
       ? `<p class="sub">${t("Laden…")}</p>`
       : items.size

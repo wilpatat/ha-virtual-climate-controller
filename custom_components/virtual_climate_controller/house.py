@@ -217,6 +217,9 @@ class House:
         if self._house_unsub is not None:
             self._house_unsub()
         self._house_unsub = self._watch_house(hass) if self._house_listeners else None
+        # De P1-volging (other load, heaters' limit check) volgt ook de nieuwe meter. start_power_tracking
+        # is idempotent: zelfde meter = niets, andere meter = opnieuw abonneren.
+        self.start_power_tracking(hass)
 
     def _watch_house(self, hass):
         watched = [e for e in (self.p1_power_sensor, self.gas_sensor, self.hot_water_flow_sensor,

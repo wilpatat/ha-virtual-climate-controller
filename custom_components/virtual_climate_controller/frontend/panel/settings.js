@@ -124,8 +124,11 @@ export const settingsMethods = {
   async _setHvac(entryId, mode) {
     const device = this._deviceForEntry(entryId);
     if (!device?.climate_entity_id) return;
+    // Een CV-thermostaat of kraan kent alleen off en heat (climate.py); "Automatisch" betekent daar dat VCC kiest,
+    // en dat stuurt VCC al. Alleen kachels (stage) hebben een echte auto-stand in Home Assistant.
+    const hvacMode = mode === "auto" && device.backend_kind !== "stage" ? "heat" : mode;
     try {
-      await this._hass.callService("climate", "set_hvac_mode", { entity_id: device.climate_entity_id, hvac_mode: mode });
+      await this._hass.callService("climate", "set_hvac_mode", { entity_id: device.climate_entity_id, hvac_mode: hvacMode });
       delete this._deviceStates[entryId];
       await this._ensureDeviceStates();
     } catch (err) { this._error = err?.message || String(err); this._render(); }
@@ -370,14 +373,7 @@ export const settingsMethods = {
     fields.push(`<div class="card wfield"><div class="wlabel"><b>${t("Kamersensoren")}</b></div>
         <p class="sub">${t("Eén lijst voor de hele ruimte. Toevoegen en verwijderen bij Sensoren.")}</p>
         <b>${sensors.length ? sensors.map((x) => esc(states[x.entity_id]?.attributes?.friendly_name || x.entity_id)).join(", ") : t("Geen: de meting van het apparaat telt.")}</b></div>`);
-    // V37 (bouwplan): radiatoren zonder kraan - alleen namen, geen aansturing.
-    const radiators = Array.isArray(rs.radiators_no_valve) ? rs.radiators_no_valve : [];
-    fields.push(`<div class="card wfield"><div class="wlabel"><b>${t("Radiatoren zonder kraan")}</b></div>
-        <p class="sub">${t("Radiatoren in deze ruimte zonder regeling: VCC stuurt er niets mee aan. Scheid de namen met een komma.")}</p>
-        ${admin
-          ? `<input type="text" value="${esc(radiators.join(", "))}" data-room-radiators="${esc(room.key)}">`
-            + radiators.map((n) => `<div><button type="button" class="chip chip-action" data-radiator-link="${esc(n)}" data-room-key="${esc(room.key)}">${T`Kraan koppelen: ${esc(n)}`}</button></div>`).join("")
-          : `<b>${radiators.length ? esc(radiators.join(", ")) : t("Geen")}</b>`}</div>`);
+    // Radiatoren zonder kraan staan niet meer hier: die beheer je in de wizard (naamveld en Kraan koppelen).
     return `<div class="card settings-cat">
         <h4>${t("Ruimte-instellingen")}</h4>
         <p class="sub">${t("Gelden voor de hele ruimte: de ruimte bewaart ze één keer, voor elk apparaat hier.")}</p>
