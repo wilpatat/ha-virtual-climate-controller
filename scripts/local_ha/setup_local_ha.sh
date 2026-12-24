@@ -8,8 +8,8 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 STATE_DIR="$REPO_ROOT/.local_ha"
 VENV_DIR="$STATE_DIR/venv"
 CONFIG_DIR="$STATE_DIR/config"
-HA_VERSION="2024.12.5"
-PYTHON_VERSION="3.12"
+HA_VERSION="2026.12.1"  # kept in step with requirements_test.txt's pytest-homeassistant pin
+PYTHON_VERSION="3.14"
 
 if ! command -v uv >/dev/null 2>&1; then
   echo "uv is required (https://docs.astral.sh/uv/). Install it first." >&2
@@ -35,6 +35,22 @@ if ! "$PY" -c "import pyric" >/dev/null 2>&1; then
   uv pip install --python "$PY" "$SCRIPT_DIR"/pyric_stub/dist/*.whl
 fi
 
+if ! "$PY" -c "import pymicro_vad" >/dev/null 2>&1; then
+  echo "==> Building the pymicro-vad stub (the real one needs a C toolchain and does not build on current Python; assist_pipeline's voice VAD is never used here)"
+  uv pip install --python "$PY" build >/dev/null
+  rm -rf "$SCRIPT_DIR/pymicro_vad_stub/dist"
+  (cd "$SCRIPT_DIR/pymicro_vad_stub" && "$PY" -m build --wheel --outdir dist >/dev/null)
+  uv pip install --python "$PY" "$SCRIPT_DIR"/pymicro_vad_stub/dist/*.whl
+fi
+
+if ! "$PY" -c "import pyspeex_noise" >/dev/null 2>&1; then
+  echo "==> Building the pyspeex-noise stub (the real one needs a C toolchain and does not build on current Python; assist_pipeline's noise suppression is never used here)"
+  uv pip install --python "$PY" build >/dev/null
+  rm -rf "$SCRIPT_DIR/pyspeex_noise_stub/dist"
+  (cd "$SCRIPT_DIR/pyspeex_noise_stub" && "$PY" -m build --wheel --outdir dist >/dev/null)
+  uv pip install --python "$PY" "$SCRIPT_DIR"/pyspeex_noise_stub/dist/*.whl
+fi
+
 if ! "$PY" -c "import homeassistant; assert homeassistant.const.__version__ == '$HA_VERSION'" >/dev/null 2>&1; then
   echo "==> Installing homeassistant==$HA_VERSION (this takes a few minutes)"
   uv pip install --python "$PY" "homeassistant==$HA_VERSION"
@@ -52,6 +68,8 @@ fi
 echo "==> Writing configuration to $CONFIG_DIR"
 mkdir -p "$CONFIG_DIR"
 cp "$SCRIPT_DIR"/config_template/*.yaml "$CONFIG_DIR/"
+mkdir -p "$CONFIG_DIR/python_scripts"
+cp "$SCRIPT_DIR"/config_template/python_scripts/*.py "$CONFIG_DIR/python_scripts/"
 
 # Symlinked, not copied, so a code change is picked up on the next restart
 # with no extra step, and so there is no copy right before Home Assistant
@@ -61,6 +79,7 @@ rm -rf "$CONFIG_DIR/custom_components"
 mkdir -p "$CONFIG_DIR/custom_components"
 ln -s "$REPO_ROOT/custom_components/virtual_climate_controller" "$CONFIG_DIR/custom_components/virtual_climate_controller"
 ln -s "$SCRIPT_DIR/custom_components/mock_eurom" "$CONFIG_DIR/custom_components/mock_eurom"
+ln -s "$SCRIPT_DIR/custom_components/mock_setpoint_thermostat" "$CONFIG_DIR/custom_components/mock_setpoint_thermostat"
 
 if [ ! -f "$CONFIG_DIR/.storage/auth" ]; then
   echo "==> Creating the admin and viewer users"

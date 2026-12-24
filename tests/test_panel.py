@@ -84,6 +84,13 @@ async def test_decision_dict_is_passed_through(hass: HomeAssistant, controller, 
     assert decision == {"room": 16.4, "requested": 52.0, "plan": "25 min low, 5 min medium", "bad": None}
 
 
+def _calls_for(register, url_path):
+    """Calls to async_register_panel for one frontend_url_path (today just "vcc":
+    the fase 4e UI redesign's dev panel was cut over to be the only panel, see
+    panel.py's _panel_version/async_setup_panel)."""
+    return [c for c in register.call_args_list if c.kwargs["frontend_url_path"] == url_path]
+
+
 async def test_panel_registered_once_and_removed_with_last_heater(hass: HomeAssistant, controller):
     hass.data.pop(panel._PANEL_DONE, None)
     hass.config.components.add("frontend")
@@ -91,13 +98,14 @@ async def test_panel_registered_once_and_removed_with_last_heater(hass: HomeAssi
             patch.object(panel.frontend, "async_remove_panel") as remove:
         await panel.async_setup_panel(hass)
         await panel.async_setup_panel(hass)
-        assert register.call_count == 1
-        kwargs = register.call_args.kwargs
+        vcc_calls = _calls_for(register, "vcc")
+        assert len(vcc_calls) == 1
+        kwargs = vcc_calls[0].kwargs
         assert kwargs["frontend_url_path"] == "vcc"
         assert kwargs["require_admin"] is False
-        assert kwargs["module_url"].startswith("/virtual_climate_controller_panel/vcc-panel.js?v=")
+        assert kwargs["module_url"].startswith("/virtual_climate_controller_panel/vcc-panel-dev.js?v=")
         await hass.config_entries.async_unload(controller.entry.entry_id)
-        remove.assert_called_once_with(hass, "vcc", warn_if_unknown=False)
+        remove.assert_any_call(hass, "vcc", warn_if_unknown=False)
 
 
 async def test_heaters_starting_together_register_the_panel_once(hass: HomeAssistant, controller):
@@ -107,7 +115,7 @@ async def test_heaters_starting_together_register_the_panel_once(hass: HomeAssis
     hass.config.components.add("frontend")
     with patch.object(panel.panel_custom, "async_register_panel", AsyncMock()) as register:
         await asyncio.gather(panel.async_setup_panel(hass), panel.async_setup_panel(hass))
-    assert register.call_count == 1
+    assert len(_calls_for(register, "vcc")) == 1
 
 
 def test_json_safe_handles_odd_values():

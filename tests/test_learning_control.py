@@ -151,3 +151,34 @@ async def test_decision_has_forecasts_and_tuning(hass, eurom, controller, freeze
     assert ctrl.measurement.estimator.lead_per_stage["high"] == 7.0
     assert ctrl.measurement.estimator.lag_minutes == 30
     assert ctrl.advisor.kp == 40
+
+
+async def test_demand_percent_matches_requested(hass, eurom, controller, freezer):
+    """demand_percent is the same generic 0-100 number as decision["requested"]
+    (see docs/design/setpoint-thermostats.md, "Bijgesteld 2026-12-14")."""
+    room = Room(room=16.0)
+    eurom.set_room(room.reading)
+    ctrl = await _setup(hass, controller, room, intervention=100)
+    await ctrl.set_climate_request(hvac_mode="heat", temperature=18)
+    await _run(hass, freezer, eurom, room, 600, [], "sensor.kamer")
+    assert ctrl.demand_percent == ctrl.decision["requested"]
+    assert ctrl.demand_percent is not None
+
+
+async def test_learning_control_respects_the_house_power_limit(hass, eurom, controller, freezer):
+    """Pre-beta review 2026-12-23: the house/room power limit was only applied
+    in band control; learning control could switch to High past the limit."""
+    from custom_components.virtual_climate_controller.house import async_get_house
+
+    room = Room(room=12.0)
+    eurom.set_room(room.reading)
+    ctrl = await _setup(hass, controller, room)
+    house = await async_get_house(hass)
+    house.max_power_watts = 1000.0
+    ctrl.values["power_high_watts"] = 2000.0  # low = 800 W is all that fits
+    await ctrl.set_climate_request(hvac_mode="heat", temperature=22)
+    trace = []
+    await _run(hass, freezer, eurom, room, 2 * 3600, trace, "sensor.kamer")
+    assert ctrl.decision["applied"] == "learning"
+    assert {stage for stage, _ in trace} <= {"off", "low"}
+    assert any(stage == "low" for stage, _ in trace)

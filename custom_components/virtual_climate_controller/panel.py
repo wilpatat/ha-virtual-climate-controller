@@ -1,7 +1,13 @@
-"""Sidebar page VCC: one panel for all heaters of this integration."""
+"""Sidebar page VCC: one panel for all heaters of this integration.
+
+Fase 7 (cutover, 2026-12-17): het herontworpen paneel (vcc-panel-dev.js, fase 4e) is nu
+het enige geregistreerde paneel, op de gewone "vcc"-URL. Het oude paneelbestand
+(vcc-panel.js) blijft in de repo staan als referentie/backup, maar wordt hier niet meer
+geregistreerd of geladen.
+"""
 from __future__ import annotations
 
-import json
+import hashlib
 from pathlib import Path
 
 from homeassistant.components import frontend, panel_custom
@@ -17,10 +23,13 @@ _STATIC_DONE = f"{DOMAIN}_panel_static"
 _PANEL_DONE = f"{DOMAIN}_panel_registered"
 
 
-def _version():
+def _panel_version():
+    """Cachebuster: hash every panel file (also the modules in frontend/panel/), so every edit forces a
+    fresh fetch instead of a browser restart alone keeping an old cached file."""
     try:
-        return json.loads((Path(__file__).parent / "manifest.json").read_text())["version"]
-    except (OSError, ValueError, KeyError):
+        data = b"".join(path.read_bytes() for path in sorted(FRONTEND_DIR.rglob("*.js")))
+        return hashlib.sha1(data).hexdigest()[:12]
+    except OSError:
         return "0"
 
 
@@ -40,14 +49,14 @@ async def async_setup_panel(hass):
         # Without the frontend (tests, headless installs) there is no sidebar.
         return
     hass.data[_PANEL_DONE] = True
-    version = await hass.async_add_executor_job(_version)
+    version = await hass.async_add_executor_job(_panel_version)
     await panel_custom.async_register_panel(
         hass,
         frontend_url_path=PANEL_URL,
-        webcomponent_name="vcc-panel",
+        webcomponent_name="vcc-panel-dev",
         sidebar_title="VCC",
         sidebar_icon="mdi:radiator",
-        module_url=f"{STATIC_URL}/vcc-panel.js?v={version}",
+        module_url=f"{STATIC_URL}/vcc-panel-dev.js?v={version}",
         require_admin=False,
         config={"domain": DOMAIN},
     )

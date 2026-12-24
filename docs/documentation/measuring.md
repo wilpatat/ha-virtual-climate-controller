@@ -56,7 +56,7 @@ room, steady_seconds, lag_minutes, ...)`:
 `value(stage)` only returns a learned value once enough weight has accumulated
 (`LEAD_MIN_SAMPLES`, in exact-sample units); until then `LeadEstimator` keeps using the
 configured default. `calibrated(stage)` reports whether that threshold has been reached — this
-is what the Optimalisatie tab shows per stage, and what `learning.py:apply_tuning()` checks to
+is what the Optimalisatie panel shows per stage, and what `learning.py:apply_tuning()` checks to
 decide whether a stage gets the learned value and `CALIBRATION_MARGIN` cap, or the configured
 default and cap.
 
@@ -71,7 +71,7 @@ flowchart TD
 ```
 
 This is also exactly what the panel's **Calibrate** feature (described in the README's [Room and
-outdoor temperature](../../README.md#room-and-outdoor-temperature) section) does: link a real
+outdoor temperature](../user/learning-control.md#room-and-outdoor-temperature) section) does: link a real
 room sensor temporarily, let `LeadLearner` accumulate samples for each stage, then remove the
 sensor and keep using the learned value.
 

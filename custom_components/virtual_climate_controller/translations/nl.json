@@ -3,14 +3,54 @@
     "step": {
       "user": {
         "title": "Virtual Climate Controller",
-        "description": "Kies de fysieke kachel die je wilt aansturen.",
+        "description": "Kies hoe het fysieke apparaat wordt aangestuurd.",
         "data": {
-          "heater_entity": "Fysieke kachel"
+          "backend_type": "Aansturingstype"
+        }
+      },
+      "heater": {
+        "title": "Virtual Climate Controller",
+        "description": "Kies het fysieke apparaat dat je wilt aansturen.",
+        "data": {
+          "heater_entity": "Fysiek apparaat"
+        }
+      },
+      "zone": {
+        "title": "Virtual Climate Controller",
+        "description": "Kies alle radiatorkranen in deze ruimte. Elke kraan krijgt hetzelfde doel.",
+        "data": {
+          "zone_entities": "Kranen in deze zone",
+          "name": "Naam (optioneel)"
         }
       }
     },
     "abort": {
       "already_configured": "Deze kachel is al ingesteld."
+    }
+  },
+  "selector": {
+    "backend_type": {
+      "options": {
+        "stage": "Fan-mode stages (bv. een Eurom-kachel)",
+        "setpoint": "Setpoint (bv. een CV-thermostaat)",
+        "cv_zone": "CV-zone (één of meer radiatorkranen in een ruimte)"
+      }
+    },
+    "dashboard_style": {
+      "options": {
+        "standard": "Standaardkaarten van Home Assistant",
+        "mushroom": "Mushroom-kaarten"
+      }
+    },
+    "room_setting": {
+      "options": {
+        "intervention": "Interventiefactor",
+        "strategy": "Werkwijze",
+        "keep_learning": "Doorleren",
+        "house_priority": "House-prioriteit",
+        "room_max_power_watts": "Ruimte-maximum",
+        "room_sensors": "Kamersensoren"
+      }
     }
   },
   "entity": {
@@ -63,11 +103,9 @@
     "step": {
       "init": {
         "title": "Meten",
-        "description": "Kamersensoren geven de kamertemperatuur als gewogen gemiddelde. Een sensor hoort bij één ruimte: twee VCC-kachels kunnen hem niet allebei gebruiken. Zonder kamersensoren is de eigen meting van de kachel de waarheid, met hooguit een kleine correctie voor te warm meten. De buitentemperatuur komt eerst van de weer-entiteit, dan van de sensor; de laatste waarde blijft 3 uur geldig.",
+        "description": "Kamersensoren geven de kamertemperatuur als gewogen gemiddelde. Een sensor hoort bij één ruimte: twee VCC-kachels kunnen hem niet allebei gebruiken. Zonder kamersensoren is de eigen meting van de kachel de waarheid, met hooguit een kleine correctie voor te warm meten. De buitentemperatuur is die van het huis, één keer ingesteld in het VCC-paneel onder Huis > Instellingen.",
         "data": {
-          "room_sensors": "Kamertemperatuursensoren",
-          "outdoor_weather": "Weer (buitentemperatuur)",
-          "outdoor_sensor": "Buitentemperatuursensor"
+          "room_sensors": "Kamertemperatuursensoren"
         }
       },
       "sensors": {
@@ -91,6 +129,14 @@
     "reads_too_warm_often": {
       "title": "De kachel meet vaak te warm ({name})",
       "description": "Het vangnet van {name} greep {trips} keer in 24 uur in: het stoken bleef leunen op de correctie voor te warm meten. Plaats een tweede kamersensor uit de buurt van de kachel, op zithoogte, voor een betrouwbare regeling."
+    },
+    "mushroom_missing": {
+      "title": "Mushroom-kaarten ontbreken",
+      "description": "Het VCC-dashboard in Mushroom-stijl heeft de Mushroom-kaarten nodig, maar in je dashboards is geen Mushroom-bron geladen. Installeer Mushroom via HACS (Frontend), of maak het dashboard in de standaardstijl, die niets extra's nodig heeft."
+    },
+    "ha_too_old": {
+      "title": "Home Assistant is te oud voor het VCC-dashboard",
+      "description": "De dashboardkaarten van VCC hebben Home Assistant {needed} of nieuwer nodig; dit is {current}. De kachels blijven werken, maar sommige kaarten van het gemaakte dashboard tonen niets. Werk Home Assistant bij."
     }
   },
   "services": {
@@ -103,23 +149,27 @@
           "description": "standard: alleen kaarten die bij Home Assistant horen. mushroom: Mushroom-kaarten (installeer Mushroom eerst via HACS)."
         }
       }
-    }
-  },
-  "issues": {
-    "mushroom_missing": {
-      "title": "Mushroom-kaarten ontbreken",
-      "description": "Het VCC-dashboard in Mushroom-stijl heeft de Mushroom-kaarten nodig, maar in je dashboards is geen Mushroom-bron geladen. Installeer Mushroom via HACS (Frontend), of maak het dashboard in de standaardstijl, die niets extra's nodig heeft."
     },
-    "ha_too_old": {
-      "title": "Home Assistant is te oud voor het VCC-dashboard",
-      "description": "De dashboardkaarten van VCC hebben Home Assistant {needed} of nieuwer nodig; dit is {current}. De kachels blijven werken, maar sommige kaarten van het gemaakte dashboard tonen niets. Werk Home Assistant bij."
-    }
-  },
-  "selector": {
-    "dashboard_style": {
-      "options": {
-        "standard": "Standaardkaarten van Home Assistant",
-        "mushroom": "Mushroom-kaarten"
+    "set_room_setting": {
+      "name": "Ruimte-instelling wijzigen",
+      "description": "Wijzigt één instelling van een ruimte: de interventiefactor, de werkwijze, Doorleren, House-prioriteit, het ruimte-maximum of de kamersensoren. Een ruimte bewaart die één keer, voor al haar VCC-apparaten.",
+      "fields": {
+        "area_id": {
+          "name": "Ruimte",
+          "description": "De Home Assistant-ruimte."
+        },
+        "entity_id": {
+          "name": "Apparaat",
+          "description": "Of, voor een VCC-apparaat zonder ruimte (een ruimte op zich): zijn VCC-thermostaat."
+        },
+        "setting": {
+          "name": "Instelling",
+          "description": "Welke ruimte-instelling."
+        },
+        "value": {
+          "name": "Waarde",
+          "description": "Interventiefactor 0-100 (%), werkwijze learning of band, Doorleren true of false, House-prioriteit 0-9, ruimte-maximum in Watt (0 = geen maximum), kamersensoren als lijst van sensor-entiteiten."
+        }
       }
     }
   }

@@ -19,7 +19,7 @@ from homeassistant.core import callback
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import dt as dt_util
 
-from .const import (CONF_OUTDOOR_SENSOR, CONF_OUTDOOR_WEATHER, CONF_ROOM_SENSORS, FLICKER_SECONDS,
+from .const import (CONF_ROOM_SENSORS, DOMAIN, FLICKER_SECONDS,
                     MEASURE_INTERVAL, SENSOR_GRACE_SECONDS)
 from .core.measure import (COARSE_STEADY_LAGS, LEARNED_STAGES, STAGE_GAP_LAGS, GroupSensor, HeldValue, LeadEstimator,
                            LeadLearner, LeadSafetyNet, group_average)
@@ -53,11 +53,13 @@ def parse_group(options) -> tuple:
 
 
 class Measurement:
-    def __init__(self, ctrl, options):
+    def __init__(self, ctrl):
         self.ctrl, self.hass = ctrl, ctrl.hass
-        self.group = parse_group(options)
-        self.weather = options.get(CONF_OUTDOOR_WEATHER) or None
-        self.outdoor_sensor = options.get(CONF_OUTDOOR_SENSOR) or None
+        # The room's sensors (one of its room settings, room_settings.py): read at start and
+        # again by refresh_group() whenever the room changes them.
+        self.group = ()
+        self._group_unsub = None
+        self._running = False
         self.estimator = LeadEstimator(flicker_seconds=FLICKER_SECONDS)
         self.safety = LeadSafetyNet()
         self.lead_learner = LeadLearner()
@@ -76,11 +78,31 @@ class Measurement:
         self._last_room = None  # {"lead", "stage", "at"} from before a restart
         self._last_tick = None
 
+    @property
+    def _house(self):
+        return self.hass.data.get(f"{DOMAIN}_house")
+
+    # The outdoor temperature always comes from the house (bouwplan V20, the owner
+    # 2026-12-23: "elke ruimte moet de temperatuurbron van huis nemen"). A device's own
+    # outdoor source is gone; house.adopt_device_outdoor moves an old one over once.
+    @property
+    def weather(self):
+        house = self._house
+        return house.outdoor_weather if house else None
+
+    @property
+    def outdoor_sensor(self):
+        house = self._house
+        return house.outdoor_sensor if house else None
+
     # --- lifecycle -------------------------------------------------------
     def start(self):
-        watched = [s.entity_id for s in self.group] + [e for e in (self.weather, self.outdoor_sensor) if e]
-        if watched:
-            self._unsubs.append(async_track_state_change_event(self.hass, watched, self._inputs_changed))
+        self.group = parse_group(self.ctrl.room_settings)
+        outdoor = [e for e in (self.weather, self.outdoor_sensor) if e]
+        if outdoor:
+            self._unsubs.append(async_track_state_change_event(self.hass, outdoor, self._inputs_changed))
+        self._running = True
+        self._watch_group()
         self._refresh_inputs()
         self._apply_settings()
         self.shared = sensor_used_elsewhere(self.hass, self.ctrl.entry.entry_id, [s.entity_id for s in self.group])
@@ -89,14 +111,42 @@ class Measurement:
         self._schedule()
 
     def stop(self, remove=False):
+        self._running = False
         for unsub in self._unsubs:
             unsub()
         self._unsubs.clear()
+        if self._group_unsub:
+            self._group_unsub()
+            self._group_unsub = None
         if self._timer:
             self._timer()
             self._timer = None
         if remove:
             clear_issues(self.hass, self.ctrl.entry)
+
+    def _watch_group(self):
+        if self._group_unsub:
+            self._group_unsub()
+            self._group_unsub = None
+        if self.group:
+            self._group_unsub = async_track_state_change_event(
+                self.hass, [s.entity_id for s in self.group], self._inputs_changed)
+
+    def refresh_group(self):
+        """The room's sensors changed (room_settings.py): measure with the new list at once,
+        without reloading the device."""
+        group = parse_group(self.ctrl.room_settings)
+        if group == self.group:
+            return
+        self.group = group
+        self.group_result = None
+        self._unavailable_for = 0.0
+        if not self._running:
+            return
+        self._watch_group()
+        self.shared = sensor_used_elsewhere(self.hass, self.ctrl.entry.entry_id, [s.entity_id for s in self.group])
+        self._sync_issues()
+        self._inputs_changed(None)
 
     def _schedule(self):
         self._timer = call_later(self.hass, MEASURE_INTERVAL, self._tick)
@@ -290,7 +340,9 @@ class Measurement:
         return {"lead": self.estimator.lead, "stage": self.stage, "at": dt_util.utcnow().isoformat()}
 
     def _refresh_group(self):
-        if self.group:
+        if not self.group:
+            self.group_result = None
+        else:
             values = {s.entity_id: _number(self.hass.states.get(s.entity_id)) for s in self.group}
             self.group_result = group_average(self.group, values)
 

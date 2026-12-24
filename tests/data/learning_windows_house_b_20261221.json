@@ -1,0 +1,999 @@
+{
+ "format": "derived_windows_v1",
+ "note": "30-minute windows from two real control-path exports (house B, two rooms with only an electric heater and no room sensor, 2026-12-21/22): mean power (percent of High), room estimate at start/end and mean, outdoor, target. Used by tests/test_learning_windows.py: the learner must not learn from windows with the room well above its target (frost target 7 C with the heater off), and still learns near target. Room steps of about 1 C inside a window are the heater's whole-degree reading, and the larger rises follow a target change to 19 C with the heater on; no unexplained jumps.",
+ "days": [
+  {
+   "label": "house_b_room_3_20261221",
+   "start": "2026-12-21T20:59+00:00",
+   "windows": [
+    {
+     "power": 13.3,
+     "room_start": 18.49,
+     "room_end": 19.49,
+     "room_mean": 19.16,
+     "outdoor": 7.0,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 0.0,
+     "room_start": 19.5,
+     "room_end": 19.5,
+     "room_mean": 19.5,
+     "outdoor": 6.9,
+     "target": 7,
+     "target_changed": true,
+     "usable": true
+    },
+    {
+     "power": 0.0,
+     "room_start": 19.5,
+     "room_end": 18.49,
+     "room_mean": 18.93,
+     "outdoor": 6.8,
+     "target": 7,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 0.0,
+     "room_start": 18.45,
+     "room_end": 18.34,
+     "room_mean": 18.42,
+     "outdoor": 6.7,
+     "target": 7,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 0.0,
+     "room_start": 18.34,
+     "room_end": 18.25,
+     "room_mean": 18.28,
+     "outdoor": 6.5,
+     "target": 7,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 0.0,
+     "room_start": 18.25,
+     "room_end": 17.5,
+     "room_mean": 17.88,
+     "outdoor": 5.8,
+     "target": 7,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 0.0,
+     "room_start": 17.5,
+     "room_end": 17.45,
+     "room_mean": 17.48,
+     "outdoor": 5.3,
+     "target": 7,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 0.0,
+     "room_start": 17.45,
+     "room_end": 17.34,
+     "room_mean": 17.39,
+     "outdoor": 5.1,
+     "target": 7,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 0.0,
+     "room_start": 17.34,
+     "room_end": 17.25,
+     "room_mean": 17.27,
+     "outdoor": 4.9,
+     "target": 7,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 0.0,
+     "room_start": 17.25,
+     "room_end": 17.11,
+     "room_mean": 17.16,
+     "outdoor": 5.1,
+     "target": 7,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 0.0,
+     "room_start": 17.1,
+     "room_end": 17.04,
+     "room_mean": 17.07,
+     "outdoor": 5.0,
+     "target": 7,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 0.0,
+     "room_start": 17.04,
+     "room_end": 16.45,
+     "room_mean": 16.71,
+     "outdoor": 4.9,
+     "target": 7,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 0.0,
+     "room_start": 16.45,
+     "room_end": 16.45,
+     "room_mean": 16.45,
+     "outdoor": 5.0,
+     "target": 7,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 0.0,
+     "room_start": 16.45,
+     "room_end": 16.34,
+     "room_mean": 16.35,
+     "outdoor": 5.2,
+     "target": 7,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 0.0,
+     "room_start": 16.34,
+     "room_end": 16.25,
+     "room_mean": 16.31,
+     "outdoor": 5.5,
+     "target": 7,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 96.7,
+     "room_start": 16.25,
+     "room_end": 16.48,
+     "room_mean": 16.32,
+     "outdoor": 5.9,
+     "target": 19,
+     "target_changed": true,
+     "usable": true
+    },
+    {
+     "power": 76.0,
+     "room_start": 16.48,
+     "room_end": 17.54,
+     "room_mean": 17.37,
+     "outdoor": 5.8,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 71.3,
+     "room_start": 17.54,
+     "room_end": 18.74,
+     "room_mean": 18.18,
+     "outdoor": 5.6,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 0.0,
+     "room_start": 19.68,
+     "room_end": 19.56,
+     "room_mean": 19.78,
+     "outdoor": 5.5,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 6.0,
+     "room_start": 19.56,
+     "room_end": 18.51,
+     "room_mean": 19.43,
+     "outdoor": 5.4,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 49.3,
+     "room_start": 18.51,
+     "room_end": 18.56,
+     "room_mean": 18.53,
+     "outdoor": 5.3,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 45.3,
+     "room_start": 18.56,
+     "room_end": 19.53,
+     "room_mean": 18.64,
+     "outdoor": 5.3,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 0.0,
+     "room_start": 19.53,
+     "room_end": 19.51,
+     "room_mean": 19.52,
+     "outdoor": 5.1,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 36.0,
+     "room_start": 19.51,
+     "room_end": 18.41,
+     "room_mean": 18.87,
+     "outdoor": 4.8,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 56.7,
+     "room_start": 18.41,
+     "room_end": 18.37,
+     "room_mean": 18.38,
+     "outdoor": 5.2,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 2.0,
+     "room_start": 18.37,
+     "room_end": 19.46,
+     "room_mean": 19.38,
+     "outdoor": 5.8,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 0.0,
+     "room_start": 19.46,
+     "room_end": 19.49,
+     "room_mean": 19.48,
+     "outdoor": 6.3,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 0.0,
+     "room_start": 19.49,
+     "room_end": 18.48,
+     "room_mean": 19.19,
+     "outdoor": 6.6,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 38.7,
+     "room_start": 18.48,
+     "room_end": 18.38,
+     "room_mean": 18.42,
+     "outdoor": 6.8,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 40.0,
+     "room_start": 18.36,
+     "room_end": 18.45,
+     "room_mean": 18.43,
+     "outdoor": 7.7,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 49.3,
+     "room_start": 18.45,
+     "room_end": 18.45,
+     "room_mean": 18.45,
+     "outdoor": 8.0,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 44.7,
+     "room_start": 18.45,
+     "room_end": 18.46,
+     "room_mean": 18.46,
+     "outdoor": 7.7,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 46.0,
+     "room_start": 18.46,
+     "room_end": 18.47,
+     "room_mean": 18.47,
+     "outdoor": 7.7,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 50.7,
+     "room_start": 18.47,
+     "room_end": 19.48,
+     "room_mean": 18.54,
+     "outdoor": 8.1,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 0.0,
+     "room_start": 19.48,
+     "room_end": 19.52,
+     "room_mean": 19.5,
+     "outdoor": 8.1,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 0.0,
+     "room_start": 19.52,
+     "room_end": 19.5,
+     "room_mean": 19.51,
+     "outdoor": 7.7,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 0.0,
+     "room_start": 19.5,
+     "room_end": 19.5,
+     "room_mean": 19.5,
+     "outdoor": 6.9,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 0.0,
+     "room_start": 19.5,
+     "room_end": 19.5,
+     "room_mean": 19.5,
+     "outdoor": 6.6,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 0.0,
+     "room_start": 19.5,
+     "room_end": 19.5,
+     "room_mean": 19.5,
+     "outdoor": 6.0,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 0.0,
+     "room_start": 19.5,
+     "room_end": 19.5,
+     "room_mean": 19.5,
+     "outdoor": 5.4,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 0.0,
+     "room_start": 19.5,
+     "room_end": 19.5,
+     "room_mean": 19.5,
+     "outdoor": 5.3,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 0.0,
+     "room_start": 19.5,
+     "room_end": 19.5,
+     "room_mean": 19.5,
+     "outdoor": 5.1,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 10.0,
+     "room_start": 19.5,
+     "room_end": 18.5,
+     "room_mean": 19.33,
+     "outdoor": 5.2,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 48.0,
+     "room_start": 18.49,
+     "room_end": 18.48,
+     "room_mean": 18.48,
+     "outdoor": 5.2,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 34.7,
+     "room_start": 18.48,
+     "room_end": 19.48,
+     "room_mean": 18.78,
+     "outdoor": 5.8,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 0.0,
+     "room_start": 19.48,
+     "room_end": 19.49,
+     "room_mean": 19.49,
+     "outdoor": 6.8,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 0.0,
+     "room_start": 19.49,
+     "room_end": 19.5,
+     "room_mean": 19.5,
+     "outdoor": 6.8,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 12.0,
+     "room_start": 19.5,
+     "room_end": 18.47,
+     "room_mean": 18.8,
+     "outdoor": 6.7,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 40.0,
+     "room_start": 18.47,
+     "room_end": 18.44,
+     "room_mean": 18.46,
+     "outdoor": 6.6,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    }
+   ]
+  },
+  {
+   "label": "house_b_room_2_20261221",
+   "start": "2026-12-21T21:03+00:00",
+   "windows": [
+    {
+     "power": 0.0,
+     "room_start": 19.5,
+     "room_end": 19.5,
+     "room_mean": 19.5,
+     "outdoor": 7.0,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 0.0,
+     "room_start": 19.5,
+     "room_end": 18.5,
+     "room_mean": 19.4,
+     "outdoor": 6.9,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 0.0,
+     "room_start": 18.5,
+     "room_end": 18.45,
+     "room_mean": 18.48,
+     "outdoor": 6.8,
+     "target": 7,
+     "target_changed": true,
+     "usable": true
+    },
+    {
+     "power": 0.0,
+     "room_start": 18.45,
+     "room_end": 17.25,
+     "room_mean": 17.72,
+     "outdoor": 6.6,
+     "target": 7,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 0.0,
+     "room_start": 17.25,
+     "room_end": 16.95,
+     "room_mean": 17.09,
+     "outdoor": 6.3,
+     "target": 7,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 0.0,
+     "room_start": 16.95,
+     "room_end": 16.34,
+     "room_mean": 16.62,
+     "outdoor": 5.7,
+     "target": 7,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 0.0,
+     "room_start": 16.34,
+     "room_end": 16.15,
+     "room_mean": 16.23,
+     "outdoor": 5.4,
+     "target": 7,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 0.0,
+     "room_start": 16.04,
+     "room_end": 15.85,
+     "room_mean": 15.99,
+     "outdoor": 5.0,
+     "target": 7,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 0.0,
+     "room_start": 15.85,
+     "room_end": 15.35,
+     "room_mean": 15.6,
+     "outdoor": 5.3,
+     "target": 7,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 0.0,
+     "room_start": 15.35,
+     "room_end": 15.14,
+     "room_mean": 15.29,
+     "outdoor": 5.3,
+     "target": 7,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 0.0,
+     "room_start": 15.14,
+     "room_end": 15.04,
+     "room_mean": 15.11,
+     "outdoor": 5.0,
+     "target": 7,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 0.0,
+     "room_start": 15.04,
+     "room_end": 14.95,
+     "room_mean": 14.98,
+     "outdoor": 5.0,
+     "target": 7,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 0.0,
+     "room_start": 14.95,
+     "room_end": 14.8,
+     "room_mean": 14.85,
+     "outdoor": 5.0,
+     "target": 7,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 0.0,
+     "room_start": 14.8,
+     "room_end": 14.45,
+     "room_mean": 14.54,
+     "outdoor": 5.4,
+     "target": 7,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 10.0,
+     "room_start": 14.45,
+     "room_end": 14.29,
+     "room_mean": 14.37,
+     "outdoor": 5.8,
+     "target": 19,
+     "target_changed": true,
+     "usable": true
+    },
+    {
+     "power": 93.3,
+     "room_start": 14.29,
+     "room_end": 17.21,
+     "room_mean": 15.5,
+     "outdoor": 5.9,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 34.7,
+     "room_start": 17.28,
+     "room_end": 19.3,
+     "room_mean": 18.86,
+     "outdoor": 5.7,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 42.0,
+     "room_start": 19.3,
+     "room_end": 19.13,
+     "room_mean": 18.66,
+     "outdoor": 5.5,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 18.7,
+     "room_start": 19.17,
+     "room_end": 19.22,
+     "room_mean": 19.19,
+     "outdoor": 5.4,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 29.3,
+     "room_start": 19.23,
+     "room_end": 18.05,
+     "room_mean": 18.69,
+     "outdoor": 5.4,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 56.0,
+     "room_start": 18.08,
+     "room_end": 18.18,
+     "room_mean": 18.15,
+     "outdoor": 5.3,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 44.7,
+     "room_start": 18.21,
+     "room_end": 18.93,
+     "room_mean": 18.58,
+     "outdoor": 5.3,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 33.3,
+     "room_start": 18.96,
+     "room_end": 19.14,
+     "room_mean": 19.05,
+     "outdoor": 5.0,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 21.3,
+     "room_start": 19.17,
+     "room_end": 18.65,
+     "room_mean": 19.19,
+     "outdoor": 4.7,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 40.0,
+     "room_start": 18.65,
+     "room_end": 18.78,
+     "room_mean": 18.7,
+     "outdoor": 5.3,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 36.0,
+     "room_start": 18.78,
+     "room_end": 18.96,
+     "room_mean": 18.87,
+     "outdoor": 5.9,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 8.0,
+     "room_start": 18.96,
+     "room_end": 19.54,
+     "room_mean": 19.47,
+     "outdoor": 6.4,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 0.0,
+     "room_start": 19.54,
+     "room_end": 18.45,
+     "room_mean": 19.29,
+     "outdoor": 6.7,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 33.3,
+     "room_start": 18.45,
+     "room_end": 18.38,
+     "room_mean": 18.38,
+     "outdoor": 6.9,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 22.7,
+     "room_start": 18.38,
+     "room_end": 19.42,
+     "room_mean": 18.88,
+     "outdoor": 7.8,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 6.7,
+     "room_start": 19.42,
+     "room_end": 18.41,
+     "room_mean": 19.18,
+     "outdoor": 8.0,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 43.3,
+     "room_start": 18.41,
+     "room_end": 18.35,
+     "room_mean": 18.36,
+     "outdoor": 7.6,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 22.7,
+     "room_start": 18.35,
+     "room_end": 19.4,
+     "room_mean": 18.89,
+     "outdoor": 7.7,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 0.0,
+     "room_start": 19.42,
+     "room_end": 19.48,
+     "room_mean": 19.45,
+     "outdoor": 8.1,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 32.0,
+     "room_start": 19.48,
+     "room_end": 18.41,
+     "room_mean": 18.57,
+     "outdoor": 8.1,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 22.0,
+     "room_start": 18.41,
+     "room_end": 19.45,
+     "room_mean": 18.99,
+     "outdoor": 7.6,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 0.0,
+     "room_start": 19.45,
+     "room_end": 19.49,
+     "room_mean": 19.47,
+     "outdoor": 6.8,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 12.0,
+     "room_start": 19.49,
+     "room_end": 18.47,
+     "room_mean": 19.19,
+     "outdoor": 6.5,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 46.0,
+     "room_start": 18.47,
+     "room_end": 18.44,
+     "room_mean": 18.45,
+     "outdoor": 5.9,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 10.0,
+     "room_start": 18.44,
+     "room_end": 19.48,
+     "room_mean": 19.31,
+     "outdoor": 5.4,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 18.0,
+     "room_start": 19.48,
+     "room_end": 18.45,
+     "room_mean": 19.18,
+     "outdoor": 5.3,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 53.3,
+     "room_start": 18.43,
+     "room_end": 19.39,
+     "room_mean": 18.44,
+     "outdoor": 5.1,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 10.0,
+     "room_start": 19.39,
+     "room_end": 18.42,
+     "room_mean": 19.28,
+     "outdoor": 5.3,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 57.3,
+     "room_start": 18.42,
+     "room_end": 19.3,
+     "room_mean": 18.4,
+     "outdoor": 5.2,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 0.0,
+     "room_start": 19.3,
+     "room_end": 19.45,
+     "room_mean": 19.39,
+     "outdoor": 6.0,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 0.0,
+     "room_start": 19.45,
+     "room_end": 19.49,
+     "room_mean": 19.47,
+     "outdoor": 6.8,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 14.7,
+     "room_start": 19.49,
+     "room_end": 18.47,
+     "room_mean": 19.12,
+     "outdoor": 6.8,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    },
+    {
+     "power": 40.0,
+     "room_start": 18.47,
+     "room_end": 18.45,
+     "room_mean": 18.46,
+     "outdoor": 6.7,
+     "target": 19,
+     "target_changed": true,
+     "usable": true
+    },
+    {
+     "power": 21.3,
+     "room_start": 18.45,
+     "room_end": 19.48,
+     "room_mean": 19.0,
+     "outdoor": 6.6,
+     "target": 19,
+     "target_changed": false,
+     "usable": true
+    }
+   ]
+  }
+ ],
+ "anomalies": []
+}

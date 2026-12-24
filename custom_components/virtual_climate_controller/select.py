@@ -9,7 +9,7 @@ from homeassistant.core import callback
 from homeassistant.helpers.entity import EntityCategory
 
 from .const import DOMAIN
-from .controller import MANUAL_POWERS, OPERATING_MODES
+from .controller import OPERATING_MODES, manual_power_options
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
@@ -57,8 +57,8 @@ class OperatingMode(_ControllerSelect):
     _attr_extra_state_attributes = {
         "description": "learning: band control plus the learned advice, mixed by the intervention factor (0 % = band control only). "
         "band: VCC chooses Low, Medium or High from the temperature difference. "
-        "eco: the Eurom's own Eco preset controls power. "
-        "passthrough: the virtual thermostat is forwarded 1:1 to the Eurom.",
+        "eco: the heater's own Eco preset controls power. "
+        "passthrough: the virtual thermostat is forwarded 1:1 to the heater.",
     }
     _key = "operating_mode"
 
@@ -71,16 +71,20 @@ class OperatingMode(_ControllerSelect):
 
 
 class ManualPower(_ControllerSelect):
-    """Temporary fixed power stage; returns to automatic after the expiry time."""
+    """Temporary fixed power stage; returns to automatic after the expiry time.
+    Low/Medium/High only for backend_kind "stage" - see manual_power_options()."""
 
     _attr_name = "Manual power"
     _attr_translation_key = "manual_power"
-    _attr_options = list(MANUAL_POWERS)
     _attr_extra_state_attributes = {
         "description": "auto lets VCC choose the stage. Low, Medium, High or Off hold that stage "
         "until the manual power expiry time passes.",
     }
     _key = "manual_power"
+
+    def __init__(self, ctrl):
+        super().__init__(ctrl)
+        self._attr_options = list(manual_power_options(ctrl.backend_kind))
 
     @property
     def current_option(self):

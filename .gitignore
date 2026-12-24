@@ -8,3 +8,12 @@ __pycache__/
 scripts/local_ha/pyric_stub/build/
 scripts/local_ha/pyric_stub/dist/
 scripts/local_ha/pyric_stub/*.egg-info/
+scripts/local_ha/pymicro_vad_stub/build/
+scripts/local_ha/pymicro_vad_stub/dist/
+scripts/local_ha/pymicro_vad_stub/*.egg-info/
+scripts/local_ha/pyspeex_noise_stub/build/
+scripts/local_ha/pyspeex_noise_stub/dist/
+scripts/local_ha/pyspeex_noise_stub/*.egg-info/
+
+# Local test list (never tracked)
+docs/testlijst-*.md

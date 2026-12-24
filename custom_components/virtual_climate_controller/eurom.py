@@ -1,8 +1,12 @@
-"""Eurom adapter: the only code that sends commands to the physical heater.
+"""Eurom stage backend: the only code that sends commands to the physical heater.
 
 It sends HVAC off, a fan stage or the Eco preset, never a setpoint (a setpoint
 moves the Eurom to firmware Auto). Each command is registered with the
 feedback monitor first, so its echo and side effects are not seen as manual.
+
+Implements the `ActuatorBackend` contract (see backend.py) for a fan-mode,
+stage-based device; mixed into `Controller` exactly as it always was under
+its previous name `EuromCommands`.
 """
 from datetime import timedelta
 
@@ -11,7 +15,7 @@ from homeassistant.util import dt as dt_util
 from .timers import call_later as async_call_later
 
 
-class EuromCommands:
+class StageBackend:
     """Mixin for the controller; uses its state (source, values, status, feedback)."""
 
     async def _service(self, service, **kwargs):
@@ -20,8 +24,10 @@ class EuromCommands:
                  "set_preset_mode": "preset_mode", "set_temperature": "temperature"}.get(service)
         if field and self.power_control_enabled:
             self.feedback.command_sent(field, kwargs[field])
+        # A CV zone has several valves; a 1:1 forwarded command is meant for all of them.
+        targets = self.zone_entities if getattr(self, "zone_entities", None) else self.source
         try:
-            await self.hass.services.async_call("climate", service, {"entity_id": self.source, **kwargs}, blocking=True)
+            await self.hass.services.async_call("climate", service, {"entity_id": targets, **kwargs}, blocking=True)
         except Exception:
             if field:
                 self.feedback.commands.pop(field, None)
@@ -78,7 +84,7 @@ class EuromCommands:
             self.log("Sent physical ECO preset request (no HVAC AUTO or setpoint command)")
         self.commanded = "unknown"
         self.status = "Eco passthrough"
-        self.reason = "Physical Eurom controls power"
+        self.reason = "Physical heater controls power"
 
     async def _sync_comfort(self, power):
         self._off_retry_at = None

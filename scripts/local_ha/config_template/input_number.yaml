@@ -15,3 +15,170 @@ mock_outdoor_temp:
   unit_of_measurement: "°C"
   initial: 8.0
   icon: mdi:thermometer
+
+# One slider per valve/room, so each room's own cv_zone reading (which the
+# valve's own current_temperature drives, not sensor.mock_room_sensor above
+# - that one only feeds SHC's schedule) can be moved independently for
+# scenario testing. Wired to the matching valve by automation.yaml, via
+# mock_setpoint_thermostat.set_current_temperature.
+mock_room_temp_woonkamer_1:
+  name: Mock kamertemperatuur Woonkamer kraan 1
+  min: 5
+  max: 35
+  step: 0.1
+  unit_of_measurement: "°C"
+  initial: 18.0
+  icon: mdi:home-thermometer
+
+mock_room_temp_woonkamer_2:
+  name: Mock kamertemperatuur Woonkamer kraan 2
+  min: 5
+  max: 35
+  step: 0.1
+  unit_of_measurement: "°C"
+  initial: 18.0
+  icon: mdi:home-thermometer
+
+mock_room_temp_keuken:
+  name: Mock kamertemperatuur Keuken
+  min: 5
+  max: 35
+  step: 0.1
+  unit_of_measurement: "°C"
+  initial: 18.0
+  icon: mdi:home-thermometer
+
+mock_room_temp_bijkeuken:
+  name: Mock kamertemperatuur Bijkeuken
+  min: 5
+  max: 35
+  step: 0.1
+  unit_of_measurement: "°C"
+  initial: 18.0
+  icon: mdi:home-thermometer
+
+mock_room_temp_hal:
+  name: Mock kamertemperatuur Hal
+  min: 5
+  max: 35
+  step: 0.1
+  unit_of_measurement: "°C"
+  initial: 18.0
+  icon: mdi:home-thermometer
+
+mock_room_temp_logeerkamer:
+  name: Mock kamertemperatuur Logeerkamer
+  min: 5
+  max: 35
+  step: 0.1
+  unit_of_measurement: "°C"
+  initial: 18.0
+  icon: mdi:home-thermometer
+
+mock_room_temp_douche:
+  name: Mock kamertemperatuur Douche
+  min: 5
+  max: 35
+  step: 0.1
+  unit_of_measurement: "°C"
+  initial: 18.0
+  icon: mdi:home-thermometer
+
+mock_room_temp_slaapkamer:
+  name: Mock kamertemperatuur Slaapkamer
+  min: 5
+  max: 35
+  step: 0.1
+  unit_of_measurement: "°C"
+  initial: 18.0
+  icon: mdi:home-thermometer
+
+# Mock OpenTherm Gateway (bouwplan stap 3, 2026-12-22): same name ending as the real
+# opentherm_gw integration's entities, under a made-up device name ("Demo ketel"), so the
+# panel's sensor suggestions (vcc-sensors.js) can be tried without any real name in git.
+mock_otgw_flow_temp:
+  name: Mock ketel aanvoer
+  min: 10
+  max: 90
+  step: 0.5
+  unit_of_measurement: "°C"
+  initial: 55.0
+  icon: mdi:thermometer-high
+
+mock_otgw_return_temp:
+  name: Mock ketel retour
+  min: 10
+  max: 90
+  step: 0.5
+  unit_of_measurement: "°C"
+  initial: 45.0
+  icon: mdi:thermometer-low
+
+mock_otgw_dhw_flow:
+  name: Mock tapwaterdebiet
+  min: 0
+  max: 15
+  step: 0.1
+  unit_of_measurement: "L/min"
+  initial: 0.0
+  icon: mdi:water-pump
+
+mock_otgw_modulation:
+  name: Mock ketel modulatie
+  min: 0
+  max: 100
+  step: 1
+  unit_of_measurement: "%"
+  initial: 40
+  icon: mdi:fire
+
+# Mock P1 meter (bouwplan stap 6b, 2026-12-23): what the rest of the house uses besides the
+# mock Eurom (an oven, a charging car). sensor.demo_meter_power_consumption adds the mock
+# Eurom's own draw at 2000 W on High to this, as a real P1 meter would.
+mock_p1_rest_power:
+  name: Mock rest van het huis (P1)
+  min: 0
+  max: 12000
+  step: 50
+  unit_of_measurement: "W"
+  initial: 300
+  icon: mdi:flash
+mock_room_temp_overloop:
+  name: Mock kamertemperatuur Overloop
+  min: 5
+  max: 35
+  step: 0.1
+  unit_of_measurement: "°C"
+  initial: 18.0
+  icon: mdi:home-thermometer
+
+mock_room_temp_zolder:
+  name: Mock kamertemperatuur Zolder
+  min: 5
+  max: 35
+  step: 0.1
+  unit_of_measurement: "°C"
+  initial: 18.0
+  icon: mdi:home-thermometer
+
+
+# Extra belasting voor het testen van limieten (eigenaar 24-12): verhoog dit om de huisgrens te raken.
+mock_p1_extra_belasting:
+  name: Mock extra belasting huis (P1)
+  min: 0
+  max: 25000
+  step: 50
+  unit_of_measurement: "W"
+  initial: 0
+  icon: mdi:flash
+
+
+# Mock gasmeter reading in m³ (see template.yaml). Move it up to give VCC a gas rate.
+mock_gas_total:
+  name: Mock gasmeterstand
+  min: 0
+  max: 100000
+  step: 0.001
+  unit_of_measurement: "m³"
+  initial: 1000.0
+  icon: mdi:gas-meter

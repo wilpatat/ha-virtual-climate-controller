@@ -13,12 +13,11 @@ from pathlib import Path
 import voluptuous as vol
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
 from homeassistant.helpers import area_registry as ar
-from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 import yaml
 
-from . import explain
+from . import explain, ha_compat
 from .const import DOMAIN
 
 SERVICE = "generate_dashboard"
@@ -30,12 +29,12 @@ DEPENDENCIES = Path(__file__).parent / "dashboard_dependencies.json"
 DOCS = "https://github.com/wilpatat/ha-virtual-climate-controller/blob/main/docs/dashboard.md"
 
 WORDS = {
-    "nl": {"house": "Huis", "whole": "Hele huis", "now": "Nu", "room": "Kamer (geschat)", "eurom": "Eurom meet",
+    "nl": {"house": "Huis", "whole": "Hele huis", "now": "Nu", "room": "Kamer (geschat)", "eurom": "Kachel meet",
            "lead": "Te warm gemeten", "outdoor": "Buiten", "why": "Waarom", "history": "Laatste 6 uur",
            "day": "Laatste 24 uur", "on": "kachels aan", "avg": "Gemiddeld binnen", "cold": "Koudste ruimte",
            "col": "| Ruimte | Kamer | Doel | Situatie |", "open": "Open VCC", "rooms": "Ruimtes",
            "band": "Bandadvies", "learned": "Lerend advies", "requested": "Gevraagd vermogen"},
-    "en": {"house": "House", "whole": "Whole house", "now": "Now", "room": "Room (estimated)", "eurom": "Eurom reads",
+    "en": {"house": "House", "whole": "Whole house", "now": "Now", "room": "Room (estimated)", "eurom": "Heater reads",
            "lead": "Reads too warm", "outdoor": "Outside", "why": "Why", "history": "Last 6 hours",
            "day": "Last 24 hours", "on": "heaters on", "avg": "Average inside", "cold": "Coldest room",
            "col": "| Room | Room temp | Target | Situation |", "open": "Open VCC", "rooms": "Rooms",
@@ -137,7 +136,6 @@ async def async_resource_loaded(hass: HomeAssistant, name: str) -> bool | None:
 def heater_entities(hass: HomeAssistant) -> list[dict]:
     """Per heater: its name (the area when it has one) and the entity ids the cards use."""
     ents = er.async_get(hass)
-    devices = dr.async_get(hass)
     areas = ar.async_get(hass)
     found = []
     for ctrl in hass.data.get(DOMAIN, {}).values():
@@ -159,7 +157,7 @@ def heater_entities(hass: HomeAssistant) -> list[dict]:
         climate = entity("climate")
         if climate is None:
             continue
-        device = devices.async_get_device(identifiers={(DOMAIN, ctrl.entry.entry_id)})
+        device = ha_compat.vcc_device(hass, ctrl.entry.entry_id)
         area_id = device.area_id if device else None
         if area_id is None:
             physical = ents.async_get(ctrl.source)

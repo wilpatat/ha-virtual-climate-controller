@@ -30,6 +30,11 @@ pytest
 | `tests/test_replay.py` | Real readings of 2026-12-07 (`tests/data/`) replayed through the controller; commands must match the recorded ones. |
 | `tests/test_simulator.py` | Closed-loop scenarios with a room and sensor model (`tests/sim/room.py`): cold start, no stall, central heating. |
 | `tests/test_reads_too_warm.py` | Without a room sensor: a Eurom that measures the room well reaches the target, the old full lead overheats it, the safety net, the known shortfall of a Eurom that really reads much too warm, and a wobbling reading. |
+| `tests/test_house_simulation.py` | Two simulated houses (one room; three rooms with electric heaters only, built from the shape of real backups): a cold evening from 15 to 20 °C, with limits on the last hour's average, overshoot and switching. Shared helper: `tests/sim/house.py`. |
+| `tests/test_house_power_simulation.py` | Three 2000 W heaters under a 3680 W house maximum, with ordered and equal House priorities: never above the limit, and the lowest number gets the most energy. |
+| `tests/test_core_house_load.py`, `tests/test_p1_power_limit.py` | The P1-based limit: the rest of the house held for 5 minutes, stale readings, kW meters, no double counting of the heaters, the margin for stepping up, and a meter that reports late after a step down. |
+| `tests/test_remove_entry.py` | Removing a device from VCC also removes its stored learned data, forecasts and control path. |
+| `tests/test_js_modules.py` | Runs the panel's pure JS module tests (`tests/js/*.mjs`, 13 files: among others network pipes, sensor rules, wizard, house charts, colours, regelpad, electric, power balance, radiator without valve) with node, so CI runs them too. |
 
 `tests/conftest.py` contains a fake Eurom that behaves like the real device: no setpoint without firmware Auto, fan off together with HVAC off, Medium and High switch it on, and optionally late state reports.
 

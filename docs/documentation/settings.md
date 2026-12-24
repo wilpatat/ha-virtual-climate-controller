@@ -4,7 +4,7 @@
 
 Every setting below is a `number`, `select` or `switch` entity defined in `number.py`,
 `select.py` or `switch.py`, in the device's *Configuration* section. The description column is
-each entity's own `description` attribute (shown inline on the Instellingen tab), taken directly
+each entity's own `description` attribute (shown inline on the Instellingen panel), taken directly
 from the code so it can't drift from what the panel actually says. Defaults and ranges come from
 `number.py`'s `SPECS` and `const.py`'s `DEFAULTS`.
 
@@ -17,7 +17,6 @@ from the code so it can't drift from what the panel actually says. Defaults and 
 | Maximum overshoot | `max_overshoot` | 1 °C | 0–5 °C | Additional software off threshold above the virtual target. Not independent hardware protection. |
 | Command feedback delay | `feedback_delay` | 2 s | 0.5–10 s | Time to group physical changes and verify the Home Assistant-reported command feedback. Does not delay a safety off. |
 | Manual power and hand control duration | `manual_expiry` | 120 min | 0–1440 min | How long a manual power stage and hand control on the heater last before VCC regulates again. 0 keeps a manual stage until changed; hand control then lasts 120 minutes. |
-| Intervention factor | `intervention` | 0 % | 0–100 % | How much the learned advice counts. At 0 % VCC only watches and learns; band control alone switches the heater. |
 | Maximum heater reading | `heater_limit` | 30 °C | 20–40 °C | Hard limit on the heater's own reading (it runs ahead of the room while heating). At or above it the heater goes off, in every mode except 1:1 passthrough. |
 | Learning response to shortfall | `kp` | 30 %/°C | 5–100 %/°C | Learning control: extra percent of power per °C the room is below target. |
 | Learning slow correction | `ki` | 10 %/°C/h | 0–50 %/°C/h | Learning control: how fast the slow correction builds up (limited to ±20 %). |
@@ -28,7 +27,7 @@ from the code so it can't drift from what the panel actually says. Defaults and 
 | Safety net: fade out reads too warm after | `lead_fade_after` | 90 min | 0–480 min | When heating has relied on the "reads too warm" correction this long, the correction fades out over 30 minutes and the bare reading decides; it returns after 30 minutes off. 0 switches the net off. |
 
 `kp`, `ki` and the lead/power/lag entities are **disabled by default** (see the README's
-[Settings reference](../../README.md#settings-reference)); they exist for tuning the learning
+[Settings reference](../user/settings-reference.md#settings-reference)); they exist for tuning the learning
 and lead model, not for day-to-day use.
 
 ## Select and switch entities
@@ -37,16 +36,31 @@ and lead model, not for day-to-day use.
 |---|---|---|
 | Operating mode | `select.py` (`OperatingMode`) | 1:1 passthrough / Band control / Eurom Eco / Learning control — see [modes.md](modes.md) |
 | Manual power | `select.py` (`ManualPower`) | Automatic / Low / Medium / High — also the thermostat's fan mode |
-| Logging level | `select.py` (`LoggingLevel`) | Basis / Detail / Debug — what the Regelpad tab's decision log records |
-| Keep learning | `switch.py` (`KeepLearning`) | Keeps `Learner`/`LeadLearner` observing while in a non-learning mode, so switching to Learning control later doesn't start from nothing |
+| Logging level | `select.py` (`LoggingLevel`) | Basis / Detail / Debug — what the Regelpad panel's decision log records |
 | Physical Setpoint Override Enabled | `switch.py` (`PhysicalOverride`) | Whether a change made on the heater itself or in its app is adopted as hand control (see [modes.md](modes.md#hand-control)) |
+
+## Room settings
+
+One value per room, kept once by the room in the backend (`room_settings.py`, `room.py`; a device
+without an area is a room of one, kept in its own store), not a per-device entity. Changed on the
+room's page (Instellingen > Ruimte-instellingen, `panel_settings.py:ws_set_room_setting`) or with
+the action `virtual_climate_controller.set_room_setting` (`room_service.py`).
+
+| Setting | Key | Default | What it does |
+|---|---|---:|---|
+| Way of working | `strategy` | Learning control | Learning or band control, for every device of the room set to "VCC controls" (its operating mode). |
+| Keep learning | `keep_learning` | On | Keeps the room's `Learner`/`LeadLearner` observing; off freezes what was learned. |
+| Intervention factor | `intervention` | 0 % (0–100 %) | How much the learned advice counts. At 0 % VCC only watches and learns; band control alone switches the heater. |
+| House priority | `house_priority` | 0 | Order in which rooms step down under the house power limit (set on the House page, under Vermogen). |
+| Room power limit | `room_max_power_watts` | 0 W (no limit) | What the room's own group or fuse may draw. |
+| Room sensors | `room_sensors` | none | The room's one sensor list, with include/weight/correction per sensor. |
 
 ## Room sensors and outdoor sources
 
-These are config-entry *options* (`config_flow.py`, `const.py`'s `CONF_ROOM_SENSORS`,
-`CONF_OUTDOOR_WEATHER`, `CONF_OUTDOOR_SENSOR`), edited from **Configure** or the Sensoren tab
-(`panel_settings.py:ws_set_options`), not `number`/`select` entities — a sensor list and the
+The room sensors are a room setting (above), edited from **Configure**, the Sensoren panel or the
+room settings; the outdoor source is the house's (House > Settings). Neither is a
+`number`/`select` entity — a sensor list and the
 per-sensor include/weight/correction can't be represented as a single HA entity. See the README's
-[Room and outdoor temperature](../../README.md#room-and-outdoor-temperature) section for what
+[Room and outdoor temperature](../user/learning-control.md#room-and-outdoor-temperature) section for what
 each one does; `core/measure.py:group_average()` (see [measuring.md](measuring.md)) is what turns
 the room sensor list into a single weighted value.

@@ -2,7 +2,7 @@
 
 # Troubleshooting for developers
 
-The README's [Troubleshooting](../../README.md#troubleshooting) section is for a user: start
+The README's [Troubleshooting](../user/troubleshooting.md#troubleshooting) section is for a user: start
 with the panel, not the logs. This page is for reproducing the same symptoms with the test suite
 or in the code, when a report needs more than the panel's own export.
 
@@ -10,7 +10,7 @@ or in the code, when a report needs more than the panel's own export.
 |---|---|---|
 | Heater doesn't react to a target/mode change | `feedback.py`'s `FeedbackMonitor` (is a physical-change group still pending?); `Controller.evaluate()`'s hand-control branch | `tests/test_late_feedback.py`, `tests/test_operating_mode.py` |
 | Room temperature looks wrong, no room sensor | `core/measure.py`'s `LeadEstimator`/`LeadSafetyNet`; check `lead_cap`, `lead_fade_after` | `tests/test_reads_too_warm.py`, `tests/test_measuring.py` |
-| Room temperature looks wrong, with room sensor(s) | `core/measure.py`'s `group_average()`; check which sensors are *used* on the Sensoren tab | `tests/test_measuring.py` |
+| Room temperature looks wrong, with room sensor(s) | `core/measure.py`'s `group_average()`; check which sensors are *used* on the Sensoren panel | `tests/test_measuring.py` |
 | Learning control "does nothing" | By design at 0 % *Intervention factor* — see `core/learn.py:mix()` | `tests/test_learning_control.py` |
 | A stage change never happens despite a clear shortfall | `core/band.py`'s hysteresis/stability delay, or `core/learn.py`'s `Executor` mid-block | `tests/test_operating_mode.py`, `tests/test_simulator.py` |
 | Dashboard action fails or looks outdated | `dashboard.py`'s `async_check_versions()`/`async_resource_loaded()` (repair issues `ISSUE_HA_OLD`/`ISSUE_MUSHROOM`); `heater_entities()` is a snapshot, re-run after adding a heater | `tests/test_dashboard.py` |

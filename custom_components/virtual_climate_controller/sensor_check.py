@@ -9,6 +9,7 @@ there: the VCC page or the integration options fix them).
 from homeassistant.helpers import issue_registry as ir
 
 from .const import CONF_ROOM_SENSORS, DOMAIN
+from .panel_data import room_area
 
 # code -> severity of the Repairs issue
 ISSUES = {
@@ -19,12 +20,29 @@ ISSUES = {
 
 
 def sensor_used_elsewhere(hass, entry_id, entity_ids) -> dict:
-    """Which of these sensors another VCC heater already uses: {entity_id: that heater's title}."""
+    """Which of these sensors another VCC heater already uses: {entity_id: that heater's title}.
+
+    Two devices in the same Home Assistant Area are the same room, not two
+    rooms, so a sensor group they share is not a conflict (see room.py).
+    """
     wanted = set(entity_ids or [])
     found = {}
-    for entry in hass.config_entries.async_entries(DOMAIN):
-        if entry.entry_id == entry_id:
+    own_ctrl = hass.data.get(DOMAIN, {}).get(entry_id)
+    own_area = room_area(hass, own_ctrl) if own_ctrl else None
+    for other_id, other_ctrl in hass.data.get(DOMAIN, {}).items():
+        if other_id == entry_id or not hasattr(other_ctrl, "room_settings"):
             continue
+        if own_area and room_area(hass, other_ctrl) == own_area:
+            continue
+        # The room's sensors are a room setting (room_settings.py), kept by the room.
+        for item in other_ctrl.room_settings.get(CONF_ROOM_SENSORS) or []:
+            entity_id = item.get("entity_id") if isinstance(item, dict) else item
+            if entity_id in wanted:
+                found.setdefault(entity_id, other_ctrl.name)
+    for entry in hass.config_entries.async_entries(DOMAIN):
+        if entry.entry_id == entry_id or entry.entry_id in hass.data.get(DOMAIN, {}):
+            continue
+        # Not loaded (yet): its room sensors may still be in its options, from before 0.10.
         for item in entry.options.get(CONF_ROOM_SENSORS, []) or []:
             entity_id = item.get("entity_id") if isinstance(item, dict) else item
             if entity_id in wanted:

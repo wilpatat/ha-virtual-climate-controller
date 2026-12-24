@@ -23,28 +23,64 @@ from .const import CONF_OUTDOOR_SENSOR, CONF_OUTDOOR_WEATHER, CONF_ROOM_SENSORS,
 from .controller import MANUAL_POWERS, public_mode
 from .core.learn import Learner
 from .core.measure import LeadLearner
+from . import room_settings as rs
+from .house import async_get_house
 from .storage import SettingsStore
 
 BACKUP_MAJOR = 1
+SYSTEM_MAJOR = 1
+# House settings a system backup carries and restores. Not "hot_water" (today's running
+# count, not a setting) - the rest is what House.ensure_loaded reads back.
+HOUSE_KEYS = ("outdoor_weather", "outdoor_sensor", "p1_power_sensor", "gas_sensor", "hot_water_flow_sensor",
+              "water_meter_sensor", "boiler", "sat_climate", "supply_temp_sensor", "return_temp_sensor",
+              "gas_per_liter_hot_water", "max_power_watts", "gas_max_m3h", "gas_other_appliances")
 LEGACY_DOMAINS = ("eurom_virtual_climate",)
 
 PRESETS = ("comfort", "eco")
 STRATEGIES = ("learning", "band")
 
 
+def backup_room(data) -> dict:
+    """The room settings (room_settings.py) a backup carries, normalized: its "room" block
+    (since 0.10), or - an older backup - the same values from its settings and options.
+    Only the keys it has. ValueError for a value that cannot be one."""
+    block = data.get("room")
+    if isinstance(block, dict):
+        source = block
+    else:
+        settings = data.get("settings") or {}
+        options = data.get("options") or {}
+        source = {key: settings[key] for key in rs.ROOM_KEYS if key in settings}
+        if CONF_ROOM_SENSORS in options:
+            source[CONF_ROOM_SENSORS] = options[CONF_ROOM_SENSORS]
+    return {key: rs.normalize(key, source[key]) for key in rs.ROOM_KEYS if key in source}
+
+
 def export_backup(ctrl):
-    """Everything needed to recreate this heater's settings and learned state."""
-    options = ctrl.entry.options
+    """Everything needed to recreate this heater's settings and learned state.
+
+    "learned" already carries the room's own shared values too when this
+    device belongs to one (ctrl.learner is that shared Learner, see
+    room.py) - but only in memory until the room's own save interval; see
+    import_backup's explicit room.save_learner() for why that is not
+    enough on its own. "house" is the one house-wide setting (fase 4d) -
+    not any one device's own, so it is captured once per export, same as
+    every device would show the same value. "room" is the device's room settings
+    (room_settings.py) at the time of the export, kept apart from its own "settings": the
+    room keeps them, so a restore asks whether they overwrite the room's.
+    """
+    house = ctrl.hass.data.get(f"{DOMAIN}_house")
     return {
         "backup_major": BACKUP_MAJOR,
         "domain": DOMAIN,
         "exported_at": dt_util.utcnow().isoformat(),
         "heater_entity": ctrl.source,
         "name": ctrl.name,
-        "options": {
-            CONF_ROOM_SENSORS: [dict(s) for s in options.get(CONF_ROOM_SENSORS, []) or []],
-            CONF_OUTDOOR_WEATHER: options.get(CONF_OUTDOOR_WEATHER),
-            CONF_OUTDOOR_SENSOR: options.get(CONF_OUTDOOR_SENSOR),
+        "options": {},
+        "room": rs.clone(ctrl.room_settings),
+        "house": {
+            "outdoor_weather": house.outdoor_weather if house else None,
+            "outdoor_sensor": house.outdoor_sensor if house else None,
         },
         "settings": {
             "target": ctrl.target,
@@ -55,8 +91,6 @@ def export_backup(ctrl):
             "power_control_enabled": ctrl.power_control_enabled,
             "physical_override_enabled": ctrl.physical_override_enabled,
             "fan_expires": ctrl.fan_expires.isoformat() if ctrl.fan_expires else None,
-            "strategy": ctrl.strategy,
-            "keep_learning": ctrl.keep_learning,
             **ctrl.values,
         },
         "learned": {
@@ -93,6 +127,17 @@ def validate_backup(data):
         if outdoor_sensor is not None and not str(outdoor_sensor).startswith("sensor."):
             errors.append(f"Ongeldige buitensensor: {outdoor_sensor!r}")
 
+    house = data.get("house")
+    if house is not None and not isinstance(house, dict):
+        errors.append("'house' is geen object")
+    elif isinstance(house, dict):
+        weather = house.get("outdoor_weather")
+        if weather is not None and not str(weather).startswith("weather."):
+            errors.append(f"Ongeldige buiten-weerentiteit (huis): {weather!r}")
+        outdoor_sensor = house.get("outdoor_sensor")
+        if outdoor_sensor is not None and not str(outdoor_sensor).startswith("sensor."):
+            errors.append(f"Ongeldige buitensensor (huis): {outdoor_sensor!r}")
+
     settings = data.get("settings")
     if not isinstance(settings, dict):
         errors.append("'settings' ontbreekt of is geen object")
@@ -105,7 +150,7 @@ def validate_backup(data):
             errors.append(f"Ongeldig preset: {settings.get('preset')!r}")
         if settings.get("fan") not in MANUAL_POWERS:
             errors.append(f"Ongeldige stand: {settings.get('fan')!r}")
-        if settings.get("strategy") not in STRATEGIES:
+        if "strategy" in settings and settings.get("strategy") not in STRATEGIES:
             errors.append(f"Ongeldige werkwijze: {settings.get('strategy')!r}")
         for key in DEFAULTS:
             if key in settings:
@@ -130,12 +175,23 @@ def validate_backup(data):
         if "lead_learned" in learned and learned["lead_learned"] is not None and not isinstance(learned["lead_learned"], dict):
             errors.append("'learned.lead_learned' is geen object")
 
+    if data.get("room") is not None and not isinstance(data.get("room"), dict):
+        errors.append("'room' is geen object")
+    elif not errors:
+        try:
+            backup_room(data)
+        except (TypeError, ValueError) as err:
+            errors.append(f"Ongeldige ruimte-instelling: {err}")
+
     return errors
 
 
-async def import_backup(hass, ctrl, data):
+async def import_backup(hass, ctrl, data, room=True):
     """Apply a validated backup and reload the heater so it takes effect.
 
+    The backup's room settings (backup_room) go where the room keeps them: into this
+    device's own store when it is a room of one, into its room's store when it is in an
+    area - the latter only with room=True (the panel asks when others share the room).
     Raises ValueError (with every problem joined on one message) if `data`
     does not pass validate_backup.
     """
@@ -143,8 +199,15 @@ async def import_backup(hass, ctrl, data):
     if errors:
         raise ValueError("; ".join(errors))
 
+    room_values = backup_room(data)
+    settings = {k: v for k, v in data["settings"].items() if k not in rs.ROOM_KEYS}
+    if ctrl.room is None:
+        # A room of one: its room settings are stored with its own (room_settings.py).
+        settings.update(rs.clone(room_values))
+    elif room and room_values:
+        await ctrl.room.set_settings(hass, room_values)
     settings_store = SettingsStore(hass, ctrl.entry.entry_id)
-    await settings_store.async_save(dict(data["settings"]))
+    await settings_store.async_save(settings)
 
     learned = data.get("learned")
     if learned is not None:
@@ -153,18 +216,126 @@ async def import_backup(hass, ctrl, data):
         # The reload below unloads the current controller first, which saves
         # its own (still pre-restore) in-memory learner over whatever is on
         # disk. Update it here too, so that save writes back the restored
-        # values instead of clobbering them.
-        ctrl.learner = Learner.from_dict(learned)
+        # values instead of clobbering them. If this device belongs to a
+        # room, its learner is shared (see room.py): the restored values
+        # become that room's values too, not just this device's own backup.
+        ctrl._own_learner = Learner.from_dict(learned)
+        ctrl.learner = ctrl._own_learner
+        if ctrl.room is not None:
+            ctrl.room.learner = ctrl._own_learner
+            for member in ctrl.room.members:
+                member.learner = ctrl.room.learner
+            # Without this, the room's own separate Store (room.py) keeps its
+            # old value until the next periodic save - a restart right after
+            # this import would silently undo it.
+            await ctrl.room.save_learner(hass)
         ctrl.measurement.saved_lead = learned.get("heater_lead")
         ctrl.measurement.lead_learner = LeadLearner.from_dict(learned.get("lead_learned"))
 
     options = data.get("options") or {}
+    house_data = data.get("house")
+    if house_data is not None or options.get(CONF_OUTDOOR_WEATHER) or options.get(CONF_OUTDOOR_SENSOR):
+        house = await async_get_house(hass)
+        weather = (house_data or {}).get("outdoor_weather")
+        sensor = (house_data or {}).get("outdoor_sensor")
+        if not (weather or sensor):
+            # An older backup with the device's own outdoor source: every room takes the
+            # house's now (bouwplan V20), so that source becomes the house's.
+            weather, sensor = options.get(CONF_OUTDOOR_WEATHER), options.get(CONF_OUTDOOR_SENSOR)
+        if weather or sensor or house_data is not None:
+            house.outdoor_weather, house.outdoor_sensor = weather or None, sensor or None
+            await house.save(hass)
+
     new_options = dict(ctrl.entry.options)
-    new_options[CONF_ROOM_SENSORS] = [dict(s) for s in options.get(CONF_ROOM_SENSORS, []) or []]
-    new_options[CONF_OUTDOOR_WEATHER] = options.get(CONF_OUTDOOR_WEATHER)
-    new_options[CONF_OUTDOOR_SENSOR] = options.get(CONF_OUTDOOR_SENSOR)
+    for key in (CONF_ROOM_SENSORS, CONF_OUTDOOR_WEATHER, CONF_OUTDOOR_SENSOR):
+        new_options.pop(key, None)  # the room's and the house's now, not the device's
     if new_options != dict(ctrl.entry.options):
         hass.config_entries.async_update_entry(ctrl.entry, options=new_options)
-        # async_update_entry already schedules the reload via the update listener.
-        return
     await hass.config_entries.async_reload(ctrl.entry.entry_id)
+
+
+# --- The whole system in one file (2026-12-22, op verzoek van de eigenaar) -------------
+# The house's own settings plus every device's export_backup() above, each with the name of
+# its HA area so a restore elsewhere (or the wizard) can put it back in the right room. The
+# per-device part stays exactly the single-device format, so one entry of a system backup
+# can also be restored on its own.
+
+async def export_system(hass):
+    from homeassistant.helpers import area_registry as ar
+
+    house = await async_get_house(hass)
+    areas = ar.async_get(hass)
+    devices = []
+    for ctrl in hass.data.get(DOMAIN, {}).values():
+        room = getattr(ctrl, "room", None)
+        area = areas.async_get_area(room.area_id) if room is not None else None
+        devices.append({**export_backup(ctrl), "area_name": area.name if area else None,
+                        "backend_kind": getattr(ctrl, "backend_kind", None)})
+    devices.sort(key=lambda d: ((d.get("area_name") or "~"), d.get("name") or ""))
+    house_data = house._data()
+    return {
+        "system_major": SYSTEM_MAJOR,
+        "domain": DOMAIN,
+        "exported_at": dt_util.utcnow().isoformat(),
+        "house": {key: house_data.get(key) for key in HOUSE_KEYS},
+        "devices": devices,
+    }
+
+
+def validate_system(data):
+    """List of problems with `data` as a system backup; empty means it can be imported."""
+    if not isinstance(data, dict):
+        return ["Geen geldig backupbestand (geen JSON-object)"]
+    if data.get("system_major") != SYSTEM_MAJOR:
+        if "backup_major" in data:
+            return ["Dit is de backup van één apparaat - zet die terug bij de instellingen van dat apparaat"]
+        return [f"Onbekende systeembackup-versie {data.get('system_major')!r}, verwacht {SYSTEM_MAJOR}"]
+    errors = []
+    if data.get("domain") not in (DOMAIN, *LEGACY_DOMAINS):
+        errors.append(f"Backup is van integratie {data.get('domain')!r}, niet {DOMAIN!r}")
+    house = data.get("house")
+    if not isinstance(house, dict):
+        errors.append("'house' ontbreekt of is geen object")
+    elif house.get("boiler") is not None and not isinstance(house.get("boiler"), dict):
+        errors.append("'house.boiler' is geen object")
+    devices = data.get("devices")
+    if not isinstance(devices, list):
+        errors.append("'devices' ontbreekt of is geen lijst")
+    else:
+        for i, device in enumerate(devices):
+            for problem in validate_backup(device):
+                name = device.get("name") if isinstance(device, dict) else None
+                errors.append(f"{name or f'apparaat {i + 1}'}: {problem}")
+    return errors
+
+
+async def import_system(hass, data):
+    """Restore the house settings and every device in the backup that exists here (matched on
+    its heater/valve entity). Returns {"restored": [names], "missing": [{name, heater_entity,
+    area_name, backend_kind}]}; a missing device is not created here - the wizard can do that
+    from the same backup. Raises ValueError if `data` does not pass validate_system."""
+    errors = validate_system(data)
+    if errors:
+        raise ValueError("; ".join(errors))
+    house = await async_get_house(hass)
+    for key in HOUSE_KEYS:
+        if key not in data["house"]:
+            continue
+        value = data["house"][key]
+        if key == "boiler":
+            house.boiler = {k: v for k, v in (value or {}).items() if v}
+        else:
+            setattr(house, key, value)
+    await house.save(hass)
+
+    by_source = {ctrl.source: ctrl for ctrl in hass.data.get(DOMAIN, {}).values()}
+    restored, missing = [], []
+    for device in data["devices"]:
+        ctrl = by_source.get(device.get("heater_entity"))
+        if ctrl is None:
+            missing.append({key: device.get(key) for key in ("name", "heater_entity", "area_name", "backend_kind")})
+            continue
+        # The device's own "house" part is the same house; the full house above already won.
+        await import_backup(hass, ctrl, {**device, "house": None})
+        restored.append(device.get("name") or device.get("heater_entity"))
+    return {"restored": restored, "missing": missing}

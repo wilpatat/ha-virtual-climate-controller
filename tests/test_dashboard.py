@@ -1,6 +1,5 @@
 """Dashboard from standard cards: the Situation sensor, the house pictures and the generated YAML."""
 import json
-from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch

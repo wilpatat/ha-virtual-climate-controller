@@ -6,10 +6,8 @@ honest hvac_action. Everything Eurom-specific stays in separate entities.
 """
 from datetime import timedelta
 
-import pytest
 from homeassistant.components.climate import ClimateEntityFeature
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ServiceValidationError
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import async_fire_time_changed
 

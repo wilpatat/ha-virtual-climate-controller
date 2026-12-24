@@ -1,9 +1,10 @@
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
-from homeassistant.const import UnitOfTemperature
+from homeassistant.const import UnitOfTemperature, UnitOfVolume
 from homeassistant.core import callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity import EntityCategory
 from .const import DOMAIN
+from .house import async_get_house
 from . import explain
 
 # Since 0.8.1 the VCC sidebar page shows the details; only values that are
@@ -20,6 +21,10 @@ REMOVED = ("delta", "requested", "actual", "remaining", "reason", "last_action",
            "physical_link", "source", "room_source", "block_plan", "learning")
 PERCENTS = ("band_advice", "learned_advice", "requested_percent")
 TEMPERATURES = ("room", "lead", "outdoor")
+# Tapwater vandaag (bouwplan V2) belongs to the house, not to one device: the first entry
+# to set up hosts it (hass.data[HOT_WATER_HOST] = its entry_id); when that entry unloads the
+# key is cleared (__init__.py) and the next entry to set up hosts it again.
+HOT_WATER_HOST = f"{DOMAIN}_hot_water_host"
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
@@ -29,7 +34,43 @@ async def async_setup_entry(hass, entry, async_add_entities):
         entity_id = registry.async_get_entity_id("sensor", DOMAIN, f"{DOMAIN}_{ctrl.source}_diag_{key}")
         if entity_id:
             registry.async_remove(entity_id)
-    async_add_entities([*(Diagnosis(ctrl, key) for key in LABELS), Situation(ctrl)])
+    entities = [*(Diagnosis(ctrl, key) for key in LABELS), Situation(ctrl)]
+    if hass.data.get(HOT_WATER_HOST) in (None, entry.entry_id):
+        hass.data[HOT_WATER_HOST] = entry.entry_id
+        entities.append(HotWaterToday(await async_get_house(hass)))
+    async_add_entities(entities)
+
+
+class HotWaterToday(SensorEntity):
+    """Liters of hot water today: from a coupled water meter (exact), otherwise added up
+    by VCC from the hot water flow - then a day with a gap (Home Assistant down) says so in
+    its "complete" attribute instead of pretending to be exact. Resets at midnight."""
+
+    _attr_has_entity_name = False
+    _attr_name = "Tapwater vandaag"
+    _attr_unique_id = f"{DOMAIN}_house_hot_water_today"
+    _attr_device_class = SensorDeviceClass.WATER
+    _attr_state_class = SensorStateClass.TOTAL_INCREASING
+    _attr_native_unit_of_measurement = UnitOfVolume.LITERS
+    _attr_icon = "mdi:water-boiler"
+    _attr_should_poll = False
+
+    def __init__(self, house):
+        self._house = house
+        self._attr_device_info = {"identifiers": {(DOMAIN, "house")}, "name": "VCC Huis"}
+
+    async def async_added_to_hass(self):
+        self.async_on_remove(self._house.add_hot_water_listener(self.async_write_ha_state))
+
+    @property
+    def native_value(self):
+        today = self._house.hot_water_today()
+        return None if today is None else today["liters"]
+
+    @property
+    def extra_state_attributes(self):
+        today = self._house.hot_water_today()
+        return {} if today is None else {"complete": today["complete"], "source": today["source"], "day": today["day"]}
 
 
 class Diagnosis(SensorEntity):
@@ -50,7 +91,7 @@ class Diagnosis(SensorEntity):
                 self._attr_device_class = SensorDeviceClass.TEMPERATURE
             self._attr_suggested_display_precision = 1
         if key == "lead":
-            self._attr_extra_state_attributes = {"description": "How far the Eurom's own reading runs ahead of the room while it heats."}
+            self._attr_extra_state_attributes = {"description": "How far the heater's own reading runs ahead of the room while it heats."}
         if key in PERCENTS:
             self._attr_native_unit_of_measurement = "%"
             self._attr_state_class = SensorStateClass.MEASUREMENT

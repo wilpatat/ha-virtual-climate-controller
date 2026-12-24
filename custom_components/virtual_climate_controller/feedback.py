@@ -3,7 +3,6 @@
 This observes HA-reported state, not independent hardware confirmation.
 """
 from dataclasses import dataclass
-from datetime import timedelta
 import logging
 from homeassistant.core import callback
 from .timers import call_later as async_call_later
@@ -221,6 +220,13 @@ class FeedbackMonitor:
                 # adopting it as a manual choice would make no sense.
                 self.ctrl.log(f"Echo of own command ignored {field}={value}", "detail")
                 continue
+            if field == "temperature" and own and own[0] == value and self._within_side_effect_window(own[1]):
+                # A setpoint VCC itself sent a moment ago, reported late by the cloud after
+                # its command was already confirmed. The check above covers the other fields
+                # but not temperature, so such an echo was taken for a dial change on the
+                # Eurom and adopted as the device's own target (bouwplan, 24-12 analysis).
+                self.ctrl.log(f"Echo of own setpoint ignored temperature={value}", "detail")
+                continue
             if field != "temperature" and self._recent_own(field):
                 self.ctrl.log(f"Recent command side effect ignored {field}={value}", "detail")
                 continue
@@ -262,7 +268,7 @@ class FeedbackMonitor:
                 continue
             if field == POWER_ON:
                 if self.ctrl.physical_value("hvac_mode") in (None, "off"):
-                    self.ctrl.log("Physical switch-on rejected: Eurom is off again", "detail")
+                    self.ctrl.log("Physical switch-on rejected: heater is off again", "detail")
                     continue
                 accepted[POWER_ON] = True
                 fan = self.ctrl.physical_value("fan_mode")
@@ -294,11 +300,11 @@ class FeedbackMonitor:
             # the target, ends any hand control and VCC overrides the
             # firmware Auto that comes with it after the stability delay.
             if "temperature" in accepted and POWER_ON not in accepted:
-                self.ctrl.end_hold("setpoint on the Eurom")
+                self.ctrl.end_hold("setpoint on the heater")
                 # Live 0.8.0b8: while the dial is turned the Eurom flips to
                 # its own Auto every few seconds; answering each with Off
                 # fought the user. Wait a short settle time first.
-                self.ctrl.start_hold("setpoint on the Eurom", seconds=SETPOINT_SETTLE_SECONDS)
+                self.ctrl.start_hold("setpoint on the heater", seconds=SETPOINT_SETTLE_SECONDS)
             elif set(accepted) - {"temperature"}:
                 self.ctrl.start_hold(", ".join(f"{k}={v}" for k, v in accepted.items()))
             # Setpoint first; firmware may switch physical Auto as a side effect.

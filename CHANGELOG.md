@@ -4,9 +4,135 @@ Experimental development history. No stable release has been declared. Entries d
 
 Each `## <version>` section becomes the release notes of the GitHub release `v<version>`. Home Assistant and HACS show those notes under "Read release announcement".
 
-## 0.9.2 - Documentation cleanup (unreleased)
+## 0.10.0b10 - Live panel, health check and load balancing (beta)
+
+### Breaking change
+
+- VCC entities get the `virtual_` prefix in their entity ID (for example `climate.virtual_…`). Dashboards, automations and scripts that use the old IDs must be updated; the entity names stay the same. Check your dashboards after the update.
+
+### Added
+
+- Health check (gezondheidscheck): a read-only review of the setup, with a button next to *Apparaat wijzigen* on the House page. It has four steps (Huis, Ruimtes, Apparaten, Klaar) and a side menu. Problems are sorted by severity: red means a required setting is missing, orange a warning, grey a suggestion. A missing room sensor can be chosen and saved right there, and the check refreshes itself every five minutes while it is open.
+- Room sensors: a sensor that is set but gone or unavailable gives a warning with the number of missing sensors. A room without a sensor is only a warning when a CV valve or CV thermostat with its own temperature reading is in the room; without such a device it is an error.
+- Load balancing: the house maximum is shared across the electric heaters in priority order. The Vermogen block on the House page shows the split, a maximum per room, and a table of priorities that can be saved per room.
+- Panel: the panel updates changed values live over Home Assistant's push channel instead of redrawing the whole page; settings refresh every five minutes.
+- Panel: a Regelpad history block that can be folded, grouped per time window.
+- Test environment: a simulated P1 meter, room sensors per Eurom, extra mock heaters and a gas meter mock, to test the power limit and the gas card.
 
 ### Changed
+
+- Warnings and errors use one colour rule across the panel: red only for a real fault, orange for a limit or a warning, and a coloured edge on every card that needs attention.
+- Stage and setpoint changes made in the panel are shown as *not saved* until you press *Opslaan*; *Negeren* discards them.
+- The panel code is split into modules (no change in behaviour).
+
+### Fixed
+
+- The House page did not load settings when a gas field was missing from the sensor list (#168).
+- A saved sensor choice in the health check was only visible after reloading the page.
+
+## 0.10.0 - Rooms, setup wizard, house power limit and central heating
+
+### Breaking change
+
+- VCC entities get the `virtual_` prefix in their entity ID (for example `climate.virtual_…`). Dashboards, automations and scripts that use the old IDs must be updated; the entity names stay the same. Check your dashboards after the update.
+
+### Added
+
+- Health check (gezondheidscheck): a read-only review of the setup, with a button next to *Apparaat wijzigen* on the House page. It has four steps (Huis, Ruimtes, Apparaten, Klaar). Problems are sorted by severity: red means a required setting is missing, orange a warning, grey a suggestion. A missing room sensor can be chosen and saved right there.
+- Load balancing: the house maximum is shared across the electric heaters in priority order. The Vermogen block on the House page shows the split, a maximum per room, and a table of priorities.
+- Panel: changed values arrive live over Home Assistant's push channel instead of redrawing the whole page; settings refresh every five minutes.
+- Panel: a Regelpad history block that can be folded, grouped per time window.
+
+- Panel (beta b9): the optimisation chart is two separate cards, a table and a chart. The chart has axis titles, a legend, and dots that grow with the number of periods; a band with few periods is marked (#159).
+- Panel (beta b9): each device shows one line with its influence on the room: what it asks, what it gets after priority from another device in the room, and its stand (#161).
+- CV network (beta b9): radiators without a valve, set under the room's settings, are drawn next to the valved radiators, two per row, in the room's demand colour and the same size; they are grey when no heat is on (#162).
+- Wizard (beta b9): a radiator without a valve is added by name to an existing room. 'Link valve' on such a radiator opens the valve wizard with that name filled in, and the radiator leaves the list once the valve is added (#164).
+- Wizard (beta b9): a CV valve or CV thermostat can get an optional name, which becomes its title (#164).
+- Panel (beta b9): the electricity connection on the Huis network is one card in the same style as the CV overview, with its own title and rows (#163).
+- Fix (beta b9): a setpoint VCC sends to a valve or CV thermostat that comes back rounded (within 0.5 °C) is no longer taken as a manual change (#160).
+- Panel (beta b8): the electricity connection's meter needle follows the house load (P1 over the house maximum), like the CV overview bar; without a P1 reading or house maximum it stays empty.
+- Panel (beta b8): the gas connection's meter needle follows the gas use of the last hour against the boiler maximum (m³ per hour), set under Electric heating; empty until that maximum is entered.
+- Panel (beta b8): the room's Regelpad is shown in two layers: the room once (measuring and deciding), then each device (mixing, acting, effect), each step a single line that opens on request.
+- Panel (beta b8): electric heating on the Huis page is a card with the heaters that are on, their power now, the total, the house limit and, with a P1 meter, the room left over. A heater without a power on High counts as unknown.
+- Panel (beta b8): a CV room's radiator is drawn with its valve on top and a heat fill that shows the demand, grey at 0 % and red at 100 %.
+- Panel (beta b8): sensor choices in the house settings use Home Assistant's own picker with the best suggestion as a button and a 'show all sensors' option.
+- Panel (beta b8): changes to the house or room settings are first marked 'not saved', with a Save and Discard button per card; leaving the page with unsaved changes asks first. The address (view, room, open blocks) is kept in the page address.
+- Panel (beta b8): the SAT block is hidden for a room without a CV valve or CV thermostat, the DHW flow sensor accepts L/min units, and the wizard explains how the CV chain fits together.
+- Gas maximum (m³ per hour) for the boiler is a house setting; it is kept in the house backup.
+
+- The CV network and the boiler come from the house now (OpenTherm at house level): the boiler card appears as soon as SAT, a boiler field, gas, supply or return is linked under Huis → Instellingen, with the SAT regulator's name, flow target and status, also without a CV thermostat in VCC. The CV network only shows rooms with a CV valve or CV thermostat (a room with only an electric heater no longer shows up as a CV room), and a CV thermostat is an ordinary room, no longer the boiler.
+- V27 follow-up: a room keeps its target across a restart when every device in it was set by hand (each device stores the room target it last followed), a passthrough valve no longer forgets its hand change at startup, and each ring of the double ring always shows its own devices' target.
+- A setpoint set by hand on one device itself (heater, valve or CV thermostat) is for that device only (V27): the rest of the room keeps the room target and makes up for it, the double ring shows that device's own dot, and its card says so with a "Back to the room" button. A new room target (Smart Heating Control back on its schedule, the panel) ends it; the same target sent again does not. Before, a valve or CV thermostat on "VCC controls" had a hand setpoint sent straight back.
+- **Way of working and Keep learning on the room** (bouwplan V26): the room's Room settings card now holds the way of working (learning or band control) and Keep learning, next to the intervention factor, room power limit, House priority and room sensors. A device's Control card only says who picks its stage: "VCC controls" (with the room's way of working), the heater's own Eco (only on a heater with stages; a valve or CV thermostat has none), or 1:1 passthrough. Before, the Control card offered Learning and Band per device while choosing one changed the whole room, and Keep learning sat on every device although it is one value per room (since the room settings moved to the room).
+- Panel: when the panel files are newer than the running backend (updated through HACS, Home Assistant not restarted yet), a line at the top says so and asks for a restart, instead of failing on calls the old backend does not know. The panel's `VCC_VERSION` must equal `manifest.json`'s version; `tests/test_panel_version.py` checks it.
+- The Mushroom style of the generated dashboard is checked with Mushroom 5.5.0 (`mushroom_checked`): every card type it uses renders, and the target buttons work. Mushroom 5.5.0 itself needs Home Assistant 2026.9 or later; on an older Home Assistant, stay on Mushroom 5.4.0 (VCC still accepts 5.0.0 and newer).
+- **Detail window on a click** (bouwplan V22): a card in the CV diagram (boiler, gas, hot water, electricity connection), a segment in the house bar (CV, electric heating, outdoor, rooms on target, heating now) and the Details button on the Gas and Electric heating overview open a small window first: the main figures, buttons to Home Assistant's own window for the linked entities (SAT, the thermostat, the meters), and "More" to the panel on the House page. Rooms in it open with one click. Escape or a click beside it closes it. Before this, a click jumped straight to the panel, and the gas card straight to the chart.
+- Panel: the target dot is on every ring now, also on the inner (electric) ring of a room with both central heating and electric heaters, at the same angle.
+- Wizard, Power step (also when changing a device): when the heaters already in the room plus this one add up to more than the room maximum, a notice says so with the names and watts. It does not block: when they all want to heat, the room priority shares the power and the group stays under its maximum (bouwplan V12).
+- Home Assistant entities per kind of device (bouwplan V18): a CV valve or CV thermostat no longer gets the number entities only an electric heater with stages uses (Low/Medium %, power on High, heater reading limit, the "reads too warm" lead per stage and its limits, room power limit, House priority), and an electric heater no longer gets the setpoint boost. Entities an earlier version created for those are removed from the entity registry at startup, so they do not linger as "unavailable"; the stored values stay. Same keys the panel already hid.
+- Panel styling (bouwplan 6d): rings around the room temperature in the room list and on the room's main dial - an arc over 5-30 °C with a dot on the target; a room heated by central heating and electric heaters gets two rings, central heating red outside and electric purple inside, full while that source heats and tinted while it does not. A coloured dot in front of each room's line says on target, too cold, device unreachable or no reading.
+- Panel: all colours come from one module, `frontend/vcc-colors.js`, one colour per meaning (central heating supply red, return blue, electricity purple, gas amber, hot water light blue, statuses), set as CSS variables and overridable per theme with `--vcc-color-<name>`. Electric heating is purple everywhere now (list icon, house bar, heater drawing, schema, P1 line, stage strip) instead of yellow/amber; "off/frozen" buttons keep their own amber; the forecast line is teal so purple only means electricity. Tested in `tests/js/test_vcc_colors.mjs`.
+- Panel: buttons have an icon and a label (add, change, download, restore, open in Home Assistant, remove); "Apparaat toevoegen" is the filled primary button. Short plain-language lines under the room's Vraag, Levert, Doorleren and expected demand.
+
+- Panel: the intervention factor now has a short table of what 0, 25, 50, 75 and 100 % do (as `mix` in `core/learn.py` really works), with the current value marked, in the device settings and in the wizard.
+- Panel: room sensors can be added and removed under Sensoren (admins), with the same rules as the wizard: only temperature sensors from that room or without a room, no outdoor/supply/return temperature, none already used by another device. The list is the room's; measuring takes it at once, without a reload.
+- Panel accessibility: room cards (list and network schema) and the Huis card work with the keyboard (Tab, Enter/space), have a screen-reader label (room, temperature, target, what is heating), mark the selected room, and keep their focus when the panel redraws; the pipe of a room still waiting for data is dimmed, its text no longer.
+- **Change or remove a device** (House, next to "+ Add device"): "✎ Change device" opens the same
+  wizard with the device's current values filled in (room, power, room sensors, control,
+  priorities) and the same checks; a room sensor that stays keeps its own weight and correction.
+  From there a device can also be removed from VCC, after a confirmation that says what goes, that
+  the device itself stays in Home Assistant and that it cannot be undone, with a backup button.
+- Wizard "Apparaat toevoegen" (Huis, for admins): adds a heater, CV thermostat or valve(s) to a room in seven short steps - device, room (or a new one), starting point (defaults, a copy of another device or a backup file, learned values only for the same device in the same room), power, room sensors, control and a check. It creates a normal integration entry and applies the settings with the existing backup logic. What cannot work cannot be chosen: only devices that fit the kind are listed (a device with stages is never a thermostat or valve; "add as ..." switches kind for one that fits another), only room sensors in that room or without one, power on High, the room limit and the house limit are required and must add up, a template must be of the same kind, and Next stays disabled with the reason shown until a step is valid. Values that belong to a room (target, room limit, house priority) are taken from devices already there.
+- Backup of the whole system: Huis → Instellingen can download the house settings and every device, with what it learned, in one file, and restore it. Devices that do not exist in this installation are listed by name and room.
+- The Huis page only shows what the house has: without valves, a CV thermostat or boiler sensors there is no CV, tap water or gas part; without electric heaters no electric heating part. Settings stay complete.
+- **The power limit counts the whole house with a P1 meter**: room for the electric heaters is
+  the house maximum minus what the rest of the house uses (P1 minus the heaters themselves), so
+  an oven or a charging car steps heaters down too. Stepping down happens at once, in House
+  priority order; stepping up again only after 5 minutes of room and with 200 W to spare, so a
+  kettle does not make heaters switch back and forth. A P1 reading older than 2 minutes counts
+  as none: then only the heaters count, as before, never "no limit". A meter in kW is read as
+  watts. The heater card, the Electric heating tab and the control path say why a heater is
+  held lower ("Stepped down: house connection full"), and the Electric heating tab shows the
+  rest of the house. The local test Home Assistant has a mock P1 meter for this.
+- **New backend types**: alongside the existing fan-mode/stage backend (e.g. a Eurom heater), an
+  entry can now be a **setpoint** backend (a thermostat that takes a target temperature directly,
+  e.g. a CV thermostat) or a **CV-zone** backend (several radiator valves in one room, each getting
+  the same zone target independently, with no master/slave). See
+  `docs/design/cv-ketelsturing-opentherm.md` and `docs/design/setpoint-thermostats.md`.
+- **Sidebar panel**: each backend type now gets its own picture (Eurom-style tower, a round
+  thermostat dial, a radiator-with-valve for a zone, with a `×N` badge for multiple valves),
+  instead of every device showing the same icon.
+- **Sidebar panel, House page**: a basic overview (power now against the house maximum, what
+  needs attention) with panels for the network diagram, the boiler (OpenTherm Gateway, read-only),
+  SAT (read-only, also per room), hot water and settings. The panel remembers the last room and
+  open panels per browser.
+- **House energy (measuring only)**: P1 power, gas (a flow sensor or a cumulative meter, turned
+  into m³/h), hot water flow, supply and return temperature, and the gas split between heating
+  and hot water. The CV pipes in the diagram colour on the measured supply/return.
+- **Power limit for Euroms**: power on High per Eurom, a room (fuse group) maximum and a house
+  maximum; above it Euroms step down in House priority order. Off by default.
+- **"Tapwater vandaag" sensor**: litres of hot water today, exact from a coupled water meter, or
+  added up by VCC from the flow (then marked incomplete when Home Assistant was off part of the
+  day). Resets at midnight.
+- **House page, charts and new layout**: the House buttons are now Network, Charts, Heating
+  (CV: boiler and SAT together), Hot water, Electric heating and Settings. The overview gains a
+  Gas section (now, today from the midnight meter reading, split heating/hot water), and
+  "Power" is now called "Electric heating". The Electric heating tab lists every electric heater
+  with its stage, estimated power, limits and step-down order. Charts show the last 24 hours of
+  outdoor and demand per room, P1 and gas, the boiler, and hot water.
+- **Click behaviour**: a card in the House diagram or a segment in the house bar opens its
+  panel on the House page (boiler → Heating, hot water → Hot water, gas → the energy chart)
+  and scrolls to it. Heating and Hot water show a small 24-hour trend and "Open in Home
+  Assistant" buttons for the raw sensors. Fixed: the boiler card opened the gas meter.
+- **Sensor pickers**: every entity picker in the panel shows matching entities only (domain and
+  device class), with a suggestion on top from the integration's own entity key, and always a
+  "show all sensors" option. No fixed entity ids.
+
+### Changed
+- **Room settings are kept by the room, once** (bouwplan V23-V25): the intervention factor, the strategy (learning or band control), Keep learning, House priority, the room power limit and the room sensors belong to the room, not to one device. They are stored in one place in the backend: the room's own store (`virtual_climate_controller_room_<area>_settings`, next to its learner) for a device in an area, the device's own store for a device without an area (a room of one). No device keeps a copy, and the panel is never where they are kept. The panel has one "Room settings" card per room and writes it with a new `panel/set_room_setting` command; automations use the new action `virtual_climate_controller.set_room_setting` (room by area, or a VCC thermostat for a room of one). The per-device entities for these settings (the Intervention factor, House priority and Room power limit numbers and the Keep learning switch) are removed, also from the entity registry. The room sensors are no longer config entry options: changing them (panel, Configure dialog, action) needs no reload any more, and every device of the room measures with the room's one list. Upgrading from 0.10.0b2, where every device stored its own copy: the room takes the values of its first device, removes every copy, and one Home Assistant notification per room lists where another device differed; a device that later joins a room takes the room's values the same way. A device backup carries the room settings as their own "room" block; restoring it on a device that shares its room asks whether the room's settings are overwritten too (older backups still restore, their room values read from "settings" and "options"). Before this, two devices in one room with a different intervention factor made the room's demand depend on the device order, Keep learning off on one device did not stop the shared learner, and a second device's own room sensors were ignored without a word.
+- A room sensor of another device in the same room can be chosen in the wizard and under Sensoren (the backend already allowed it; KI-23 is gone).
+- **The outdoor temperature always comes from the house** (bouwplan V20): a device can no longer set its own weather entity or outdoor sensor; every room uses the house's (House > Settings). The device's Configure dialog only has room sensors now. Once, at the first start after the update, an old own source moves: to the house when the house has none yet (nothing stops working), otherwise it is dropped. Either way a Home Assistant notification says what happened. An older backup with a device's own outdoor source restores it as the house's when the backup carries none for the house.
+- **Documentation cleanup.** Removed 16 screenshots in `docs/images` that no page used any more (they showed the old panel), and two design notes that only served the panel rebuild (`docs/design/dashboard-audit.md`, `docs/design/pr-beschrijving-fase-4e.md`); both stay in the git history. The changes below were collected for 0.9.2, which was never released.
 - **Merged `docs/IDEAS.md` into `docs/ROADMAP.md`.** The one idea in it that wasn't already
   covered by the roadmap (several heaters sharing one room) moved into the roadmap's "Direction,
   not yet planned" section; the rest of the roadmap already covered everything else, so the
@@ -16,6 +142,72 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
   learning, the sidebar panel and entities, configuration and settings, the dashboard builder,
   export/restore, and troubleshooting for developers, with Mermaid diagrams and links to the
   existing screenshots. Replaces the single `docs/ARCHITECTURE.md` added earlier for 0.9.2.
+- **README** describes the current sidebar panel (House page and room pages) with new
+  screenshots; the old tab-by-tab tour is gone.
+- **Brand-neutral log texts**: decision reasons and the lead sensor's description say "heater"
+  instead of "Eurom"; the config flow class is `VirtualClimateConfigFlow`.
+- **Brand-neutral wording**: visible panel texts say "electric heating" or "electric heaters"
+  instead of "Euroms"; Eurom remains only where it names the heater type itself.
+- **House priority no longer divides the boiler between rooms** (Beslissing 10 in
+  `docs/design/cv-ketelsturing-opentherm.md`): SAT divides the boiler, and House priority only
+  orders which Euroms step down first when the house connection runs full. The old boiler
+  fairness was still active and could switch a Eurom in one room down because a radiator valve in
+  another room was using its anticipation margin. Room priority (within one room) is unchanged.
+- **CV valves and CV thermostats** no longer show the stage heater's settings (power on
+  Low/Medium, lead per stage, heater limit) in the panel.
+
+### Fixed
+
+- A valve or CV thermostat on 1:1 passthrough no longer gets VCC's own command (target plus margin, or off when the room is warm). That command was read back as the device's own target and shared with the room, so a room's target could walk away on its own (21 to 29 or 12 °C). A passthrough command now also reaches every valve of a CV zone, not just the first.
+- Update to 0.10.0b3: the house settings (P1 sensor, power limit, boiler, SAT, gas, weather source) could be emptied on the first start. Devices that set up together got the house before it was loaded, and the move of an old per-device outdoor source then saved that empty house. The house now loads once, and every device waits for it.
+- Panel: a browser tab left open while Home Assistant restarted after an update loaded the new panel file into a page that already had the old one, and the log showed "the name vcc-panel-dev has already been used". The panel now registers itself only once; the version line then says that this page runs another VCC version than Home Assistant and asks to restart Home Assistant (if that did not happen yet) and reload the page. It used to say only "restart", which was wrong for this case.
+- Home Assistant 2026.12 deprecations: the VCC device is looked up with `async_get_device_by_identifier` (the old `async_get_device` stops working in 2027.8) and the thermostat reports its temperatures under the `native_*` names (the old names stop working in 2027.11). Older Home Assistant versions keep using the old calls (`ha_compat.py`).
+- Developer documentation (`settings.md`, `panel.md`, `backup.md`) still described the room settings as per-device entities and options; it now has a Room settings section and the backup's `room` block. The Leren tab's "Keep learning per device" heading is now "Per device".
+- Wizard "Apparaat toevoegen": when a step after creating the device failed (for example applying the settings), the half-made device stayed behind, and the next try said "This device is already controlled by VCC". The wizard now removes what that attempt created (the device, and a room it made new), says so, and a retry works. Found by the owner in the test installation.
+- House network: the electricity connection card opens its detail window from anywhere on the card, also from its text and meter (before only its edge reacted), like the gas card. The gas, hot water and electricity connection cards say "Not linked" when no sensor is linked, and "–" while a linked sensor has no value, instead of the old "No function yet - coming later". The gas meter no longer has an "Open in Home Assistant" button (the owner: it added nothing).
+- **Control loops during a power block** (bouwplan V11): while the house or room power limit held a heater lower than asked, learning control kept adding slow correction, as it did whenever the learned advice was already at 100 % but the mixed request was lower (at an intervention factor of 50 %: 0.5 × 60 + 0.5 × 100 = 80 %). In a simulation of three heaters with one hour on a nearly full connection, that correction wound up to 8-13 % during the block and to its 20 % limit afterwards, a demand that overshoots near the target. It no longer integrates while it cannot change anything (anti-windup). Also checked in the same simulation: nothing is learned from the blocked hour (the learner only counts what was really delivered), and after the release the heaters step up once each in their order, under the limit at every 10 s step (`tests/test_power_block_release.py`).
+- P1 power limit: after a step down the heater's old draw counts 20 s instead of 60 s (two reports of a meter that reports about every 10 s), so a heater is free sooner again.
+- Room grouping runs one at a time, and only for devices that finished starting. After a restart devices start side by side: one still loading could be taken into its room with default values (and its own learner not yet loaded), and two groupings at once could copy a room's half-done state over a device's own stored settings. Found while checking the room-settings migration on a copy of the test installation.
+- Translations: `strings.json`, `en.json` and `nl.json` had the `issues` and `selector` keys twice, so Home Assistant kept only the second and the texts of the room-sensor Repairs issues and of the device-kind choice were never shown. Merged; `tests/test_translations.py` keeps it that way.
+- Panel, found in the end test: the wizard's screen after adding a device now has a Close button (it only offered "add another" and "go to the room"); the electric load bar on the House overview is purple like the rest of electric heating; on a phone the room list uses the full width.
+
+- CI now runs the panel's JS module tests too (`tests/test_js_modules.py` runs each `tests/js/*.mjs` with node); before, they only ran locally.
+- **Removing a device left its files behind**: its settings, learned data, forecasts, decision log
+  (often several MB) and SHC log stayed in `.storage`. They are now removed with the device; the
+  room's shared learning stays.
+- **Wizard**: the power on High can no longer be above the room maximum (it already could not be
+  above the house maximum).
+- Chart axis labels in the new panel were hard to read: every chart was drawn at a fixed 320 wide and then scaled, so in a narrow card the labels shrank to about 6 px and in a wide card the chart stayed small. Charts are now drawn at the measured width of their card (redrawn when the panel resizes), with 11 px labels and as many time labels as fit.
+- Restoring a device backup that changes its room sensors no longer answers "Heater not found" while the restore worked (the device reloads at that moment).
+- House priority and Room priority only show where they mean something: House priority for rooms with an electric heater, Room priority in rooms with more than one device. The room power limit is no longer in the house-wide settings (it belongs to a room), and the stage thresholds and the setpoint boost there are only written to the devices they apply to.
+- **Power limit, found in the pre-beta review**:
+  - learning control ignored the house and room power limit; only band control applied it. Now
+    both do.
+  - two heaters with the same House priority (the default 0 for all) did not count each other, so
+    each saw the whole budget and both could go to High, over the limit. Every heater now has one
+    fixed place in the step-down order (priority, then entry), and a stage that was just sent but
+    not yet confirmed already counts.
+  - a step-down for the limit no longer waits for the stable-demand delay (60 s by default), and a
+    heater that takes more power makes the other heaters check the limit at once.
+  - changing only the house maximum no longer reloads every device; the heaters check the new
+    limit at once instead.
+- Learned data from before the fix above: an outdoor band that holds nothing but "no heat needed" (learned on a frost target with the heater off) is cleared once on the first start, so that band starts from the default again instead of keeping the room too cold.
+- **Learning no longer learns from a room sitting well above its target**: a room on a frost target
+  that stays warm without its heater taught VCC that it needs no heat at all, which left rooms
+  settling below target once heated again.
+- **The control path stores about half as much**: a change of only a number in the status, reason
+  or plan no longer makes an immediate record, and settings that rarely change are stored once
+  instead of in every record (readers and the export still get complete records).
+- **Upgrading from 0.9.x keeps the learned data**: a room (new in 0.10.0) without learned data of
+  its own now starts from what its heaters already learned, instead of from nothing.
+- **Tests and CI**: tests run against Home Assistant 2026.12.2 (`pytest-homeassistant`
+  2026.12.2); `habluetooth` stays below 10, because version 10 removed a function the test
+  package still patches. Dependabot updates now go to `develop` instead of `main`.
+- **Bumped the integration version** so the sidebar panel's JavaScript (`vcc-panel.js`) is no
+  longer served from the browser's cache after an update: Home Assistant only re-fetches it when
+  the version in its URL changes (`panel.py`'s `module_url`), and this had been left at 0.9.1 for
+  several merged changes. If you don't see new panel features after an update, a manual hard
+  refresh (Ctrl+Shift+R) clears the stale cached copy too.
 
 ## 0.9.1 - Dashboard raw-editor paste fix
 

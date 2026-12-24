@@ -3,14 +3,54 @@
     "step": {
       "user": {
         "title": "Virtual Climate Controller",
-        "description": "Choose the physical heater to control.",
+        "description": "Choose how the physical device is controlled.",
         "data": {
-          "heater_entity": "Physical heater"
+          "backend_type": "Control type"
+        }
+      },
+      "heater": {
+        "title": "Virtual Climate Controller",
+        "description": "Choose the physical device to control.",
+        "data": {
+          "heater_entity": "Physical device"
+        }
+      },
+      "zone": {
+        "title": "Virtual Climate Controller",
+        "description": "Choose every radiator valve in this room. Each one gets the same target.",
+        "data": {
+          "zone_entities": "Valves in this zone",
+          "name": "Name (optional)"
         }
       }
     },
     "abort": {
       "already_configured": "This heater is already configured."
+    }
+  },
+  "selector": {
+    "backend_type": {
+      "options": {
+        "stage": "Fan-mode stages (e.g. a Eurom heater)",
+        "setpoint": "Setpoint (e.g. a central-heating thermostat)",
+        "cv_zone": "CV zone (one or more radiator valves in a room)"
+      }
+    },
+    "dashboard_style": {
+      "options": {
+        "standard": "Standard Home Assistant cards",
+        "mushroom": "Mushroom cards"
+      }
+    },
+    "room_setting": {
+      "options": {
+        "intervention": "Intervention factor",
+        "strategy": "Strategy",
+        "keep_learning": "Keep learning",
+        "house_priority": "House priority",
+        "room_max_power_watts": "Room power limit",
+        "room_sensors": "Room sensors"
+      }
     }
   },
   "entity": {
@@ -63,11 +103,9 @@
     "step": {
       "init": {
         "title": "Measuring",
-        "description": "Room sensors give the room temperature as a weighted average. A sensor belongs to one room: it cannot be used by two VCC heaters. Without room sensors the heater's own reading is the truth, with at most a small 'reads too warm' correction. The outdoor temperature comes from the weather entity first, then the sensor; the last value is kept for 3 hours.",
+        "description": "Room sensors give the room temperature as a weighted average. A sensor belongs to one room: it cannot be used by two VCC heaters. Without room sensors the heater's own reading is the truth, with at most a small 'reads too warm' correction. The outdoor temperature is the house's, set once in the VCC panel under House > Settings.",
         "data": {
-          "room_sensors": "Room temperature sensors",
-          "outdoor_weather": "Weather (outdoor temperature)",
-          "outdoor_sensor": "Outdoor temperature sensor"
+          "room_sensors": "Room temperature sensors"
         }
       },
       "sensors": {
@@ -91,6 +129,14 @@
     "reads_too_warm_often": {
       "title": "The heater often reads too warm ({name})",
       "description": "The safety net of {name} acted {trips} times in 24 hours: heating kept relying on the 'reads too warm' correction. Place a second room sensor away from the heater, at sitting height, for reliable control."
+    },
+    "mushroom_missing": {
+      "title": "Mushroom cards are missing",
+      "description": "The VCC dashboard in the Mushroom style needs the Mushroom cards, but no Mushroom resource is loaded in your dashboards. Install Mushroom from HACS (Frontend), or make the dashboard in the standard style, which needs nothing extra."
+    },
+    "ha_too_old": {
+      "title": "Home Assistant is too old for the VCC dashboard",
+      "description": "VCC's dashboard cards need Home Assistant {needed} or newer; this is {current}. The heaters keep working, but some cards of the generated dashboard will not show. Update Home Assistant."
     }
   },
   "services": {
@@ -103,23 +149,27 @@
           "description": "standard: only cards that come with Home Assistant. mushroom: Mushroom cards (install Mushroom from HACS first)."
         }
       }
-    }
-  },
-  "issues": {
-    "mushroom_missing": {
-      "title": "Mushroom cards are missing",
-      "description": "The VCC dashboard in the Mushroom style needs the Mushroom cards, but no Mushroom resource is loaded in your dashboards. Install Mushroom from HACS (Frontend), or make the dashboard in the standard style, which needs nothing extra."
     },
-    "ha_too_old": {
-      "title": "Home Assistant is too old for the VCC dashboard",
-      "description": "VCC's dashboard cards need Home Assistant {needed} or newer; this is {current}. The heaters keep working, but some cards of the generated dashboard will not show. Update Home Assistant."
-    }
-  },
-  "selector": {
-    "dashboard_style": {
-      "options": {
-        "standard": "Standard Home Assistant cards",
-        "mushroom": "Mushroom cards"
+    "set_room_setting": {
+      "name": "Set room setting",
+      "description": "Changes one setting of a room: the intervention factor, the strategy, Keep learning, House priority, the room power limit or the room sensors. A room keeps these once, for all its VCC devices.",
+      "fields": {
+        "area_id": {
+          "name": "Room",
+          "description": "The Home Assistant area of the room."
+        },
+        "entity_id": {
+          "name": "Device",
+          "description": "Or, for a VCC device without an area (a room of its own): its VCC thermostat."
+        },
+        "setting": {
+          "name": "Setting",
+          "description": "Which room setting to change."
+        },
+        "value": {
+          "name": "Value",
+          "description": "Intervention factor 0-100 (%), strategy learning or band, Keep learning true or false, House priority 0-9, room power limit in Watt (0 = no limit), room sensors as a list of sensor entities."
+        }
       }
     }
   }

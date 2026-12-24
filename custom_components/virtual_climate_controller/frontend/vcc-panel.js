@@ -49,7 +49,7 @@ const KIND_ICON = { stage: "flame", safety: "shield", shc: "route", manual: "han
 const STAGE_NAMES = { off: "Uit", low: "Low", medium: "Medium", high: "High", auto: "Automatisch", unknown: "Onbekend" };
 // The thermostat offers Off and Auto; an older Heat (or a Heat request) counts as Auto.
 const HVAC_NAMES = { off: "uit", heat: "automatisch", auto: "automatisch" };
-const MODE_NAMES = { learning: "Lerende regeling", band: "Bandregeling", eco: "Eco van de Eurom", passthrough: "1-op-1 doorgeven" };
+const MODE_NAMES = { learning: "Lerende regeling", band: "Bandregeling", eco: "Eco van de kachel", passthrough: "1-op-1 doorgeven" };
 
 const fmt = (v, digits = 1, unit = "") =>
   v === null || v === undefined || Number.isNaN(Number(v))
@@ -63,15 +63,15 @@ const stage = (s) => (STAGE_NAMES[s] ? t(STAGE_NAMES[s]) : s || "–");
 const MODE_HELP = {
   learning: "VCC mengt de bandregeling met wat het over je kamer geleerd heeft, volgens de ingrijpfactor. Bij 0% werkt het precies als de bandregeling.",
   band: "VCC kiest Low, Medium of High uit het verschil tussen doel en kamer, en zet de kachel uit op het doel. Er wordt niets geleerd dat meestuurt.",
-  eco: "VCC zet de Eurom in zijn eigen Eco-stand en laat de stand aan de Eurom. VCC zet hem alleen uit als de thermostaat uit staat of het te warm wordt.",
-  passthrough: "VCC stuurt Uit/Aan en het doel 1-op-1 door; de Eurom regelt zelf (en kan naar zijn eigen Auto gaan).",
+  eco: "VCC zet de kachel in zijn eigen Eco-stand en laat de stand aan de kachel. VCC zet hem alleen uit als de thermostaat uit staat of het te warm wordt.",
+  passthrough: "VCC stuurt Uit/Aan en het doel 1-op-1 door; de kachel regelt zelf (en kan naar zijn eigen Auto gaan).",
 };
 // Who chooses the heater stage in each mode, shown under the button.
 const MODE_WHO = {
   learning: "VCC kiest, en leert van je kamer",
   band: "VCC kiest met vaste drempels",
-  eco: "de Eurom kiest zelf (Eco)",
-  passthrough: "de Eurom kiest zelf; VCC geeft alleen het doel door",
+  eco: "de kachel kiest zelf (Eco)",
+  passthrough: "de kachel kiest zelf; VCC geeft alleen het doel door",
 };
 const modeWho = (m) => (MODE_WHO[m] ? t(MODE_WHO[m]) : "");
 const modeHelp = (m) => (MODE_HELP[m] ? t(MODE_HELP[m]) : "");
@@ -238,6 +238,7 @@ const STYLE = `
   .row .what { flex: 1; }
   .row .kind { font-size: 11px; color: var(--vcc-muted); display: flex; align-items: center; gap: 3px; }
   .row .kind .ic { width: 13px; height: 13px; flex: none; }
+  .row.plain { display: flex; gap: 10px; padding: 8px 12px; font-size: 13px; margin-bottom: 4px; }
   .row .open { padding: 0 12px 12px; }
   table.form { width: 100%; border-collapse: collapse; font-size: 14px; }
   table.form td, table.form th { padding: 8px 6px; border-bottom: 1px solid var(--vcc-line); text-align: left; vertical-align: middle; }
@@ -294,8 +295,21 @@ const STYLE = `
   :host { --vcc-wall: color-mix(in srgb, #c8b6a0 70%, var(--card-background-color, #fff));
     --vcc-inside: color-mix(in srgb, #f6eadb 55%, var(--card-background-color, #fff));
     --vcc-ground: color-mix(in srgb, #7aa364 70%, var(--card-background-color, #fff)); }
+  .housebar { display: flex; gap: 10px; padding: 10px 12px; background: var(--primary-background-color);
+    border-bottom: 1px solid var(--vcc-line); }
+  .housebar .item { flex: 1; text-align: center; min-width: 0; }
+  .housebar .item .v { font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .housebar .item .v.hot { color: var(--vcc-room); }
+  .housebar .item .l { font-size: 11px; color: var(--vcc-muted); margin-top: 1px; }
+  .housebar .sep { width: 1px; background: var(--vcc-line); }
+  .shell { display: block; }
   .roombar { position: sticky; top: 0; z-index: 3; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px;
     background: var(--primary-background-color); border-bottom: 1px solid var(--vcc-line); }
+  @media (min-width: 860px) {
+    .shell { display: flex; align-items: flex-start; gap: 16px; max-width: 1200px; margin: 0 auto; padding: 0 16px; }
+    .shell .roombar { flex: 0 0 300px; position: sticky; top: 66px; border-bottom: none; border-radius: 14px; padding: 10px; }
+    .shell main { flex: 1; min-width: 0; margin: 0; padding: 16px 0 84px; }
+  }
   .roombar button { font: inherit; display: flex; align-items: center; gap: 12px; text-align: left;
     padding: 12px 14px; border-radius: 14px; border: 1px solid var(--vcc-line); background: var(--card-background-color);
     color: var(--primary-text-color); cursor: pointer; width: 100%; }
@@ -380,6 +394,9 @@ class VccPanel extends HTMLElement {
     this._rowLimit = 200;
     this._all = {};
     this._areas = [];
+    this._cvRooms = null;
+    this._house = null;
+    this._houseDraft = null;
     try { this._room = localStorage.getItem("vcc-panel-room"); } catch (e) { this._room = null; }
   }
 
@@ -441,6 +458,7 @@ class VccPanel extends HTMLElement {
     this._settings = null;
     this._shc = null;
     if (this._tab === "shc") this._loadShc();
+    if (this._tab === "path") this._loadRoomPath();
     this._loadSettings();
     this._startPath();
     this._startForecasts();
@@ -454,16 +472,25 @@ class VccPanel extends HTMLElement {
   _pollAll() {
     const load = async () => {
       const others = this._heaters.filter((h) => h.entry_id !== this._entry);
-      if (!others.length) return;
-      await Promise.all(others.map(async (h) => {
-        try { this._all[h.entry_id] = await this._hass.callWS({ type: `${DOMAIN}/panel/state`, entry_id: h.entry_id }); }
-        catch (err) { this._all[h.entry_id] = { error: err.message || String(err) }; }
-      }));
+      if (others.length) {
+        await Promise.all(others.map(async (h) => {
+          try { this._all[h.entry_id] = await this._hass.callWS({ type: `${DOMAIN}/panel/state`, entry_id: h.entry_id }); }
+          catch (err) { this._all[h.entry_id] = { error: err.message || String(err) }; }
+        }));
+      }
+      await this._loadCvOverview();
       if (!this._editing()) this._render();
     };
     clearInterval(this._allTimer);
     this._allTimer = setInterval(load, 30000);
     load();
+  }
+
+  // Phase 5's CV-overzicht: per-room demand now, expected over the coming
+  // hour, and share of the house's current total (panel_data.rooms_overview).
+  async _loadCvOverview() {
+    try { this._cvRooms = (await this._hass.callWS({ type: `${DOMAIN}/panel/rooms` })).rooms; }
+    catch (err) { this._cvRooms = { error: err.message || String(err) }; }
   }
 
   _openHeater(entryId) {
@@ -629,6 +656,42 @@ class VccPanel extends HTMLElement {
     } catch (err) {
       this._settings = { error: err.message || String(err) };
     }
+    this._loadHouse();
+  }
+
+  async _loadHouse() {
+    try {
+      this._house = await this._hass.callWS({ type: `${DOMAIN}/panel/house` });
+      this._houseDraft = null;
+    } catch (err) {
+      this._house = { error: err.message || String(err) };
+    }
+    this._render();
+  }
+
+  _houseDraftGet() {
+    if (!this._houseDraft) {
+      const h = this._house || {};
+      this._houseDraft = { outdoor_weather: h.outdoor_weather || "", outdoor_sensor: h.outdoor_sensor || "",
+        max_power_watts: h.max_power_watts != null ? String(h.max_power_watts) : "", saving: false };
+    }
+    return this._houseDraft;
+  }
+
+  async _saveHouse(what) {
+    const d = this._houseDraftGet();
+    d.saving = true;
+    this._render();
+    this._notice = null;
+    try {
+      this._house = await this._hass.callWS({ type: `${DOMAIN}/panel/set_house`,
+        outdoor_weather: d.outdoor_weather || null, outdoor_sensor: d.outdoor_sensor || null,
+        max_power_watts: d.max_power_watts === "" ? null : Number(d.max_power_watts) });
+      this._houseDraft = null;
+      this._notice = { text: T`${what}.` };
+    } catch (err) {
+      this._notice = { text: T`Niet opgeslagen: ${err.message || String(err)}`, error: true };
+    }
     this._render();
   }
 
@@ -686,7 +749,45 @@ class VccPanel extends HTMLElement {
     this._notice = null;
     this._tab = id;
     history.replaceState(null, "", `#${id}`);
+    if (id === "path") this._loadRoomPath();
     this._render();
+  }
+
+  // The Regelpad tab's own timeline is per heater, by design (each has its own
+  // calculation to drill into). For a room with more than one device, this
+  // adds a short read-only rollup above it - which devices did what, and
+  // when - so a room's control path doesn't look like "pick one device and
+  // guess the rest". Loaded on the side; it never touches this._records, the
+  // per-device fold/subscribe state that the rest of the path tab relies on.
+  async _loadRoomPath() {
+    const r = this._curRoom();
+    const key = r?.key || "";
+    if (!r || r.heaters.length < 2) { this._roomPathKey = ""; this._roomPath = null; return; }
+    if (this._roomPathKey === key) return;
+    this._roomPathKey = key;
+    this._roomPath = null;
+    try {
+      const lists = await Promise.all(r.heaters.map((h) =>
+        this._hass.callWS({ type: `${DOMAIN}/panel/path`, entry_id: h.entry_id, limit: 20 })
+          .then((res) => (res.records || []).map((rec) => ({ ...rec, _heater: h.name })))
+          .catch(() => [])));
+      if (this._roomPathKey !== key) return; // the room changed while this was loading
+      this._roomPath = lists.flat().sort((a, b) => new Date(b.time) - new Date(a.time)).slice(0, 20);
+    } catch {
+      this._roomPath = [];
+    }
+    this._render();
+  }
+
+  // One line of the room rollup: time, which device, and its note or status -
+  // no expand-to-calculation (that stays in the device's own Regelpad below).
+  _roomPathRow(r) {
+    const s = r.state || {};
+    const when = new Date(r.time).toLocaleTimeString(LOC, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    const what = r.note
+      ? `<b>${esc(noteText(r.note))}</b>${r.user ? ` <span class="muted">${T`door ${esc(r.user)}`}</span>` : ""}`
+      : `<b>${stage(s.pending || s.commanded)}</b> · ${esc(statusText(s.status))}`;
+    return `<div class="row plain"><span class="when">${when}</span><span class="what">${esc(r._heater)}: ${what}</span></div>`;
   }
 
   _render() {
@@ -703,8 +804,9 @@ class VccPanel extends HTMLElement {
         <h1>VCC</h1>
         <button class="gear" data-tab="settings" aria-selected="${this._tab === "settings"}" title="${t("Instellingen")}" aria-label="${t("Instellingen")}">${ICONS.gear}</button>
       </header>
-      ${this._roomBar()}
-      <main>${this._body()}</main>
+      ${this._houseBar()}
+      ${this._tab === "overview" ? this._cvOverviewSection() : ""}
+      <div class="shell">${this._roomBar()}<main>${this._body()}</main></div>
       <nav role="tablist" class="bottomnav">
         ${BOTTOM_TABS.map((id) => {
           const tb = TABS.find((x) => x.id === id);
@@ -853,6 +955,13 @@ class VccPanel extends HTMLElement {
       const d = this._sensorDraftGet(); d[el.dataset.outdoor] = el.value.trim();
       this._saveSensors(el.dataset.outdoor === "outdoor_weather" ? t("Weerbron opgeslagen") : t("Buitensensor opgeslagen"));
     }));
+    root.querySelectorAll("[data-house]").forEach((el) => el.addEventListener("change", () => {
+      const d = this._houseDraftGet(); d[el.dataset.house] = el.value.trim();
+      const label = el.dataset.house === "outdoor_weather" ? t("Huis-weerbron opgeslagen")
+        : el.dataset.house === "outdoor_sensor" ? t("Huis-buitensensor opgeslagen")
+        : t("Huis-maximum vermogen opgeslagen");
+      this._saveHouse(label);
+    }));
     const integ = root.querySelector("button.open-integration");
     if (integ) integ.addEventListener("click", () => {
       history.pushState(null, "", `/config/integrations/integration/${DOMAIN}`);
@@ -960,14 +1069,14 @@ class VccPanel extends HTMLElement {
   _warnText(x) {
     const ent = x.entity_id ? (this._hass?.states?.[x.entity_id]?.attributes?.friendly_name || x.entity_id) : null;
     switch (x.code) {
-      case "room_sensor_unavailable": return ent ? T`De kamersensor "${ent}" is onbeschikbaar of weg. VCC rekent nu met de Eurom-meting min te warm gemeten, tot de sensor terug is.`
-        : t("Een kamersensor is onbeschikbaar of weg. VCC rekent nu met de Eurom-meting min te warm gemeten, tot de sensor terug is.");
+      case "room_sensor_unavailable": return ent ? T`De kamersensor "${ent}" is onbeschikbaar of weg. VCC rekent nu met de kachelmeting min te warm gemeten, tot de sensor terug is.`
+        : t("Een kamersensor is onbeschikbaar of weg. VCC rekent nu met de kachelmeting min te warm gemeten, tot de sensor terug is.");
       case "sensor_shared": return ent ? T`De kamersensor "${ent}" zit ook bij een andere kachel in een andere ruimte. Een sensor hoort bij één ruimte; haal hem bij een van beide weg.`
         : t("Een kamersensor zit ook bij een andere kachel in een andere ruimte. Een sensor hoort bij één ruimte; haal hem bij een van beide weg.");
-      case "room_sensor_missing": return T`De kamersensor "${ent}" geeft nu geen waarde. VCC rekent met de andere sensoren, of met de Eurom-meting als er geen andere is.`;
-      case "reads_too_warm_often": return t("De Eurom meet vaak veel te warm: het vangnet greep in of de correctie zat aan de grens. Plaats een tweede sensor in de kamer, op ooghoogte en uit de buurt van de kachel; dan regelt VCC op die sensor.");
-      case "learned_reads_too_warm": return T`VCC heeft geleerd dat de Eurom op ${stage(x.stage)} ${fmt(x.learned, 1, " °C")} te warm meet, meer dan het maximum van ${fmt(x.maximum, 1, " °C")}. VCC trekt hooguit het maximum af, dus de kamer kan kouder blijven dan het doel. Een vaste tweede sensor lost dat op.`;
-      case "safety_net_active": return t("Het vangnet is nu actief: de Eurom-meting zit al op het doel, dus VCC bouwt de correctie af en gaat uit van de Eurom-meting.");
+      case "room_sensor_missing": return T`De kamersensor "${ent}" geeft nu geen waarde. VCC rekent met de andere sensoren, of met de kachelmeting als er geen andere is.`;
+      case "reads_too_warm_often": return t("De kachel meet vaak veel te warm: het vangnet greep in of de correctie zat aan de grens. Plaats een tweede sensor in de kamer, op ooghoogte en uit de buurt van de kachel; dan regelt VCC op die sensor.");
+      case "learned_reads_too_warm": return T`VCC heeft geleerd dat de kachel op ${stage(x.stage)} ${fmt(x.learned, 1, " °C")} te warm meet, meer dan het maximum van ${fmt(x.maximum, 1, " °C")}. VCC trekt hooguit het maximum af, dus de kamer kan kouder blijven dan het doel. Een vaste tweede sensor lost dat op.`;
+      case "safety_net_active": return t("Het vangnet is nu actief: de kachelmeting zit al op het doel, dus VCC bouwt de correctie af en gaat uit van de kachelmeting.");
       default: return x.message ? String(x.message) : T`Melding: ${x.code}`;
     }
   }
@@ -975,6 +1084,50 @@ class VccPanel extends HTMLElement {
   _warnBox(items) {
     if (!items.length) return "";
     return `<div class="warnbox" role="status">${items.map(({ name, x }) => `<p>${name ? `<b>${esc(name)}:</b> ` : ""}${esc(this._warnText(x))}</p>`).join("")}</div>`;
+  }
+
+  // One line of house-wide info: how many rooms are on target, which room is heating now.
+  _houseBar() {
+    const rooms = this._rooms();
+    if (rooms.length < 2) return "";
+    const info = rooms.map((r) => {
+      const st = r.heaters.map((h) => this._hstate(h.entry_id)).filter((s) => s && !s.error);
+      const temps = st.map((s) => this._roomOf(s)).filter((v) => v !== null);
+      const avg = temps.length ? temps.reduce((a, b) => a + b, 0) / temps.length : null;
+      const targets = st.map((s) => num(s.target)).filter((v) => v !== null);
+      const target = targets.length ? targets.reduce((a, b) => a + b, 0) / targets.length : null;
+      const heating = st.some((s) => s.actual_power && s.actual_power !== "off");
+      const onTarget = avg !== null && target !== null && Math.abs(avg - target) <= 0.3;
+      return { name: r.name, heating, onTarget };
+    });
+    const onTargetCount = info.filter((r) => r.onTarget).length;
+    const heatingNow = info.filter((r) => r.heating);
+    return `<div class="housebar">
+      <div class="item"><div class="v">${onTargetCount} / ${info.length}</div><div class="l">${t("kamers op doel")}</div></div>
+      <div class="sep"></div>
+      <div class="item"><div class="v${heatingNow.length ? " hot" : ""}">${heatingNow.length ? esc(heatingNow.map((r) => r.name).join(", ")) : t("Geen")}</div>
+        <div class="l">${t("verwarmt nu")}</div></div>
+    </div>`;
+  }
+
+  // Phase 5's CV-overzicht: warmtevraag en aandeel per ruimte, geen regeling
+  // - alleen de huidige en de over een uur verwachte vraag (panel/rooms).
+  _cvOverviewSection() {
+    const rooms = this._cvRooms;
+    if (!Array.isArray(rooms) || rooms.length < 2) return "";
+    const rows = rooms.map((r) => {
+      const demand = r.demand_percent;
+      const expected = r.expected_demand_percent;
+      return `<div class="row plain">
+        <span class="what"><b>${esc(r.name)}</b></span>
+        <span class="roomtemp">${demand == null ? "–" : fmt(demand, 0, "%")}
+          ${expected != null ? `<span class="roomarrow">${T`→ ${fmt(expected, 0, "%")} over 1 uur`}</span>` : ""}
+        </span>
+        <span class="sub">${T`${fmt(r.share_percent, 0, "%")} van de totale vraag nu`}</span>
+      </div>`;
+    }).join("");
+    return this._sec("cvoverview", t("CV-overzicht"), rows,
+      t("Warmtevraag en aandeel per ruimte, nu en over een uur"), true, "cvoverview");
   }
 
   // The bar with every room: always visible, one click to switch.
@@ -1019,7 +1172,7 @@ class VccPanel extends HTMLElement {
     const hasSensor = this._roomSensors(hs).some((x) => x.include && x.weight > 0 && x.available);
     const cards = `<div class="grid rcards">
       <div class="card layer-measure"><h3>${hasSensor ? t("Kamer, actueel") : t("Kamer, geschat")}</h3><div class="big">${fmt(room, 1, " °C")}</div>
-        <div class="sub">${hasSensor ? t("gewogen waarde van de kamersensoren") : hs.length > 1 ? T`gemiddelde van ${hs.length} kachels` : t("Eurom-meting min te warm gemeten")}</div></div>
+        <div class="sub">${hasSensor ? t("gewogen waarde van de kamersensoren") : hs.length > 1 ? T`gemiddelde van ${hs.length} kachels` : t("kachelmeting min te warm gemeten")}</div></div>
       <div class="card layer-measure"><h3>${t("Doel")}</h3><div class="big">${off ? t("uit") : fmt(target, 1, " °C")}</div>
         <div class="sub">${gap === null || off ? "" : gap > 0.2 ? T`${fmt(gap, 1, " °C")} te koud` : gap < -0.2 ? T`${fmt(-gap, 1, " °C")} te warm` : t("op doel")}</div></div>
       <div class="card layer-execute"><h3>${hs.length > 1 ? t("Kachels") : t("Stand")}</h3><div class="big${hs.length > 1 ? " many" : ""}">${hs.map((x) => stage(x.s.actual_power)).join(" + ")}</div>
@@ -1033,7 +1186,84 @@ class VccPanel extends HTMLElement {
     this._roomSensors(hs).filter((x) => x.include && x.weight > 0 && !x.available && !told.has(x.entity_id))
       .forEach((x) => warns.push({ name: hs.length > 1 ? x.heaters.join(", ") : "", x: { code: "room_sensor_missing", entity_id: x.entity_id } }));
     return this._sec("room", esc(r.name), this._warnBox(warns) + this._sceneSvg(hs, room, target, out) + cards
-      + `<p class="muted" style="font-size:12px;margin:8px 0 0">${t("Te warm gemeten: de meter zit in de Eurom zelf. Als de kachel stookt, voelt die meter de kachel en geeft hij meer aan dan de kamer echt is. VCC trekt dat eraf.")}</p>`, sum, true, "roomsec");
+      + `<p class="muted" style="font-size:12px;margin:8px 0 0">${t("Te warm gemeten: de meter zit in de kachel zelf. Als de kachel stookt, voelt die meter de kachel en geeft hij meer aan dan de kamer echt is. VCC trekt dat eraf.")}</p>`, sum, true, "roomsec");
+  }
+
+  // The room picture's icon for one heater: a fan-mode Eurom tower, a wall
+  // thermostat (setpoint) or one or more radiator valves (cv_zone), so the
+  // three kinds of device read apart at a glance. See
+  // docs/dashboard-richtlijnen.md §5.
+  // Every icon returns { waves, body, cy }: cy is the point on the device, in scene
+  // coordinates, where the connecting line to the room circle should touch it and
+  // where its "− lead" correction label sits, so the line actually meets the icon
+  // instead of floating at a fixed height that only happens to suit the Eurom tower.
+  _heaterIcon(kind, kx, ky, hhW, hh, s, i, waveN, st) {
+    if (kind === "setpoint") return this._thermostatIcon(kx, ky, hhW, hh, s, i);
+    if (kind === "cv_zone") return this._valveIcon(kx, ky, hhW, hh, s, i);
+    let w = "";
+    for (let j = 0; j < (waveN[st] ?? 0) * 3; j++) {
+      const cx = kx + hhW * (0.2 + (j % 3) * 0.3);
+      w += `<path class="wave" pointer-events="none" style="animation-delay:${((j + i) * 0.37).toFixed(2)}s" d="M${cx} ${ky - 8} q 5 -7 0 -14 q -5 -7 0 -14" fill="none" stroke="var(--vcc-room)" stroke-width="2.2" stroke-linecap="round"/>`;
+    }
+    const dots = ["low", "medium", "high"].map((d, k) => `<circle cx="${kx + hhW / 2 - 9 + k * 9}" cy="${ky + 48}" r="2.6" fill="${(waveN[st] ?? 0) > k ? "var(--vcc-room)" : "#5a5f66"}"/>`).join("");
+    const body = `<rect x="${kx}" y="${ky}" width="${hhW}" height="${hh}" rx="7" fill="#3b4048"/>
+        ${[0, 1, 2, 3].map((j) => `<rect x="${kx + 6}" y="${ky + 60 + j * ((hh - 70) / 4)}" width="${hhW - 12}" height="2.5" rx="1" fill="#2a2e34"/>`).join("")}
+        <rect x="${kx + 4}" y="${ky + 8}" width="${hhW - 8}" height="30" rx="3" fill="#101317"/>
+        <text x="${kx + hhW / 2}" y="${ky + 29}" text-anchor="middle" font-size="16" font-weight="600" fill="#ffb07c">${s.eurom_reading == null ? "–" : Math.round(s.eurom_reading)}°</text>${dots}`;
+    return { waves: w, body, cy: ky + 22 };
+  }
+
+  // A round wall thermostat (CV-thermostaat / setpoint backend): mounted flush on the
+  // wall behind the devices, like a real one — no floor stand, no pole, since a wall
+  // thermostat doesn't stand on anything. The target temperature sits in the dial; a
+  // flame shows when it's calling for heat.
+  _thermostatIcon(kx, ky, hhW, hh, s, i) {
+    const r = Math.min(hhW, hh) * 0.3, cx = kx + hhW / 2, cyC = ky + hh * 0.3;
+    const on = !!s.heating_on;
+    let w = "";
+    if (on) {
+      for (let j = 0; j < 3; j++) {
+        w += `<path class="wave" pointer-events="none" style="animation-delay:${((j + i) * 0.37).toFixed(2)}s" d="M${cx - r * 0.5 + j * r * 0.5} ${cyC - r - 6} q 5 -7 0 -14 q -5 -7 0 -14" fill="none" stroke="#e8722c" stroke-width="2.2" stroke-linecap="round"/>`;
+      }
+    }
+    // A small square plate behind the dial, flush against the wall.
+    const body = `<rect x="${cx - r - 5}" y="${cyC - r - 5}" width="${2 * r + 10}" height="${2 * r + 10}" rx="5" fill="#d8d4c8"/>
+        <circle cx="${cx}" cy="${cyC}" r="${r}" fill="#f4f0e8" stroke="#8a8378" stroke-width="2"/>
+        <circle cx="${cx}" cy="${cyC}" r="${r - 5}" fill="${on ? "#fde3cf" : "#ece7dc"}"/>
+        <text x="${cx}" y="${cyC + r * 0.3}" text-anchor="middle" font-size="${Math.max(10, r * 0.55)}" font-weight="600" fill="${on ? "#c0552a" : "#55504a"}">${s.target == null ? "–" : Math.round(s.target)}°</text>`;
+    return { waves: w, body, cy: cyC };
+  }
+
+  // A radiator valve (cv_zone backend): a radiator with a valve knob above it (target
+  // inside the knob, like the wall thermostat, so nothing crowds the fins), and a fill
+  // level plus percentage for how hard it's heating right now (the same learned/band
+  // power share the Eurom tower shows as Low/Medium/High dots, but a zone has no fan
+  // stages of its own, so it is shown as a percentage instead). A zone of several
+  // valves draws one of these per valve, side by side (see _sceneSvg's `slots`).
+  _valveIcon(kx, ky, hhW, hh, s, i) {
+    const on = !!s.heating_on;
+    const pct = num(s.band?.percent);
+    const kr = Math.min(16, hhW * 0.28);
+    const kcy = ky + kr + 2, top = kcy + kr + 8;
+    const rx = kx + 4, rw = hhW - 8, fullH = ky + hh - 14 - top;
+    const kcx = rx + rw / 2;
+    let w = "";
+    if (on) {
+      for (let j = 0; j < 3; j++) {
+        const cx = rx + rw * (0.2 + j * 0.3);
+        w += `<path class="wave" pointer-events="none" style="animation-delay:${((j + i) * 0.37).toFixed(2)}s" d="M${cx} ${kcy - kr - 6} q 5 -7 0 -14 q -5 -7 0 -14" fill="none" stroke="#e8722c" stroke-width="2" stroke-linecap="round"/>`;
+      }
+    }
+    const fins = [0, 1, 2, 3, 4].map((j) => `<rect x="${rx + 4 + j * (rw - 8) / 5}" y="${top}" width="${(rw - 8) / 5 - 3}" height="${fullH}" rx="2" fill="${on ? "#d8754a" : "#8d9096"}"/>`).join("");
+    const frac = pct === null ? 0 : Math.max(0, Math.min(100, pct)) / 100;
+    const fillH = fullH * frac;
+    const fill = frac <= 0 ? "" : `<rect x="${rx}" y="${top + fullH - fillH}" width="${rw}" height="${fillH}" rx="4" fill="#e8722c" fill-opacity=".45"/>`;
+    const body = `<rect x="${rx}" y="${top}" width="${rw}" height="${fullH}" rx="4" fill="${on ? "#c45a30" : "#6b6e73"}"/>${fins}${fill}
+        <circle cx="${kcx}" cy="${kcy}" r="${kr}" fill="#f4f0e8" stroke="#8a8378" stroke-width="2"/>
+        <circle cx="${kcx}" cy="${kcy}" r="${kr - 4}" fill="${on ? "#fde3cf" : "#ece7dc"}"/>
+        <text x="${kcx}" y="${kcy + kr * 0.35}" text-anchor="middle" font-size="${Math.min(11, kr * 0.75)}" font-weight="600" fill="${on ? "#c0552a" : "#55504a"}">${s.target == null ? "–" : Math.round(s.target)}°</text>
+        ${pct === null ? "" : `<text x="${kx + hhW / 2}" y="${ky + hh - 2}" text-anchor="middle" font-size="10" font-weight="600" fill="var(--secondary-text-color)">${fmt(pct, 0, "%")}</text>`}`;
+    return { waves: w, body, cy: kcy };
   }
 
   _sceneSvg(hs, room, target, out) {
@@ -1044,30 +1274,68 @@ class VccPanel extends HTMLElement {
     const top = H * 0.3, ridge = H * 0.05, wt = 12;
     const ix = hx + wt, iw = hw - 2 * wt, iy = top + wt, ih = gy - iy;
     const ox = hx + hw + (W - hx - hw) / 2;
-    const n = hs.length, hhH = Math.min(ih * 0.72, 150), hhW = Math.max(30, Math.min(56, iw * 0.09));
+    // A cv_zone entry with several valves draws one radiator per valve, side by side,
+    // instead of one radiator with a "×N" badge: the house has width to spare, and a
+    // badge reads less clearly than just showing the valves that are actually there.
+    // A cv_zone valve has no name of its own in panel data (only the zone entry
+    // does), so every valve's label would otherwise read the same. Fall back to
+    // the shared zone name only when the valve's own entity can't be found.
+    const valveName = (entityId, fallback) => (entityId && this._hass?.states?.[entityId]?.attributes?.friendly_name) || fallback;
+    const slots = [];
+    hs.forEach((x, hIdx) => {
+      const zc = x.s.backend_kind === "cv_zone" ? Math.max(1, x.s.zone_count || 1) : 1;
+      for (let j = 0; j < zc; j++) {
+        const valveEntity = zc > 1 ? (x.s.zone_entities || [])[j] : null;
+        slots.push({ x, hIdx, name: valveEntity ? valveName(valveEntity, x.h.name) : x.h.name });
+      }
+    });
+    // Icon size comes from the distinct heaters, not the expanded slot count: adding a
+    // second or third valve to a zone fits more icons in by spacing them closer, not by
+    // shrinking them.
+    const n = slots.length, hhH = Math.min(ih * 0.72, 150), hhW = Math.max(30, Math.min(56, iw * 0.09 * Math.max(1, n / Math.max(1, hs.length))));
     const sx = ix + iw * (narrow ? 0.82 : 0.74), sy = iy + ih * 0.36, sr = narrow ? 22 : 28;
     const waveN = { off: 0, low: 1, medium: 2, high: 3 };
-    let heaters = "";
-    hs.forEach((x, i) => {
+    // Slot each heater gets for its own name label, so neighbouring names don't run into
+    // each other: truncated to fit rather than left to overlap.
+    const slot = (narrow ? 0.6 : 0.5) / Math.max(1, n) * iw;
+    // Heaters (and, within a cv_zone, valves) in the same room often share a name
+    // prefix ("Virtual Mock Eurom kachel", "Mock kraan woonkamer 1", "... 2", ...):
+    // drop the common words so a tight label still tells them apart, rather than
+    // truncating all of them down to the same prefix.
+    const words = slots.map((sl) => sl.name.split(" "));
+    let common = 0;
+    if (words.length > 1) {
+      while (words.every((w) => w[common] !== undefined && w[common] === words[0][common])) common++;
+    }
+    const shortName = (name) => { const w = name.split(" "); return w.length > common ? w.slice(common).join(" ") : name; };
+    const fitName = (name, px, size) => {
+      const max = Math.max(1, Math.floor(px / (size * 0.56)));
+      return name.length > max ? `${name.slice(0, Math.max(1, max - 1))}…` : name;
+    };
+    // Every heater line is its own smooth curve, as before, but they all end at exactly
+    // the same point beside the room circle, so they still converge into one visible
+    // stroke there, like a river delta, rather than meeting at hard right angles.
+    const endX = sx - sr - 5, endY = sy;
+    let heaters = "", drops = "";
+    const halo = (d) => `<path pointer-events="none" d="${d}" fill="none" stroke="var(--card-background-color, #fff)" stroke-opacity=".8" stroke-width="3.4"/>`;
+    const wire = (d) => `<path pointer-events="none" class="link" d="${d}" fill="none" stroke-width="1.4"/>`;
+    slots.forEach(({ x, hIdx, name }, i) => {
       const s = x.s, st = s.actual_power || "off", lead = num(s.measurement?.lead ?? s.decision?.lead);
-      const kx = ix + iw * (narrow ? 0.04 + i * (0.6 / Math.max(1, n)) : 0.06 + i * (0.5 / Math.max(1, n))), ky = gy - hhH * (1 - (i % 2) * 0.06);
-      let w = "";
-      for (let j = 0; j < (waveN[st] ?? 0) * 3; j++) {
-        const cx = kx + hhW * (0.2 + (j % 3) * 0.3);
-        w += `<path class="wave" pointer-events="none" style="animation-delay:${((j + i) * 0.37).toFixed(2)}s" d="M${cx} ${ky - 8} q 5 -7 0 -14 q -5 -7 0 -14" fill="none" stroke="var(--vcc-room)" stroke-width="2.2" stroke-linecap="round"/>`;
-      }
+      // The staggered-height offset alternates by heater, not by slot: two valves of
+      // the same zone are the same physical device and must stay the same height.
+      const kx = ix + iw * (narrow ? 0.04 + i * (0.6 / Math.max(1, n)) : 0.06 + i * (0.5 / Math.max(1, n))), ky = gy - hhH * (1 - (hIdx % 2) * 0.06);
       const hh = gy - ky;
-      const dots = ["low", "medium", "high"].map((d, k) => `<circle cx="${kx + hhW / 2 - 9 + k * 9}" cy="${ky + 48}" r="2.6" fill="${(waveN[st] ?? 0) > k ? "var(--vcc-room)" : "#5a5f66"}"/>`).join("");
-      const lx = (kx + hhW + sx - sr) / 2;
-      heaters += `<g class="hit" data-tip="h${i}" tabindex="0">${w}<rect x="${kx}" y="${ky}" width="${hhW}" height="${hh}" rx="7" fill="#3b4048"/>
-        ${[0, 1, 2, 3].map((j) => `<rect x="${kx + 6}" y="${ky + 60 + j * ((hh - 70) / 4)}" width="${hhW - 12}" height="2.5" rx="1" fill="#2a2e34"/>`).join("")}
-        <rect x="${kx + 4}" y="${ky + 8}" width="${hhW - 8}" height="30" rx="3" fill="#101317"/>
-        <text x="${kx + hhW / 2}" y="${ky + 29}" text-anchor="middle" font-size="16" font-weight="600" fill="#ffb07c">${s.eurom_reading == null ? "–" : Math.round(s.eurom_reading)}°</text>${dots}
-        ${room === null ? "" : `<path pointer-events="none" d="M${kx + hhW + 5} ${ky + 22} C ${lx} ${ky + 22}, ${lx} ${sy}, ${sx - sr - 5} ${sy}" fill="none" stroke="var(--card-background-color, #fff)" stroke-opacity=".8" stroke-width="3.4"/>
-        <path pointer-events="none" class="link" d="M${kx + hhW + 5} ${ky + 22} C ${lx} ${ky + 22}, ${lx} ${sy}, ${sx - sr - 5} ${sy}" fill="none" stroke-width="1.4" stroke-dasharray="4 4"/>`}
-        ${lead === null ? "" : `<text class="lab" x="${kx + hhW + 6}" y="${ky + 14}" font-size="${narrow ? 11 : 13}">− ${fmt(lead, 1, narrow ? "°" : " °C")}</text>`}
-        ${narrow ? "" : `<text class="lab" x="${kx}" y="${gy + 18}" font-size="12">${esc(x.h.name)}</text>`}</g>`;
+      const { waves: w, body, cy: ly } = this._heaterIcon(s.backend_kind || "stage", kx, ky, hhW, hh, s, i, waveN, st);
+      if (room !== null) {
+        const startX = kx + hhW + 5, midX = (startX + endX) / 2;
+        const d = `M${startX} ${ly} C ${midX} ${ly}, ${midX} ${endY}, ${endX} ${endY}`;
+        drops += halo(d) + wire(d);
+      }
+      heaters += `<g class="hit" data-tip="h${hIdx}" tabindex="0">${w}${body}
+        ${lead === null || Math.abs(lead) < 0.05 ? "" : `<text class="lab" x="${kx + hhW + 6}" y="${ly - 8}" font-size="${narrow ? 11 : 13}">− ${fmt(lead, 1, narrow ? "°" : " °C")}</text>`}
+        ${narrow ? "" : `<text class="lab" x="${kx + hhW / 2}" y="${gy + 18}" text-anchor="middle" font-size="12">${esc(fitName(shortName(name), slot, 12))}</text>`}</g>`;
     });
+    heaters = drops + heaters;
     // Room sensors are no longer drawn as separate bubbles: the room circle below shows
     // the weighted result, and the hover on it lists every sensor with its weight.
     const live = this._roomSensors(hs).filter((x) => x.include && x.weight > 0 && x.available);
@@ -1113,6 +1381,12 @@ class VccPanel extends HTMLElement {
   _wireScene(wrap) {
     const tip = wrap.querySelector(".stip");
     let pinned = null;
+    tip.addEventListener("click", (ev) => {
+      const a = ev.target.closest("a.ent[data-entity]");
+      if (!a) return;
+      ev.preventDefault(); ev.stopPropagation();
+      this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId: a.dataset.entity } }));
+    });
     const show = (g, ev) => {
       const html = this._tips?.[g.dataset.tip];
       if (!html) return;
@@ -1167,22 +1441,23 @@ class VccPanel extends HTMLElement {
   // The details shown when you point at or tap a part of the room picture.
   _sceneTips(hs, live, room, target, out, L, hasSensor) {
     const row = (k, v) => `<div class="r"><span>${k}</span><span>${v}</span></div>`;
-    const SRC = { sensor_group: "kamersensoren", heater_minus_lead: "Eurom-meting min te warm gemeten", heater_reading: "Eurom-meting", none: "geen meting" };
+    const SRC = { sensor_group: "kamersensoren", heater_minus_lead: "kachelmeting min te warm gemeten", heater_reading: "kachelmeting", none: "geen meting" };
     const tips = {};
     hs.forEach((x, i) => {
       const s = x.s, lead = num(s.measurement?.lead ?? s.decision?.lead), w = this._warnList(s);
       tips[`h${i}`] = `<div class="t">${esc(x.h.name)}</div>
-        ${row(t("Eurom-meting"), fmt(s.eurom_reading, 0, " °C"))}
+        ${row(t("kachelmeting"), fmt(s.eurom_reading, 0, " °C"))}
         ${row(t("Stand"), esc(stage(s.actual_power)))}
         ${row(t("Te warm gemeten nu"), lead === null ? "–" : fmt(lead, 1, " °C"))}
         ${row(t("Kamer volgens deze kachel"), fmt(this._roomOf(s), 1, " °C"))}
-        <div class="dec">${row(t("Thermostaat"), esc(x.h.climate_name || x.h.climate || "–"))}
+        <div class="dec">${row(t("Apparaat"), this._link(x.h.source, x.h.source_name))}
+        ${row(t("Thermostaat"), esc(x.h.climate_name || x.h.climate || "–"))}
         ${row(t("Doel"), s.mode === "off" ? t("uit") : fmt(s.target, 1, " °C"))}
         ${row(t("Regeling"), esc(modeName(s.operating_mode)))}</div>
         ${s.status ? `<div class="dec">${esc(s.status)}</div>` : ""}
         ${w.length ? `<div class="dec">⚠ ${esc(this._warnText(w[0]))}</div>` : ""}`;
     });
-    const per = hs.map((x) => row(esc(x.h.name), `${fmt(this._roomOf(x.s), 1, " °C")} <small>(${t(SRC[x.s.measurement?.room_source] || "Eurom-meting")})</small>`)).join("");
+    const per = hs.map((x) => row(esc(x.h.name), `${fmt(this._roomOf(x.s), 1, " °C")} <small>(${t(SRC[x.s.measurement?.room_source] || "kachelmeting")})</small>`)).join("");
     const sensorRows = live.map((x) => row(esc(x.name), `${fmt(x.value, 1, " °C")} <small>(${T`gewicht ${fmt(x.weight, 1)}`})</small>`)).join("");
     const targets = [...new Set(hs.map((x) => (x.s.mode === "off" ? null : num(x.s.target))).filter((v) => v !== null))];
     const targetLine = targets.length > 1 ? T`De kachels hebben elk een eigen doel: ${targets.map((v) => fmt(v, 1, " °C")).join(", ")}.` : targets.length ? T`Doel ${fmt(targets[0], 1, " °C")}.` : t("De thermostaat staat uit.");
@@ -1193,7 +1468,7 @@ class VccPanel extends HTMLElement {
       ${hasSensor ? `<div class="dec">${t("Zonder kamersensor zou dit de schatting per kachel zijn:")}${per}</div>` : ""}`;
     const src = hs.map((x) => x.s.outdoor_entity).find(Boolean);
     tips.out = `<div class="t">${t("Buiten")}: ${fmt(out, 1, " °C")}</div>
-      ${row(t("Bron"), src ? esc(this._entityName(src)) : t("niet ingesteld"))}
+      ${row(t("Bron"), src ? this._link(src) : t("niet ingesteld"))}
       ${room !== null && out !== null ? row(t("Verschil met binnen"), fmt(room - out, 1, " °C")) : ""}
       <div class="dec">${t("Hoe kouder buiten, hoe meer warmte de kamer verliest. VCC leert dat per 2 °C buitentemperatuur.")}</div>`;
     const periods = hs.reduce((a, x) => a + Object.entries(x.s.learner?.sums || {}).filter(([k]) => k !== "none").reduce((b, [, v]) => b + (v?.[0] || 0), 0), 0);
@@ -1246,7 +1521,7 @@ class VccPanel extends HTMLElement {
   // Learning: what counts as a quiet half hour, and how it counts.
   _quietText() {
     return `<ul class="checks">
-        <li>${t("VCC kiest zelf de stand: thermostaat aan, stand op Automatisch, geen handbediening op de Eurom en Doorleren aan.")}</li>
+        <li>${t("VCC kiest zelf de stand: thermostaat aan, stand op Automatisch, geen handbediening op de kachel en Doorleren aan.")}</li>
         <li>${t("De kamer verandert minder dan 0,2 °C per uur. Bij opwarmen of afkoelen gaat warmte in de muren zitten of komt eruit, dan klopt de som niet.")}</li>
         <li>${t("Geen andere warmtebron. Wordt de kamer warmer terwijl de kachel uit staat (cv, zon, koken), dan pauzeert VCC een uur.")}</li>
         <li>${t("Buiten is minstens 3 °C kouder dan binnen, anders is het verschil te klein om te rekenen.")}</li></ul>
@@ -1275,7 +1550,7 @@ class VccPanel extends HTMLElement {
         <div class="pips">${[0, 1, 2].map((j) => `<i class="${j < Math.min(3, cnt) ? "on" : ""}"></i>`).join("")}</div></div>`;
     }).join("")}</div>
       <details class="fold" data-fold="${esc(`meting|${this._entry}`)}" ${this._foldOpen(`meting|${this._entry}`) ? "open" : ""}><summary>${t("Wat is een meting?")}</summary>
-      <p class="sub">${t("Als de kachel lang genoeg in dezelfde stand staat, ongeveer drie keer de naijltijd, is de meter in de Eurom op temperatuur: dan is ongeveer 95 % van het verschil bereikt. Het verschil tussen de Eurom en de kamersensor op dat moment is één meting.")}
+      <p class="sub">${t("Als de kachel lang genoeg in dezelfde stand staat, ongeveer drie keer de naijltijd, is de meter in de kachel op temperatuur: dan is ongeveer 95 % van het verschil bereikt. Het verschil tussen de kachel en de kamersensor op dat moment is één meting.")}
         <b>${t("Waarom 3?")}</b> ${t("Eén meting kan toevallig mis zijn, door een open deur of zon op de sensor. Vanaf 3 metingen vertrouwt VCC het gemiddelde; elke nieuwe meting telt daarna voor een vijfde mee.")}
         ${sensor ? "" : `<b>${t("Zonder kamersensor?")}</b> ${t("Koppel tijdelijk een losse sensor (Sensoren, Kamersensoren), laat elke stand ongeveer een uur draaien en haal hem weer weg. Een gekalibreerde stand telt daarna volledig mee, niet alleen het maximum, en blijft bewaard. Beter nog is een vaste tweede sensor.")}`}</p>
       <p class="sub">${t("Zonder sensor leert VCC dit niet bij, dus de kalibratie verandert pas als je weer een sensor koppelt. Leerdata wissen laat de kalibratie staan.")}</p></details>
@@ -1472,7 +1747,7 @@ class VccPanel extends HTMLElement {
     return `<div class="devbar">
       <span class="muted">${t("Thermostaat:")}</span> ${this._link(h.climate, h.climate_name)}
       <span class="muted">${t("Kachel:")}</span> ${this._link(h.source, h.source_name)}
-      ${dev.eurom ? `<a class="chip" href="#" data-device="${esc(dev.eurom)}">${t("Eurom-apparaat")} ↗</a>` : ""}
+      ${dev.eurom ? `<a class="chip" href="#" data-device="${esc(dev.eurom)}">${t("Kachelapparaat")} ↗</a>` : ""}
       ${dev.vcc ? `<a class="chip" href="#" data-device="${esc(dev.vcc)}">${t("VCC-apparaat")} ↗</a>` : ""}</div>`;
   }
 
@@ -1518,9 +1793,9 @@ class VccPanel extends HTMLElement {
     const shown = s.pending || s.commanded;
     const roomCard = room !== undefined && room !== null
       ? `<div class="big ${this._changed("decision.room")}">${fmt(room, 1, " °C")}</div>
-         <div class="sub">${esc(SOURCE_NAMES[roomSource] ? t(SOURCE_NAMES[roomSource]) : roomSource || t("geschat"))} · ${this._link(s.source, t("Eurom-meting"))} ${fmt(s.eurom_reading, 0, " °C")}</div>`
+         <div class="sub">${esc(SOURCE_NAMES[roomSource] ? t(SOURCE_NAMES[roomSource]) : roomSource || t("geschat"))} · ${this._link(s.source, t("kachelmeting"))} ${fmt(s.eurom_reading, 0, " °C")}</div>`
       : `<div class="big ${this._changed("eurom_reading")}">${fmt(s.eurom_reading, 0, " °C")}</div>
-         <div class="sub">${t("Eurom-meting (nog geen kamerschatting)")}</div>`;
+         <div class="sub">${t("kachelmeting (nog geen kamerschatting)")}</div>`;
     const off = s.mode === "off";
     const h = this._heater();
     const roomNow = room ?? s.eurom_reading;
@@ -1589,7 +1864,7 @@ class VccPanel extends HTMLElement {
         <p>${esc(s.reason || "")}</p>
         ${band.explanation ? `<p class="muted">${T`Band: ${esc(band.explanation)}`}</p>` : ""}
         ${s.last_action ? `<p class="muted">${T`Laatste actie: ${esc(s.last_action)}`}</p>` : ""}
-        ${s.feedback?.status ? `<p class="muted">${T`Terugmelding Eurom: ${esc(s.feedback.status)}`}</p>` : ""}`,
+        ${s.feedback?.status ? `<p class="muted">${T`Terugmelding kachel: ${esc(s.feedback.status)}`}</p>` : ""}`,
         [statusText(s.status), s.reason].filter(Boolean).join(" · "), false, "why")
       + this._sec("chart", t("Temperatuur en stand"), this._rangeBar() + this._chart(), this._rangeLabel(), true, "chart");
   }
@@ -1617,7 +1892,15 @@ class VccPanel extends HTMLElement {
       d.requested != null ? T`Nu vraagt VCC ${fmt(d.requested, 0, "%")} van het vermogen, dat wordt stand <b>${stage(d.stage ?? this._state.commanded)}</b>.` : null,
       t("In de grafiek is Kamer (echt) wat er gebeurde, Verwachting nu wat VCC voor het komende uur verwacht, en zijn de grijze stippellijnen eerdere verwachtingen."),
     ]);
-    return story + this._sec("calc", t("Rekenpad nu"), this._calcView(this._state, "live"), calcSum, false)
+    const room = this._curRoom();
+    const roomSec = room && room.heaters.length > 1
+      ? this._sec("roompath", T`Regelpad van ${esc(room.name)}`,
+          this._roomPath === null ? `<div class="muted">${t("Laden…")}</div>`
+            : this._roomPath.length ? this._roomPath.map((r) => this._roomPathRow(r)).join("")
+            : `<div class="muted">${t("Nog geen beslissingen van de apparaten in deze ruimte.")}</div>`,
+          t("Laatste keuzes van alle apparaten in deze ruimte, nieuwste eerst"), true, "roompathsec")
+      : "";
+    return story + roomSec + this._sec("calc", t("Rekenpad nu"), this._calcView(this._state, "live"), calcSum, false)
       + this._sec("expected", t("Verwacht en gedaan"), this._rangeBar() + this._expectedChart(), this._rangeLabel(), true, "chart")
       + this._sec("log", t("Beslissingen"), `
       <div class="toolbar"><span class="spacer"></span>${chips}</div>
@@ -1746,16 +2029,16 @@ class VccPanel extends HTMLElement {
       case "lead_low": case "lead_medium": case "lead_high": {
         const st = key.slice(5);
         const L = this._state?.measurement?.lead_learned?.[st];
-        return T`Op ${stage(st)} gaat VCC ervan uit dat de Eurom ${c(v)} meer meet dan de kamer.`
+        return T`Op ${stage(st)} gaat VCC ervan uit dat de kachel ${c(v)} meer meet dan de kamer.`
           + (L && L.samples >= 3 ? " " + T`Geleerd: ${c(L.learned, 2)}, dat wordt nu gebruikt.` : L && L.samples ? " " + T`Al ${L.samples} van de 3 metingen geleerd.` : "");
       }
-      case "lead_cap": return v ? T`Effect: VCC schat de kamer hooguit ${c(v)} lager dan de Eurom meet.` : t("Effect: VCC trekt niets af en neemt de Eurom-meting als kamer.");
-      case "lead_fade_after": return v ? T`Effect: na ${fmt(v, 0)} minuten stoken met de Eurom-meting op het doel bouwt de correctie in 30 minuten af naar 0.` : t("Effect: het vangnet staat uit.");
+      case "lead_cap": return v ? T`Effect: VCC schat de kamer hooguit ${c(v)} lager dan de kachel meet.` : t("Effect: VCC trekt niets af en neemt de kachelmeting als kamer.");
+      case "lead_fade_after": return v ? T`Effect: na ${fmt(v, 0)} minuten stoken met de kachelmeting op het doel bouwt de correctie in 30 minuten af naar 0.` : t("Effect: het vangnet staat uit.");
       case "lag_minutes": return T`Na een standwissel is het te warm meten na ongeveer ${fmt(v, 0)} minuten grotendeels aangepast.`;
       case "max_overshoot": return target !== null ? T`Effect: bij doel ${c(target)} gaat de kachel altijd uit boven ${c(target + v)}.` : T`De kachel gaat altijd uit ${c(v)} boven het doel.`;
-      case "heater_limit": return T`Effect: meet de Eurom zelf ${c(v, 0)} of meer, dan gaat de kachel uit.`;
+      case "heater_limit": return T`Effect: meet de kachel zelf ${c(v, 0)} of meer, dan gaat de kachel uit.`;
       case "manual_expiry": return v ? T`Effect: een stand die je zelf kiest loopt na ${fmt(v, 0)} minuten af; daarna kiest VCC weer.` : t("Effect: een stand die je zelf kiest blijft staan tot je hem verandert.");
-      case "feedback_delay": return T`VCC wacht ${fmt(v, 1)} seconden op de bevestiging van de Eurom voordat het opnieuw stuurt.`;
+      case "feedback_delay": return T`VCC wacht ${fmt(v, 1)} seconden op de bevestiging van de kachel voordat het opnieuw stuurt.`;
       default: return "";
     }
   }
@@ -1882,8 +2165,28 @@ class VccPanel extends HTMLElement {
     return `<h3 class="grouphead">${many ? t("Algemeen: geldt voor alle kachels") : t("Algemeen")}</h3>
       ${this._isAdmin ? "" : `<div class="card section muted">${t("Je kunt de instellingen bekijken. Alleen een beheerder kan ze wijzigen.")}</div>`}
       ${this._gNotice ? `<div class="note ${this._gNotice.error ? "err" : ""}">${esc(this._gNotice.text)}</div>` : ""}
+      ${this._houseStroomBlock()}
       ${ctx.specs.length ? this._settingsBody(ctx) : `<div class="muted">${t("Geen instellingen gevonden.")}</div>`}
       <h3 class="grouphead">${many ? t("Per kachel: vermogen, te warm gemeten, ingrijpfactor en grens") : t("Deze kachel: vermogen, te warm gemeten, ingrijpfactor en grens")}</h3>`;
+  }
+
+  // Stroom (huis): the one house-wide power ceiling, same "own framed section" idea
+  // as the per-heater Stroom group in SETTING_GROUPS - set apart because it is a
+  // house-wide value (house.py), not one of this heater's own specs.
+  _houseStroomBlock() {
+    if (!this._house) return "";
+    if (this._house.error) return "";
+    const admin = this._isAdmin;
+    const d = this._houseDraftGet();
+    return this._sec("stroom", t("Stroom"), `
+      <p class="sub">${t("Huis-maximum vermogen: de hoofdaansluiting van het huis, in Watt. Leeg laat de begrenzing uit - dan verandert er niets totdat hier een echt getal staat.")}</p>
+      <table class="form"><tr><td>${t("Huis-maximum vermogen")}</td><td style="white-space:nowrap">
+        ${admin ? `<input type="number" min="0" step="50" data-house="max_power_watts" value="${esc(d.max_power_watts)}" placeholder="${t("geen grens")}">
+           <span class="muted">W</span>`
+          : (d.max_power_watts ? `<b>${esc(d.max_power_watts)}</b> <span class="muted">W</span>` : `<span class="muted">${t("geen grens")}</span>`)}
+      </td></tr></table>
+      <p class="sub">${t("Vermogen op Hoog per kachel en het ruimte-maximum (groep/zekering) staan hieronder bij elke kachel, in dezelfde Stroom-sectie.")}</p>`,
+      "", false);
   }
 
   async _loadGen() {
@@ -1927,6 +2230,19 @@ class VccPanel extends HTMLElement {
     // shows them all on its one, unpaginated step (today: the per-heater step).
     const paginated = WIZARD.filter((w) => (w.scope === "heater") !== g).length > 1;
     const groups = SETTING_GROUPS.map((gr) => ({ ...gr, specs: gr.keys.map((k) => ctx.spec(k)).filter(Boolean) }));
+    // Stroom: show the Watt this heater's own Low/Medium percentages work out to,
+      // next to Power on High - purely informational, never editable here (Low/Medium
+      // themselves stay percentages, set in Kachelmodel above).
+    const wattPerStage = (x) => {
+      if (x.key !== "power_high_watts") return "";
+      const high = Number(ctx.drafts[x.key] ?? x.value);
+      if (!high) return "";
+      const lowSpec = ctx.spec("power_low"), medSpec = ctx.spec("power_medium");
+      const low = lowSpec ? Math.round((Number(lowSpec.value) / 100) * high) : null;
+      const med = medSpec ? Math.round((Number(medSpec.value) / 100) * high) : null;
+      if (low === null || med === null) return "";
+      return `<div class="sym">${T`Low ${esc(low)} W · Medium ${esc(med)} W · High ${esc(Math.round(high))} W`}</div>`;
+    };
     const row = (x) => {
       const draft = ctx.drafts[x.key];
       const input = admin
@@ -1935,7 +2251,7 @@ class VccPanel extends HTMLElement {
            <button class="btn" ${A.save}="${x.key}" ${draft === undefined ? "disabled" : ""}>${t("Opslaan")}</button>`
         : `<b>${fmt(x.value, String(x.step).includes(".") ? 1 : 0)}</b> <span class="muted">${esc(x.unit)}</span>`;
       return `<tr><td>${esc(SPEC_NAMES[x.key] ? t(SPEC_NAMES[x.key]) : x.name)} ${g ? this._differs(x.key) : ""}<div class="desc">${esc(LANG === "nl" && SPEC_DESC_NL[x.key] ? SPEC_DESC_NL[x.key] : x.description || "")}
-        <span class="sym">(${T`${esc(x.min)} tot ${esc(x.max)}`} ${esc(x.unit)})</span></div></td><td style="white-space:nowrap">${input}</td></tr>`;
+        <span class="sym">(${T`${esc(x.min)} tot ${esc(x.max)}`} ${esc(x.unit)})</span></div>${wattPerStage(x)}</td><td style="white-space:nowrap">${input}</td></tr>`;
     };
     const list = groups.filter((gr) => gr.specs.length).map((gr) => `<h4 class="lgroup">${t(gr.label)}</h4>
       <div class="scroll"><table class="form">${gr.specs.map(row).join("")}</table></div>`).join("");
@@ -1944,6 +2260,22 @@ class VccPanel extends HTMLElement {
   }
 
   _entityName(id) { return this._hass.states?.[id]?.attributes?.friendly_name || id; }
+
+  _houseOutdoorBlock(admin, states, weathers, temps) {
+    const h = this._house;
+    if (!h) return "";
+    if (h.error) return `<p class="sub error">${T`Huisinstelling niet geladen: ${esc(h.error)}`}</p>`;
+    const d = this._houseDraftGet();
+    return `<div class="card section muted" style="margin-top:10px">
+      <p class="sub">${t("Huisinstelling: gebruikt door elk apparaat hierboven dat zelf geen weerbron of buitensensor instelt (één buitentemperatuur voor het hele huis).")}</p>
+      <table class="form">
+        <tr><td>${t("Weerbron")}</td><td>${admin ? `<select class="in" data-house="outdoor_weather"><option value="">${t("Geen")}</option>
+          ${pickList(weathers, states, d.outdoor_weather)}</select>` : this._link(d.outdoor_weather || null)}</td></tr>
+        <tr><td>${t("Buitensensor")}</td><td>${admin ? `<select class="in" data-house="outdoor_sensor"><option value="">${t("Geen")}</option>
+          ${pickList(temps, states, d.outdoor_sensor)}</select>` : this._link(d.outdoor_sensor || null)}</td></tr>
+      </table>
+    </div>`;
+  }
 
   _saveSensors(what) {
     const d = this._sensorDraftGet();
@@ -2005,7 +2337,7 @@ class VccPanel extends HTMLElement {
     const inc = d.room_sensors.filter((x) => x.include);
     const sstory = this._story([
       inc.length ? T`De kamertemperatuur (${fmt(room, 1, " °C")}) is het gemiddelde van ${inc.map((x) => esc(this._entityName(x.entity_id))).join(", ")}.`
-        : t("Er telt geen kamersensor mee. VCC schat de kamer dan uit de meting van de Eurom zelf, die warmer is dan de kamer. Een kamersensor maakt de regeling veel beter."),
+        : t("Er telt geen kamersensor mee. VCC schat de kamer dan uit de meting van de kachel zelf, die warmer is dan de kamer. Een kamersensor maakt de regeling veel beter."),
       t("Gewicht is relatief, geen percentage: een sensor met gewicht 2 telt twee keer zo zwaar als een met gewicht 1, ongeacht het getal zelf. De kolom Aandeel toont hoeveel procent elke sensor nu echt meetelt. Correctie: een vaste plus of min als een sensor te hoog of te laag meet."),
       m.outdoor_temperature != null ? T`Buiten is het ${fmt(m.outdoor_temperature, 1, " °C")}. VCC gebruikt dat om te leren hoeveel warmte je kamer verliest.`
         : t("Er is geen buitentemperatuur. Kies een weerbron, dan kan VCC leren hoeveel warmte je kamer verliest."),
@@ -2017,7 +2349,7 @@ class VccPanel extends HTMLElement {
       ${this._sec("room", t("Kamersensoren"), `
         ${d.room_sensors.length ? `<div class="scroll"><table class="form"><tr><th>${t("Sensor")}</th><th>${t("Waarde")}</th><th>${t("Correctie")}</th><th>${t("Gecorrigeerd")}</th>
           <th>${t("Telt mee")}</th><th>${t("Gewicht")}</th><th>${t("Aandeel")}</th><th>${t("Status")}</th><th></th></tr>${rows}</table></div>`
-          : `<div class="muted">${t("Geen kamersensoren. VCC schat de kamer uit de Eurom-meting min wat de Eurom te warm meet.")}</div>`}
+          : `<div class="muted">${t("Geen kamersensoren. VCC schat de kamer uit de kachelmeting min wat de kachel te warm meet.")}</div>`}
         <p class="sub">${T`Kamertemperatuur nu: <b>${fmt(room, 2, " °C")}</b> (${esc(SOURCE_NAMES[m.room_source] ? t(SOURCE_NAMES[m.room_source]) : m.room_source || "–")}).`}
           ${t("Een sensor zonder waarde valt weg en de andere gewichten schalen mee.")}</p>
         ${admin ? `<div style="display:flex;gap:8px;margin-top:8px">
@@ -2027,14 +2359,15 @@ class VccPanel extends HTMLElement {
         T`${fmt(room, 2, " °C")} uit ${d.room_sensors.filter((x) => x.include).length} van ${d.room_sensors.length} sensoren`)}
       ${this._sec("outdoor", t("Buitentemperatuur"), `
         <table class="form">
-          <tr><td>${t("Weerbron (eerst)")}<div class="desc">${t("Een weerdienst, bijvoorbeeld Buienradar")}</div></td>
-            <td>${admin ? `<select class="in" data-outdoor="outdoor_weather"><option value="">${t("Geen")}</option>
+          <tr><td>${t("Weerbron (eerst)")}<div class="desc">${t("Een weerdienst, bijvoorbeeld Buienradar. Leeg = gebruikt de huisinstelling hieronder.")}</div></td>
+            <td>${admin ? `<select class="in" data-outdoor="outdoor_weather"><option value="">${t("Geen, gebruik de huisinstelling")}</option>
               ${pickList(weathers, states, d.outdoor_weather)}</select>` : this._link(d.outdoor_weather || null)}</td></tr>
           <tr><td>${t("Buitensensor (daarna)")}<div class="desc">${t("Gebruikt als de weerbron geen waarde heeft")}</div></td>
             <td>${admin ? `<select class="in" data-outdoor="outdoor_sensor"><option value="">${t("Geen")}</option>
               ${pickList(temps, states, d.outdoor_sensor)}</select>` : this._link(d.outdoor_sensor || null)}</td></tr>
         </table>
-        <p class="sub">${T`Nu: ${fmt(m.outdoor_temperature, 1, " °C")}`}${this._state?.outdoor?.source ? " " + T`uit ${esc(this._state.outdoor.source)}` : ""}.</p>`,
+        <p class="sub">${T`Nu: ${fmt(m.outdoor_temperature, 1, " °C")}`}${this._state?.outdoor?.source ? " " + T`uit ${esc(this._state.outdoor.source)}` : ""}.</p>
+        ${this._houseOutdoorBlock(admin, states, weathers, temps)}`,
         T`Nu: ${fmt(m.outdoor_temperature, 1, " °C")}`)}
       ${admin ? `<div class="card section"><div class="muted" style="font-size:13px">${t("Elke wijziging hier wordt meteen opgeslagen in de integratie-instellingen (dezelfde als via Configureren) en blijft bewaard na een herstart. De kachel herlaadt kort.")}</div>
         <button class="btn open-integration" style="margin-top:8px">${t("Integratie-instellingen openen")}</button></div>` : ""}`;
@@ -2068,7 +2401,7 @@ class VccPanel extends HTMLElement {
     const REASONS = { learned: "geleerd", collecting: "verzamelt een rustige periode", starting: "start", "other heat source": "andere warmtebron",
       "room not steady": "kamer niet stabiel", "too warm outside": "te warm buiten", "thermostat off": "thermostaat uit",
       "VCC does not choose the stage": "VCC kiest de stand niet", "manual stage": "handmatige stand", "heater unavailable": "kachel onbereikbaar",
-      "learning paused": "doorleren staat uit", "hand control on the Eurom": "handbediening op de Eurom" };
+      "learning paused": "doorleren staat uit", "hand control on the heater": "handbediening op de kachel" };
     const skipped = Object.entries(L.skipped || {}).sort((a, b) => b[1] - a[1])
       .map(([r, n]) => `<tr><td>${esc(REASONS[r] ? t(REASONS[r]) : r)}</td><td>${n}×</td></tr>`).join("");
     const band = num(d.band ?? s.band?.percent);
@@ -2086,7 +2419,7 @@ class VccPanel extends HTMLElement {
     const P = s.powers || {};
     const LEAD_REASONS = { learned: "geleerd", "heater off": "kachel uit", "no room sensor": "geen kamersensor",
       "stage not steady yet": "stand nog niet lang genoeg aan", "implausible sample": "onwaarschijnlijke meting", "other heat source": "andere warmtebron",
-      "manual stage": "handmatige stand", "hand control on the Eurom": "handbediening op de Eurom", "thermostat off": "thermostaat uit",
+      "manual stage": "handmatige stand", "hand control on the heater": "handbediening op de kachel", "thermostat off": "thermostaat uit",
       "VCC does not choose the stage": "VCC kiest de stand niet", "heater unavailable": "kachel onbereikbaar", "learning paused": "doorleren staat uit" };
     const modelRows = ["low", "medium", "high"].map((st) => {
       const x = LL[st] || {};
@@ -2106,8 +2439,8 @@ class VccPanel extends HTMLElement {
         : t("Doorleren staat aan: VCC leert doorlopend bij, niet eenmalig. Nieuwe metingen tellen het zwaarst; na een week telt een meting nog half."),
       s.learning_active ? t("Het geleerde stuurt nu mee bij het kiezen van de stand.")
         : t("Het geleerde stuurt nog niet mee: VCC kijkt alleen mee. Zet de ingrijpfactor hoger als je het wilt laten meesturen."),
-      leadUsed.length ? T`Hoeveel de Eurom te warm meet, is geleerd voor ${leadUsed.map((st) => stage(st)).join(", ")}.`
-        : t("Hoeveel de Eurom te warm meet, is nog niet geleerd; daarvoor is een kamersensor nodig en moet de kachel een tijd op dezelfde stand draaien."),
+      leadUsed.length ? T`Hoeveel de kachel te warm meet, is geleerd voor ${leadUsed.map((st) => stage(st)).join(", ")}.`
+        : t("Hoeveel de kachel te warm meet, is nog niet geleerd; daarvoor is een kamersensor nodig en moet de kachel een tijd op dezelfde stand draaien."),
     ]);
     return `
       ${this._notes()}
@@ -2117,7 +2450,7 @@ class VccPanel extends HTMLElement {
           <div class="sub">${T`${L.samples ?? 0} bruikbare periodes geleerd`} · ${s.learning_active ? t("lerende regelaar stuurt mee") : t("alleen meekijken")}</div></div>
         <div class="card layer-measure"><h3>${t("Meting naast schatting")}</h3>
           <div class="big">${fmt(s.eurom_reading, 0, " °C")} → ${fmt(m.room_temperature, 1, " °C")}</div>
-          <div class="sub">${T`Eurom-meting → kamer (${esc(SOURCE_NAMES[m.room_source] ? t(SOURCE_NAMES[m.room_source]) : m.room_source || "–")}), te warm gemeten nu ${fmt(m.lead, 2, " °C")}`}</div></div>
+          <div class="sub">${T`kachelmeting → kamer (${esc(SOURCE_NAMES[m.room_source] ? t(SOURCE_NAMES[m.room_source]) : m.room_source || "–")}), te warm gemeten nu ${fmt(m.lead, 2, " °C")}`}</div></div>
         <div class="card layer-effect"><h3>${t("Voorspelfout na een uur")}</h3><div class="big">${mae === null ? "–" : fmt(mae, 2, " °C")}</div>
           <div class="sub">${errs.length ? T`gemiddeld over ${errs.length} verwachtingen` : t("nog geen verwachtingen die een uur oud zijn")}</div></div>
       </div>`, T`${L.samples ?? 0} bruikbare periodes geleerd`)}
@@ -2133,15 +2466,15 @@ class VccPanel extends HTMLElement {
         <p class="sub">${m.room_source === "sensor_group" ? t("Kamersensor aanwezig: VCC meet zelf na.") : `<b>${t("Geen kamersensor: VCC gebruikt de ingestelde waarden.")}</b>`}
           <button class="i" data-key="${esc(infoKey)}" title="${t("Uitleg")}" aria-expanded="${infoOpen}">i</button></p>
         ${infoOpen ? `<p class="desc">${m.room_source === "sensor_group"
-          ? t("Je hebt een kamersensor: VCC meet zelf hoeveel de Eurom te warm meet als de kachel ruim een uur op dezelfde stand staat, en gebruikt de gemeten waarde vanaf 3 metingen.")
-          : t("Er is geen kamersensor, dus VCC kan niet nameten hoeveel de Eurom te warm meet en gebruikt de ingestelde waarden. Voeg een kamersensor toe op het tabblad Sensoren voor een betrouwbare kamertemperatuur.")}
+          ? t("Je hebt een kamersensor: VCC meet zelf hoeveel de kachel te warm meet als de kachel ruim een uur op dezelfde stand staat, en gebruikt de gemeten waarde vanaf 3 metingen.")
+          : t("Er is geen kamersensor, dus VCC kan niet nameten hoeveel de kachel te warm meet en gebruikt de ingestelde waarden. Voeg een kamersensor toe op het tabblad Sensoren voor een betrouwbare kamertemperatuur.")}
           ${T`Naijltijd ${fmt(v.lag_minutes, 0, " min")}.`} ${t("Instellen doe je bij Instellingen, onder deze kachel.")}
           ${m.lead_reason ? T`Laatste: ${esc(LEAD_REASONS[m.lead_reason] ? t(LEAD_REASONS[m.lead_reason]) : m.lead_reason)}.` : ""}</p>` : ""}
         <details class="fold" data-fold="${esc(`cijfers|${this._entry}`)}" ${this._foldOpen(`cijfers|${this._entry}`) ? "open" : ""}><summary>${t("Cijfers per stand")}</summary>
         <div class="scroll"><table class="form"><tr><th>${t("Stand")}</th><th>${t("Vermogen")}</th><th>${t("Te warm gemeten, ingesteld")}</th>
           <th>${t("Te warm gemeten, nagemeten")}</th><th>${t("Gebruikt")}</th></tr>${modelRows}</table></div>
         <p class="desc">${t("Vermogen: hoe hard deze kachel stookt per stand, als deel van High. Dat leert VCC niet; je stelt het in.")}
-          ${t("Te warm gemeten: de meter zit in de Eurom zelf en voelt de warmte van de kachel, dus terwijl hij stookt geeft hij meer aan dan de kamer echt is. Zonder kamersensor trekt VCC dit af van de Eurom-meting om de kamer te schatten; klopt het niet, dan zit de geschatte kamer ernaast.")}</p></details>`,
+          ${t("Te warm gemeten: de meter zit in de kachel zelf en voelt de warmte van de kachel, dus terwijl hij stookt geeft hij meer aan dan de kamer echt is. Zonder kamersensor trekt VCC dit af van de kachelmeting om de kamer te schatten; klopt het niet, dan zit de geschatte kamer ernaast.")}</p></details>`,
         T`te warm gemeten ${["low", "medium", "high"].map((st) => fmt(LL[st]?.used ?? v[`lead_${st}`], 1)).join(" / ")} °C`
           + (P.low !== undefined ? " · " + T`vermogen ${fmt(P.low, 0)} / ${fmt(P.medium, 0)} / 100 %` : ""), false); })()}
       ${skipped ? this._sec("skipped", t("Overgeslagen periodes"), `<table class="form">${skipped}</table>`, "", false) : ""}
@@ -2182,7 +2515,7 @@ class VccPanel extends HTMLElement {
       <td>${who({ ...c, service: null })}</td><td>${c.warning ? `<span class="badge">${esc(warnText(c.warning))}</span>` : ""}</td></tr>`).join("");
     const shstory = this._story([
       status,
-      t("Smart Heating Control bepaalt het doel en het schema. VCC bepaalt hoe de Eurom dat doel haalt en vasthoudt. VCC verandert nooit iets in SHC."),
+      t("Smart Heating Control bepaalt het doel en het schema. VCC bepaalt hoe de kachel dat doel haalt en vasthoudt. VCC verandert nooit iets in SHC."),
       x.warnings.length ? T`Let op: SHC stuurde de afgelopen dag iets wat VCC niet verwacht (${esc(x.warnings.map(warnText).join(", "))}).` : t("Er zijn geen waarschuwingen: SHC en VCC werken goed samen."),
     ]);
     return `
@@ -2453,7 +2786,7 @@ class VccPanel extends HTMLElement {
       panels: [
         { height: 210, unit: "°C", label: "Temperatuur", series: [
           { key: "room", label: "Kamer", color: "var(--vcc-room)", points: ser.room, width: 2.2, unit: " °C" },
-          { key: "eurom", label: "Eurom-meting", color: "var(--vcc-eurom)", points: ser.eurom, step: true, width: 1.4, unit: " °C", digits: 0 },
+          { key: "eurom", label: "kachelmeting", color: "var(--vcc-eurom)", points: ser.eurom, step: true, width: 1.4, unit: " °C", digits: 0 },
           { key: "target", label: "Doel", color: "var(--vcc-target)", points: ser.target, step: true, dash: "6 4", width: 1.6, unit: " °C" },
         ] },
         { height: 58, min: 0, max: 1, label: "Stand", series: [], bands: stageBands(ser.heating, t1, 8, 22), bandLegend: STAGE_LEGEND },
@@ -2521,15 +2854,15 @@ const WIZARD = [
   { short: "Bijsturen", title: "Hoe fel stuurt VCC bij?", keys: ["kp", "ki"],
     intro: "VCC leert hoeveel warmte je kamer nodig heeft. Hier bepaal je hoe fel VCC bijstuurt als het te koud is. Hoeveel het geleerde meetelt (de ingrijpfactor) stel je per kachel in, want een nieuwe kachel weet nog niets." },
   { short: "Jouw kachel", title: "Hoe werkt deze kachel?", scope: "heater", keys: ["intervention", "power_low", "power_medium", "lead_low", "lead_medium", "lead_high", "lead_cap", "lead_fade_after", "lag_minutes", "heater_limit"],
-    intro: "Dit hoort bij deze kachel alleen. Vermogen: hoe hard hij stookt op Low en Medium, als deel van High. Te warm gemeten: hoeveel graden de meter in de Eurom per stand meer aangeeft dan de kamer. Met een kamersensor meet VCC dat zelf; dan zijn dit startwaarden. Hoeveel VCC hooguit aftrekt, en het vangnet als de Eurom al op het doel zit, stel je hier ook in. Ingrijpfactor: hoeveel het geleerde van deze kachel meestuurt; een nieuwe kachel begint op 0 % en leert eerst." },
+    intro: "Dit hoort bij deze kachel alleen. Vermogen: hoe hard hij stookt op Low en Medium, als deel van High. Te warm gemeten: hoeveel graden de meter in de kachel per stand meer aangeeft dan de kamer. Met een kamersensor meet VCC dat zelf; dan zijn dit startwaarden. Hoeveel VCC hooguit aftrekt, en het vangnet als de kachel al op het doel zit, stel je hier ook in. Ingrijpfactor: hoeveel het geleerde van deze kachel meestuurt; een nieuwe kachel begint op 0 % en leert eerst." },
   { short: "Veiligheid", title: "Wanneer moet de kachel altijd uit?", keys: ["max_overshoot"],
     intro: "Een grens boven het doel waarboven de kachel altijd uit gaat. Dit komt bovenop de beveiliging van de kachel zelf, het vervangt die niet." },
   { short: "Zelf bedienen", title: "Als je zelf de stand kiest", keys: ["manual_expiry", "feedback_delay"],
-    intro: "Wat er gebeurt als je de stand zelf kiest, op het scherm of op de Eurom, en hoe lang VCC wacht op de Eurom." },
+    intro: "Wat er gebeurt als je de stand zelf kiest, op het scherm of op de kachel, en hoe lang VCC wacht op de kachel." },
 ];
 
 // Settings that describe the heater itself; everything else is shared by all heaters.
-const HEATER_KEYS = ["intervention", "power_low", "power_medium", "lead_low", "lead_medium", "lead_high", "lead_cap", "lead_fade_after", "lag_minutes", "heater_limit"];
+const HEATER_KEYS = ["intervention", "power_low", "power_medium", "lead_low", "lead_medium", "lead_high", "lead_cap", "lead_fade_after", "lag_minutes", "heater_limit", "power_high_watts", "room_max_power_watts"];
 
 const SETTING_GROUPS = [
   { label: "Lerende regeling", keys: ["intervention", "kp", "ki"] },
@@ -2537,6 +2870,7 @@ const SETTING_GROUPS = [
   { label: "Bandregeling", keys: ["medium", "high", "hysteresis", "delay"] },
   { label: "Veiligheid", keys: ["max_overshoot"] },
   { label: "Bediening en terugmelding", keys: ["manual_expiry", "feedback_delay"] },
+  { label: "Stroom", keys: ["power_high_watts", "room_max_power_watts"] },
 ];
 const SPEC_NAMES = {
   power_low: "Vermogen Low", power_medium: "Vermogen Medium",
@@ -2544,8 +2878,9 @@ const SPEC_NAMES = {
   lead_medium: "Te warm gemeten op Medium", lead_high: "Te warm gemeten op High", lag_minutes: "Naijltijd",
   lead_cap: "Maximaal te warm gemeten", lead_fade_after: "Vangnet: te warm gemeten afbouwen na",
   medium: "Drempel Medium", high: "Drempel High", hysteresis: "Opnieuw aan vanaf", delay: "Stabiliteitsvertraging",
-  max_overshoot: "Maximale overshoot", heater_limit: "Harde grens Eurom-meting", manual_expiry: "Handmatige stand en handbediening duren",
+  max_overshoot: "Maximale overshoot", heater_limit: "Harde grens kachelmeting", manual_expiry: "Handmatige stand en handbediening duren",
   feedback_delay: "Wachttijd terugmelding",
+  power_high_watts: "Vermogen op Hoog (W)", room_max_power_watts: "Ruimte-maximum vermogen (W)",
 };
 
 // Dutch explanations of the settings (the integration sends English ones).
@@ -2555,20 +2890,22 @@ const SPEC_DESC_NL = {
   hysteresis: "Dode zone om snel heen en weer schakelen rond een drempel te voorkomen.",
   delay: "Zo lang moet een nieuwe vraag gelijk blijven voor een gewone standwissel. Uit gaat meteen.",
   max_overshoot: "Extra uitschakelgrens boven het doel, in software. Geen vervanging van de beveiliging van de kachel.",
-  feedback_delay: "Wachttijd om wijzigingen aan de Eurom te bundelen en de terugmelding te controleren. Vertraagt een veiligheids-uit niet.",
+  feedback_delay: "Wachttijd om wijzigingen aan de kachel te bundelen en de terugmelding te controleren. Vertraagt een veiligheids-uit niet.",
   intervention: "Hoeveel het lerend advies meetelt, 0 tot 100 %. Bij 0 % kijkt VCC alleen mee en leert; de bandregeling schakelt.",
-  heater_limit: "Harde grens op de eigen meting van de Eurom (die loopt voor op de kamer). Op of boven deze waarde gaat de kachel uit, in elke regeling behalve 1-op-1 doorgeven.",
+  heater_limit: "Harde grens op de eigen meting van de kachel (die loopt voor op de kamer). Op of boven deze waarde gaat de kachel uit, in elke regeling behalve 1-op-1 doorgeven.",
   kp: "Lerende regeling: extra procent vermogen per °C dat de kamer onder het doel zit.",
   ki: "Lerende regeling: hoe snel de trage correctie opbouwt, in procent per °C per uur (begrensd op ±20 %).",
-  lead_low: "Hoeveel de eigen meting van de Eurom voorloopt op de kamer na een tijdje op Low. Startwaarde: met een kamersensor leert VCC dit zelf.",
-  lead_medium: "Hoeveel de eigen meting van de Eurom voorloopt op de kamer na een tijdje op Medium. Startwaarde: met een kamersensor leert VCC dit zelf.",
-  lead_high: "Hoeveel de eigen meting van de Eurom voorloopt op de kamer na een tijdje op High. Startwaarde: met een kamersensor leert VCC dit zelf.",
+  lead_low: "Hoeveel de eigen meting van de kachel voorloopt op de kamer na een tijdje op Low. Startwaarde: met een kamersensor leert VCC dit zelf.",
+  lead_medium: "Hoeveel de eigen meting van de kachel voorloopt op de kamer na een tijdje op Medium. Startwaarde: met een kamersensor leert VCC dit zelf.",
+  lead_high: "Hoeveel de eigen meting van de kachel voorloopt op de kamer na een tijdje op High. Startwaarde: met een kamersensor leert VCC dit zelf.",
   power_low: "Vermogen van Low als procent van High (Alutherm 2000: 800 van 2000 W = 40 %). Gebruikt door de lerende regeling en de blokplanner. Een andere waarde verandert wat het geleerde verliesgetal betekent: wis de leerdata na een grote wijziging.",
   power_medium: "Vermogen van Medium als procent van High (Alutherm 2000: 1200 van 2000 W = 60 %). Moet boven Low liggen.",
   lag_minutes: "Hoe snel het te warm meten opbouwt of wegzakt na een standwissel (tijdconstante).",
-  lead_cap: "Zoveel graden trekt VCC hooguit af van de Eurom-meting, wat er ook geleerd of ingesteld is. Een kleine correctie is veilig; meet de Eurom veel meer te warm, plaats dan een tweede sensor.",
-  lead_fade_after: "Vangnet: zit de Eurom-meting al op het doel maar de schatting niet, en stookt de kachel al zo lang achter elkaar, dan bouwt VCC de correctie in 30 minuten af naar 0. Na 30 minuten uit geldt de gewone correctie weer. 0 zet het vangnet uit.",
-  manual_expiry: "Zo lang duren een handmatige stand en handbediening op de Eurom voordat VCC weer regelt (standaard 120 minuten, net als een handmatige wijziging in Smart Heating Control). 0 houdt een handmatige stand vast tot je hem wijzigt; handbediening duurt dan 120 minuten.",
+  lead_cap: "Zoveel graden trekt VCC hooguit af van de kachelmeting, wat er ook geleerd of ingesteld is. Een kleine correctie is veilig; meet de kachel veel meer te warm, plaats dan een tweede sensor.",
+  lead_fade_after: "Vangnet: zit de kachelmeting al op het doel maar de schatting niet, en stookt de kachel al zo lang achter elkaar, dan bouwt VCC de correctie in 30 minuten af naar 0. Na 30 minuten uit geldt de gewone correctie weer. 0 zet het vangnet uit.",
+  manual_expiry: "Zo lang duren een handmatige stand en handbediening op de kachel voordat VCC weer regelt (standaard 120 minuten, net als een handmatige wijziging in Smart Heating Control). 0 houdt een handmatige stand vast tot je hem wijzigt; handbediening duurt dan 120 minuten.",
+  power_high_watts: "Het eigen vermogen van deze kachel op High, in Watt (Alutherm 2000: 2000 W). Low en Medium (hierboven als percentage van High) worden hier automatisch uit teruggerekend. 0 laat het open: er geldt dan geen huis- of ruimtegrens voor deze kachel.",
+  room_max_power_watts: "Maximaal gecombineerd vermogen, in Watt, dat de groep/zekering van deze ruimte mag trekken. 0 betekent geen grens. Werkt alleen samen met een ingesteld Vermogen op Hoog.",
 };
 
 // Rough split of a requested percent over two adjacent stages in 30 minutes.
@@ -2598,7 +2935,7 @@ function pickList(ids, states, current) {
 
 function toggle(set, key) { if (set.has(key)) set.delete(key); else set.add(key); }
 
-const SOURCE_NAMES = { group: "sensorgroep", sensor_group: "sensorgroep", estimate: "schatting", heater_minus_lead: "Eurom-meting min te warm gemeten", eurom: "Eurom-meting", heater_reading: "Eurom-meting", none: "geen" };
+const SOURCE_NAMES = { group: "sensorgroep", sensor_group: "sensorgroep", estimate: "schatting", heater_minus_lead: "kachelmeting min te warm gemeten", eurom: "kachelmeting", heater_reading: "kachelmeting", none: "geen" };
 // Texts that come from the integration itself (Regelpad notes, SHC warnings) are Dutch.
 function noteText(n) {
   if (LANG === "nl" || !n) return n;
@@ -2613,10 +2950,10 @@ const STATUS_NL = [
   [/^Waiting for physical heater; OFF required$/, "Wacht op de kachel; moet uit"],
   [/^Waiting for physical heater$/, "Wacht op de kachel"], [/^Waiting for Home Assistant startup$/, "Wacht tot Home Assistant gestart is"],
   [/^Waiting for temperature$/, "Wacht op een temperatuur"], [/^1:1 passthrough$/, "1-op-1 doorgeven"],
-  [/^Hand control on the Eurom until (.+)$/, "Handbediening op de Eurom tot $1"],
+  [/^Hand control on the heater until (.+)$/, "Handbediening op de kachel tot $1"],
   [/^Holding (\w+)$/, (m, x) => `Houdt ${stage(x)} vast`], [/^Waiting for (\w+)$/, (m, x) => `Wacht op ${stage(x)}`],
   [/^Command failed$/, "Opdracht mislukt"], [/^Off confirmed$/, "Uit bevestigd"],
-  [/^OFF requested; awaiting physical confirmation$/, "Uit gevraagd; wacht op bevestiging"], [/^Eco passthrough$/, "Eco van de Eurom"],
+  [/^OFF requested; awaiting physical confirmation$/, "Uit gevraagd; wacht op bevestiging"], [/^Eco passthrough$/, "Eco van de kachel"],
   [/^Heating requested: (\w+)$/, (m, x) => `Verwarmen gevraagd: ${stage(x)}`],
   [/^Learning control: (\w+)$/, (m, x) => `Lerende regeling: ${stage(x)}`], [/^Heating$/, "Verwarmt"], [/^Idle$/, "Rust"],
 ];
@@ -2657,25 +2994,25 @@ function calcPath(s) {
   const off = s.mode === "off";
 
   const measure = [
-    { key: "reading", name: t("Eurom-meting"), path: "eurom_reading", value: fmt(reading, 0, " °C"),
-      formula: T`Eurom-meting = ${val(reading, 0, " °C")}`, source: T`Gemeten door ${esc(s.source)} (hele graden)`,
-      info: t("De temperatuur die de Eurom zelf meldt. Die sensor zit bij de kachel en leest hoger dan de kamer zolang de kachel aan staat.") },
+    { key: "reading", name: t("kachelmeting"), path: "eurom_reading", value: fmt(reading, 0, " °C"),
+      formula: T`kachelmeting = ${val(reading, 0, " °C")}`, source: T`Gemeten door ${esc(s.source)} (hele graden)`,
+      info: t("De temperatuur die de kachel zelf meldt. Die sensor zit bij de kachel en leest hoger dan de kamer zolang de kachel aan staat.") },
     { key: "group", name: t("Sensorgroep"), bypassed: !group, value: group ? fmt(room, 1, " °C") : t("uit"),
-      formula: group ? T`Gewogen gemiddelde van ${esc((group.used || []).length)} sensoren` : t("Sensorgroep uit, kamer = Eurom-meting − te warm gemeten"),
+      formula: group ? T`Gewogen gemiddelde van ${esc((group.used || []).length)} sensoren` : t("Sensorgroep uit, kamer = kachelmeting − te warm gemeten"),
       source: group && (group.skipped || []).length ? T`Niet meegeteld: ${esc(group.skipped.map((x) => (Array.isArray(x) ? T`${x[0]} (${x[1]})` : x)).join(", "))}` : "",
       info: t("Optionele groep kamersensoren met per sensor een correctie en gewicht. Een sensor die meer dan 2 °C van de rest afwijkt telt tijdelijk niet mee.") },
     { key: "lead", name: t("Te warm gemeten"), symbol: "b, v", bypassed: lead === null, path: "decision.lead",
       value: lead === null ? t("nog niet geleerd") : fmt(lead, 2, " °C"),
-      formula: lead === null ? t("Nog niet bekend hoeveel de Eurom te warm meet, gebruikt: 0 °C") : T`Te warm gemeten = ${val(lead, 2, " °C")}`,
+      formula: lead === null ? t("Nog niet bekend hoeveel de kachel te warm meet, gebruikt: 0 °C") : T`Te warm gemeten = ${val(lead, 2, " °C")}`,
       source: lead === null ? "" : t("Geleerd uit uitschakelmomenten"),
-      info: t("Hoeveel de Eurom-meting boven de kamer ligt. Bouwt op als de kachel aan staat en zakt in ongeveer 20 tot 30 minuten weg na uitzetten.") },
+      info: t("Hoeveel de kachelmeting boven de kamer ligt. Bouwt op als de kachel aan staat en zakt in ongeveer 20 tot 30 minuten weg na uitzetten.") },
     { key: "room", name: t("Kamertemperatuur"), symbol: "T_kamer", result: true, path: "decision.room",
       value: fmt(usedRoom, 1, " °C"),
       formula: room === null
-        ? T`Kamertemperatuur = Eurom-meting ${val(reading, 0, " °C")} (nog geen schatting)`
+        ? T`Kamertemperatuur = kachelmeting ${val(reading, 0, " °C")} (nog geen schatting)`
         : group ? T`Kamertemperatuur = sensorgroep ${val(room, 2, " °C")}`
-        : T`Kamertemperatuur = Eurom-meting ${val(reading, 0, " °C")} − te warm gemeten ${val(lead, 2, " °C")} = ${val(room, 2, " °C")}`,
-      source: T`Bron: ${esc(SOURCE_NAMES[roomSource] ? t(SOURCE_NAMES[roomSource]) : roomSource || t("Eurom-meting"))}`,
+        : T`Kamertemperatuur = kachelmeting ${val(reading, 0, " °C")} − te warm gemeten ${val(lead, 2, " °C")} = ${val(room, 2, " °C")}`,
+      source: T`Bron: ${esc(SOURCE_NAMES[roomSource] ? t(SOURCE_NAMES[roomSource]) : roomSource || t("kachelmeting"))}`,
       info: t("De temperatuur waarop VCC regelt.") },
     { key: "outdoor", name: t("Buitentemperatuur"), bypassed: outdoor === null, value: outdoor === null ? t("geen bron") : fmt(outdoor, 1, " °C"),
       formula: outdoor === null ? t("Geen buitenbron: één basisvermogen voor alle weer") : T`Buiten = ${val(outdoor, 1, " °C")}`,
@@ -2741,13 +3078,13 @@ function calcPath(s) {
       value: stage(d.stage ?? (s.pending || s.commanded)),
       formula: T`Verstuurd: ${stage(s.pending || s.commanded)}${s.pending ? T`, wacht ${s.remaining} s op bevestiging` : ""}`,
       source: T`Regeling: ${esc(d.applied === "learning" ? t("lerend") : t("band"))} · ${esc(modeName(s.operating_mode))}`,
-      info: t("De stand die naar de Eurom gaat.") },
+      info: t("De stand die naar de kachel gaat.") },
   ];
 
   const effect = [
-    { key: "actual", name: t("Bevestiging Eurom"), result: true, path: "actual_power", value: stage(s.actual_power),
-      formula: T`Eurom meldt ${stage(s.actual_power)}`, source: esc(s.feedback?.status ? T`Terugmelding: ${s.feedback.status}` : ""),
-      info: t("Wat de Eurom zelf terugmeldt. Wijkt die af van de gekozen stand, dan probeert VCC het opnieuw of neemt een handbediening over.") },
+    { key: "actual", name: t("Bevestiging kachel"), result: true, path: "actual_power", value: stage(s.actual_power),
+      formula: T`kachel meldt ${stage(s.actual_power)}`, source: esc(s.feedback?.status ? T`Terugmelding: ${s.feedback.status}` : ""),
+      info: t("Wat de kachel zelf terugmeldt. Wijkt die af van de gekozen stand, dan probeert VCC het opnieuw of neemt een handbediening over.") },
   ];
 
   return [
@@ -2947,9 +3284,28 @@ customElements.define("vcc-panel", VccPanel);
 // English for every Dutch text on the page. Keys are the Dutch source text; {} marks a value.
 const EN = {
   // tabs, names, constant tables
+  "Stroom": "Power",
+  "Low {} W · Medium {} W · High {} W": "Low {} W · Medium {} W · High {} W",
+  "Vermogen op Hoog (W)": "Power on High (W)",
+  "Ruimte-maximum vermogen (W)": "Room power limit (W)",
+  "Huis-maximum vermogen": "House power limit",
+  "Huis-maximum vermogen: de hoofdaansluiting van het huis, in Watt. Leeg laat de begrenzing uit - dan verandert er niets totdat hier een echt getal staat.":
+    "House power limit: the house’s main connection, in Watt. Leave it blank to switch the limit off - nothing changes until a real number is set here.",
+  "Vermogen op Hoog per kachel en het ruimte-maximum (groep/zekering) staan hieronder bij elke kachel, in dezelfde Stroom-sectie.":
+    "Power on High per heater and the room limit (group/fuse) are below, per heater, in the same Power section.",
+  "geen grens": "no limit",
+  "Huis-maximum vermogen opgeslagen": "House power limit saved",
+  "Het eigen vermogen van deze kachel op High, in Watt (Alutherm 2000: 2000 W). Low en Medium (hierboven als percentage van High) worden hier automatisch uit teruggerekend. 0 laat het open: er geldt dan geen huis- of ruimtegrens voor deze kachel.":
+    "This heater’s own power on High, in Watt (Alutherm 2000: 2000 W). Low and Medium (set above as a percent of High) are worked out from this automatically. 0 leaves it unset: no house or room power limit applies to this heater.",
+  "Maximaal gecombineerd vermogen, in Watt, dat de groep/zekering van deze ruimte mag trekken. 0 betekent geen grens. Werkt alleen samen met een ingesteld Vermogen op Hoog.":
+    "Maximum combined power, in Watt, this room’s own group or fuse may draw. 0 means no limit. Only matters once Power on High is also set.",
+  "CV-overzicht": "Heating overview",
+  "Warmtevraag en aandeel per ruimte, nu en over een uur": "Heat demand and share per room, now and in an hour",
+  "→ {} over 1 uur": "→ {} in 1 hour",
+  "{} van de totale vraag nu": "{} of the current total demand",
   "Overzicht": "Overview", "Regelpad": "Control path", "Leren": "Learning", "Optimalisatie": "Optimization", "Meer": "More", "Sensoren": "Sensors", "Instellingen": "Settings",
   "SHC-koppeling": "SHC link", "Uit": "Off", "Automatisch": "Automatic", "Onbekend": "Unknown", "uit": "off", "automatisch": "automatic",
-  "Lerende regeling": "Learning control", "Bandregeling": "Band control", "Eco van de Eurom": "Eurom Eco", "1-op-1 doorgeven": "1:1 passthrough",
+  "Lerende regeling": "Learning control", "Bandregeling": "Band control", "Eco van de kachel": "Heater eco", "1-op-1 doorgeven": "1:1 passthrough",
   "Stand": "Stage", "Veiligheid": "Safety", "SHC": "SHC", "Handbediening": "Hand control", "Kachelmodel": "Heater model", "Cijfers per stand": "Figures per stage",
   "Kamersensor aanwezig: VCC meet zelf na.": "Room sensor present: VCC measures this itself.",
   "Geen kamersensor: VCC gebruikt de ingestelde waarden.": "No room sensor: VCC uses the configured values.",
@@ -2957,13 +3313,13 @@ const EN = {
   "Meten": "Measure", "Beslissen": "Decide", "Mengen": "Mix", "Uitvoeren": "Execute", "Effect": "Effect",
   "Temperatuur": "Temperature", "Kamer": "Room", "Doel": "Target", "Kamer en verwachting": "Room and forecast",
   "Kamer (echt)": "Room (actual)", "Verwachting nu": "Forecast now", "Zonder ingreep": "Without intervention", "Vermogen": "Power",
-  "Gevraagd vermogen": "Requested power", "Geleverde stand": "Delivered stage", "Eurom-meting": "Eurom reading",
+  "Gevraagd vermogen": "Requested power", "Geleverde stand": "Delivered stage", "kachelmeting": "heater reading",
   "Ingrijpfactor": "Intervention factor", "Bijstuurkracht": "Correction strength", "Trage correctie": "Slow correction",
   "Te warm gemeten op Low": "Reads too warm on Low", "Te warm gemeten op Medium": "Reads too warm on Medium", "Te warm gemeten op High": "Reads too warm on High",
   "Naijltijd": "Lead lag", "Drempel Medium": "Medium threshold", "Drempel High": "High threshold", "Opnieuw aan vanaf": "Switch on again from",
-  "Stabiliteitsvertraging": "Stability delay", "Maximale overshoot": "Maximum overshoot", "Harde grens Eurom-meting": "Hard limit on Eurom reading",
+  "Stabiliteitsvertraging": "Stability delay", "Maximale overshoot": "Maximum overshoot", "Harde grens kachelmeting": "Hard limit on heater reading",
   "Handmatige stand en handbediening duren": "Manual power and hand control duration", "Wachttijd terugmelding": "Feedback delay",
-  "sensorgroep": "sensor group", "schatting": "estimate", "Eurom-meting min te warm gemeten": "Eurom reading minus reading too warm", "geen": "none",
+  "sensorgroep": "sensor group", "schatting": "estimate", "kachelmeting min te warm gemeten": "heater reading minus reading too warm", "geen": "none",
   "geleerd": "learned", "verzamelt een rustige periode": "collecting a calm period", "start": "starting", "andere warmtebron": "other heat source",
   "kamer niet stabiel": "room not steady", "te warm buiten": "too warm outside", "thermostaat uit": "thermostat off",
   "VCC kiest de stand niet": "VCC does not choose the stage", "handmatige stand": "manual stage", "kachel onbereikbaar": "heater unavailable",
@@ -2987,21 +3343,23 @@ const EN = {
   "Alleen een beheerder kan dit.": "Only an administrator can do this.",
   "Wist de geleerde warmteverliezen. De kachel regelt daarna weer op de band tot er genoeg geleerd is.": "Discards the learned heat losses. The heater then uses band control until enough is learned again.",
   "Geen virtuele thermostaat gevonden.": "No virtual thermostat found.", "Thermostaat:": "Thermostat:", "Kachel:": "Heater:",
-  "Eurom-apparaat": "Eurom device", "VCC-apparaat": "VCC device", "onbereikbaar": "unavailable",
+  "Kachelapparaat": "Heater device", "VCC-apparaat": "VCC device", "onbereikbaar": "unavailable",
   "Kachel op <b>{}</b>": "Heater on <b>{}</b>", "{} kachels. Klik op een kachel voor de details.": "{} heaters. Click a heater for its details.",
   "{} komt in een volgende versie.": "{} comes in a later version.",
   // overview
-  "geschat": "estimated", "Eurom-meting (nog geen kamerschatting)": "Eurom reading (no room estimate yet)",
+  "geschat": "estimated", "kachelmeting (nog geen kamerschatting)": "heater reading (no room estimate yet)",
   "De thermostaat staat uit. Kamer {}, kachel {}.": "The thermostat is off. Room {}, heater {}.",
   "Kamer <b>{}</b>, doel <b>{}</b>.": "Room <b>{}</b>, target <b>{}</b>.", ", {} is gevraagd": ", {} requested",
   "Nog {} te gaan.": "{} to go.", "Het doel is bereikt.": "The target is reached.", "Kamertemperatuur": "Room temperature",
   "Thermostaat staat uit": "Thermostat is off", "Tekort {}": "Shortfall {}", "Bandadvies": "Band advice", "Lerend advies": "Learned advice",
   "Nog niet actief": "Not active yet", "Verschil met band {}": "Difference from band {}", "Gevraagd {}": "Requested {}",
   ", wacht nog {} s": ", waiting {} s", "Blok: {}": "Block: {}", "Waarom": "Why", "Handmatig {}": "Manual {}", "Kachel onbereikbaar": "Heater unavailable",
-  "Band: {}": "Band: {}", "Laatste actie: {}": "Last action: {}", "Terugmelding Eurom: {}": "Eurom feedback: {}", "Temperatuur en stand": "Temperature and stage",
+  "Band: {}": "Band: {}", "Laatste actie: {}": "Last action: {}", "Terugmelding kachel: {}": "Heater feedback: {}", "Temperatuur en stand": "Temperature and stage",
   // control path tab
   "Regelpad niet beschikbaar: {}": "Control path not available: {}", "Meer tonen ({} oudere)": "Show more ({} older)",
   "Geen beslissingen met dit filter in deze periode.": "No decisions with this filter in this period.", "Rekenpad nu": "Calculation path now",
+  "Regelpad van {}": "Control path of {}", "Nog geen beslissingen van de apparaten in deze ruimte.": "No decisions yet from the devices in this room.",
+  "Laatste keuzes van alle apparaten in deze ruimte, nieuwste eerst": "Latest choices of every device in this room, newest first",
   "Verwacht en gedaan": "Expected and done", "Beslissingen": "Decisions", "Download als JSON voor diagnose": "Download as JSON for diagnosis",
   "Exporteren": "Export", "door {}": "by {}", "overgeslagen": "skipped", "Uitleg": "Explanation", "Berekening": "Calculation",
   // settings
@@ -3012,11 +3370,17 @@ const EN = {
   "gebruikt": "used", "niet gebruikt": "not used", "wordt opgeslagen…": "saving…", "niet gevonden": "not found", "ja": "yes", "nee": "no",
   "Verwijderen": "Remove", "Je kunt de sensoren bekijken. Alleen een beheerder kan ze wijzigen.": "You can view the sensors. Only an administrator can change them.",
   "Kamersensoren": "Room sensors", "Sensor": "Sensor", "Waarde": "Value", "Gecorrigeerd": "Corrected", "Telt mee": "Included", "Aandeel": "Share", "Status": "Status",
-  "Geen kamersensoren. VCC schat de kamer uit de Eurom-meting min wat de Eurom te warm meet.": "No room sensors. VCC estimates the room from the Eurom reading minus how much the Eurom reads too warm.",
+  "Geen kamersensoren. VCC schat de kamer uit de kachelmeting min wat de kachel te warm meet.": "No room sensors. VCC estimates the room from the heater reading minus how much the heater reads too warm.",
   "Kamertemperatuur nu: <b>{}</b> ({}).": "Room temperature now: <b>{}</b> ({}).",
   "Een sensor zonder waarde valt weg en de andere gewichten schalen mee.": "A sensor without a value drops out and the other weights scale along.",
   "Kies een temperatuursensor…": "Choose a temperature sensor…", "Toevoegen": "Add", "Buitentemperatuur": "Outdoor temperature",
-  "Weerbron (eerst)": "Weather source (first)", "Een weerdienst, bijvoorbeeld Buienradar": "A weather service", "Geen": "None",
+  "Weerbron (eerst)": "Weather source (first)",
+  "Een weerdienst, bijvoorbeeld Buienradar. Leeg = gebruikt de huisinstelling hieronder.": "A weather service. Empty = uses the house setting below.",
+  "Geen, gebruik de huisinstelling": "None, use the house setting",
+  "Huisinstelling: gebruikt door elk apparaat hierboven dat zelf geen weerbron of buitensensor instelt (één buitentemperatuur voor het hele huis).":
+    "House setting: used by any device above that sets no weather source or outdoor sensor of its own (one outdoor temperature for the whole house).",
+  "Huis-weerbron opgeslagen": "House weather source saved", "Huis-buitensensor opgeslagen": "House outdoor sensor saved",
+  "Geen": "None",
   "Buitensensor (daarna)": "Outdoor sensor (then)", "Gebruikt als de weerbron geen waarde heeft": "Used when the weather source has no value",
   "Nu: {}": "Now: {}", "uit {}": "from {}",
   "Elke wijziging hier wordt meteen opgeslagen in de integratie-instellingen (dezelfde als via Configureren) en blijft bewaard na een herstart. De kachel herlaadt kort.": "Every change here is saved at once in the integration settings (the same as Configure) and is kept after a restart. The heater reloads briefly.",
@@ -3026,7 +3390,7 @@ const EN = {
   "zonder buitentemperatuur": "without outdoor temperature", "{} tot {} °C buiten": "{} to {} °C outdoor", "nu": "now", "buiten grenzen": "out of bounds",
   "{} periodes (telt af met halfwaardetijd 7 dagen)": "{} periods (fading with a 7-day half-life)", "Leerstatus": "Learning status",
   "{} bruikbare periodes geleerd": "{} usable periods learned", "lerende regelaar stuurt mee": "learning controller is steering", "alleen meekijken": "watching only",
-  "Meting naast schatting": "Reading next to estimate", "Eurom-meting → kamer ({}), te warm gemeten nu {}": "Eurom reading → room ({}), reads too warm now {}",
+  "Meting naast schatting": "Reading next to estimate", "kachelmeting → kamer ({}), te warm gemeten nu {}": "heater reading → room ({}), reads too warm now {}",
   "Voorspelfout na een uur": "Forecast error after an hour", "gemiddeld over {} verwachtingen": "average over {} forecasts",
   "nog geen verwachtingen die een uur oud zijn": "no forecasts an hour old yet", "Basisvermogen: verliesgetal per buitentemperatuur": "Base power: loss factor per outdoor temperature",
   "Nog niets geleerd. VCC gebruikt het startgetal (4 %/°C, Low houdt 18 °C bij 8 °C buiten).": "Nothing learned yet. VCC uses the starting value (4 %/°C, Low holds 18 °C at 8 °C outdoor).",
@@ -3042,7 +3406,7 @@ const EN = {
   "Kies deze thermostaat in een kamer van SHC als SHC hem moet sturen.": "Choose this thermostat in an SHC room if SHC should control it.",
   "SHC niet gevonden. Er is geen Smart Heating Control geïnstalleerd en geen andere integratie noemt {}.": "SHC not found. Smart Heating Control is not installed and no other integration uses {}.",
   "doel {} → <b>{}</b>": "target {} → <b>{}</b>",
-  "Alleen lezen. VCC stuurt SHC nooit: SHC bepaalt doel en schema, VCC hoe de Eurom dat doel vasthoudt.": "Read only. VCC never controls SHC: SHC sets the target and schedule, VCC how the Eurom holds that target.",
+  "Alleen lezen. VCC stuurt SHC nooit: SHC bepaalt doel en schema, VCC hoe de kachel dat doel vasthoudt.": "Read only. VCC never controls SHC: SHC sets the target and schedule, VCC how the heater holds that target.",
   "Koppeling": "Link", "Doel van de thermostaat": "Thermostat target", "Waarschuwingen (24 uur)": "Warnings (24 hours)",
   "VCC verwacht een doel, Uit of Automatisch en eventueel een handmatige stand. Een verzoek om Verwarmen telt als Automatisch.": "VCC expects a target, Off or Auto and optionally a manual stage. A Heat request counts as Auto.",
   "Wijzigingen van doel en modus (7 dagen)": "Changes of target and mode (7 days)", "Tijd": "Time", "Wijziging": "Change", "Door": "By",
@@ -3059,17 +3423,17 @@ const EN = {
   "gemiddeld {} over {} verwachtingen; de kamer was gemiddeld {} warmer dan verwacht": "average {} over {} forecasts; the room was on average {} warmer than expected",
   "gemiddeld {} over {} verwachtingen; de kamer was gemiddeld {} kouder dan verwacht": "average {} over {} forecasts; the room was on average {} colder than expected",
   // calculation path
-  "Eurom-meting = {}": "Eurom reading = {}", "Gemeten door {} (hele graden)": "Measured by {} (whole degrees)",
-  "De temperatuur die de Eurom zelf meldt. Die sensor zit bij de kachel en leest hoger dan de kamer zolang de kachel aan staat.": "The temperature the Eurom reports itself. Its sensor sits at the heater and reads higher than the room while the heater is on.",
+  "kachelmeting = {}": "heater reading = {}", "Gemeten door {} (hele graden)": "Measured by {} (whole degrees)",
+  "De temperatuur die de kachel zelf meldt. Die sensor zit bij de kachel en leest hoger dan de kamer zolang de kachel aan staat.": "The temperature the heater reports itself. Its sensor sits at the heater and reads higher than the room while the heater is on.",
   "Sensorgroep": "Sensor group", "Gewogen gemiddelde van {} sensoren": "Weighted average of {} sensors",
-  "Sensorgroep uit, kamer = Eurom-meting − te warm gemeten": "Sensor group off, room = Eurom reading − reading too warm", "Niet meegeteld: {}": "Not counted: {}",
+  "Sensorgroep uit, kamer = kachelmeting − te warm gemeten": "Sensor group off, room = heater reading − reading too warm", "Niet meegeteld: {}": "Not counted: {}",
   "Optionele groep kamersensoren met per sensor een correctie en gewicht. Een sensor die meer dan 2 °C van de rest afwijkt telt tijdelijk niet mee.": "Optional group of room sensors, each with a correction and weight. A sensor more than 2 °C away from the rest is left out for a while.",
-  "Te warm gemeten": "Reads too warm", "nog niet geleerd": "not learned yet", "Nog niet bekend hoeveel de Eurom te warm meet, gebruikt: 0 °C": "Not known yet how much the Eurom reads too warm, using 0 °C",
+  "Te warm gemeten": "Reads too warm", "nog niet geleerd": "not learned yet", "Nog niet bekend hoeveel de kachel te warm meet, gebruikt: 0 °C": "Not known yet how much the heater reads too warm, using 0 °C",
   "Te warm gemeten = {}": "Reads too warm = {}", "Geleerd uit uitschakelmomenten": "Learned from switch-off moments",
-  "Hoeveel de Eurom-meting boven de kamer ligt. Bouwt op als de kachel aan staat en zakt in ongeveer 20 tot 30 minuten weg na uitzetten.": "How far the Eurom reading is above the room. It builds up while the heater runs and fades in about 20 to 30 minutes after switching off.",
-  "Kamertemperatuur = Eurom-meting {} (nog geen schatting)": "Room temperature = Eurom reading {} (no estimate yet)",
+  "Hoeveel de kachelmeting boven de kamer ligt. Bouwt op als de kachel aan staat en zakt in ongeveer 20 tot 30 minuten weg na uitzetten.": "How far the heater reading is above the room. It builds up while the heater runs and fades in about 20 to 30 minutes after switching off.",
+  "Kamertemperatuur = kachelmeting {} (nog geen schatting)": "Room temperature = heater reading {} (no estimate yet)",
   "Kamertemperatuur = sensorgroep {}": "Room temperature = sensor group {}",
-  "Kamertemperatuur = Eurom-meting {} − te warm gemeten {} = {}": "Room temperature = Eurom reading {} − reading too warm {} = {}", "Bron: {}": "Source: {}",
+  "Kamertemperatuur = kachelmeting {} − te warm gemeten {} = {}": "Room temperature = heater reading {} − reading too warm {} = {}", "Bron: {}": "Source: {}",
   "De temperatuur waarop VCC regelt.": "The temperature VCC regulates on.", "geen bron": "no source",
   "Geen buitenbron: één basisvermogen voor alle weer": "No outdoor source: one base power for all weather", "Buiten = {}": "Outdoor = {}",
   "Kiest welk geleerd basisvermogen geldt (per band van 2 °C).": "Chooses which learned base power applies (per 2 °C band).",
@@ -3097,21 +3461,21 @@ const EN = {
   "Geen blokken: stand direct uit het bandadvies": "No blocks: stage straight from the band advice",
   "Zet het gevraagde vermogen om in rustige blokken van twee naburige standen.": "Turns the requested power into calm blocks of two adjacent stages.",
   "Gekozen stand": "Chosen stage", "Verstuurd: {}{}": "Sent: {}{}", ", wacht {} s op bevestiging": ", waiting {} s for confirmation",
-  "Regeling: {} · {}": "Control: {} · {}", "lerend": "learning", "band": "band", "De stand die naar de Eurom gaat.": "The stage sent to the Eurom.",
-  "Bevestiging Eurom": "Eurom confirmation", "Eurom meldt {}": "Eurom reports {}", "Terugmelding: {}": "Feedback: {}",
-  "Wat de Eurom zelf terugmeldt. Wijkt die af van de gekozen stand, dan probeert VCC het opnieuw of neemt een handbediening over.": "What the Eurom reports back. If it differs from the chosen stage, VCC tries again or takes over a hand control.",
+  "Regeling: {} · {}": "Control: {} · {}", "lerend": "learning", "band": "band", "De stand die naar de kachel gaat.": "The stage sent to the heater.",
+  "Bevestiging kachel": "Heater confirmation", "kachel meldt {}": "heater reports {}", "Terugmelding: {}": "Feedback: {}",
+  "Wat de kachel zelf terugmeldt. Wijkt die af van de gekozen stand, dan probeert VCC het opnieuw of neemt een handbediening over.": "What the heater reports back. If it differs from the chosen stage, VCC tries again or takes over a hand control.",
   "Regeling: hoe VCC de kachel stuurt": "Control: how VCC drives the heater",
   "Werkt meteen. De oude en nieuwe regeling, en wie het wijzigde, komen in het Regelpad.": "Takes effect at once. The old and new control, and who changed it, are logged in the Control path.",
   "VCC mengt de bandregeling met wat het over je kamer geleerd heeft, volgens de ingrijpfactor. Bij 0% werkt het precies als de bandregeling.": "VCC mixes band control with what it has learned about your room, by the intervention factor. At 0% it works exactly like band control.",
   "VCC kiest Low, Medium of High uit het verschil tussen doel en kamer, en zet de kachel uit op het doel. Er wordt niets geleerd dat meestuurt.": "VCC picks Low, Medium or High from the difference between target and room, and switches off at the target. Nothing learned is used.",
-  "VCC zet de Eurom in zijn eigen Eco-stand en laat de stand aan de Eurom. VCC zet hem alleen uit als de thermostaat uit staat of het te warm wordt.": "VCC puts the Eurom in its own Eco preset and leaves the stage to the Eurom. VCC only switches it off when the thermostat is off or it gets too warm.",
-  "VCC stuurt Uit/Aan en het doel 1-op-1 door; de Eurom regelt zelf (en kan naar zijn eigen Auto gaan).": "VCC forwards Off/On and the target as they are; the Eurom regulates itself (and may go to its own Auto).",
+  "VCC zet de kachel in zijn eigen Eco-stand en laat de stand aan de kachel. VCC zet hem alleen uit als de thermostaat uit staat of het te warm wordt.": "VCC puts the heater in its own Eco preset and leaves the stage to the heater. VCC only switches it off when the thermostat is off or it gets too warm.",
+  "VCC stuurt Uit/Aan en het doel 1-op-1 door; de kachel regelt zelf (en kan naar zijn eigen Auto gaan).": "VCC forwards Off/On and the target as they are; the heater regulates itself (and may go to its own Auto).",
   "{} · {}": "{} · {}", " → {} = {}": " → {} = {}", "Low": "Low", "Medium": "Medium", "High": "High",
   "Regeling: wie kiest de stand?": "Control: who chooses the stage?",
   "VCC kiest, en leert van je kamer": "VCC chooses, and learns your room",
   "VCC kiest met vaste drempels": "VCC chooses with fixed thresholds",
-  "de Eurom kiest zelf (Eco)": "the Eurom chooses itself (Eco)",
-  "de Eurom kiest zelf; VCC geeft alleen het doel door": "the Eurom chooses itself; VCC only passes on the target",
+  "de kachel kiest zelf (Eco)": "the heater chooses itself (Eco)",
+  "de kachel kiest zelf; VCC geeft alleen het doel door": "the heater chooses itself; VCC only passes on the target",
   "Sleep de grepen om in te zoomen, of het venster om te verschuiven": "Drag the handles to zoom, or the window to move",
   "Sleep de grepen om in te zoomen": "Drag the handles to zoom",
   "Bediening": "Controls", "Nu": "Now", "stand automatisch": "stage automatic", "thermostaat uit": "thermostat off", "doel {}": "target {}",
@@ -3121,24 +3485,24 @@ const EN = {
   "Vermogen": "Power", "Te warm gemeten, instelling": "Lead setting", "Geleerd": "Learned", "Gebruikt": "Used",
   "Te warm gemeten, ingesteld": "Lead (set)", "Te warm gemeten, nagemeten": "Lead (measured)",
   "Vermogen: hoe hard deze kachel stookt per stand, als deel van High. Dat leert VCC niet; je stelt het in.": "Power: how hard this heater heats per stage, as part of High. VCC does not learn this; you set it.",
-  "Te warm gemeten: de meter zit in de Eurom zelf en voelt de warmte van de kachel, dus terwijl hij stookt geeft hij meer aan dan de kamer echt is. Zonder kamersensor trekt VCC dit af van de Eurom-meting om de kamer te schatten; klopt het niet, dan zit de geschatte kamer ernaast.": "Reads too warm: the sensor sits inside the Eurom and feels the heater, so while heating it shows more than the room really is. Without a room sensor VCC subtracts this from the Eurom reading to estimate the room; if it is wrong, the estimated room is off.",
-  "Je hebt een kamersensor: VCC meet zelf hoeveel de Eurom te warm meet als de kachel ruim een uur op dezelfde stand staat, en gebruikt de gemeten waarde vanaf 3 metingen.": "You have a room sensor: VCC measures itself how much the Eurom reads too warm when the heater runs over an hour on one stage, and uses the measured value from 3 samples.",
-  "Er is geen kamersensor, dus VCC kan niet nameten hoeveel de Eurom te warm meet en gebruikt de ingestelde waarden. Voeg een kamersensor toe op het tabblad Sensoren voor een betrouwbare kamertemperatuur.": "There is no room sensor, so VCC cannot measure how much the Eurom reads too warm and uses the set values. Add a room sensor on the Sensors tab for a reliable room temperature.",
+  "Te warm gemeten: de meter zit in de kachel zelf en voelt de warmte van de kachel, dus terwijl hij stookt geeft hij meer aan dan de kamer echt is. Zonder kamersensor trekt VCC dit af van de kachelmeting om de kamer te schatten; klopt het niet, dan zit de geschatte kamer ernaast.": "Reads too warm: the sensor sits inside the heater and feels the heater, so while heating it shows more than the room really is. Without a room sensor VCC subtracts this from the heater reading to estimate the room; if it is wrong, the estimated room is off.",
+  "Je hebt een kamersensor: VCC meet zelf hoeveel de kachel te warm meet als de kachel ruim een uur op dezelfde stand staat, en gebruikt de gemeten waarde vanaf 3 metingen.": "You have a room sensor: VCC measures itself how much the heater reads too warm when the heater runs over an hour on one stage, and uses the measured value from 3 samples.",
+  "Er is geen kamersensor, dus VCC kan niet nameten hoeveel de kachel te warm meet en gebruikt de ingestelde waarden. Voeg een kamersensor toe op het tabblad Sensoren voor een betrouwbare kamertemperatuur.": "There is no room sensor, so VCC cannot measure how much the heater reads too warm and uses the set values. Add a room sensor on the Sensors tab for a reliable room temperature.",
   "Instellen doe je bij Instellingen, onder deze kachel.": "Change these in Settings, under this heater.",
   "Algemeen: geldt voor alle kachels": "General: applies to all heaters", "Algemeen": "General", "Geen instellingen gevonden.": "No settings found.",
   "Per kachel: vermogen, te warm gemeten, ingrijpfactor en grens": "Per heater: power, reads too warm, intervention factor and limit", "Deze kachel: vermogen, te warm gemeten, ingrijpfactor en grens": "This heater: power, reads too warm, intervention factor and limit",
   "verschilt per kachel: {}": "differs per heater: {}", "Opgeslagen voor alle kachels.": "Saved for all heaters.",
   "Hoe werkt deze kachel?": "How does this heater work?",
-  "Dit hoort bij deze kachel alleen. Vermogen: hoe hard hij stookt op Low en Medium, als deel van High. Te warm gemeten: hoeveel graden de meter in de Eurom per stand meer aangeeft dan de kamer. Met een kamersensor meet VCC dat zelf; dan zijn dit startwaarden. Hoeveel VCC hooguit aftrekt, en het vangnet als de Eurom al op het doel zit, stel je hier ook in. Ingrijpfactor: hoeveel het geleerde van deze kachel meestuurt; een nieuwe kachel begint op 0 % en leert eerst.": "This belongs to this heater only. Power: how hard it heats on Low and Medium, as part of High. Reads too warm: how many degrees the Eurom's own sensor shows above the room, per stage. With a room sensor VCC measures this itself; these are then start values. How much VCC subtracts at most, and the safety net for when the Eurom already reads the target, are set here too. Intervention factor: how much the learned part of this heater steers; a new heater starts at 0 % and learns first.",
+  "Dit hoort bij deze kachel alleen. Vermogen: hoe hard hij stookt op Low en Medium, als deel van High. Te warm gemeten: hoeveel graden de meter in de kachel per stand meer aangeeft dan de kamer. Met een kamersensor meet VCC dat zelf; dan zijn dit startwaarden. Hoeveel VCC hooguit aftrekt, en het vangnet als de kachel al op het doel zit, stel je hier ook in. Ingrijpfactor: hoeveel het geleerde van deze kachel meestuurt; een nieuwe kachel begint op 0 % en leert eerst.": "This belongs to this heater only. Power: how hard it heats on Low and Medium, as part of High. Reads too warm: how many degrees the heater's own sensor shows above the room, per stage. With a room sensor VCC measures this itself; these are then start values. How much VCC subtracts at most, and the safety net for when the heater already reads the target, are set here too. Intervention factor: how much the learned part of this heater steers; a new heater starts at 0 % and learns first.",
   "Een grens boven het doel waarboven de kachel altijd uit gaat. Dit komt bovenop de beveiliging van de kachel zelf, het vervangt die niet.": "A limit above the target where the heater always goes off. This comes on top of the heater's own protection; it does not replace it.",
   "Opslaan zet dit voor alle kachels. Elke wijziging werkt meteen en komt in het Regelpad.": "Saving sets this for all heaters. Every change works at once and appears in the Control path.",
   "Elke wijziging werkt meteen en komt in het Regelpad.": "Every change works at once and appears in the Control path.",
   "Kies Alle details rechtsboven voor alle instellingen in een lijst.": "Choose All details, top right, for all settings in one list.", "Naijltijd {}.": "Lag {}.",
-  "Hoeveel de Eurom te warm meet, wordt per stand geleerd met een kamersensor, als de stand drie naijltijden aan staat; vanaf 3 metingen gebruikt VCC de geleerde waarde. Vermogen en startwaarden pas je aan in Instellingen.":
-    "How much the Eurom reads too warm is learned per stage with a room sensor, once the stage has run for three lag times; from 3 samples VCC uses the learned value. Power and start values are set in Settings.",
+  "Hoeveel de kachel te warm meet, wordt per stand geleerd met een kamersensor, als de stand drie naijltijden aan staat; vanaf 3 metingen gebruikt VCC de geleerde waarde. Vermogen en startwaarden pas je aan in Instellingen.":
+    "How much the heater reads too warm is learned per stage with a room sensor, once the stage has run for three lag times; from 3 samples VCC uses the learned value. Power and start values are set in Settings.",
   "Laatste: {}.": "Last: {}.", "te warm gemeten {} °C": "reads too warm {} °C", "vermogen {} / {} / 100 %": "power {} / {} / 100 %",
   "kachel uit": "heater off", "geen kamersensor": "no room sensor", "stand nog niet lang genoeg aan": "stage not on long enough yet",
-  "onwaarschijnlijke meting": "implausible sample", "handbediening op de Eurom": "hand control on the Eurom", "Vermogen Low": "Power on Low", "Vermogen Medium": "Power on Medium",
+  "onwaarschijnlijke meting": "implausible sample", "handbediening op de kachel": "hand control on the heater", "Vermogen Low": "Power on Low", "Vermogen Medium": "Power on Medium",
   "Laatste uur": "Last hour",
   "De cijfers en berekeningen staan in de ingeklapte blokken hieronder.": "The numbers and calculations are in the folded blocks below.",
   "Alle instellingen in een lijst": "All settings in one list",
@@ -3161,14 +3525,14 @@ const EN = {
   "Effect: geen trage correctie.": "Effect: no slow correction.",
   "Let op: Low moet lager zijn dan Medium.": "Note: Low must be below Medium.",
   "Effect: een stand die je zelf kiest blijft staan tot je hem verandert.": "Effect: a stage you choose yourself stays until you change it.",
-  "Er telt geen kamersensor mee. VCC schat de kamer dan uit de meting van de Eurom zelf, die warmer is dan de kamer. Een kamersensor maakt de regeling veel beter.": "No room sensor counts. VCC then estimates the room from the Eurom's own reading, which is warmer than the room. A room sensor makes control much better.",
+  "Er telt geen kamersensor mee. VCC schat de kamer dan uit de meting van de kachel zelf, die warmer is dan de kamer. Een kamersensor maakt de regeling veel beter.": "No room sensor counts. VCC then estimates the room from the heater's own reading, which is warmer than the room. A room sensor makes control much better.",
   "Gewicht is relatief, geen percentage: een sensor met gewicht 2 telt twee keer zo zwaar als een met gewicht 1, ongeacht het getal zelf. De kolom Aandeel toont hoeveel procent elke sensor nu echt meetelt. Correctie: een vaste plus of min als een sensor te hoog of te laag meet.": "Weight is relative, not a percentage: a sensor with weight 2 counts twice as much as one with weight 1, whatever the number itself is. The Share column shows what percentage each sensor actually counts for right now. Correction: a fixed plus or minus when a sensor reads too high or too low.",
   "Er is geen buitentemperatuur. Kies een weerbron, dan kan VCC leren hoeveel warmte je kamer verliest.": "There is no outdoor temperature. Choose a weather source, so VCC can learn how much heat your room loses.",
   "VCC heeft nog niets geleerd. Het leert van rustige perioden van een half uur, als de kamer stabiel is en er geen andere warmtebron is.": "VCC has not learned anything yet. It learns from calm half hours, when the room is steady and there is no other heat source.",
   "Het geleerde stuurt nu mee bij het kiezen van de stand.": "What it learned now helps choose the stage.",
   "Het geleerde stuurt nog niet mee: VCC kijkt alleen mee. Zet de ingrijpfactor hoger als je het wilt laten meesturen.": "What it learned does not steer yet: VCC only watches. Raise the intervention factor to let it steer.",
-  "Hoeveel de Eurom te warm meet, is nog niet geleerd; daarvoor is een kamersensor nodig en moet de kachel een tijd op dezelfde stand draaien.": "How much the Eurom reads too warm is not learned yet; that needs a room sensor and the heater running on one stage for a while.",
-  "Smart Heating Control bepaalt het doel en het schema. VCC bepaalt hoe de Eurom dat doel haalt en vasthoudt. VCC verandert nooit iets in SHC.": "Smart Heating Control sets the target and the schedule. VCC decides how the Eurom reaches and holds that target. VCC never changes anything in SHC.",
+  "Hoeveel de kachel te warm meet, is nog niet geleerd; daarvoor is een kamersensor nodig en moet de kachel een tijd op dezelfde stand draaien.": "How much the heater reads too warm is not learned yet; that needs a room sensor and the heater running on one stage for a while.",
+  "Smart Heating Control bepaalt het doel en het schema. VCC bepaalt hoe de kachel dat doel haalt en vasthoudt. VCC verandert nooit iets in SHC.": "Smart Heating Control sets the target and the schedule. VCC decides how the heater reaches and holds that target. VCC never changes anything in SHC.",
   "Er zijn geen waarschuwingen: SHC en VCC werken goed samen.": "No warnings: SHC and VCC work well together.",
   "Kamer {}": "Room {}",
   "De kamer is <b>{}</b> en moet naar <b>{}</b>.": "The room is <b>{}</b> and should go to <b>{}</b>.",
@@ -3189,19 +3553,19 @@ const EN = {
   "Effect: elke graad te koud geeft {} % extra vermogen.": "Effect: every degree too cold adds {} % power.",
   "Effect: blijft het 1 °C te koud, dan komt er per uur {} % bij (hooguit 20 %).": "Effect: if it stays 1 °C too cold, {} % is added per hour (at most 20 %).",
   "Effect: bij een kachel van 2000 W is dit ongeveer {} W.": "Effect: for a 2000 W heater this is about {} W.",
-  "Op {} gaat VCC ervan uit dat de Eurom {} meer meet dan de kamer.": "On {} VCC assumes the Eurom reads {} more than the room.",
+  "Op {} gaat VCC ervan uit dat de kachel {} meer meet dan de kamer.": "On {} VCC assumes the heater reads {} more than the room.",
   "Geleerd: {}, dat wordt nu gebruikt.": "Learned: {}, which is used now.",
   "Al {} van de 3 metingen geleerd.": "{} of the 3 samples learned so far.",
   "Na een standwissel is het te warm meten na ongeveer {} minuten grotendeels aangepast.": "After a stage change, reading too warm has mostly adjusted after about {} minutes.",
   "Effect: bij doel {} gaat de kachel altijd uit boven {}.": "Effect: at target {} the heater always goes off above {}.",
   "De kachel gaat altijd uit {} boven het doel.": "The heater always goes off {} above the target.",
-  "Effect: meet de Eurom zelf {} of meer, dan gaat de kachel uit.": "Effect: when the Eurom itself reads {} or more, the heater goes off.",
+  "Effect: meet de kachel zelf {} of meer, dan gaat de kachel uit.": "Effect: when the heater itself reads {} or more, the heater goes off.",
   "Effect: een stand die je zelf kiest loopt na {} minuten af; daarna kiest VCC weer.": "Effect: a stage you choose yourself ends after {} minutes; then VCC chooses again.",
-  "VCC wacht {} seconden op de bevestiging van de Eurom voordat het opnieuw stuurt.": "VCC waits {} seconds for the Eurom to confirm before sending again.",
+  "VCC wacht {} seconden op de bevestiging van de kachel voordat het opnieuw stuurt.": "VCC waits {} seconds for the heater to confirm before sending again.",
   "De kamertemperatuur ({}) is het gemiddelde van {}.": "The room temperature ({}) is the average of {}.",
   "Buiten is het {}. VCC gebruikt dat om te leren hoeveel warmte je kamer verliest.": "Outside it is {}. VCC uses that to learn how much heat your room loses.",
   "VCC heeft <b>{}</b> rustige periodes geleerd. Daaruit weet het hoeveel vermogen je kamer nodig heeft bij elke buitentemperatuur.": "VCC has learned <b>{}</b> calm periods. From those it knows how much power your room needs at each outdoor temperature.",
-  "Hoeveel de Eurom te warm meet, is geleerd voor {}.": "How much the Eurom reads too warm is learned for {}.",
+  "Hoeveel de kachel te warm meet, is geleerd voor {}.": "How much the heater reads too warm is learned for {}.",
   "Let op: SHC stuurde de afgelopen dag iets wat VCC niet verwacht ({}).": "Note: in the last day SHC sent something VCC does not expect ({}).",
   "Stand kiezen": "Choosing the stage",
   "Wanneer gaat de kachel harder?": "When does the heater go up?",
@@ -3210,12 +3574,12 @@ const EN = {
   "VCC leert hoeveel warmte je kamer nodig heeft. Hier bepaal je hoeveel dat meetelt en hoe fel VCC bijstuurt als het te koud is.": "VCC learns how much heat your room needs. Here you set how much that counts and how strongly VCC corrects when it is too cold.",
   "Jouw kachel": "Your heater",
   "Hoe werkt jouw kachel?": "How does your heater work?",
-  "Vertel VCC hoe sterk je kachel per stand is, en hoeveel warmer de eigen meter van de Eurom is dan de kamer. Met een kamersensor leert VCC dat laatste zelf; dan zijn dit startwaarden.": "Tell VCC how strong your heater is per stage, and how much warmer the Eurom's own sensor is than the room. With a room sensor VCC learns the latter itself; these are then start values.",
+  "Vertel VCC hoe sterk je kachel per stand is, en hoeveel warmer de eigen meter van de kachel is dan de kamer. Met een kamersensor leert VCC dat laatste zelf; dan zijn dit startwaarden.": "Tell VCC how strong your heater is per stage, and how much warmer the heater's own sensor is than the room. With a room sensor VCC learns the latter itself; these are then start values.",
   "Wanneer moet de kachel altijd uit?": "When must the heater always go off?",
   "Grenzen waarboven de kachel altijd uit gaat. Dit komt bovenop de beveiliging van de kachel zelf, het vervangt die niet.": "Limits above which the heater always goes off. This comes on top of the heater's own protection; it does not replace it.",
   "Zelf bedienen": "Your own control",
   "Als je zelf de stand kiest": "When you choose the stage yourself",
-  "Wat er gebeurt als je de stand zelf kiest, op het scherm of op de Eurom, en hoe lang VCC wacht op de Eurom.": "What happens when you choose the stage yourself, on screen or on the Eurom, and how long VCC waits for the Eurom.",
+  "Wat er gebeurt als je de stand zelf kiest, op het scherm of op de kachel, en hoe lang VCC wacht op de kachel.": "What happens when you choose the stage yourself, on screen or on the heater, and how long VCC waits for the heater.",
   "Doorleren": "Keep learning", "Aan": "On", "Uit, bevriezen": "Off, freeze",
   "Uit: VCC leert niets meer bij, maar blijft gebruiken wat het al geleerd heeft.": "Off: VCC learns nothing new, but keeps using what it already learned.",
   "Aan: VCC blijft doorlopend leren van je kamer; oudere metingen tellen na een week nog half mee. Zet uit om het geleerde te bevriezen.": "On: VCC keeps learning about your room all the time; after a week older samples count half. Turn off to freeze what it learned.",
@@ -3224,7 +3588,7 @@ const EN = {
   "doorleren staat uit": "keep learning is off",
   // notes written by the integration
   "Geleerde waarden gewist": "Learned values reset",
-  "De kamersensor \"{}\" geeft nu geen waarde. VCC rekent met de andere sensoren, of met de Eurom-meting als er geen andere is.": "The room sensor \"{}\" has no value right now. VCC uses the other sensors, or the Eurom reading if there is none.",
+  "De kamersensor \"{}\" geeft nu geen waarde. VCC rekent met de andere sensoren, of met de kachelmeting als er geen andere is.": "The room sensor \"{}\" has no value right now. VCC uses the other sensors, or the heater reading if there is none.",
   "+{}": "+{}",
   // details on the room picture
   "Wijs een onderdeel aan of tik erop voor details.": "Point at a part or tap it for details.",
@@ -3271,25 +3635,25 @@ const EN = {
   "Herstellen gelukt. De kachel herlaadt met de instellingen en geleerde data uit het bestand.":
     "Restore successful. The heater reloads with the settings and learned data from the file.",
   // second sensor, warnings, safety net (0.8.1b3)
-  "Een kamersensor is onbeschikbaar of weg. VCC rekent nu met de Eurom-meting min te warm gemeten, tot de sensor terug is.": "A room sensor is unavailable or gone. VCC now uses the Eurom reading minus reads too warm, until the sensor is back.",
+  "Een kamersensor is onbeschikbaar of weg. VCC rekent nu met de kachelmeting min te warm gemeten, tot de sensor terug is.": "A room sensor is unavailable or gone. VCC now uses the heater reading minus reads too warm, until the sensor is back.",
   "Een kamersensor zit ook bij een andere kachel in een andere ruimte. Een sensor hoort bij één ruimte; haal hem bij een van beide weg.": "A room sensor is also used by a heater in another room. A sensor belongs to one room; remove it from one of them.",
-  "De Eurom meet vaak veel te warm: het vangnet greep in of de correctie zat aan de grens. Plaats een tweede sensor in de kamer, op ooghoogte en uit de buurt van de kachel; dan regelt VCC op die sensor.": "The Eurom often reads much too warm: the safety net stepped in or the correction was at its limit. Place a second sensor in the room, at eye level and away from the heater; VCC then controls on that sensor.",
+  "De kachel meet vaak veel te warm: het vangnet greep in of de correctie zat aan de grens. Plaats een tweede sensor in de kamer, op ooghoogte en uit de buurt van de kachel; dan regelt VCC op die sensor.": "The heater often reads much too warm: the safety net stepped in or the correction was at its limit. Place a second sensor in the room, at eye level and away from the heater; VCC then controls on that sensor.",
   "Er is een melding": "There is a warning",
   "Zonder kamersensor?": "No room sensor?",
   "Koppel tijdelijk een losse sensor, laat elke stand een tijdje draaien en haal hem weer weg: wat VCC dan leert blijft bewaard en wordt gebruikt. Beter nog is een vaste tweede sensor.": "Link a separate sensor for a while, let each stage run for some time and remove it again: what VCC learns is kept and used. A permanent second sensor is better still.",
-  "Effect: VCC trekt niets af en neemt de Eurom-meting als kamer.": "Effect: VCC subtracts nothing and takes the Eurom reading as the room.",
+  "Effect: VCC trekt niets af en neemt de kachelmeting als kamer.": "Effect: VCC subtracts nothing and takes the heater reading as the room.",
   "Effect: het vangnet staat uit.": "Effect: the safety net is off.",
-  "De kamersensor \"{}\" is onbeschikbaar of weg. VCC rekent nu met de Eurom-meting min te warm gemeten, tot de sensor terug is.": "The room sensor \"{}\" is unavailable or gone. VCC now uses the Eurom reading minus reads too warm, until the sensor is back.",
+  "De kamersensor \"{}\" is onbeschikbaar of weg. VCC rekent nu met de kachelmeting min te warm gemeten, tot de sensor terug is.": "The room sensor \"{}\" is unavailable or gone. VCC now uses the heater reading minus reads too warm, until the sensor is back.",
   "De kamersensor \"{}\" zit ook bij een andere kachel in een andere ruimte. Een sensor hoort bij één ruimte; haal hem bij een van beide weg.": "The room sensor \"{}\" is also used by a heater in another room. A sensor belongs to one room; remove it from one of them.",
   "Melding: {}": "Warning: {}",
   "nagemeten en bewaard, {} metingen": "measured and kept, {} samples",
-  "Effect: VCC schat de kamer hooguit {} lager dan de Eurom meet.": "Effect: VCC estimates the room at most {} below the Eurom reading.",
-  "Effect: na {} minuten stoken met de Eurom-meting op het doel bouwt de correctie in 30 minuten af naar 0.": "Effect: after {} minutes of heating with the Eurom reading at the target, the correction fades to 0 in 30 minutes.",
+  "Effect: VCC schat de kamer hooguit {} lager dan de kachel meet.": "Effect: VCC estimates the room at most {} below the heater reading.",
+  "Effect: na {} minuten stoken met de kachelmeting op het doel bouwt de correctie in 30 minuten af naar 0.": "Effect: after {} minutes of heating with the heater reading at the target, the correction fades to 0 in 30 minutes.",
   "Maximaal te warm gemeten": "Maximum reads too warm",
   "Vangnet: te warm gemeten afbouwen na": "Safety net: fade out reads too warm after",
   "Niet opgeslagen: {} hoort al bij {}. Een sensor hoort bij één ruimte; kies een andere sensor of haal hem daar eerst weg.": "Not saved: {} already belongs to {}. A sensor belongs to one room; pick another sensor or remove it there first.",
-  "VCC heeft geleerd dat de Eurom op {} {} te warm meet, meer dan het maximum van {}. VCC trekt hooguit het maximum af, dus de kamer kan kouder blijven dan het doel. Een vaste tweede sensor lost dat op.": "VCC learned that on {0} the Eurom reads {1} too warm, more than the maximum of {2}. VCC subtracts at most the maximum, so the room may stay colder than the target. A permanent second sensor solves that.",
-  "Het vangnet is nu actief: de Eurom-meting zit al op het doel, dus VCC bouwt de correctie af en gaat uit van de Eurom-meting.": "The safety net is active now: the Eurom reading is already at the target, so VCC fades out the correction and goes by the Eurom reading.",
+  "VCC heeft geleerd dat de kachel op {} {} te warm meet, meer dan het maximum van {}. VCC trekt hooguit het maximum af, dus de kamer kan kouder blijven dan het doel. Een vaste tweede sensor lost dat op.": "VCC learned that on {0} the heater reads {1} too warm, more than the maximum of {2}. VCC subtracts at most the maximum, so the room may stay colder than the target. A permanent second sensor solves that.",
+  "Het vangnet is nu actief: de kachelmeting zit al op het doel, dus VCC bouwt de correctie af en gaat uit van de kachelmeting.": "The safety net is active now: the heater reading is already at the target, so VCC fades out the correction and goes by the heater reading.",
   // rooms and pictures (0.8.1b2)
   "Zonder ruimte": "No room",
   "Ruimtes": "Rooms",
@@ -3299,7 +3663,7 @@ const EN = {
   "Kachels": "Heaters",
   "Buiten": "Outside",
   "geen buitentemperatuur": "no outdoor temperature",
-  "Te warm gemeten: de meter zit in de Eurom zelf. Als de kachel stookt, voelt die meter de kachel en geeft hij meer aan dan de kamer echt is. VCC trekt dat eraf.": "Reads too warm: the sensor sits inside the Eurom. While the heater runs, that sensor feels the heater and shows more than the room really is. VCC subtracts that.",
+  "Te warm gemeten: de meter zit in de kachel zelf. Als de kachel stookt, voelt die meter de kachel en geeft hij meer aan dan de kamer echt is. VCC trekt dat eraf.": "Reads too warm: the sensor sits inside the heater. While the heater runs, that sensor feels the heater and shows more than the room really is. VCC subtracts that.",
   "Doorsnede van de kamer met kachels, kamertemperatuur en buiten": "Cutaway of the room with heaters, room temperature and outside",
   "kamer, geschat": "room, estimated",
   "kamer, actueel": "room, current",
@@ -3309,7 +3673,7 @@ const EN = {
   "Geleerd, per 2 °C buiten": "Learned, per 2 °C outside",
   "Wat VCC daaruit afleidt": "What VCC derives from it",
   "Startaanname": "Starting assumption",
-  "VCC kiest zelf de stand: thermostaat aan, stand op Automatisch, geen handbediening op de Eurom en Doorleren aan.": "VCC chooses the stage itself: thermostat on, stage on Automatic, no hand control on the Eurom and Keep learning on.",
+  "VCC kiest zelf de stand: thermostaat aan, stand op Automatisch, geen handbediening op de kachel en Doorleren aan.": "VCC chooses the stage itself: thermostat on, stage on Automatic, no hand control on the heater and Keep learning on.",
   "De kamer verandert minder dan 0,2 °C per uur. Bij opwarmen of afkoelen gaat warmte in de muren zitten of komt eruit, dan klopt de som niet.": "The room changes less than 0.2 °C per hour. While warming up or cooling down, heat goes into the walls or comes out, and the sum is off.",
   "Geen andere warmtebron. Wordt de kamer warmer terwijl de kachel uit staat (cv, zon, koken), dan pauzeert VCC een uur.": "No other heat source. If the room gets warmer while the heater is off (central heating, sun, cooking), VCC pauses for an hour.",
   "Buiten is minstens 3 °C kouder dan binnen, anders is het verschil te klein om te rekenen.": "Outside is at least 3 °C colder than inside, otherwise the difference is too small to compute with.",
@@ -3318,7 +3682,7 @@ const EN = {
   "Een periode van een week geleden telt nog voor de helft. Heeft VCC voor een buitentemperatuur nog niets, dan neemt het het gemiddelde van de andere.": "A period from a week ago still counts for half. When VCC has nothing yet for an outdoor temperature, it takes the average of the others.",
   "startwaarde": "start value",
   "Wat is een meting?": "What is a sample?",
-  "Als de kachel lang genoeg in dezelfde stand staat, ongeveer drie keer de naijltijd, is de meter in de Eurom op temperatuur: dan is ongeveer 95 % van het verschil bereikt. Het verschil tussen de Eurom en de kamersensor op dat moment is één meting.": "When the heater stays on one stage long enough, about three lag times, the Eurom's sensor has warmed up: about 95 % of the difference is reached. The difference between the Eurom and the room sensor at that moment is one sample.",
+  "Als de kachel lang genoeg in dezelfde stand staat, ongeveer drie keer de naijltijd, is de meter in de kachel op temperatuur: dan is ongeveer 95 % van het verschil bereikt. Het verschil tussen de kachel en de kamersensor op dat moment is één meting.": "When the heater stays on one stage long enough, about three lag times, the heater's sensor has warmed up: about 95 % of the difference is reached. The difference between the heater and the room sensor at that moment is one sample.",
   "Waarom 3?": "Why 3?",
   "Eén meting kan toevallig mis zijn, door een open deur of zon op de sensor. Vanaf 3 metingen vertrouwt VCC het gemiddelde; elke nieuwe meting telt daarna voor een vijfde mee.": "One sample can be off by chance, from an open door or sun on the sensor. From 3 samples VCC trusts the average; after that each new sample counts for one fifth.",
   "Altijd uit": "Always off",

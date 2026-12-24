@@ -3,8 +3,8 @@
 # Export and restore
 
 Implemented in `backup.py`. For how to use this from the panel, see the README's
-[Export and restore](../../README.md#export-and-restore) section and the [upgrade
-guide](../../README.md#upgrading-from-eurom_virtual_climate) that relies on it.
+[Export and restore](../user/export-and-restore.md#export-and-restore) section and the [upgrade
+guide](../user/upgrading-from-eurom-virtual-climate.md#upgrading-from-eurom_virtual_climate) that relies on it.
 
 ```mermaid
 flowchart LR
@@ -24,9 +24,12 @@ flowchart LR
 - `backup_major`: the schema version (currently 1); bumped only for a breaking change in shape.
 - `domain`: the integration domain the backup was made from.
 - `heater_entity`, `name`: which physical heater this backup belongs to.
-- `options`: the room sensor configuration and the outdoor weather/sensor configuration.
+- `options`: config entry options (empty since 0.10.0: room sensors are a room setting, the outdoor source is the house's).
+- `room`: the room settings of the device's room (`room_settings.py`): strategy, keep learning, intervention factor,
+  house priority, room power limit and room sensors. Restoring on a device that shares its room asks whether these
+  overwrite the room; an older backup without this block still restores (its values are read from `settings`/`options`).
 - `settings`: target, mode, preset, fan, log level, `power_control_enabled`,
-  `physical_override_enabled`, `fan_expires`, `strategy`, `keep_learning`, and every tunable
+  `physical_override_enabled`, `fan_expires`, and every tunable
   value from `ctrl.values` (the settings in [settings.md](settings.md)).
 - `learned`: the `Learner` dict (room heat-loss per outdoor band), the heater-lead snapshot, and
   the `LeadLearner` dict (learned lead per stage).
@@ -39,7 +42,7 @@ imported. It checks:
 - `backup_major` matches exactly.
 - `domain` is either the current domain or one of `LEGACY_DOMAINS` (currently
   `eurom_virtual_climate`) — this is what lets a pre-0.9.0 export be restored onto a freshly
-  re-added heater during the [domain-rename upgrade](../../README.md#upgrading-from-eurom_virtual_climate).
+  re-added heater during the [domain-rename upgrade](../user/upgrading-from-eurom-virtual-climate.md#upgrading-from-eurom_virtual_climate).
 - The shape and type of `options`, `settings` and `learned`.
 - Every enum value (mode, preset, fan, strategy) is one VCC actually recognises.
 - Every tunable setting is numeric and within a sane range.
@@ -59,7 +62,8 @@ the entry) or reloads the config entry directly.
 
 `panel_settings.py`'s `ws_export_settings`/`ws_import_settings` (websocket commands
 `panel/export_settings`/`panel/import_settings`) are the admin-only backup/restore actions behind
-the Instellingen tab's *Export*/*Restore* buttons. The Instellingen tab's same Export section also
-has *Export control path*, open to every user, which is a separate, client-side JSON export built
-directly from the panel's current state (`vcc-panel.js`'s `_export()`) — the decision/forecast
+the Instellingen panel's *Export*/*Restore* buttons. The Instellingen panel's same Export section also
+has *Regelpad exporteren* (English: *Export control path*), open to every user, which is a separate,
+client-side JSON export built directly from the panel's current state (`frontend/panel/settings.js`,
+`data-export-regelpad`) — the decision/forecast
 history for a bug report, not this settings/learned-data backup.
