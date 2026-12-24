@@ -356,7 +356,9 @@ export const chartsMethods = {
     let cells = "";
     for (let b = -6; b < 18; b += 2) {
       const n = sums[String(b)]?.[0] || 0;
-      cells += `<rect x="${x(b) + 1}" y="${stripY}" width="${x(b + 2) - x(b) - 2}" height="10" rx="2" fill="${n > 0.05 ? `color-mix(in srgb, var(--vcc-delivered) ${Math.round(Math.min(100, 25 + n * 12))}%, transparent)` : "var(--vcc-line, #444)"}"/>`;
+      const cx = (x(b) + x(b + 2)) / 2;
+      cells += `<rect x="${x(b) + 1}" y="${stripY}" width="${x(b + 2) - x(b) - 2}" height="12" rx="2" fill="${n > 0.05 ? `color-mix(in srgb, var(--vcc-delivered) ${Math.round(Math.min(100, 25 + n * 12))}%, transparent)` : "var(--vcc-line, #444)"}"><title>${esc(T`${b} tot ${b + 2} °C buiten: ${fmt(n, 1)} periodes`)}</title></rect>`
+        + `<text x="${cx}" y="${stripY + 9}" text-anchor="middle" style="font-size:9px" fill="currentColor" fill-opacity="0.85">${n >= 0.5 ? Math.round(n) : ""}</text>`;
     }
     const need = (q, v) => q * (target - v);
     const low = num(P.low) ?? 40;
