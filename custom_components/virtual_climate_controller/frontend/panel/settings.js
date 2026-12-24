@@ -1,6 +1,6 @@
 // Stap 6 (opsplitsing van vcc-panel-dev.js): de methoden van het onderwerp 'settings'.
 // Geen logica-wijziging: ze worden in vcc-panel-dev.js op VccPanelDev.prototype gezet.
-import { DESC_NL, DEVICE_MODE_NAMES, DOMAIN, GENERAL_CV_KEYS, GENERAL_STAGE_KEYS, HEATER_KEYS, MANUAL_POWERS, MANUAL_POWER_LABEL, MODE_HELP, MODE_NAMES, MODE_WHO, NAME_NL, NOT_GENERAL_KEYS, ROOM_KEYS, STAGE_ONLY_KEYS, T, btnIcon, esc, fmt, interventionTable, num, t } from "./common.js";
+import { DESC_NL, DEVICE_MODE_NAMES, DOMAIN, GENERAL_CV_KEYS, GENERAL_STAGE_KEYS, HEATER_KEYS, MANUAL_POWERS, MANUAL_POWER_LABEL, MODE_HELP, MODE_NAMES, MODE_WHO, NAME_NL, noticeBox, NOT_GENERAL_KEYS, ROOM_KEYS, STAGE_ONLY_KEYS, T, btnIcon, esc, fmt, interventionTable, num, t } from "./common.js";
 import { deviceInfluence, fewPeriods, interventionRelevant } from "../vcc-regelpad.js";
 import { rankEntities } from "../vcc-sensors.js";
 import { roomSensorChoices } from "../vcc-wizard.js";
@@ -365,7 +365,7 @@ export const settingsMethods = {
     if (max) {
       fields.push(`<div class="card wfield"><div class="wlabel"><b>${esc(t(NAME_NL.room_max_power_watts))}</b></div>
           <p class="sub">${esc(t(DESC_NL.room_max_power_watts))} (${esc(max.min)}-${esc(max.max)} ${esc(max.unit)})</p>
-          ${Number(max.value) > 0 ? "" : `<p class="warn-line">${t("Nog niet ingesteld: VCC bewaakt de groep van deze ruimte nu niet.")}</p>`}
+          ${Number(max.value) > 0 ? "" : noticeBox(t("Ruimte-maximum niet ingesteld"), [t("VCC bewaakt de groep van deze ruimte nu niet.")], t("Waar: hieronder, bij Ruimte-maximum vermogen (W)."))}
           ${input(max, `data-room-max-power="${esc(room.key)}"`)}</div>`);
     }
     const states = this._hass?.states || {};
@@ -420,7 +420,7 @@ export const settingsMethods = {
         <p class="sub">${esc(t(DESC_NL[x.key] ?? x.description ?? ""))} (${esc(x.min)}-${esc(x.max)} ${esc(x.unit)})</p>
         ${wattPerStage(x)}
         ${x.key === "intervention" ? interventionTable(x.value) : ""}
-        ${x.key === "power_high_watts" && !(Number(x.value) > 0) ? `<p class="warn-line">${t("Nog niet ingesteld: deze kachel telt niet mee voor de ruimte- en huisgrens.")}</p>` : ""}
+        ${x.key === "power_high_watts" && !(Number(x.value) > 0) ? noticeBox(t("Vermogen op Hoog niet ingesteld"), [t("Deze kachel telt niet mee voor de ruimte- en huisgrens.")], t("Waar: hierboven, bij Vermogen op Hoog (W).")) : ""}
         ${admin
           ? `<input type="number" min="${x.min}" max="${x.max}" step="${x.step}" value="${esc(x.value ?? "")}" data-setting="${esc(entryId)}|${x.key}">`
           : `<b>${esc(x.value == null ? "–" : `${x.value}${x.unit}`)}</b>`}</div>`;

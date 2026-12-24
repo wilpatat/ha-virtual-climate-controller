@@ -1,6 +1,6 @@
 // Stap 6 (opsplitsing van vcc-panel-dev.js): de methoden van het onderwerp 'wizard'.
 // Geen logica-wijziging: ze worden in vcc-panel-dev.js op VccPanelDev.prototype gezet.
-import { DOMAIN, T, btnIcon, esc, interventionTable, num, t } from "./common.js";
+import { DOMAIN, T, btnIcon, esc, interventionTable, noticeBox, num, t } from "./common.js";
 import { KINDS, buildBackup, canKeepLearned, candidateEntities, editSteps, fittingKinds, keptSensors, roomOf, roomPowerNotice, roomSensorChoices, templateClass, templatesFromFile, wizardProblem, wizardSteps } from "../vcc-wizard.js";
 
 export const wizardMethods = {
@@ -560,7 +560,7 @@ export const wizardMethods = {
         watts: Number(this._deviceSettings[id]?.specs?.find((x) => x.key === "power_high_watts")?.value) || 0,
       })));
       if (sum) {
-        body += `<p class="warn-line">${T`Samen met ${esc(sum.others.map((o) => `${o.name} (${o.watts} W)`).join(", "))} komt deze ruimte op ${esc(sum.total)} W, boven het maximum van ${esc(sum.room)} W. Dat mag: willen ze tegelijk, dan verdeelt de Room-prioriteit het vermogen en blijft de groep onder het maximum.`}</p>`;
+        body += noticeBox(t("Ruimte-maximum wordt overschreden"), [T`Samen met ${esc(sum.others.map((o) => `${o.name} (${o.watts} W)`).join(", "))} komt deze ruimte op ${esc(sum.total)} W, boven het maximum van ${esc(sum.room)} W. Dat mag: willen ze tegelijk, dan verdeelt de Room-prioriteit het vermogen en blijft de groep onder het maximum.`], t("Waar: Ruimte-maximum vermogen (W) in de ruimte-instellingen."));
       }
     } else if (step === "temperatuur") {
       line = t("Een kamersensor maakt de regeling nauwkeuriger. Zonder sensor gebruikt VCC de meting van het apparaat. Alleen sensoren in deze ruimte (of zonder ruimte) zijn te kiezen.");

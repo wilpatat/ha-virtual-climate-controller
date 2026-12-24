@@ -2,7 +2,7 @@ import { fitsField, SENSOR_FIELDS } from "./vcc-sensors.js";
 import { colorVars, ringSvg } from "./vcc-colors.js";
 import { encodeAddress, decodeAddress } from "./vcc-address.js";
 import { houseChartSources, sourceIds, gasIsMeter, numericPoints, houseHeatKinds, boilerSummary } from "./vcc-house-charts.js";
-import { DOMAIN, ICONS_SM, PREFS_KEY, T, btnIcon, esc, fmt, loadPrefs, num, setLang, stateSig, t } from "./panel/common.js";
+import { DOMAIN, ICONS_SM, PREFS_KEY, T, btnIcon, esc, fmt, loadPrefs, noticeBox, num, setLang, stateSig, t } from "./panel/common.js";
 import { wizardMethods } from "./panel/wizard.js";
 import { settingsMethods } from "./panel/settings.js";
 import { chartsMethods } from "./panel/charts.js";
@@ -1316,7 +1316,8 @@ class VccPanelDev extends HTMLElement {
         .device-card.state-limit { box-shadow: inset 4px 0 0 var(--warning-color, #ffa726); }
         .detail-row.state-fault { box-shadow: inset 4px 0 0 var(--error-color, #db4437); padding-left: 8px; }
         .detail-row.state-limit { box-shadow: inset 4px 0 0 var(--warning-color, #ffa726); padding-left: 8px; }
-        .deviation-note { color: var(--warning-color, #ffa600); }
+        /* Handmatige afwijking: alleen informatie (besluit eigenaar 2026-12-24), dus grijs, geen melding-oranje. */
+        .deviation-note { color: var(--secondary-text-color, #9a9ea6); }
         .device-card[data-thermostat-pick]:hover { border-color: var(--primary-color, #03a9f4); }
         .device-name { font-weight: 600; font-size: 0.82em; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .device-kind { color: var(--secondary-text-color); font-size: 0.72em; margin: 0 0 4px; }
@@ -1474,7 +1475,7 @@ class VccPanelDev extends HTMLElement {
       </style>
       ${this._houseBar()}
       ${this._backendVersion && this._backendVersion !== VCC_VERSION
-        ? `<p class="warn-line restart-needed" role="alert">${T`Dit paneel is VCC ${esc(VCC_VERSION)}, Home Assistant draait VCC ${esc(this._backendVersion)}. Net bijgewerkt? Herstart dan Home Assistant en herlaad daarna deze pagina; tot dan kan het paneel fouten geven.`}</p>`
+        ? `<div class="restart-needed">${noticeBox(t("Paneel en Home Assistant lopen niet gelijk"), [T`Dit paneel is VCC ${esc(VCC_VERSION)}, Home Assistant draait VCC ${esc(this._backendVersion)}.`], t("Oplossen: herstart Home Assistant en herlaad daarna deze pagina; tot dan kan het paneel fouten geven."))}</div>`
         : ""}
       ${this._error
         ? `<p class="error">${T`Ophalen is mislukt: ${esc(this._error)}`}</p>`
@@ -1668,7 +1669,7 @@ class VccPanelDev extends HTMLElement {
           row(t("Gas nu"), num(snap.gas_rate, 2, ` ${unit(h.gas_sensor, "")}`)),
           row(t("Gas (verwarmen)"), num(snap.gas_split?.gas_for_heating, 2, " m³/h")),
           row(t("Gas (tapwater)"), num(snap.gas_split?.gas_for_hot_water, 2, " m³/h")),
-          snap.gas_leak_warning ? `<p class="sub" style="color:var(--warning-color, #e0a800)">${t("Gasmeter en ketel lopen al een tijd uiteen (verschil")} ${num(snap.gas_leak_warning.diff, 2, " m³/h")}): ${t("mogelijk een lek, of een ander toestel op de gasmeter. Klopt dat laatste, zet dan Gasmeter voedt ook andere toestellen aan bij Huis.")}</p>` : "",
+          snap.gas_leak_warning ? noticeBox(t("Gasmeter en ketel lopen uiteen"), [T`Gasmeter en ketel lopen al een tijd uiteen (verschil ${num(snap.gas_leak_warning.diff, 2, " m³/h")}): mogelijk een lek, of een ander toestel op de gasmeter.`], t("Klopt dat laatste, zet dan \"Gasmeter voedt ook andere toestellen aan\" bij Huis.")) : "",
         ].join("") : `<p class="sub">${t("Nog geen gasmeter gekoppeld - kies die bij Huis > Instellingen.")}</p>`,
         info: [],
       };

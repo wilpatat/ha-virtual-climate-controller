@@ -121,6 +121,11 @@ export const DESC_NL = {
 };
 
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+// Eén vaste stijl voor een melding (ontwerpregel 9): een oranje kader, een korte kop, per punt een
+// regel wat er gebeurt, en een regel waar je het instelt. De regels en de laatste regel zijn al
+// vertaald (en voor T`` al ge-escaped); de kop wordt hier ge-escaped.
+export const noticeBox = (heading, lines, where) =>
+  `<div class="warnbox" role="status"><p class="state-limit"><b>${esc(heading)}</b></p>${lines.map((l) => `<p class="state-limit">${l}</p>`).join("")}<p class="state-limit">${where}</p></div>`;
 // Laatste keuze onthouden (2026-12-22, besluit van de eigenaar: per browser, via
 // localStorage): welke ruimte of Huis open stond, en welke panelen in de knoppenrij -
 // één keuze voor alle ruimtes en een aparte voor Huis. Ontbreekt/faalt de opslag
@@ -426,6 +431,20 @@ export function renderNav(spec, room) {
 // vcc-panel.js's eigen EN-dictionary: de sleutel is de letterlijke Nederlandse tekst zoals
 // die in dit bestand in t()/T() staat (voor T`` is dat de tekst met {} als plaatshouder).
 export const EN = {
+  "Ruimte-maximum niet ingesteld": "Room maximum not set",
+  "VCC bewaakt de groep van deze ruimte nu niet.": "VCC does not monitor this room's group now.",
+  "Waar: hieronder, bij Ruimte-maximum vermogen (W).": "Where: below, at Room maximum power (W).",
+  "Vermogen op Hoog niet ingesteld": "Power on High not set",
+  "Deze kachel telt niet mee voor de ruimte- en huisgrens.": "This heater does not count for the room and house limit.",
+  "Waar: hierboven, bij Vermogen op Hoog (W).": "Where: above, at Power on High (W).",
+  "Ruimte-maximum wordt overschreden": "Room maximum would be exceeded",
+  "Waar: Ruimte-maximum vermogen (W) in de ruimte-instellingen.": "Where: Room maximum power (W) in the room settings.",
+  "Paneel en Home Assistant lopen niet gelijk": "Panel and Home Assistant do not match",
+  "Dit paneel is VCC {}, Home Assistant draait VCC {}.": "This panel is VCC {}, Home Assistant runs VCC {}.",
+  "Oplossen: herstart Home Assistant en herlaad daarna deze pagina; tot dan kan het paneel fouten geven.": "Fix: restart Home Assistant and then reload this page; until then the panel may show errors.",
+  "Gasmeter en ketel lopen uiteen": "Gas meter and boiler differ",
+  "Gasmeter en ketel lopen al een tijd uiteen (verschil {}): mogelijk een lek, of een ander toestel op de gasmeter.": "Gas meter and boiler have differed for a while (difference {}): possibly a leak, or another appliance on the gas meter.",
+  "Klopt dat laatste, zet dan \"Gasmeter voedt ook andere toestellen aan\" bij Huis.": "If that is the case, set \"Gas meter also feeds other appliances\" under House.",
   "Kachels per verdieping en ruimte": "Heaters per floor and room",
   "{} (geen max)": "{} (no max)",
   "Niet ingesteld": "Not set",
