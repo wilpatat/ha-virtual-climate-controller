@@ -5192,17 +5192,28 @@ class VccPanelDev extends HTMLElement {
   }
 
   // De kaart "Elektrische verwarming" in het Euroms-schema, tussen de elektra-aansluiting en de
-  // leiding, net als de ketelkaart bij de CV. De riser-streep loopt er doorheen, zodat de leiding
-  // onafgebroken blijft; de kaart zelf staat op dezelfde x als de kachelkaarten eronder.
-  _electricCard(displayWidth, width, color, riserX, cardsX) {
-    const pct = (v) => `${(v / width * 100).toFixed(3)}%`;
-    return `<div style="display:flex;align-items:stretch;max-width:${displayWidth}px;margin:0">
-        <div style="flex:0 0 4px;width:4px;margin:0 ${pct(cardsX - riserX - 2)} 0 ${pct(riserX - 2)};background:${color};border-radius:2px"></div>
-        <div class="card elec-summary" style="flex:1;min-width:0;margin:0 0 10px">
-          <div class="detail-heading"><span class="detail-icon">${ICONS_SM.elecHeat}</span><h4>${t("Elektrische verwarming")}</h4></div>
-          ${this._electricRows()}
-        </div>
-      </div>`;
+  // leiding, net als de ketelkaart bij de CV. Nu één SVG met de aansluiting en de leiding (zelfde
+  // lijndikte, zelfde schaal als de rest van het netwerk), en een compact kader met een paar
+  // getallen in plaats van de hele rijenkaart (eigenaar, 24-12: "het kader met info is niet
+  // hellemaal wat we willen; de CV-weergave is nice"). De volledige lijst blijft in het detail.
+  _electricCard(displayWidth, width, color, riserX) {
+    const s = this._electricSummary();
+    const h = 92;
+    const W = (v) => (v == null ? "–" : `${esc(Math.round(v))} W`);
+    const rows = [
+      [t("Kachels aan"), T`${s.onCount} van ${s.total}`],
+      [t("Vermogen nu"), `${W(s.nowWatts)}${s.nowWatts != null && !s.nowComplete ? ` <tspan font-weight="400" fill="var(--secondary-text-color)">${esc(t("(onvolledig)"))}</tspan>` : ""}`],
+      [t("Huisgrens"), s.maxWatts ? W(s.maxWatts) : t("geen grens")],
+    ];
+    if (s.unknown?.length) rows.push([t("Vermogen onbekend"), `${esc(s.unknown.length)}`]);
+    const rowsSvg = rows.map(([label, value], i) => `
+        <text x="${riserX + 6}" y="${31 + i * 13}" fill="var(--secondary-text-color)" font-size="10">${esc(label)}</text>
+        <text x="${riserX + 180}" y="${31 + i * 13}" text-anchor="end" fill="var(--primary-text-color)" font-size="10" font-weight="600">${value}</text>`).join("");
+    return `<svg viewBox="0 0 ${width} ${h}" width="100%" style="max-width:${displayWidth}px;display:block" role="img" aria-label="${esc(t("Elektrische verwarming"))}">
+        <line x1="${riserX}" y1="0" x2="${riserX}" y2="${h}" stroke="${color}" stroke-width="4" stroke-linecap="round"/>
+        <rect x="${riserX - 6}" y="0" width="190" height="${h - 18}" rx="10" fill="var(--card-background-color, #fff)" stroke="${color}" stroke-width="2"/>
+        <text x="${riserX + 6}" y="15" fill="${color}" font-size="9" font-weight="700" letter-spacing="0.03em">${esc(t("ELEKTRISCHE VERWARMING"))}</text>${rowsSvg}
+      </svg>`;
   }
 
   _houseBasis() {
@@ -6218,6 +6229,8 @@ const EN = {
   "Gas (tapwater)": "Gas (hot water)",
   "Gas (verwarmen)": "Gas (heating)",
   "ELEKTRA-AANSLUITING": "ELECTRICITY CONNECTION",
+  "ELEKTRISCHE VERWARMING": "ELECTRIC HEATING",
+  "Vermogen onbekend": "Power unknown",
   "Overzicht": "Overview",
   "Overzicht en instellingen": "Overview and settings",
   "Instellingen en geleerde data herstellen uit een backup kan alleen een beheerder.": "Only an administrator can restore settings and learned data from a backup.",
