@@ -3,7 +3,7 @@
 # The dashboard builder
 
 Implemented in `dashboard.py`. For what the result looks like and which Home Assistant/Mushroom
-versions it needs, see the README's [dashboard section](../../README.md#a-dashboard-from-standard-cards)
+versions it needs, see the README's [dashboard section](../user/dashboard-from-standard-cards.md#a-dashboard-from-standard-cards)
 and [docs/dashboard.md](../dashboard.md) — this page is how it's built, not what it produces.
 
 ```mermaid

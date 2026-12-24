@@ -4,6 +4,32 @@ Experimental development history. No stable release has been declared. Entries d
 
 Each `## <version>` section becomes the release notes of the GitHub release `v<version>`. Home Assistant and HACS show those notes under "Read release announcement".
 
+## 0.10.0b10 - Live panel, health check and load balancing (beta)
+
+### Breaking change
+
+- VCC entities get the `virtual_` prefix in their entity ID (for example `climate.virtual_…`). Dashboards, automations and scripts that use the old IDs must be updated; the entity names stay the same. Check your dashboards after the update.
+
+### Added
+
+- Health check (gezondheidscheck): a read-only review of the setup, with a button next to *Apparaat wijzigen* on the House page. It has four steps (Huis, Ruimtes, Apparaten, Klaar) and a side menu. Problems are sorted by severity: red means a required setting is missing, orange a warning, grey a suggestion. A missing room sensor can be chosen and saved right there, and the check refreshes itself every five minutes while it is open.
+- Room sensors: a sensor that is set but gone or unavailable gives a warning with the number of missing sensors. A room without a sensor is only a warning when a CV valve or CV thermostat with its own temperature reading is in the room; without such a device it is an error.
+- Load balancing: the house maximum is shared across the electric heaters in priority order. The Vermogen block on the House page shows the split, a maximum per room, and a table of priorities that can be saved per room.
+- Panel: the panel updates changed values live over Home Assistant's push channel instead of redrawing the whole page; settings refresh every five minutes.
+- Panel: a Regelpad history block that can be folded, grouped per time window.
+- Test environment: a simulated P1 meter, room sensors per Eurom, extra mock heaters and a gas meter mock, to test the power limit and the gas card.
+
+### Changed
+
+- Warnings and errors use one colour rule across the panel: red only for a real fault, orange for a limit or a warning, and a coloured edge on every card that needs attention.
+- Stage and setpoint changes made in the panel are shown as *not saved* until you press *Opslaan*; *Negeren* discards them.
+- The panel code is split into modules (no change in behaviour).
+
+### Fixed
+
+- The House page did not load settings when a gas field was missing from the sensor list (#168).
+- A saved sensor choice in the health check was only visible after reloading the page.
+
 ## 0.10.0 - Rooms, setup wizard, house power limit and central heating (unreleased)
 
 ### Added

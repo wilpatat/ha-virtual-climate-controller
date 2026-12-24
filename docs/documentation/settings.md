@@ -27,7 +27,7 @@ from the code so it can't drift from what the panel actually says. Defaults and 
 | Safety net: fade out reads too warm after | `lead_fade_after` | 90 min | 0–480 min | When heating has relied on the "reads too warm" correction this long, the correction fades out over 30 minutes and the bare reading decides; it returns after 30 minutes off. 0 switches the net off. |
 
 `kp`, `ki` and the lead/power/lag entities are **disabled by default** (see the README's
-[Settings reference](../../README.md#settings-reference)); they exist for tuning the learning
+[Settings reference](../user/settings-reference.md#settings-reference)); they exist for tuning the learning
 and lead model, not for day-to-day use.
 
 ## Select and switch entities
@@ -61,6 +61,6 @@ The room sensors are a room setting (above), edited from **Configure**, the Sens
 room settings; the outdoor source is the house's (House > Settings). Neither is a
 `number`/`select` entity — a sensor list and the
 per-sensor include/weight/correction can't be represented as a single HA entity. See the README's
-[Room and outdoor temperature](../../README.md#room-and-outdoor-temperature) section for what
+[Room and outdoor temperature](../user/learning-control.md#room-and-outdoor-temperature) section for what
 each one does; `core/measure.py:group_average()` (see [measuring.md](measuring.md)) is what turns
 the room sensor list into a single weighted value.
