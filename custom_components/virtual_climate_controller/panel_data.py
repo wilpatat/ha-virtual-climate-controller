@@ -306,3 +306,14 @@ def panel_state(hass, ctrl):
         "learning_active": json_safe(getattr(ctrl, "learning_active", None)),
         "keep_learning": json_safe(getattr(ctrl, "keep_learning", True)),
     }
+
+
+def rooms_payload(hass):
+    """The rooms as the panel shows them (panel/rooms and panel/rooms/subscribe)."""
+    return {"rooms": rooms_overview(hass), "version": hass.data.get(f"{DOMAIN}_version")}
+
+
+def notify_rooms(hass):
+    """Tell every panel that subscribes to the rooms (panel/rooms/subscribe) that something changed."""
+    for listener in list(hass.data.get(f"{DOMAIN}_rooms_listeners", [])):
+        listener()

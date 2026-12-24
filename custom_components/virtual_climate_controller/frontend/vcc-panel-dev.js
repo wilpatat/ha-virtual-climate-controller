@@ -2143,10 +2143,30 @@ class VccPanelDev extends HTMLElement {
       </div></div></div>`;
   }
 
-  // De stand van de gasmeter zoals die nu in hass staat: die verandert zonder dat de backend-data verandert.
-  _gasNowSig() {
-    const id = this._house?.gas_sensor;
-    return id ? this._hass?.states?.[id]?.state ?? null : null;
+  // De ruimtes via een abonnement (panel/rooms/subscribe): de backend meldt elke wijziging van een
+  // apparaat, de ruimte-indeling of een ruimtenaam. Geen periodieke opvraging meer.
+  _subscribeRooms() {
+    if (this._roomsSub !== undefined) return;
+    this._roomsSub = null; // aanvraag loopt
+    this._hass.connection.subscribeMessage(
+      (res) => this._onPushedRooms(res),
+      { type: `${DOMAIN}/panel/rooms/subscribe` },
+    ).then((unsub) => {
+      if (this._roomsSub === undefined) { unsub(); return; } // ondertussen niet meer nodig
+      this._roomsSub = unsub;
+    }).catch(() => { this._roomsSub = undefined; });
+  }
+
+  _onPushedRooms(res) {
+    if (!res) return;
+    const sig = JSON.stringify(res);
+    if (sig === this._roomsSig) return;
+    this._roomsSig = sig;
+    this._rooms = res.rooms || [];
+    this._backendVersion = res.version || null;
+    const active = this.shadowRoot?.activeElement;
+    if (this._wizard || (active && /^(INPUT|SELECT|TEXTAREA)$/.test(active.tagName))) { this._stalePush = true; return; }
+    this._render();
   }
 
   // Het huisoverzicht via een abonnement (panel/house/subscribe): de backend stuurt het meteen, en daarna
@@ -2226,6 +2246,7 @@ class VccPanelDev extends HTMLElement {
   // is of de wizard openstaat, zodat ingetypte waarden niet verdwijnen.
   _startLive() {
     this._subscribeHouse();
+    this._subscribeRooms();
     if (this._liveTimer) return;
     this._liveTimer = setInterval(() => this._liveTick(), 15000);
   }
@@ -2236,12 +2257,6 @@ class VccPanelDev extends HTMLElement {
     if (active && /^(INPUT|SELECT|TEXTAREA)$/.test(active.tagName)) return;
     this._liveBusy = true;
     try {
-      const rooms = await this._hass.callWS({ type: `${DOMAIN}/panel/rooms` });
-      const sig = JSON.stringify([rooms, this._gasNowSig()]);
-      const changed = sig !== this._liveSig;
-      this._liveSig = sig;
-      this._rooms = rooms.rooms || [];
-      this._backendVersion = rooms.version || null;
       const now = Date.now();
       let heavy = false;
       if (!this._slowAt || now - this._slowAt > 5 * 60 * 1000) {
@@ -2249,9 +2264,11 @@ class VccPanelDev extends HTMLElement {
         heavy = true;
         this._deviceHistory = {}; this._deviceForecasts = {}; this._roomPath = {}; this._houseHistory = null;
         this._deviceSettings = {};
+        // Zekerheid: één opvraging van de ruimtes, voor een wijziging die geen melding gaf.
+        this._onPushedRooms(await this._hass.callWS({ type: `${DOMAIN}/panel/rooms` }));
       }
       this._loadOpenData();
-      if (changed || heavy || this._stalePush) { this._stalePush = false; this._render(); }
+      if (heavy || this._stalePush) { this._stalePush = false; this._render(); }
     } catch (_err) {
       // Bij een fout probeert de volgende ronde het opnieuw; het scherm blijft zoals het was.
     } finally {
@@ -2264,6 +2281,8 @@ class VccPanelDev extends HTMLElement {
     for (const id of Object.keys(this._stateSubs || {})) this._dropStateSub(id);
     if (typeof this._houseSub === "function") this._houseSub();
     this._houseSub = undefined;
+    if (typeof this._roomsSub === "function") this._roomsSub();
+    this._roomsSub = undefined;
   }
 
   async _init() {

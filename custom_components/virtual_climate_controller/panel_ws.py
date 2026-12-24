@@ -10,7 +10,7 @@ from homeassistant.components import websocket_api
 from homeassistant.core import callback
 
 from .const import DOMAIN
-from .panel_data import area_list, heater_list, panel_state, rooms_overview
+from .panel_data import area_list, heater_list, panel_state, rooms_payload
 from .panel_log import DecisionLog
 
 LOGS = f"{DOMAIN}_panel_logs"
@@ -27,6 +27,7 @@ WS_SHC = f"{DOMAIN}/panel/shc"
 WS_FORECASTS = f"{DOMAIN}/panel/forecasts"
 WS_FORECASTS_SUBSCRIBE = f"{DOMAIN}/panel/forecasts/subscribe"
 WS_ROOMS = f"{DOMAIN}/panel/rooms"
+WS_ROOMS_SUBSCRIBE = f"{DOMAIN}/panel/rooms/subscribe"
 
 
 @callback
@@ -40,6 +41,7 @@ def async_register(hass):
     websocket_api.async_register_command(hass, ws_shc)
     websocket_api.async_register_command(hass, ws_forecasts_subscribe)
     websocket_api.async_register_command(hass, ws_rooms)
+    websocket_api.async_register_command(hass, ws_rooms_subscribe)
 
 
 def _controller(hass, connection, msg):
@@ -60,8 +62,51 @@ def ws_heaters(hass, connection, msg):
 @websocket_api.websocket_command({vol.Required("type"): WS_ROOMS})
 @callback
 def ws_rooms(hass, connection, msg):
-    connection.send_result(msg["id"], {"rooms": rooms_overview(hass),
-                                       "version": hass.data.get(f"{DOMAIN}_version")})
+    connection.send_result(msg["id"], rooms_payload(hass))
+
+
+@websocket_api.websocket_command({vol.Required("type"): WS_ROOMS_SUBSCRIBE})
+@callback
+def ws_rooms_subscribe(hass, connection, msg):
+    """Stap 4: the rooms at once, then on every change: a controller's own notify, a change of
+    the room structure (_sync_rooms, which also reloads the list of controllers) and a renamed
+    area. Listens to every loaded controller; re-attaches when a controller was replaced."""
+    attached = {}  # entry_id -> (controller, unsubscribe)
+
+    @callback
+    def _send():
+        connection.send_message(websocket_api.event_message(msg["id"], rooms_payload(hass)))
+
+    @callback
+    def _changed():
+        _attach()
+        _send()
+
+    @callback
+    def _attach():
+        loaded = {eid: c for eid, c in hass.data.get(DOMAIN, {}).items() if hasattr(c, "source")}
+        for eid in list(attached):
+            if attached[eid][0] is not loaded.get(eid):
+                attached.pop(eid)[1]()
+        for eid, ctrl in loaded.items():
+            if eid not in attached:
+                attached[eid] = (ctrl, ctrl.subscribe(_changed))
+
+    listeners = hass.data.setdefault(f"{DOMAIN}_rooms_listeners", [])
+    listeners.append(_changed)
+
+    @callback
+    def _unsubscribe():
+        if _changed in listeners:
+            listeners.remove(_changed)
+        for _ctrl, unsub in attached.values():
+            unsub()
+        attached.clear()
+
+    connection.subscriptions[msg["id"]] = _unsubscribe
+    _attach()
+    connection.send_result(msg["id"])
+    _send()
 
 
 @websocket_api.websocket_command({vol.Required("type"): WS_STATE, vol.Required("entry_id"): str})
