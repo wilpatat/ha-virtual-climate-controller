@@ -3,6 +3,7 @@
 import { ICONS_SM, LOC, MODE_NAMES, T, bandReasonText, esc, fmt, mixReasonText, powerLimitText, t } from "./common.js";
 import { ringSvg } from "../vcc-colors.js";
 import { boilerSummary } from "../vcc-house-charts.js";
+import { PATH_WINDOWS_HOURS, bundleRoomPath } from "./path.js";
 import { deviceLayers, firstDecision, noValveRadiators, roomLayers } from "../vcc-regelpad.js";
 
 export const roomsMethods = {
@@ -34,17 +35,46 @@ export const roomsMethods = {
     }
   },
 
-  // Eén regel van de rollup hierboven: tijd, welk apparaat, en zijn notitie of stand ·
-  // status - geen uitklap naar het rekenpad (dat blijft bij het apparaat zelf eronder).
-  _roomPathRow(r) {
-    const st = r.state || {};
+  // Eén regel van de historie: wanneer (van - tot), welk apparaat, en de stand of notitie. Bij een
+  // blok met meer records staat (n×) erachter.
+  _roomPathRow(s) {
+    const st = s.rec.state || {};
     const STAGE_LABEL = { off: t("Uit"), low: "Low", medium: "Medium", high: "High" };
-    const when = new Date(r.time).toLocaleTimeString(LOC, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    const clock = (ms) => new Date(ms).toLocaleTimeString(LOC, { hour: "2-digit", minute: "2-digit" });
+    const when = s.start === s.end ? clock(s.start) : `${clock(s.start)} – ${clock(s.end)}`;
     const stand = STAGE_LABEL[st.pending ?? st.commanded] ?? (st.pending ?? st.commanded) ?? "–";
-    const what = r.note
-      ? `<b>${esc(r.note)}</b>${r.user ? ` <span class="muted">${esc(T`door ${r.user}`)}</span>` : ""}`
+    const what = s.rec.note
+      ? `<b>${esc(s.rec.note)}</b>${s.rec.user ? ` <span class="muted">${esc(T`door ${s.rec.user}`)}</span>` : ""}`
       : `<b>${esc(stand)}</b>${st.status ? ` · ${esc(st.status)}` : ""}`;
-    return `<p class="sub">${esc(when)} - <b>${esc(r._heater)}</b>: ${what}</p>`;
+    return `<p class="sub">${esc(when)} - <b>${esc(s.heater)}</b>: ${what}${s.count > 1 ? ` <span class="muted">(${s.count}×)</span>` : ""}</p>`;
+  },
+
+  // Regelpad-historie van de ruimte, voor elk apparaat (ook bij één apparaat). Wisselingen worden
+  // samengevoegd tot blokken en gefilterd op het gekozen tijdvenster. Inklapbaar: standaard dicht; de
+  // knop toont het aantal wisselingen. Het tijdvenster is een knoppenrij (aria-pressed, blauw).
+  _pathHistBlock(room) {
+    const devices = room.devices || [];
+    const entryIds = [...new Set(devices.map((d) => d.entry_id).filter(Boolean))];
+    if (!entryIds.length) return "";
+    const open = this._openBlocks.has("pathhist");
+    const hours = this._pathWindow ?? PATH_WINDOWS_HOURS[0];
+    const WINDOW_LABEL = { 1: t("Laatste uur"), 2: t("2 uur"), 6: t("6 uur"), 12: t("12 uur") };
+    const loaded = entryIds.every((id) => Array.isArray(this._devicePath[id]));
+    const segs = loaded
+      ? bundleRoomPath(entryIds.map((id) => ({
+          heater: devices.find((d) => d.entry_id === id)?.name || id,
+          records: this._devicePath[id],
+        })), Date.now() - hours * 3600000)
+      : [];
+    const summary = loaded ? ` · ${segs.length} ${segs.length === 1 ? t("wisseling") : t("wisselingen")}` : "";
+    const chips = PATH_WINDOWS_HOURS.map((h) =>
+      `<button type="button" class="chip" aria-pressed="${h === hours}" data-path-window="${h}">${esc(WINDOW_LABEL[h])}</button>`).join("");
+    const list = !loaded ? `<p class="sub">${t("Laden…")}</p>`
+      : segs.length ? segs.map((s) => this._roomPathRow(s)).join("")
+      : `<p class="sub">${t("Geen wisselingen in deze periode.")}</p>`;
+    return `<button type="button" class="block-btn${open ? " active" : ""}" data-block-toggle="pathhist" aria-expanded="${open}">${esc(t("Historie"))}${esc(summary)}</button>
+      ${open ? `<div class="card blocks-frame" role="group" aria-label="${esc(t("Tijdvenster"))}">${chips}</div>
+      <div class="card roompath">${list}</div>` : ""}`;
   },
 
   // Namen van backend_kind, voor het basisinfo-blok en de apparaatkaarten.
@@ -350,15 +380,6 @@ export const roomsMethods = {
     if (key === "bediening") return this._controlBlock(room);
     if (key === "sat") return this._roomSatPanel(room);
     if (key === "regelpad") {
-      const entryIds = [...new Set((room.devices || []).map((d) => d.entry_id).filter(Boolean))];
-      const path = entryIds.length > 1 ? this._roomPath[room.key] : undefined;
-      const roomPathSec = entryIds.length > 1 ? `<div class="card roompath">
-          <h4>${esc(T`Regelpad van ${room.name}`)}</h4>
-          <p class="sub">${t("Laatste keuzes van alle apparaten in deze ruimte, nieuwste eerst.")}</p>
-          ${path === undefined || path === null ? `<p class="sub">${t("Laden…")}</p>`
-            : path.length ? path.map((r) => this._roomPathRow(r)).join("")
-            : `<p class="sub">${t("Nog geen beslissingen van de apparaten in deze ruimte.")}</p>`}
-        </div>` : "";
       return `<p class="sub">${t("Regelpad laat per apparaat zien wat deze ruimte nu vraagt en welke keuze het apparaat daarop maakte.")}
         ${room.demand_percent != null ? ` ${T`Nu vraagt deze ruimte ${fmt(room.demand_percent, 0, "%")} van het vermogen.`}` : ""}
         ${t("Aandeel is het deel van de totale CV-vraag van het huis dat deze ruimte op dit moment krijgt.")}</p>
@@ -366,7 +387,7 @@ export const roomsMethods = {
         <dt>${t("Vraag nu")}</dt><dd>${fmt(room.demand_percent, 0, "%")}</dd>
         <dt>${t("Verwachte vraag")}</dt><dd>${fmt(room.expected_demand_percent, 0, "%")}</dd>
         <dt>${t("Aandeel")}</dt><dd>${fmt(room.share_percent, 0, "%")}</dd>
-      </dl>${roomPathSec}${this._pathBlock(room)}`;
+      </dl>${this._pathHistBlock(room)}${this._pathBlock(room)}`;
     }
     if (key === "grafieken") return this._chartsBlock(room);
     if (key === "optimalisatie") return this._learningBlock(room);

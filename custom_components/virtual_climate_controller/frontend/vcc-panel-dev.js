@@ -88,11 +88,8 @@ class VccPanelDev extends HTMLElement {
     // dat zijn onnodige websocket-calls. "Regelpad" staat standaard open, zie _openBlocks.
     this._deviceStates = {};
     this._STATE_BLOCKS = new Set(["regelpad", "sensoren", "optimalisatie", "bediening"]);
-    // Regelpad-rollup voor een ruimte met >1 apparaat (poort van vcc-panel.js's
-    // _loadRoomPath/_roomPathRow): laatste 20 beslissingen van alle apparaten in de
-    // ruimte samen, nieuwste eerst. Alleen opgehaald als "regelpad" openstaat, zelfde
-    // lazy-aanpak als _deviceStates. Per room.key gecached (null = aan het laden).
-    this._roomPath = {};
+    // Tijdvenster van de regelpad-historie, in uren (zie panel/path.js). Standaard: laatste uur.
+    this._pathWindow = 1;
     // Stap G: history/history_during_period per apparaat, zelfde lazy-aanpak als
     // _deviceStates hierboven - alleen opgehaald zodra "grafieken" openstaat.
     this._deviceHistory = {};
@@ -232,7 +229,7 @@ class VccPanelDev extends HTMLElement {
         if (this._openBlocks.has(key)) this._openBlocks.delete(key);
         else this._openBlocks.add(key);
         if (this._STATE_BLOCKS.has(key) && this._openBlocks.has(key)) this._ensureDeviceStates();
-        if (key === "regelpad" && this._openBlocks.has(key)) this._ensureRoomPath();
+        if (key === "pathhist" && this._openBlocks.has(key)) this._ensureDeviceForecasts();
         if (this._HISTORY_BLOCKS.has(key) && this._openBlocks.has(key)) { this._ensureDeviceHistories(); this._ensureDeviceForecasts(); }
         if (this._SETTINGS_BLOCKS.has(key) && this._openBlocks.has(key)) this._ensureDeviceSettings();
         this._savePrefs();
@@ -322,6 +319,8 @@ class VccPanelDev extends HTMLElement {
         else { this._confirmResetCalibration = entryId; this._render(); }
         return;
       }
+      const pathWin = e.target.closest("[data-path-window]");
+      if (pathWin) { this._pathWindow = Number(pathWin.dataset.pathWindow); this._render(); return; }
       const expRegelpad = e.target.closest("[data-export-regelpad]");
       if (expRegelpad) { this._exportRegelpad(expRegelpad.dataset.exportRegelpad); return; }
       const openIntegration = e.target.closest("[data-open-integration]");
@@ -379,7 +378,7 @@ class VccPanelDev extends HTMLElement {
       // panel/state - dus altijd ophalen, niet alleen als een paneel open staat (dat ging
       // toevallig goed zolang Bediening/Regelpad standaard open stonden, tot 2026-12-22).
       this._ensureDeviceStates();
-      if (this._openBlocks.has("regelpad")) this._ensureRoomPath();
+      if (this._openBlocks.has("pathhist")) this._ensureDeviceForecasts();
       // Grafieken staat sinds de tiende ronde weer achter een knop (zie _roomDetailBlocks) -
       // de historie wordt dus weer pas opgehaald zodra dat paneel voor het eerst open gaat
       // (data-block-toggle-handler hierboven), niet meer onvoorwaardelijk bij elke ruimtewissel.
@@ -540,32 +539,7 @@ class VccPanelDev extends HTMLElement {
     }));
     this._render();
   }
-  // Regelpad-rollup van een ruimte met >1 apparaat (poort van vcc-panel.js's
-  // _loadRoomPath): per apparaat de laatste 20 panel/path-records ophalen, samenvoegen
-  // en op tijd sorteren, nieuwste eerst, afgekapt op 20. Geen gevolg voor de per-
-  // apparaat Regelpad-staat (_deviceStates) hierboven, dit is een los, alleen-lezen
-  // extraatje erboven.
-  async _ensureRoomPath() {
-    this._syncHeavySubs();
-    const room = (this._rooms || []).find((r) => r.key === this._selected);
-    if (!room) return;
-    const devices = room.devices || [];
-    const entryIds = [...new Set(devices.map((d) => d.entry_id).filter(Boolean))];
-    if (entryIds.length < 2 || this._roomPath[room.key] !== undefined) return;
-    this._roomPath[room.key] = null;
-    try {
-      const lists = await Promise.all(entryIds.map((entryId) => {
-        const name = devices.find((d) => d.entry_id === entryId)?.name || entryId;
-        return this._hass.callWS({ type: `${DOMAIN}/panel/path`, entry_id: entryId, limit: 20 })
-          .then((res) => (res.records || []).map((rec) => ({ ...rec, _heater: name })))
-          .catch(() => []);
-      }));
-      this._roomPath[room.key] = lists.flat().sort((a, b) => new Date(b.time) - new Date(a.time)).slice(0, 20);
-    } catch {
-      this._roomPath[room.key] = [];
-    }
-    this._render();
-  }
+
   // Stap G: history/history_during_period op heater.source + heater.climate, exact de
   // twee entiteiten vcc-panel.js's _loadHistory ook ophaalt - één gedeelde databron voor
   // deze kleine statische grafiek en de latere volledige zoom/pan-versie, geen tweede weg.
@@ -751,7 +725,7 @@ class VccPanelDev extends HTMLElement {
     const room = (this._rooms || []).find((r) => r.key === this._selected);
     const ids = [...new Set((room?.devices || []).map((d) => d.entry_id).filter(Boolean))];
     const hist = [...this._openBlocks].some((k) => this._HISTORY_BLOCKS.has(k));
-    const reg = this._openBlocks.has("regelpad") && ids.length >= 2;
+    const reg = this._openBlocks.has("pathhist") && ids.length >= 1;
     this._subscribeSet(this._pathSubs, new Set(hist || reg ? ids : []),
       `${DOMAIN}/panel/path/subscribe`, (id, rec) => this._onPushedPath(id, rec));
     this._subscribeSet(this._fcSubs, new Set(hist ? ids : []),
@@ -772,22 +746,13 @@ class VccPanelDev extends HTMLElement {
         .catch(() => { delete store[id]; });
     }
   }
-  // Een nieuw regelpad-record van een apparaat: in de apparaatlijst (grafiek) en in de rollup van elke
-  // ruimte die het apparaat bevat. Dubbelen (al in de eerste lijst) worden overgeslagen op het tijdstip.
+  // Een nieuw regelpad-record van een apparaat: in de apparaatlijst (grafiek en historie). Dubbelen (al in de eerste lijst) worden overgeslagen op het tijdstip.
   _onPushedPath(entryId, rec) {
     if (!rec) return;
     let changed = false;
     const list = this._devicePath[entryId];
     if (Array.isArray(list) && !list.some((x) => x.time === rec.time)) {
       this._devicePath[entryId] = [...list, rec].slice(-1000);
-      changed = true;
-    }
-    for (const room of this._rooms || []) {
-      const dev = (room.devices || []).find((d) => d.entry_id === entryId);
-      const roll = this._roomPath[room.key];
-      if (!dev || !Array.isArray(roll) || roll.some((x) => x.time === rec.time && x._heater === (dev.name || entryId))) continue;
-      this._roomPath[room.key] = [{ ...rec, _heater: dev.name || entryId }, ...roll]
-        .sort((a, b) => new Date(b.time) - new Date(a.time)).slice(0, 20);
       changed = true;
     }
     if (changed) this._renderPushed();
@@ -866,7 +831,7 @@ class VccPanelDev extends HTMLElement {
   _loadOpenData() {
     this._syncHeavySubs();
     this._ensureDeviceStates(); // detailkaart, altijd zichtbaar - zie de ruimte-klik
-    if (this._openBlocks.has("regelpad")) this._ensureRoomPath();
+    if (this._openBlocks.has("pathhist")) this._ensureDeviceForecasts();
     if ([...this._openBlocks].some((k) => this._HISTORY_BLOCKS.has(k))) { this._ensureDeviceHistories(); this._ensureDeviceForecasts(); }
     if ([...this._openBlocks].some((k) => this._SETTINGS_BLOCKS.has(k))) this._ensureDeviceSettings();
     for (const key of this._openHouseBlocks) this._houseBlockOpened(key);

@@ -424,6 +424,15 @@ export function renderNav(spec, room) {
 // vcc-panel.js's eigen EN-dictionary: de sleutel is de letterlijke Nederlandse tekst zoals
 // die in dit bestand in t()/T() staat (voor T`` is dat de tekst met {} als plaatshouder).
 export const EN = {
+  "Geen wisselingen in deze periode.": "No changes in this period.",
+  "Tijdvenster": "Time window",
+  "12 uur": "12 hours",
+  "6 uur": "6 hours",
+  "2 uur": "2 hours",
+  "Laatste uur": "Last hour",
+  "wisselingen": "changes",
+  "wisseling": "change",
+  "Historie": "History",
   "Trend laden…": "Loading trend…",
   "Laatste 24 uur": "Last 24 hours",
   "Open in Home Assistant:": "Open in Home Assistant:",
