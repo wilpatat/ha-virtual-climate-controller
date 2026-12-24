@@ -2218,7 +2218,7 @@ class VccPanelDev extends HTMLElement {
     // rest. Met een grotere kop bleef de radiator maar een streepje van 2 px (bevinding V39).
     const kr = Math.min(11, w * 0.2);
     const kcy = topY + kr + 2;
-    const top = valve ? topY + 2 * kr + 8 : topY + 4;
+    const top = topY + 2 * kr + 8;
     const rx = x + 4, rw = w - 8, fullH = Math.max(0, topY + h - 4 - top);
     const kcx = rx + rw / 2;
     const frac = Math.max(0, Math.min(100, Number(demand) || 0));
@@ -2319,19 +2319,18 @@ class VccPanelDev extends HTMLElement {
     // apparaat behoudt zijn eigen kaartje daarbinnen (kader-in-kader).
     return `<div class="card device-cards-frame">
         <h3>${t("Apparaten")}</h3>
-        <div class="device-cards">${devices.map((d) => this._deviceCard(d, room)).join("")}${noValveRadiators(room).map((n) => this._noValveRadiatorCard(n)).join("")}</div>
+        <div class="device-cards">${devices.map((d) => this._deviceCard(d, room)).join("")}${noValveRadiators(room).map((n) => this._noValveRadiatorCard(n, room)).join("")}</div>
       </div>`;
   }
 
   // Een radiator zonder kraan (V37, 24-12, eigenaar: "in de ruimte moet ook de radiator zonder
-  // kraan komen"): een kaartje tussen de apparaten. Geen regelaar, dus geen vraagbalk en geen
-  // Levert-regel; alleen de naam en wat VCC ermee doet (niets).
-  _noValveRadiatorCard(name) {
-    const icon = `<svg width="48" height="48" viewBox="0 0 48 48">${this._radiatorIcon(9, 4, 30, 40, 0, null, false, false)}</svg>`;
+  // kraan komen"): dezelfde kaart en hetzelfde radiator-icoon als een kraan-kaart, maar zonder
+  // kop en zonder de regelinfo (vraag-balk, boost, Levert): er valt niets te regelen.
+  _noValveRadiatorCard(name, room) {
     return `<div class="device-card device-card-noval" data-no-valve-card="${esc(name)}">
         <div class="device-name" title="${esc(name)}">${esc(name)}</div>
         <div class="device-kind">${esc(t("Radiator zonder kraan"))}</div>
-        <div class="device-visual"><div class="device-visual-top">${icon}</div>
+        <div class="device-visual"><div class="device-visual-top">${this._radiatorCardIcon(room, false, false, this._noValveFraction(room))}</div>
           <p class="sub device-note">${esc(t("Geen kraan: VCC stuurt hem niet aan."))}</p></div>
       </div>`;
   }
@@ -2403,17 +2402,36 @@ class VccPanelDev extends HTMLElement {
     return `<div class="device-visual"><div class="device-visual-top">${icon}<div class="stage-label">${esc(STAGE_LABEL[st] ?? st)}</div></div><p class="sub device-note">${note}</p>${limit}</div>`;
   }
 
-  // V37 (bouwplan, 24-12, eigenaar: radiatoren zonder kraan, alleen in beeld): in de
-  // CV-ruimtekaart staan ze links naast de radiator met kraan. Ze hebben geen kop en sturen
-  // niets aan; ze tellen ook niet mee in de vraag, dus ze blijven grijs (er is geen meting).
-  // Hooguit twee tekenen; de volledige lijst staat in de titel.
-  _noValveRadiators(room, x, cardY) {
+  // Kaart van een ruimte in het CV-overzicht (V37, 24-12, eigenaar: "per ruimte kraan 1, kraan 2,
+  // geen kraan"): één radiator per kraan en per radiator zonder kraan, twee naast elkaar op het
+  // gewone formaat; de derde gaat op een tweede rij binnen dezelfde kaart. De radiatoren zonder kraan krijgen de vraagkleur
+  // van de ruimte, en hun formaat is dat van de kraan-radiatoren.
+  _roomRadiators(room, x, cardY, demand, on, cardW) {
+    const valves = Math.max(1, (room?.devices || []).filter((d) => d.backend_kind === "cv_zone" || d.backend_kind === "setpoint").length);
     const names = noValveRadiators(room);
-    if (!names.length) return "";
-    const w = 14, h = 22, gap = 4;
-    const icons = names.slice(0, 2).map((_, i) =>
-      this._radiatorIcon(x + 10 + i * (w + gap), cardY + 44, w, h, 0, null, false, false)).join("");
-    return `<g data-no-valve-radiators="${names.length}"><title>${esc(names.join(", "))}</title>${icons}</g>`;
+    const n = valves + names.length;
+    const w = 56, h = 58, perRow = 2, gap = 6, rowH = 64;
+    const slots = Array.from({ length: n }, (_, i) => {
+      const row = Math.floor(i / perRow);
+      const inRow = Math.min(perRow, n - row * perRow);
+      const col = i - row * perRow;
+      const step = inRow === 1 ? 0 : Math.min(w + gap, (cardW - 12 - w) / (inRow - 1));
+      const left = x + (cardW - (w + step * (inRow - 1))) / 2;
+      return { x: left + col * step, y: cardY + 38 + row * rowH, w, h };
+    });
+    let out = "";
+    for (let i = 0; i < valves; i += 1) {
+      const s = slots[i];
+      out += this._radiatorIcon(s.x, s.y, s.w, s.h, demand, room.target_temperature, on);
+    }
+    if (names.length) {
+      const grey = names.map((_, j) => {
+        const s = slots[valves + j];
+        return this._radiatorIcon(s.x, s.y, s.w, s.h, this._noValveFraction(room), null, false, false);
+      }).join("");
+      out += `<g data-no-valve-radiators="${names.length}"><title>${esc(names.join(", "))}</title>${grey}</g>`;
+    }
+    return out;
   }
 
   // Setpoint/cv_zone-apparaat (CV-thermostaat/kraan): radiator-icoon zoals de kraankaarten
@@ -2428,13 +2446,34 @@ class VccPanelDev extends HTMLElement {
   // kraan"): hetzelfde vul-naar-vraagpercentage-concept dat _euromIcon al had, hier via
   // _radiatorIcon (dezelfde functie die de Huis-netwerk-kraankaarten al gebruiken). Blijft
   // naast de bestaande boost-marge-regel staan (ander cijfer, geen dubbeling).
+  // Verwarming aan (V37, 24-12, eigenaar: "puur ter indicatie verwarming aan"): de CV-ketel aan als
+  // die er is (ook met OpenTherm, boilerSummary); anders vraagt een ruimte warmte.
+  _heatingOn() {
+    const b = boilerSummary(this._house, this._hass?.states, this._rooms);
+    if (b?.present && b.on != null) return !!b.on;
+    return (this._rooms || []).some((r) => Number(r.demand_percent) > 0);
+  }
+
+  // De kleur van een radiator zonder kraan: vol warm als de verwarming aan staat, grijs als uit.
+  _noValveFraction() {
+    return this._heatingOn() ? 100 : 0;
+  }
+
+  // Het radiator-icoon van een kaart: de vraag van de ruimte als vulling, en met een kraan een kop
+  // met het doel. valve=false (V37, radiator zonder kraan) tekent dezelfde radiator zonder kop.
+  _radiatorCardIcon(room, on, valve = true, fraction = null) {
+    const demand = room?.demand_percent;
+    const demandPct = fraction != null ? fraction : demand == null ? 0 : Math.max(0, Math.min(100, Number(demand)));
+    return `<svg width="44" height="48" viewBox="0 0 44 48">
+        ${this._radiatorIcon(0, 0, 44, 48, demandPct, room?.target_temperature, on, valve)}
+      </svg>`;
+  }
+
   _boostCardVisual(d, room) {
     const on = (d.output_percent ?? 0) > 0;
     const demand = room?.demand_percent;
     const demandPct = demand == null ? 0 : Math.max(0, Math.min(100, Number(demand)));
-    const icon = `<svg width="44" height="48" viewBox="0 0 44 48">
-        ${this._radiatorIcon(0, 0, 44, 48, demandPct, room?.target_temperature, on)}
-      </svg>`;
+    const icon = this._radiatorCardIcon(room, on);
     const demandBar = demand == null ? "" : `
         <div class="boost-scale demand-scale"><div class="t"><span style="width:${demandPct}%"></span></div></div>
         <p class="sub device-note">${T`Vraag ${fmt(demand, 0, "%")}`}</p>`;
@@ -3581,14 +3620,27 @@ class VccPanelDev extends HTMLElement {
     // heeft (zie vcc-pipes.js) om te bepalen waar de leiding doorloopt en waar hij stopt --
     // dat is geen gok meer per sectie tijdens het tekenen, maar het resultaat van die ene,
     // los geteste functie.
+    // Radiatoren per kaart (V37, 24-12): twee naast elkaar op het gewone formaat; de derde en
+    // volgende komen op een tweede rij binnen dezelfde ruimtekaart, die dan hoger wordt.
+    const RAD_PER_ROW = 2;
+    const RAD_ROW_H = 64;
+    const roomItems = (room) => Math.max(1, (room.devices || []).filter((d) => d.backend_kind === "cv_zone" || d.backend_kind === "setpoint").length)
+      + noValveRadiators(room).length;
+    const roomExtra = (room) => (Math.ceil(roomItems(room) / RAD_PER_ROW) - 1) * RAD_ROW_H;
     const sections = groups.map((group) => {
       const subRows = Math.ceil(group.rooms.length / maxCols);
+      // Een rij ruimtes is zo hoog als de hoogste kaart in die rij.
+      const rowHeights = Array.from({ length: subRows }, (_, s) =>
+        subRowH + Math.max(0, ...group.rooms.slice(s * maxCols, (s + 1) * maxCols).map(roomExtra)));
+      const subOffsets = rowHeights.map((_, s) => rowHeights.slice(0, s).reduce((a, b) => a + b, 0));
+      const total = rowHeights.reduce((a, b) => a + b, 0);
       return {
         group,
         open: !this._collapsedFloors.has(group.name),
         subRows,
-        bodyHeight: branchY + subRows * subRowH + 10,
-        lastBranchY: branchY + (subRows - 1) * subRowH,
+        subOffsets,
+        bodyHeight: branchY + total + 10,
+        lastBranchY: branchY + subOffsets[subRows - 1],
       };
     });
     const segments = buildRiserSegments(
@@ -3698,7 +3750,7 @@ class VccPanelDev extends HTMLElement {
         group.rooms.forEach((r, i) => {
           const subRow = Math.floor(i / maxCols);
           const col = i % maxCols;
-          const rowBranchY = subRow === 0 ? branchY : branchY + subRow * subRowH;
+          const rowBranchY = branchY + section.subOffsets[subRow];
           const x = cardsX + col * colWidth;
           const cardY = rowBranchY + 14;
           const colsInRow = Math.min(n - subRow * maxCols, maxCols);
@@ -3729,7 +3781,8 @@ class VccPanelDev extends HTMLElement {
                 : `${fmt(r.current_temperature, 1, "°")} → ${r.target_temperature == null ? "–" : Math.round(r.target_temperature) + "°"}`);
           const barX = x + 11;
           const barW = cardW - 22;
-          const barY = cardY + cardH - 16;
+          const roomH = cardH + roomExtra(r);
+          const barY = cardY + roomH - 16;
 
           cardsSvg += `
             <g data-room="${esc(r.key)}" class="svg-room" style="cursor:pointer" role="button" tabindex="0" aria-label="${esc(this._roomSpoken(r))}">
@@ -3737,13 +3790,12 @@ class VccPanelDev extends HTMLElement {
               <line x1="${x + 8}" y1="${rowBranchY}" x2="${x + 8}" y2="${cardY}" stroke="${incoming}" stroke-width="2.5" ${dash}/>
               <line x1="${x + 8 + branchGap}" y1="${rowBranchY + branchGap}" x2="${x + 8 + branchGap}" y2="${cardY}" stroke="${returnColor}" stroke-width="2" opacity="0.7"/>
               </g>
-              <rect x="${x}" y="${cardY}" width="${cardW}" height="${cardH}" rx="10"
+              <rect x="${x}" y="${cardY}" width="${cardW}" height="${roomH}" rx="10"
                     fill="var(--card-background-color, #fff)" stroke="var(--divider-color, #ccc)"/>
               <text x="${x + cardW / 2}" y="${cardY + 18}" text-anchor="middle" fill="var(--primary-text-color)" font-size="12" font-weight="600">${esc(r.name ?? r.key ?? "–")}</text>
               <text x="${x + cardW / 2}" y="${cardY + 33}" text-anchor="middle" fill="var(--secondary-text-color)" font-size="11">${esc(statusText)}</text>
-              ${this._radiatorIcon(x + (cardW - 56) / 2, cardY + 38, 56, 58, demand, r.target_temperature, on)}
-              ${this._noValveRadiators(r, x, cardY)}
-              <text x="${x + 8}" y="${cardY + cardH - 22}" fill="${waiting ? "var(--secondary-text-color)" : supplyBase}" font-size="11" font-weight="600">${fmt(demand, 0, "%")}</text>
+              ${this._roomRadiators(r, x, cardY, demand, on, cardW)}
+              <text x="${x + 8}" y="${cardY + roomH - 22}" fill="${waiting ? "var(--secondary-text-color)" : supplyBase}" font-size="11" font-weight="600">${fmt(demand, 0, "%")}</text>
               <rect x="${barX}" y="${barY}" width="${barW}" height="${barH}" rx="3" fill="var(--divider-color, #ddd)"/>
               <rect x="${barX}" y="${barY}" width="${barW * demand / 100}" height="${barH}" rx="3" fill="${supplyBase}"/>
             </g>`;
