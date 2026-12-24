@@ -144,7 +144,7 @@ export const networkMethods = {
     // Elektrische kachels (Eurom, stage): elk een eigen tegel na de radiatoren (buffer 7).
     const stages = (room?.devices || []).filter((d) => d.backend_kind === "stage");
     const n = valves + names.length + stages.length;
-    const w = 56, h = 58, perRow = 2, gap = 6, rowH = 78;
+    const w = 56, h = 58, perRow = 2, gap = 6, rowH = 86;
     const slots = Array.from({ length: n }, (_, i) => {
       const row = Math.floor(i / perRow);
       const inRow = Math.min(perRow, n - row * perRow);
@@ -154,16 +154,22 @@ export const networkMethods = {
       return { x: left + col * step, y: cardY + 38 + row * rowH, w, h };
     });
     // Naam klein onder elke radiator (eigenaar, 24-12). Lang wordt afgekapt (12 tekens); de volle naam staat in de tooltip.
-    const label = (slot, full) => {
+    const label = (slot, full, second) => {
       const v = String(full || "–");
       const short = v.length > 12 ? `${v.slice(0, 11)}…` : v;
-      return `<text x="${slot.x + slot.w / 2}" y="${slot.y + slot.h + 10}" text-anchor="middle" font-size="8" fill="var(--secondary-text-color)"><title>${esc(v)}</title>${esc(short)}</text>`;
+      const cx = slot.x + slot.w / 2;
+      const line2 = second ? `<text x="${cx}" y="${slot.y + slot.h + 20}" text-anchor="middle" font-size="7" fill="var(--secondary-text-color)">${esc(second)}</text>` : "";
+      return `<text x="${cx}" y="${slot.y + slot.h + 10}" text-anchor="middle" font-size="8" fill="var(--secondary-text-color)"><title>${esc(v)}</title>${esc(short)}</text>${line2}`;
     };
-    const valveNames = (room?.devices || []).filter((d) => d.backend_kind === "cv_zone" || d.backend_kind === "setpoint").map((d) => d.name);
+    const valveDevs = (room?.devices || []).filter((d) => d.backend_kind === "cv_zone" || d.backend_kind === "setpoint");
     let out = "";
     for (let i = 0; i < valves; i += 1) {
       const s = slots[i];
-      out += this._radiatorIcon(s.x, s.y, s.w, s.h, demand, room.target_temperature, on) + label(s, valveNames[i]);
+      const dev = valveDevs[i];
+      // Aansturing van deze kraan: aan of uit (heating_on), en het doel van de kraan.
+      const aan = dev?.heating_on === true ? t("aan") : t("uit");
+      const doel = dev?.target == null ? "–" : fmt(dev.target, 1, "°");
+      out += this._radiatorIcon(s.x, s.y, s.w, s.h, demand, room.target_temperature, on) + label(s, dev?.name, `${aan} · ${doel}`);
     }
     if (names.length) {
       const grey = names.map((name, j) => {
@@ -319,7 +325,7 @@ export const networkMethods = {
   // - en dus de pixel-schaal na width:100% - identiek is.
   _houseNetwork(minWidth) {
     const cardW = 150;
-    const cardH = 134;
+    const cardH = 150; // ruimte voor de aansturing onder elke kraan (buffer, 24-12)
     const colGap = 22;
     const colWidth = cardW + colGap;
     const maxCols = 4;
@@ -406,7 +412,7 @@ export const networkMethods = {
     // Radiatoren per kaart (V37, 24-12): twee naast elkaar op het gewone formaat; de derde en
     // volgende komen op een tweede rij binnen dezelfde ruimtekaart, die dan hoger wordt.
     const RAD_PER_ROW = 2;
-    const RAD_ROW_H = 78; // ruimte voor de naam onder elke radiator (zie _roomRadiators)
+    const RAD_ROW_H = 86; // ruimte voor naam en aansturing onder elke radiator (zie _roomRadiators)
     const roomItems = (room) => Math.max(1, (room.devices || []).filter((d) => d.backend_kind === "cv_zone" || d.backend_kind === "setpoint").length)
       + noValveRadiators(room).length + (room.devices || []).filter((d) => d.backend_kind === "stage").length;
     const roomExtra = (room) => (Math.ceil(roomItems(room) / RAD_PER_ROW) - 1) * RAD_ROW_H;
@@ -562,11 +568,10 @@ export const networkMethods = {
             : (r.current_temperature === null || r.current_temperature === undefined
                 ? t("Onbekend")
                 : `${fmt(r.current_temperature, 1, "°")} → ${r.target_temperature == null ? "–" : Math.round(r.target_temperature) + "°"}`);
-          // De balk staat onder de radiatoren van deze ruimte, met hun breedte (eigenaar, 24-12).
-          const barW = Math.min(cardW - 22, 118);
-          const barX = x + (cardW - barW) / 2;
+          const barX = x + 11;
+          const barW = cardW - 22;
           const roomH = cardH + roomExtra(r);
-          const barY = cardY + 116 + roomExtra(r);
+          const barY = cardY + roomH - 16;
 
           cardsSvg += `
             <g data-room="${esc(r.key)}" class="svg-room" style="cursor:pointer" role="button" tabindex="0" aria-label="${esc(this._roomSpoken(r))}">
@@ -579,7 +584,7 @@ export const networkMethods = {
               <text x="${x + cardW / 2}" y="${cardY + 18}" text-anchor="middle" fill="var(--primary-text-color)" font-size="12" font-weight="600">${esc(r.name ?? r.key ?? "–")}</text>
               <text x="${x + cardW / 2}" y="${cardY + 33}" text-anchor="middle" fill="var(--secondary-text-color)" font-size="11">${esc(statusText)}</text>
               ${this._roomRadiators(r, x, cardY, demand, on, cardW)}
-              <text x="${barX + barW + 6}" y="${barY + barH}" fill="${waiting ? "var(--secondary-text-color)" : supplyBase}" font-size="11" font-weight="600">${fmt(demand, 0, "%")}</text>
+              <text x="${x + 8}" y="${cardY + roomH - 22}" fill="${waiting ? "var(--secondary-text-color)" : supplyBase}" font-size="11" font-weight="600">${fmt(demand, 0, "%")}</text>
               <rect x="${barX}" y="${barY}" width="${barW}" height="${barH}" rx="3" fill="var(--divider-color, #ddd)"/>
               <rect x="${barX}" y="${barY}" width="${barW * demand / 100}" height="${barH}" rx="3" fill="${supplyBase}"/>
             </g>`;
