@@ -114,7 +114,7 @@ def rooms_overview(hass):
             standalone.append(ctrl)
     area_names = {a.id: a.name for a in ar.async_get(hass).async_list_areas()}
     rows = [_room_row(hass, area_id, area_names.get(area_id, area_id), ctrls) for area_id, ctrls in grouped.items()]
-    rows += [_room_row(hass, ctrl.entry.entry_id, ctrl.name, [ctrl]) for ctrl in standalone]
+    rows += [_room_row(hass, ctrl.entry.entry_id, display_name(hass, ctrl), [ctrl]) for ctrl in standalone]
     total = sum(r["demand_percent"] or 0 for r in rows)
     for r in rows:
         r["share_percent"] = round((r["demand_percent"] or 0) / total * 100, 1) if total else 0.0
@@ -208,7 +208,7 @@ def _device_rows(hass, ctrl):
     # So the dev UI can fetch this device's full panel/state (sensors, warnings, Regelpad)
     # - several device rows can share one entry_id when a cv_zone has multiple valves.
     if not zone_entities:
-        return [{"key": ctrl.entry.entry_id, "entry_id": ctrl.entry.entry_id, "name": ctrl.name, "zone_count": None, **base}]
+        return [{"key": ctrl.entry.entry_id, "entry_id": ctrl.entry.entry_id, "name": display_name(hass, ctrl), "zone_count": None, **base}]
     return [
         {"key": f"{ctrl.entry.entry_id}:{entity_id}", "entry_id": ctrl.entry.entry_id,
          "name": friendly_name(hass, entity_id) or ctrl.name,
@@ -222,6 +222,16 @@ def friendly_name(hass, entity_id):
     return state.attributes.get("friendly_name") if state else None
 
 
+def display_name(hass, ctrl):
+    """De naam die de app toont: de friendly name van de VCC-entiteit in Home Assistant.
+
+    De titel van de config entry is alleen een terugval: een kopie die bij het aanmaken is vastgelegd,
+    en die volgt een latere naamswijziging in Home Assistant niet.
+    """
+    entity_id = virtual_entity_id(hass, ctrl)
+    return (friendly_name(hass, entity_id) if entity_id else None) or ctrl.name
+
+
 def heater_list(hass):
     """All configured heaters, for the heater picker."""
     out = []
@@ -229,7 +239,7 @@ def heater_list(hass):
         if not hasattr(ctrl, "source"):
             continue
         climate = virtual_entity_id(hass, ctrl)
-        out.append({"entry_id": entry_id, "name": ctrl.name, "source": ctrl.source,
+        out.append({"entry_id": entry_id, "name": display_name(hass, ctrl), "source": ctrl.source,
                     "source_name": friendly_name(hass, ctrl.source), "climate": climate,
                     "climate_name": friendly_name(hass, climate), "devices": device_ids(hass, ctrl),
                     "area_id": room_area(hass, ctrl)})
@@ -253,7 +263,7 @@ def panel_state(hass, ctrl):
         "schema": PANEL_SCHEMA,
         "updated": dt_util.utcnow().isoformat(),
         "entry_id": ctrl.entry.entry_id,
-        "name": ctrl.name,
+        "name": display_name(hass, ctrl),
         "source": ctrl.source,
         "climate": virtual_entity_id(hass, ctrl),
         "available": bool(ctrl.available),
