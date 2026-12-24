@@ -9,6 +9,7 @@ from homeassistant.util import dt as dt_util
 from .const import BACKEND_CV_ZONE, BACKEND_SETPOINT, BACKEND_STAGE, CONF_BACKEND_TYPE, CONF_HEATER_ENTITY, CONF_ROOM_SENSORS, CONF_ZONE_ENTITIES, DEFAULTS, DOMAIN, OLD_LEAD_DEFAULTS, TUNING
 from . import room_settings as rs
 from .core.band import BandSettings, band_advice, stage_percent
+from .core import power_limit as pl
 from .measuring import Measurement
 from .feedback import FeedbackMonitor, PENDING_GRACE_SECONDS
 from .eurom import StageBackend
@@ -710,8 +711,6 @@ class Controller(StageBackend, LearningControl):
         the larger of what it claims now and what it requests now, so a higher priority heater's
         request is reserved before a lower one gets any of it. None when this heater is not in it.
         """
-        from .core.power_allocation import allocate_house_power
-
         members = [
             d for d in devices
             if (d is self or getattr(d, "backend_kind", None) == BACKEND_STAGE)
@@ -721,35 +720,12 @@ class Controller(StageBackend, LearningControl):
             members.append(self)
         ordered = sorted(members, key=lambda d: self._order_key(d, priority_key))
         requests = []
-        for index, device in enumerate(ordered):
+        for device in ordered:
             high = float(device.values.get("power_high_watts") or 0.0)
-            claimed = self._claimed_percent(device) / 100.0 * high
+            claimed = pl.claimed_watts(self._claimed_percent(device), high)
             requested = float(getattr(device, "requested_watts", None) or 0.0)
-            # For this heater itself the answer is what is left after the higher priority heaters (the
-            # budget). Capping it at its own request would take away the step-up margin. Lower priority
-            # heaters come after it, so they cannot change this answer.
-            asked = budget_watts if device is self else max(claimed, requested)
-            requests.append((index, index, asked))
-        granted = allocate_house_power(requests, budget_watts)
-        for index, device in enumerate(ordered):
-            if device is self:
-                return granted[index]
-        return None
-
-    def _watts_ahead(self, devices, priority_key):
-        """Watts claimed by the stage devices that come before this one."""
-        own = self._order_key(self, priority_key)
-        total = 0.0
-        for other in devices:
-            if other is self or getattr(other, "backend_kind", None) != BACKEND_STAGE:
-                continue
-            if self._order_key(other, priority_key) >= own:
-                continue
-            high = other.values.get("power_high_watts") or None
-            if high is None:
-                continue
-            total += self._claimed_percent(other) / 100.0 * high
-        return total
+            requests.append((id(device), self._order_key(device, priority_key), claimed, requested))
+        return pl.granted_for(id(self), requests, budget_watts)
 
     def _nudge_power_peers(self):
         """A stage device that just claimed more power makes the other stage
@@ -763,6 +739,17 @@ class Controller(StageBackend, LearningControl):
             if not getattr(other, "_startup_ready", False) or not callable(getattr(other, "evaluate", None)):
                 continue
             self.hass.async_create_task(other.evaluate())
+
+    async def _sync_comfort(self, power):
+        """The Eurom command itself lives in StageBackend (eurom.py), which does not know its peers.
+        Here, in the coordinator, a stage heater that just claimed more power makes the others check
+        the limit at once."""
+        if self.backend_kind != BACKEND_STAGE:
+            return await super()._sync_comfort(power)
+        claimed_before = self.powers.get(self.commanded, 0)
+        await super()._sync_comfort(power)
+        if self.powers.get(power, 0) > claimed_before:
+            self._nudge_power_peers()
 
     def _power_capped_stage(self, desired):
         """Stap 3 (Huis-energie, zie docs/design/cv-ketelsturing-opentherm.md's
@@ -820,34 +807,16 @@ class Controller(StageBackend, LearningControl):
         if house_budget is None and room_budget is None:
             self.allowance_watts = None
             return desired
-        self.allowance_watts = min(b for b in (house_budget, room_budget) if b is not None)
-
-        def watts(stage):
-            return stage_percent(stage, self.powers) / 100.0 * high_watts
+        self.allowance_watts = pl.allowance(house_budget, room_budget)
 
         # Stepping up on a measured connection needs some room to spare (P1 noise, a heater
-        # that uses a bit more than its label); stepping down never waits.
-        own_watts = self._claimed_percent(self) / 100.0 * high_watts
+        # that uses a bit more than its label); stepping down never waits. The rules themselves
+        # live in core/power_limit.py.
+        own_watts = pl.claimed_watts(self._claimed_percent(self), high_watts)
         margin = POWER_STEP_UP_MARGIN_W if other_load is not None else 0.0
-
-        def fits(stage):
-            w = watts(stage)
-            up = w > own_watts + 1e-9
-            if house_budget is not None and w > house_budget - (margin if up else 0.0) + 1e-9:
-                return False
-            return room_budget is None or w <= room_budget + 1e-9
-
-        chosen = "off"
-        if fits(desired):
-            chosen = desired
-        else:
-            for stage in ("high", "medium", "low", "off"):
-                if watts(stage) <= watts(desired) and fits(stage):
-                    chosen = stage
-                    break
+        chosen, by_house = pl.stage_within_budgets(
+            desired, self.powers, high_watts, own_watts, house_budget, room_budget, margin)
         if chosen != desired:
-            up = watts(desired) > own_watts + 1e-9
-            by_house = house_budget is not None and watts(desired) > house_budget - (margin if up else 0.0) + 1e-9
             self.power_limit = {
                 "by": "house" if by_house else "room",
                 "desired": desired,

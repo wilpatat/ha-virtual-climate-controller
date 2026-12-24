@@ -92,7 +92,6 @@ class StageBackend:
         # Do not force HVAC HEAT or Comfort preset: fan selection may imply manual.
         if not self._supports("fan_modes", power):
             raise ValueError(f"Physical fan mode {power} not available")
-        claimed_before = self.powers.get(self.commanded, 0)
         if self._force_apply or self.actual_power != power:
             self.log(f"Sending physical fan command: {power} (previous={self.actual_power})")
             await self._service("set_fan_mode", fan_mode=power)
@@ -106,8 +105,6 @@ class StageBackend:
             self.log(f"Physical fan already reports {power}; no command", "detail")
         self.commanded = power
         self._force_apply = False
-        if self.powers.get(power, 0) > claimed_before and hasattr(self, "_nudge_power_peers"):
-            self._nudge_power_peers()
         self.status = f"Heating requested: {power}"
         self.reason = f"Stable demand; delta {self.delta:+.2f} C"
 
