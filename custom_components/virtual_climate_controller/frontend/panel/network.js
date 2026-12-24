@@ -141,9 +141,8 @@ export const networkMethods = {
   _roomRadiators(room, x, cardY, demand, on, cardW) {
     const valves = Math.max(1, (room?.devices || []).filter((d) => d.backend_kind === "cv_zone" || d.backend_kind === "setpoint").length);
     const names = noValveRadiators(room);
-    // Elektrische kachels (Eurom, stage): elk een eigen tegel na de radiatoren (buffer 7).
-    const stages = (room?.devices || []).filter((d) => d.backend_kind === "stage");
-    const n = valves + names.length + stages.length;
+    // Elektrische kachels (Eurom, stage) staan niet in de CV-kaart: die tonen het elektra-overzicht.
+    const n = valves + names.length;
     const w = 56, h = 58, perRow = 2, gap = 6, rowH = 86;
     const slots = Array.from({ length: n }, (_, i) => {
       const row = Math.floor(i / perRow);
@@ -179,12 +178,6 @@ export const networkMethods = {
       }).join("");
       out += `<g data-no-valve-radiators="${names.length}"><title>${esc(names.join(", "))}</title>${grey}</g>`;
     }
-    stages.forEach((d, j) => {
-      const s = slots[valves + names.length + j];
-      const pct = Math.max(0, Math.min(100, Number(d.output_percent) || 0));
-      // Aansturing per kachel, zoals bij de kranen: aan of uit, en het uitgangspercentage (buffer, 24-12).
-      out += this._radiatorIcon(s.x, s.y, s.w, s.h, pct, null, pct > 0, false) + label(s, d.name, `${pct > 0 ? t("aan") : t("uit")} · ${Math.round(pct)}%`);
-    });
     return out;
   },
 
@@ -416,7 +409,7 @@ export const networkMethods = {
     const RAD_PER_ROW = 2;
     const RAD_ROW_H = 86; // ruimte voor naam en aansturing onder elke radiator (zie _roomRadiators)
     const roomItems = (room) => Math.max(1, (room.devices || []).filter((d) => d.backend_kind === "cv_zone" || d.backend_kind === "setpoint").length)
-      + noValveRadiators(room).length + (room.devices || []).filter((d) => d.backend_kind === "stage").length;
+      + noValveRadiators(room).length;
     const roomExtra = (room) => (Math.ceil(roomItems(room) / RAD_PER_ROW) - 1) * RAD_ROW_H;
     const sections = groups.map((group) => {
       const subRows = Math.ceil(group.rooms.length / maxCols);
@@ -692,7 +685,11 @@ export const networkMethods = {
     // Eén rij: de aansluiting links, de elektrische verwarming rechts ervan, met een verbinding op middelhoogte.
     rows.push(`
       <svg class="click-card" viewBox="0 0 ${width} ${anchorH}" width="100%" style="max-width:${displayWidth}px;display:block">
-        <line x1="${riserX}" y1="${anchorH - 18}" x2="${riserX}" y2="${anchorH}" stroke="${elecColor}" stroke-width="4" stroke-linecap="round"/>
+        ${sections.length
+          // De leiding naar de ruimten komt uit het blok Elektrische verwarming (zoals de CV-leiding uit de ketel),
+          // horizontaal via een knik onder de meter door; de energiemeter zelf hangt niet meer aan de leiding.
+          ? `<path d="M ${elecX + 24} ${anchorH - 18} L ${elecX + 24} ${anchorH - 9} L ${riserX} ${anchorH - 9} L ${riserX} ${anchorH}" fill="none" stroke="${elecColor}" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>`
+          : `<line x1="${riserX}" y1="${anchorH - 18}" x2="${riserX}" y2="${anchorH}" stroke="${elecColor}" stroke-width="4" stroke-linecap="round"/>`}
         <rect x="${riserX - 6}" y="0" width="190" height="${anchorH - 18}" rx="10" style="cursor:pointer" data-house-open="p1"
               fill="var(--card-background-color, #fff)" stroke="${elecColor}" stroke-width="2"><title>${esc(t("Details"))}</title></rect>
         <text x="${riserX + 6}" y="15" fill="${elecColor}" font-size="9" font-weight="700" letter-spacing="0.03em">${esc(t("ELEKTRA-AANSLUITING"))}</text>
