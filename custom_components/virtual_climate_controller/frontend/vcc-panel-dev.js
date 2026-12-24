@@ -2149,6 +2149,29 @@ class VccPanelDev extends HTMLElement {
     return id ? this._hass?.states?.[id]?.state ?? null : null;
   }
 
+  // Het huisoverzicht via een abonnement (panel/house/subscribe): de backend stuurt het meteen, en daarna
+  // bij elke wijziging van de huis-sensoren of de instellingen. Geen periodieke opvraging meer.
+  _subscribeHouse() {
+    if (this._houseSub !== undefined) return;
+    this._houseSub = null; // aanvraag loopt
+    this._hass.connection.subscribeMessage(
+      (house) => this._onPushedHouse(house),
+      { type: `${DOMAIN}/panel/house/subscribe` },
+    ).then((unsub) => {
+      if (this._houseSub === undefined) { unsub(); return; } // ondertussen niet meer nodig
+      this._houseSub = unsub;
+    }).catch(() => { this._houseSub = undefined; });
+  }
+
+  _onPushedHouse(house) {
+    const before = JSON.stringify(this._house ?? null);
+    this._house = house;
+    if (JSON.stringify(house) === before) return;
+    const active = this.shadowRoot?.activeElement;
+    if (this._wizard || (active && /^(INPUT|SELECT|TEXTAREA)$/.test(active.tagName))) { this._stalePush = true; return; }
+    this._render();
+  }
+
   // Stand van de apparaten van de gekozen ruimte via een abonnement (panel/subscribe, zoals
   // vcc-panel.js). De backend stuurt de stand meteen en daarna bij elke wijziging, dus geen polling.
   _syncStateSubs() {
@@ -2202,6 +2225,7 @@ class VccPanelDev extends HTMLElement {
   // 15 s de ruimtes en het huis opnieuw ophalen en tekenen. Overgeslagen als er een invoerveld actief
   // is of de wizard openstaat, zodat ingetypte waarden niet verdwijnen.
   _startLive() {
+    this._subscribeHouse();
     if (this._liveTimer) return;
     this._liveTimer = setInterval(() => this._liveTick(), 15000);
   }
@@ -2212,16 +2236,12 @@ class VccPanelDev extends HTMLElement {
     if (active && /^(INPUT|SELECT|TEXTAREA)$/.test(active.tagName)) return;
     this._liveBusy = true;
     try {
-      const [rooms, house] = await Promise.all([
-        this._hass.callWS({ type: `${DOMAIN}/panel/rooms` }),
-        this._hass.callWS({ type: `${DOMAIN}/panel/house` }),
-      ]);
-      const sig = JSON.stringify([rooms, house, this._gasNowSig()]);
+      const rooms = await this._hass.callWS({ type: `${DOMAIN}/panel/rooms` });
+      const sig = JSON.stringify([rooms, this._gasNowSig()]);
       const changed = sig !== this._liveSig;
       this._liveSig = sig;
       this._rooms = rooms.rooms || [];
       this._backendVersion = rooms.version || null;
-      this._house = house;
       const now = Date.now();
       let heavy = false;
       if (!this._slowAt || now - this._slowAt > 5 * 60 * 1000) {
@@ -2242,6 +2262,8 @@ class VccPanelDev extends HTMLElement {
   disconnectedCallback() {
     if (this._liveTimer) { clearInterval(this._liveTimer); this._liveTimer = null; }
     for (const id of Object.keys(this._stateSubs || {})) this._dropStateSub(id);
+    if (typeof this._houseSub === "function") this._houseSub();
+    this._houseSub = undefined;
   }
 
   async _init() {

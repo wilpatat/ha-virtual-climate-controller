@@ -254,3 +254,22 @@ async def test_set_house_gas_max_m3h_websocket_persists_and_clears(hass, eurom, 
     msg = await client.receive_json()
     assert msg["success"], msg
     assert msg["result"]["gas_max_m3h"] is None
+
+
+async def test_house_subscribe_pushes_at_once_and_on_a_sensor_change(hass, eurom, controller, hass_ws_client):
+    house = await async_get_house(hass)
+    hass.states.async_set("sensor.test_p1_power", "1200", {"unit_of_measurement": "W"})
+    house.p1_power_sensor = "sensor.test_p1_power"
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": f"{DOMAIN}/panel/house/subscribe"})
+    msg = await client.receive_json()
+    assert msg["success"]
+    first = await client.receive_json()
+    assert first["type"] == "event"
+    assert first["event"]["energy_snapshot"]["p1_power"] == 1200
+
+    hass.states.async_set("sensor.test_p1_power", "1750", {"unit_of_measurement": "W"})
+    await hass.async_block_till_done()
+    second = await client.receive_json()
+    assert second["type"] == "event"
+    assert second["event"]["energy_snapshot"]["p1_power"] == 1750
