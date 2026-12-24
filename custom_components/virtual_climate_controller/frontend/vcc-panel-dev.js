@@ -1287,6 +1287,8 @@ class VccPanelDev extends HTMLElement {
            het kader" overal, niet alleen in het linkermenu) - zelfde stijl als .card. */
         .sensor-device { margin: 0 0 14px; background: var(--card-background-color); border-radius: 12px;
           padding: 12px 14px; border: 1px solid var(--divider-color, #444); }
+        /* Kaart met een beperking: de rand links is oranje (ontwerpregel 11, het let-op-signaal). */
+        .sensor-device.limited { box-shadow: inset 4px 0 0 var(--warning-color, #ffa726); }
         .settings-cat { margin: 0 0 12px; }
         .settings-cat:last-of-type { margin-bottom: 0; }
         .settings-cat h4 { margin: 0 0 8px; font-size: 0.92em; font-weight: 600; color: var(--primary-color, #03a9f4); }
@@ -1334,7 +1336,9 @@ class VccPanelDev extends HTMLElement {
       .device-note { color: var(--secondary-text-color); font-size: 0.68em; margin: 3px 0 0; line-height: 1.25; }
         /* Beperking door de huisgrens of het ruimte-maximum: oranje kader met een rand links (ontwerpregel 9 en 11).
            Staat na .device-note, zodat de kleur niet grijs wordt. */
-        .device-note.limit-note { color: var(--warning-color,#e8b23c); font-size: 0.78em; padding: 3px 0 3px 9px; border-radius: 4px;
+        /* Alle beperkingsmeldingen (ook de Regelpad-regel "Uitvoeren", die geen .device-note is) krijgen
+           de oranje rand links: de rand is het "let op"-signaal van ontwerpregel 11. */
+        .limit-note { color: var(--warning-color,#e8b23c); font-size: 0.78em; padding: 3px 0 3px 9px; border-radius: 4px;
           box-shadow: inset 3px 0 0 var(--warning-color,#e8b23c); }
         .boost-scale .t { margin-top: 4px; height: 6px; background: var(--divider-color, #ddd); border-radius: 3px; overflow: hidden; }
         .boost-scale .t span { display: block; height: 100%; background: var(--error-color, #c62828); }

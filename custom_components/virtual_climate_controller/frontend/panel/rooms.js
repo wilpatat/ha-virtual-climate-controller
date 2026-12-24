@@ -572,7 +572,9 @@ export const roomsMethods = {
       const applied = L.uitvoeren.applied ? (APPLIED[L.uitvoeren.applied] ?? L.uitvoeren.applied) : "–";
       const limit = L.uitvoeren.powerLimit ? `<p class="sub limit-note">${esc(powerLimitText(L.uitvoeren.powerLimit, STAGE_LABEL))}</p>` : "";
       const last = L.effect.lastAction ?? "–";
-      return `<div class="sensor-device layer-device">
+      // De rand links van de kaart is het let-op-signaal (ontwerpregel 11): oranje zodra de huisgrens
+      // of het ruimte-maximum deze kachel begrenst.
+      return `<div class="sensor-device layer-device${L.uitvoeren.powerLimit ? " limited" : ""}">
           <h5>${heading}</h5>
           ${this._layerStep(`${entryId}/mengen`, "mengen", t("Mengen"),
             `${t("ingreep")} ${fmt(L.mengen.intervention, 0, "%")} · ${t("gevraagd")} ${fmt(L.mengen.requested, 0, "%")}`,

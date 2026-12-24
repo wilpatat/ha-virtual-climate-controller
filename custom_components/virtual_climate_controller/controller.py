@@ -807,9 +807,10 @@ class Controller(StageBackend, LearningControl):
         # 0 (the default, see const.py) means "not set" for power_high_watts/
         # room_max_power_watts - a NumberEntity cannot be literally blank, so 0 is
         # the same "no limit yet" sentinel as None everywhere a UI value is read here.
-        self.power_limit = None
+        limit = None
         high_watts = self.values.get("power_high_watts") or None
         if high_watts is None:
+            self._set_power_limit(limit)
             return desired
 
         # Load balancing (2026-12-24): what this heater asks for now is reserved, and the budget
@@ -820,6 +821,7 @@ class Controller(StageBackend, LearningControl):
 
         if house_budget is None and room_budget is None:
             self.allowance_watts = None
+            self._set_power_limit(limit)
             return desired
         self.allowance_watts = pl.allowance(house_budget, room_budget)
 
@@ -831,14 +833,23 @@ class Controller(StageBackend, LearningControl):
         chosen, by_house = pl.stage_within_budgets(
             desired, self.powers, high_watts, own_watts, house_budget, room_budget, margin)
         if chosen != desired:
-            self.power_limit = {
+            limit = {
                 "by": "house" if by_house else "room",
                 "desired": desired,
                 "stage": chosen,
                 "budget_watts": round(house_budget if by_house else room_budget),
                 "other_load_watts": round(other_load) if other_load is not None else None,
             }
+        self._set_power_limit(limit)
         return chosen
+
+    def _set_power_limit(self, limit):
+        """Zet de reden van de stroomlimiet, en meldt het aan het paneel als die verandert. Een
+        limiet die de stand vasthoudt, verandert de stand niet, dus komt er dan geen andere melding:
+        zonder dit zou de oranje rand pas bij een latere ronde verschijnen (zie buffer F)."""
+        if limit != self.power_limit:
+            self.power_limit = limit
+            self.notify()
 
     async def evaluate(self):
         self.requested_watts = None
