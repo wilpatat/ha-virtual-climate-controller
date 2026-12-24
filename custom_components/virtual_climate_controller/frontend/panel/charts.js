@@ -289,7 +289,8 @@ export const chartsMethods = {
           { key: "eurom", label: t("Kachelmeting"), color: "var(--vcc-eurom)", points: ser.eurom, step: true, width: 1.3, unit: " °C" },
           { key: "target", label: t("Doel"), color: "var(--vcc-target)", points: ser.target, step: true, dash: "6 4", width: 1.4, unit: " °C" },
         ] },
-        { height: 32, min: 0, max: 1, label: t("Stand"), series: [], bands: stageBands(ser.heating, t1, 6, 20), bandLegend: STAGE_LEGEND },
+        // Hoogte 46: de balken staan op 6-26, de tijdas eronder (buffer, 24-12: de tijdbalk mag niet door de stages heen).
+        { height: 46, min: 0, max: 1, label: t("Stand"), series: [], bands: stageBands(ser.heating, t1, 6, 20), bandLegend: STAGE_LEGEND },
       ],
     };
     this._chartSpecs[device.key] = spec;
