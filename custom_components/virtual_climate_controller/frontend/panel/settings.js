@@ -5,6 +5,21 @@ import { deviceInfluence, fewPeriods, interventionRelevant } from "../vcc-regelp
 import { rankEntities } from "../vcc-sensors.js";
 import { roomSensorChoices } from "../vcc-wizard.js";
 
+// Gezondheidscheck (health_check.py): de meldingen die de Python-kant al in meetwaarden heeft
+// (measuring.py) gaan naar de bestaande waarschuwingsstijl; de rest krijgt hier zijn tekst.
+const HEALTH_MEASUREMENT = ["sensor_shared", "room_sensor_unavailable", "reads_too_warm_often", "safety_net_active"];
+const HEALTH_TEXT = {
+  house_max_missing: { heading: "Huismaximum ontbreekt", text: "VCC weet niet hoeveel stroom het huis mag gebruiken, dus begrenst het de kachels niet.", where: "Waar: Instellingen → Huis → Huismaximum (watt)." },
+  house_p1_missing: { heading: "P1-meter ontbreekt", text: "Zonder P1-meter ziet VCC het huisverbruik niet en kan het de grens niet bewaken.", where: "Waar: Instellingen → Huis → P1-meter." },
+  outdoor_missing: { heading: "Geen buitentemperatuur", text: "VCC gebruikt dan geen weersverwachting en rekent met de binnenmeting alleen.", where: "Waar: Instellingen → Huis → Buitentemperatuur." },
+  priorities_equal: { heading: "Alle ruimtes even belangrijk", text: "Bij stroomtekort schakelt VCC dan geen voorkeur in. Stel per ruimte een huisprioriteit in als je dat wilt.", where: "Waar: Instellingen → Huis → Huisprioriteit per ruimte." },
+  room_sensor_missing: { heading: "Ruimte zonder kamersensor", text: "Deze ruimte heeft geen kamersensor. VCC schat de temperatuur dan uit de kachelmeting, wat minder nauwkeurig is.", where: "Waar: Sensoren van deze ruimte." },
+  room_max_missing: { heading: "Ruimtemaximum ontbreekt", text: "Deze ruimte heeft meerdere kachels maar geen maximum. Zonder maximum kan één ruimte alle stroom opeisen.", where: "Waar: Instellingen van de ruimte → Ruimtemaximum (watt)." },
+  device_unavailable: { heading: "Apparaat niet bereikbaar", text: "VCC kan dit apparaat nu niet sturen of uitlezen.", where: "Waar: controleer het apparaat in Home Assistant." },
+  power_high_missing: { heading: "Hoog vermogen niet ingesteld", text: "De kachel heeft geen hoog-stand. VCC kan dan niet afschalen tussen de standen.", where: "Waar: Instellingen van het apparaat → Vermogen hoog (watt)." },
+  learning_not_started: { heading: "Nog niet geleerd", text: "VCC heeft voor deze kachel nog geen metingen geleerd. Dat komt vanzelf met de tijd.", where: "Niet instelbaar: VCC leert dit zelf." },
+};
+
 export const settingsMethods = {
 
   // Stap F: huis-brede buitenbron, dezelfde admin-only schrijfweg als vcc-panel.js's
@@ -14,6 +29,7 @@ export const settingsMethods = {
   async _setHouse(key, value) {
     try {
       this._house = await this._hass.callWS({ type: `${DOMAIN}/panel/set_house`, [key]: value || null });
+      this._health = undefined; // de gezondheidscheck opnieuw laden bij de volgende weergave
       this._render();
     } catch (err) {
       this._error = err?.message || String(err);
@@ -27,6 +43,7 @@ export const settingsMethods = {
   async _setValue(entryId, key, value) {
     try {
       await this._hass.callWS({ type: `${DOMAIN}/panel/set_value`, entry_id: entryId, key, value });
+      this._health = undefined;
       delete this._deviceStates[entryId];
       delete this._deviceSettings[entryId];
       await Promise.all([this._refetchRooms(), this._ensureDeviceStates(), this._ensureDeviceSettings()]);
@@ -390,6 +407,7 @@ export const settingsMethods = {
     if (!entryIds.length) return;
     try {
       await this._hass.callWS({ type: `${DOMAIN}/panel/set_room_setting`, entry_id: entryIds[0], key, value });
+      this._health = undefined;
       entryIds.forEach((id) => { delete this._deviceStates[id]; delete this._deviceSettings[id]; });
       await Promise.all([this._refetchRooms(), this._ensureDeviceSettings(), this._ensureDeviceStates()]);
     } catch (err) {
@@ -799,6 +817,36 @@ export const settingsMethods = {
   // ruimte verspreid stond (house_priority) samen op één plek, plus de instellingen die
   // vcc-panel.js's wizard "Algemeen" noemt (alles buiten HEATER_KEYS) - geschreven naar
   // elke kachel tegelijk via _setGeneralValue, zelfde weg als die wizard's _saveGeneral.
+  // Gezondheidscheck laden (alleen lezen) en bewaren tot een instelling verandert.
+  async _loadHealth() {
+    this._healthLoading = true;
+    try {
+      this._health = await this._hass.callWS({ type: `${DOMAIN}/panel/health_check` });
+    } catch (err) {
+      this._health = { error: err?.message || String(err) };
+    }
+    this._healthLoading = false;
+    this._render();
+  },
+
+  _healthBlock() {
+    if (this._health === undefined && !this._healthLoading) this._loadHealth();
+    const head = `<h3>${t("Gezondheidscheck")}</h3>
+      <p class="sub">${t("Alleen lezen: VCC past hier niets aan. Elke melding zegt waar je het instelt.")}</p>
+      <button type="button" data-health-refresh>${t("Opnieuw controleren")}</button>`;
+    if (!this._health || this._healthLoading) return `<div class="card">${head}<p class="sub">${t("Laden…")}</p></div>`;
+    if (this._health.error) return `<div class="card">${head}<p class="sub">${esc(this._health.error)}</p></div>`;
+    const items = this._health.findings || [];
+    if (!items.length) return `<div class="card">${head}<p class="sub">${t("Alles in orde: er is niets wat de regeling nu nog mist.")}</p></div>`;
+    const boxes = items.map((f) => {
+      if (HEALTH_MEASUREMENT.includes(f.code)) return this._warnBoxes([{ code: f.code, ...(f.params || {}) }]);
+      const spec = HEALTH_TEXT[f.code] || { heading: "Melding", text: "", where: "" };
+      const who = f.name ? `${esc(f.name)}: ` : "";
+      return noticeBox(t(spec.heading), [who + esc(t(spec.text))], esc(t(spec.where)), f.kind || "limit");
+    }).join("");
+    return `<div class="card">${head}${boxes}</div>`;
+  },
+
   _houseSettingsPage() {
     const admin = this._hass?.user?.is_admin;
     // Alleen ruimtes met een elektrische kachel: house_priority is de terugschakelvolgorde van
@@ -848,7 +896,8 @@ export const settingsMethods = {
 
     // Eigen kader per onderdeel (twaalfde ronde: "het bovenste deel staat nog los zonder
     // vakken"), zelfde opmaak als de ruimtepagina (.card h3 heeft al de kopstijl-lijn).
-    return `${this._systemBackupCard()}
+    return `${this._healthBlock()}
+      ${this._systemBackupCard()}
       <div class="card">
         <h3>${t("Buitentemperatuur")}</h3>
         <p class="sub">${t("Welke sensor of weerstation VCC voor het hele huis als buitentemperatuur gebruikt.")}</p>

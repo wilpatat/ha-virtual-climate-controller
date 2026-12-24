@@ -13,6 +13,7 @@ from homeassistant.components import websocket_api
 from homeassistant.core import callback
 from homeassistant.helpers import area_registry as ar, device_registry as dr
 
+from . import health_check
 from . import room_settings as rs
 from .backup import export_backup, export_system, import_backup, import_system
 from .house import async_get_house
@@ -32,6 +33,7 @@ WS_SET_VALUE = f"{DOMAIN}/panel/set_value"
 WS_SET_MODE = f"{DOMAIN}/panel/set_operating_mode"
 WS_SET_OPTIONS = f"{DOMAIN}/panel/set_options"
 WS_SET_ROOM_SETTING = f"{DOMAIN}/panel/set_room_setting"
+WS_HEALTH = f"{DOMAIN}/panel/health_check"
 WS_RESET_LEARNING = f"{DOMAIN}/panel/reset_learning"
 WS_RESET_CALIBRATION = f"{DOMAIN}/panel/reset_calibration"
 WS_KEEP_LEARNING = f"{DOMAIN}/panel/set_keep_learning"
@@ -43,10 +45,18 @@ WS_IMPORT_SYSTEM = f"{DOMAIN}/panel/import_system"
 
 
 @callback
+@websocket_api.websocket_command({vol.Required("type"): WS_HEALTH})
+@websocket_api.async_response
+async def ws_health(hass, connection, msg):
+    """The gezondheidscheck: read-only, what the setup still needs and where to set it."""
+    data = await health_check.collect(hass)
+    connection.send_result(msg["id"], {"findings": health_check.findings(data["house"], data["rooms"])})
+
+
 def async_register(hass):
     for handler in (ws_settings, ws_set_value, ws_set_mode, ws_set_options, ws_reset_learning, ws_reset_calibration,
                      ws_keep_learning, ws_set_area, ws_export_settings, ws_import_settings, ws_house, ws_house_subscribe, ws_set_house,
-                     ws_export_system, ws_import_system, ws_set_room_setting):
+                     ws_export_system, ws_import_system, ws_set_room_setting, ws_health):
         websocket_api.async_register_command(hass, handler)
 
 
