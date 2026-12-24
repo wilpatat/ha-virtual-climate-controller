@@ -61,6 +61,7 @@ export function lossSwatch(kind) {
     amber: '<line x1="0" x2="18" y1="6" y2="6" stroke="rgba(230,160,90,.9)" stroke-dasharray="4 4"/>',
     bar: '<rect x="0" y="2" width="18" height="8" rx="2" fill="var(--vcc-delivered)" fill-opacity=".6"/>',
     now: '<circle cx="9" cy="6" r="4" fill="var(--vcc-room)"/>',
+    stage: '<rect x="0" y="2" width="5" height="8" rx="1" fill="var(--vcc-low)"/><rect x="6.5" y="2" width="5" height="8" rx="1" fill="var(--vcc-medium)"/><rect x="13" y="2" width="5" height="8" rx="1" fill="var(--vcc-high)"/>',
   };
   return `<svg width="18" height="12" viewBox="0 0 18 12" aria-hidden="true" style="flex:none">${shapes[kind]}</svg>`;
 }
@@ -70,6 +71,7 @@ export function lossLegend() {
     ["line", t("volle lijn = wat VCC eruit afleidt")],
     ["dash", t("stippellijn = startaanname")],
     ["amber", t("gele streep = Low")],
+    ["stage", t("vakjes = de standen: Low, Medium, High")],
     ["bar", t("balk onder de grafiek = periodes per band (donker = meer)")],
     ["now", t("nu = de buitentemperatuur nu")],
   ];
@@ -424,6 +426,7 @@ export function renderNav(spec, room) {
 // vcc-panel.js's eigen EN-dictionary: de sleutel is de letterlijke Nederlandse tekst zoals
 // die in dit bestand in t()/T() staat (voor T`` is dat de tekst met {} als plaatshouder).
 export const EN = {
+  "vakjes = de standen: Low, Medium, High": "colours = settings: Low, Medium, High",
   "Nog geen sensoren toegevoegd": "No sensors added yet",
   "Sensoren van de ruimte": "Sensors of the room",
   "Geen wisselingen in deze periode.": "No changes in this period.",
