@@ -1295,7 +1295,10 @@ class VccPanelDev extends HTMLElement {
         .sensor-device h5 { margin: 0 0 8px; padding-bottom: 6px; font-size: 0.9em; border-bottom: 1px solid var(--divider-color, #444); }
         .sensor-table { border-collapse: collapse; font-size: 0.85em; margin-bottom: 6px; }
         .sensor-table th, .sensor-table td { padding: 2px 10px 2px 0; text-align: left; }
-        .warnbox p { color: var(--error-color, #c62828); font-size: 0.85em; margin: 2px 0; }
+        /* Waarschuwingen in het Regelpad: oranje (een ingreep of een ontbrekende meting), rood alleen bij een echte fout. */
+        .warnbox p { color: var(--warning-color, #ffa726); font-size: 0.85em; margin: 2px 0; }
+        .warnbox p.state-limit { box-shadow: inset 4px 0 0 var(--warning-color, #ffa726); padding-left: 8px; }
+        .warnbox p.state-fault { color: var(--error-color, #c62828); box-shadow: inset 4px 0 0 var(--error-color, #c62828); padding-left: 8px; }
         .block-body.sub { color: var(--secondary-text-color); font-size: 0.9em; }
         .tgt-stepper { display: inline-flex; align-items: center; gap: 8px; }
         .tgt-stepper b { font-size: 1.1em; }

@@ -468,7 +468,7 @@ export const roomsMethods = {
             <div class="detail-section">
               <div class="detail-heading"><span class="detail-icon">${ICONS_SM.outdoor}</span><h4>${t("Sensoren")}</h4></div>
               ${this._detailSensorSummary(room, devices)}
-              ${sensorWarnings.length ? `<div class="warnbox">${sensorWarnings.map((w) => `<p>⚠ ${esc(this._warnText(w))}</p>`).join("")}</div>` : ""}
+              ${sensorWarnings.length ? `<div class="warnbox">${sensorWarnings.map((w) => `<p class="${w.code === "sensor_shared" ? "state-fault" : "state-limit"}">⚠ ${esc(this._warnText(w))}</p>`).join("")}</div>` : ""}
             </div>
           </div>
         </div>
