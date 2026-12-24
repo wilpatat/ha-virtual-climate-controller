@@ -766,7 +766,7 @@ export const settingsMethods = {
     return `${sensors.length ? `<table class="sensor-table"><tr><th>${t("Sensor")}</th><th>${t("Waarde")}</th><th>${t("Correctie")}</th><th>${t("Telt mee")}</th><th>${t("Status")}</th></tr>${rows}</table>`
         : `<p class="sub">${t("Geen kamersensoren; VCC schat de kamer uit de kachelmeting.")}</p>`}
       <p class="sub">${sensors.length > 1 ? t("Gewogen kamertemperatuur") : t("Kamertemperatuur")}: ${fmt(m.room_temperature, 1, "°")} · ${t("buiten")}: ${fmt(m.outdoor_temperature, 1, "°")}${state.outdoor_entity ? ` (${esc(this._hass?.states?.[state.outdoor_entity]?.attributes?.friendly_name || state.outdoor_entity)})` : ""}</p>
-      ${warnings.length ? `<div class="warnbox">${warnings.map((w) => `<p>⚠ ${esc(this._warnText(w))}</p>`).join("")}</div>` : ""}`;
+      ${warnings.length ? `<div class="warnbox">${warnings.map((w) => `<p class="${w.code === "sensor_shared" ? "state-fault" : "state-limit"}">⚠ ${esc(this._warnText(w))}</p>`).join("")}</div>` : ""}`;
   },
 
   // Een huisveld kiezen (de eigen lijst of de kiezer van HA): eerst "niet opgeslagen".
