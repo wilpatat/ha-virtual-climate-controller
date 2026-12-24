@@ -49,6 +49,12 @@ export const roomsMethods = {
     return `<p class="sub">${esc(when)} - <b>${esc(s.heater)}</b>: ${what}${s.count > 1 ? ` <span class="muted">(${s.count}×)</span>` : ""}</p>`;
   },
 
+  // Onder de ruimte- en apparaatkaarten: de historie in een eigen kader (buffer 1).
+  _pathHistSection(room) {
+    const block = this._pathHistBlock(room);
+    return block ? `<div class="card blocks-frame pathhist-section">${block}</div>` : "";
+  },
+
   // Regelpad-historie van de ruimte, voor elk apparaat (ook bij één apparaat). Wisselingen worden
   // samengevoegd tot blokken en gefilterd op het gekozen tijdvenster. Inklapbaar: standaard dicht; de
   // knop toont het aantal wisselingen. Het tijdvenster is een knoppenrij (aria-pressed, blauw).
@@ -387,7 +393,7 @@ export const roomsMethods = {
         <dt>${t("Vraag nu")}</dt><dd>${fmt(room.demand_percent, 0, "%")}</dd>
         <dt>${t("Verwachte vraag")}</dt><dd>${fmt(room.expected_demand_percent, 0, "%")}</dd>
         <dt>${t("Aandeel")}</dt><dd>${fmt(room.share_percent, 0, "%")}</dd>
-      </dl>${this._pathHistBlock(room)}${this._pathBlock(room)}`;
+      </dl>${this._pathBlock(room)}`;
     }
     if (key === "grafieken") return this._chartsBlock(room);
     if (key === "optimalisatie") return this._learningBlock(room);
