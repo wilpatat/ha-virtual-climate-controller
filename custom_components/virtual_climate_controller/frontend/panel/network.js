@@ -182,7 +182,8 @@ export const networkMethods = {
     stages.forEach((d, j) => {
       const s = slots[valves + names.length + j];
       const pct = Math.max(0, Math.min(100, Number(d.output_percent) || 0));
-      out += this._radiatorIcon(s.x, s.y, s.w, s.h, pct, null, pct > 0, false) + label(s, d.name);
+      // Aansturing per kachel, zoals bij de kranen: aan of uit, en het uitgangspercentage (buffer, 24-12).
+      out += this._radiatorIcon(s.x, s.y, s.w, s.h, pct, null, pct > 0, false) + label(s, d.name, `${pct > 0 ? t("aan") : t("uit")} · ${Math.round(pct)}%`);
     });
     return out;
   },
