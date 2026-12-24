@@ -1039,7 +1039,7 @@ class VccPanelDev extends HTMLElement {
         ? `<div class="card detail-frame">
              ${this._roomHoofdkaart(selected)}
              ${this._roomDetailkaart(selected)}
-             ${this._deviceCards(selected)}${this._pathHistSection(selected)}${this._roomDetailBlocks(selected)}
+             ${this._deviceCards(selected)}${this._roomDetailBlocks(selected)}
            </div>`
         : `<p class="sub">${this._rooms ? "Geen ruimte geselecteerd." : "Laden…"}</p>`;
 
