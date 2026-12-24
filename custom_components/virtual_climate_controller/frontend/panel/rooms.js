@@ -240,7 +240,7 @@ export const roomsMethods = {
     const scale = cap == null
       ? (demand == null ? `<p class="sub device-note">${t("Geen boost-marge ingesteld.")}</p>` : "")
       : `<div class="boost-scale"><div class="t"><span style="width:${used}%"></span></div></div>
-        <p class="sub device-note">+${fmt((cap * used) / 100, 1, "°")} van +${fmt(cap, 1, "°")}</p>`;
+        <p class="sub device-note">${T`+${fmt((cap * used) / 100, 1, "°")} van +${fmt(cap, 1, "°")}`}</p>`;
     return `<div class="device-visual"><div class="device-visual-top">${icon}</div>${demandBar}${scale}</div>`;
   },
 
