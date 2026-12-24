@@ -174,7 +174,8 @@ export const networkMethods = {
     if (names.length) {
       const grey = names.map((name, j) => {
         const s = slots[valves + j];
-        return this._radiatorIcon(s.x, s.y, s.w, s.h, this._noValveFraction(room), null, false, false) + label(s, name);
+        // Zelfde kleur als de kranen van deze ruimte (buffer, 24-12); alleen de kop van de kraan ontbreekt.
+        return this._radiatorIcon(s.x, s.y, s.w, s.h, demand, room.target_temperature, on, false) + label(s, name);
       }).join("");
       out += `<g data-no-valve-radiators="${names.length}"><title>${esc(names.join(", "))}</title>${grey}</g>`;
     }
