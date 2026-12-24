@@ -141,7 +141,9 @@ export const networkMethods = {
   _roomRadiators(room, x, cardY, demand, on, cardW) {
     const valves = Math.max(1, (room?.devices || []).filter((d) => d.backend_kind === "cv_zone" || d.backend_kind === "setpoint").length);
     const names = noValveRadiators(room);
-    const n = valves + names.length;
+    // Elektrische kachels (Eurom, stage): elk een eigen tegel na de radiatoren (buffer 7).
+    const stages = (room?.devices || []).filter((d) => d.backend_kind === "stage");
+    const n = valves + names.length + stages.length;
     const w = 56, h = 58, perRow = 2, gap = 6, rowH = 78;
     const slots = Array.from({ length: n }, (_, i) => {
       const row = Math.floor(i / perRow);
@@ -170,6 +172,11 @@ export const networkMethods = {
       }).join("");
       out += `<g data-no-valve-radiators="${names.length}"><title>${esc(names.join(", "))}</title>${grey}</g>`;
     }
+    stages.forEach((d, j) => {
+      const s = slots[valves + names.length + j];
+      const pct = Math.max(0, Math.min(100, Number(d.output_percent) || 0));
+      out += this._radiatorIcon(s.x, s.y, s.w, s.h, pct, null, pct > 0, false) + label(s, d.name);
+    });
     return out;
   },
 
@@ -401,7 +408,7 @@ export const networkMethods = {
     const RAD_PER_ROW = 2;
     const RAD_ROW_H = 78; // ruimte voor de naam onder elke radiator (zie _roomRadiators)
     const roomItems = (room) => Math.max(1, (room.devices || []).filter((d) => d.backend_kind === "cv_zone" || d.backend_kind === "setpoint").length)
-      + noValveRadiators(room).length;
+      + noValveRadiators(room).length + (room.devices || []).filter((d) => d.backend_kind === "stage").length;
     const roomExtra = (room) => (Math.ceil(roomItems(room) / RAD_PER_ROW) - 1) * RAD_ROW_H;
     const sections = groups.map((group) => {
       const subRows = Math.ceil(group.rooms.length / maxCols);
