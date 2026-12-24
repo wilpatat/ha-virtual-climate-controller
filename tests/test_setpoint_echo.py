@@ -48,3 +48,27 @@ async def test_an_old_setpoint_outside_the_window_counts_again(hass):
     backend.on_physical_change({"temperature": 16}, {"temperature": 17})
     assert backend.manual_override == ("temperature", 17)
     backend.stop()
+
+
+async def test_a_valve_rounding_vcc_s_setpoint_late_is_not_a_hand_change(hass):
+    # VCC sent 18.37; the valve reports its own 0.5 °C step (18.5) after the command was confirmed.
+    backend = await _backend_after_sending(hass, 18.37)
+    backend.on_physical_change({"temperature": 18.37}, {"temperature": 18.5})
+    assert backend.manual_override is None
+    backend.stop()
+
+
+async def test_a_valve_rounding_to_a_whole_degree_is_not_a_hand_change(hass):
+    # Same, for a valve whose step is 1.0 °C: 18.37 reported as 18.0.
+    backend = await _backend_after_sending(hass, 18.37)
+    backend.on_physical_change({"temperature": 18.37}, {"temperature": 18.0})
+    assert backend.manual_override is None
+    backend.stop()
+
+
+async def test_a_hand_change_just_beyond_the_rounding_tolerance_is_still_taken_over(hass):
+    # 18.37 -> 18.9 is 0.53 °C away: outside the tolerance, so a real dial change.
+    backend = await _backend_after_sending(hass, 18.37)
+    backend.on_physical_change({"temperature": 18.37}, {"temperature": 18.9})
+    assert backend.manual_override == ("temperature", 18.9)
+    backend.stop()
