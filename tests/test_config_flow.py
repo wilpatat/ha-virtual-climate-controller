@@ -90,3 +90,20 @@ async def test_cv_zone_flow_takes_the_name_from_the_form(hass: HomeAssistant, cv
     )
     assert result["type"] == data_entry_flow.FlowResultType.CREATE_ENTRY
     assert result["title"] == "Erker"
+
+
+async def test_heater_flow_title_is_ha_friendly_name_when_name_left_empty(hass: HomeAssistant, eurom: FakeEurom):
+    hass.states.async_set(PHYSICAL, "off", {"friendly_name": "Demo kachel keuken"})
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_BACKEND_TYPE: BACKEND_STAGE})
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_HEATER_ENTITY: PHYSICAL})
+    assert result["title"] == "Demo kachel keuken"
+
+
+async def test_setpoint_flow_typed_name_wins_over_ha_friendly_name(hass: HomeAssistant, setpoint_thermostat: FakeSetpointThermostat):
+    hass.states.async_set(SETPOINT_PHYSICAL, "heat", {"friendly_name": "Demo thermostaat"})
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_BACKEND_TYPE: BACKEND_SETPOINT})
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_HEATER_ENTITY: SETPOINT_PHYSICAL, "name": "Woonkamer thermostaat"})
+    assert result["title"] == "Woonkamer thermostaat"

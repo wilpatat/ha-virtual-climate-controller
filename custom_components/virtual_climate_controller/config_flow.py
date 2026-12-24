@@ -38,15 +38,24 @@ class VirtualClimateConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         )})
         return self.async_show_form(step_id="user", data_schema=schema)
 
+    def _ha_title(self, entity_id):
+        """De naam die Home Assistant aan dit apparaat geeft (friendly_name), of None."""
+        state = self.hass.states.get(entity_id)
+        name = str(state.attributes.get("friendly_name") or "").strip() if state else ""
+        return name or None
+
     async def async_step_heater(self, user_input=None):
         if user_input is not None:
             source = user_input[CONF_HEATER_ENTITY]
             await self.async_set_unique_id(source)
             self._abort_if_unique_id_configured()
             data = {CONF_HEATER_ENTITY: source, CONF_BACKEND_TYPE: self._backend_type}
-            return self.async_create_entry(title=f"Virtual {source.split('.', 1)[1].replace('_', ' ').title()}", data=data)
+            # Naam uit het formulier (de wizard vult die in); anders de naam uit Home Assistant.
+            title = (user_input.get("name") or "").strip() or self._ha_title(source) or f"Virtual {source.split('.', 1)[1].replace('_', ' ').title()}"
+            return self.async_create_entry(title=title, data=data)
         return self.async_show_form(step_id="heater", data_schema=vol.Schema({
             vol.Required(CONF_HEATER_ENTITY): selector.EntitySelector(selector.EntitySelectorConfig(domain="climate")),
+            vol.Optional("name"): str,
         }))
 
     async def async_step_zone(self, user_input=None):
@@ -58,7 +67,7 @@ class VirtualClimateConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             self._abort_if_unique_id_configured()
             data = {CONF_HEATER_ENTITY: sources[0], CONF_ZONE_ENTITIES: sources, CONF_BACKEND_TYPE: self._backend_type}
             # V37 (24-12): een naam uit het formulier (de wizard vult die in) gaat voor de titel.
-            title = (user_input.get("name") or "").strip() or f"Virtual {sources[0].split('.', 1)[1].replace('_', ' ').title()} zone"
+            title = (user_input.get("name") or "").strip() or self._ha_title(sources[0]) or f"Virtual {sources[0].split('.', 1)[1].replace('_', ' ').title()} zone"
             return self.async_create_entry(title=title, data=data)
         return self.async_show_form(step_id="zone", data_schema=vol.Schema({
             vol.Required(CONF_ZONE_ENTITIES): selector.EntitySelector(

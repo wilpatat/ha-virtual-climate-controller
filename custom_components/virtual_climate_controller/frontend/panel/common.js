@@ -426,6 +426,7 @@ export function renderNav(spec, room) {
 // vcc-panel.js's eigen EN-dictionary: de sleutel is de letterlijke Nederlandse tekst zoals
 // die in dit bestand in t()/T() staat (voor T`` is dat de tekst met {} als plaatshouder).
 export const EN = {
+  "Leeg = de naam uit Home Assistant": "Empty = the name from Home Assistant",
   "vakjes = de standen: Low, Medium, High": "colours = settings: Low, Medium, High",
   "Nog geen sensoren toegevoegd": "No sensors added yet",
   "Sensoren van de ruimte": "Sensors of the room",
