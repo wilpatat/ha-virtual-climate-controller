@@ -1600,7 +1600,7 @@ class VccPanelDev extends HTMLElement {
         .wiz-body select, .wiz-body input[type=text] { max-width: 360px; width: 100%; }
         .wiz-body input[type=number] { width: 120px; }
         .wiz-buttons { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; margin-top: 14px; }
-        .wiz-buttons .primary { background: var(--primary-color); color: var(--text-primary-color, #fff); border-color: var(--primary-color); }
+        .wiz-buttons .primary { background: var(--card-background-color, transparent); color: var(--primary-text-color, #fff); border-color: var(--primary-color); }
         .wiz-error { color: var(--error-color, #db4437); }
         .wiz-why { text-align: right; margin: 10px 0 0; }
         .wiz-other { margin-top: 10px; }
@@ -1621,9 +1621,11 @@ class VccPanelDev extends HTMLElement {
         g.svg-room:focus-visible > rect{stroke:var(--primary-color,#03a9f4);stroke-width:2.5}
         .btn-pill { display: inline-flex; align-items: center; gap: 6px;
           border-color: color-mix(in srgb, var(--primary-color, #03a9f4) 55%, var(--divider-color, #555)); }
-        .btn-pill.primary { background: var(--primary-color, #03a9f4); border-color: var(--primary-color, #03a9f4);
-          color: var(--text-primary-color, #fff); }
-        .btn-pill.primary:hover { background: color-mix(in srgb, var(--primary-color, #03a9f4) 85%, #000); }
+        /* Richtlijn 12.4: geen volle kleurvulling in rust. De primaire knop is vlak als de andere
+           knoppen, met een blauwe rand en witte tekst; de kleurtint komt pas bij hover. */
+        .btn-pill.primary { background: var(--card-background-color, transparent); border-color: var(--primary-color, #03a9f4);
+          color: var(--primary-text-color, #fff); }
+        .btn-pill.primary:hover { background: color-mix(in srgb, var(--primary-color, #03a9f4) 15%, transparent); }
         .btn-icon { flex: none; }
         .ring-dial { position: relative; border: 0 !important; }
         .ring-dial > svg.ring { position: absolute; inset: 0; margin: auto; pointer-events: none; }
