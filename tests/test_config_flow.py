@@ -77,3 +77,16 @@ async def test_existing_entry_without_backend_type_still_loads_as_stage(hass: Ho
     assert CONF_BACKEND_TYPE not in controller.entry.data
     assert controller.backend_kind == BACKEND_STAGE
     assert controller.setpoint_backend is None
+
+
+async def test_cv_zone_flow_takes_the_name_from_the_form(hass: HomeAssistant, cv_zone_valves: list[FakeSetpointThermostat]):
+    """V37 (24-12): the wizard's name field becomes the entry title; empty keeps the old title."""
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_BACKEND_TYPE: BACKEND_CV_ZONE}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_ZONE_ENTITIES: CV_ZONE_PHYSICALS, "name": "  Erker  "}
+    )
+    assert result["type"] == data_entry_flow.FlowResultType.CREATE_ENTRY
+    assert result["title"] == "Erker"

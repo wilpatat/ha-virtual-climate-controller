@@ -295,6 +295,8 @@ class VccPanelDev extends HTMLElement {
         this._changeRoomSensors(sensorRemove.dataset.sensorRemove, (list) => list.filter((s) => s.entity_id !== gone));
         return;
       }
+      const linkBtn = e.target.closest("[data-radiator-link]");
+      if (linkBtn) { this._linkRadiator(linkBtn.dataset.radiatorLink, linkBtn.dataset.roomKey); return; }
       const wiz = e.target.closest("[data-wiz]");
       if (wiz) { this._wizardAction(wiz.dataset.wiz, wiz); return; }
       const tab = e.target.closest("[data-view]");
@@ -942,7 +944,7 @@ class VccPanelDev extends HTMLElement {
     this._wizard = { step: 0, kind: "stage", sources: [], areaId: "", newArea: "", start: "default", copyEntry: "",
       fileTemplates: null, fileIndex: 0, keepLearned: false, sensors: [], showAll: false,
       power_high_watts: "", power_low: "", power_medium: "", room_max_power_watts: "", house_max: "", house_priority: 0, room_priority: 0,
-      target: 20, strategy: "learning", intervention: 0, busy: null, error: null, done: null };
+      target: 20, strategy: "learning", intervention: 0, zoneName: "", linkRoom: null, linkRadiator: null, busy: null, error: null, done: null };
     this._ensureAllSettings().then(() => this._render());
     this._render();
   }
@@ -954,6 +956,16 @@ class VccPanelDev extends HTMLElement {
 
   _wizardTemplateFromFile(w) {
     return w.start === "file" && w.fileTemplates?.length ? w.fileTemplates[w.fileIndex]?.backup : null;
+  }
+
+  // Kraan koppelen (V37, 24-12, eigenaar: naamveld in de wizard): opent de wizard als CV-kraan,
+  // met de naam van de radiator al ingevuld en de ruimte gekozen.
+  _linkRadiator(name, roomKey) {
+    this._wizardOpen();
+    Object.assign(this._wizard, { kind: "cv_zone", zoneName: name, areaId: roomKey, linkRoom: roomKey, linkRadiator: name });
+    // De wizard staat in de Huis-weergave (zie _housePage/_wizardView): daar opent hij.
+    this._view = "house";
+    this._render();
   }
 
   async _wizardField(el) {
@@ -1201,7 +1213,7 @@ class VccPanelDev extends HTMLElement {
       const flow = await this._hass.callApi("POST", flowUrl, { handler: DOMAIN, show_advanced_options: false });
       await this._hass.callApi("POST", `${flowUrl}/${flow.flow_id}`, { backend_type: w.kind });
       const done = await this._hass.callApi("POST", `${flowUrl}/${flow.flow_id}`,
-        w.kind === "cv_zone" ? { zone_entities: w.sources } : { heater_entity: w.sources[0] });
+        w.kind === "cv_zone" ? { zone_entities: w.sources, ...(w.zoneName?.trim() ? { name: w.zoneName.trim() } : {}) } : { heater_entity: w.sources[0] });
       if (done.type !== "create_entry") {
         throw new Error(done.reason === "already_configured" ? t("Dit apparaat wordt al door VCC geregeld.") : (done.reason || t("Aanmaken mislukt.")));
       }
@@ -1244,6 +1256,12 @@ class VccPanelDev extends HTMLElement {
         await new Promise((r) => setTimeout(r, 500));
       }
       w.busy = null;
+      // Kraan koppelen (V37): de radiator zonder kraan verdwijnt uit de lijst van de ruimte.
+      if (w.linkRadiator && w.linkRoom) {
+        const linked = (this._rooms || []).find((r) => r.key === w.linkRoom);
+        const names = (linked?.settings?.radiators_no_valve || []).filter((n) => n !== w.linkRadiator);
+        await this._setRoomSetting(w.linkRoom, "radiators_no_valve", names);
+      }
       w.done = { entryId, name: done.title || done.result?.title || w.sources[0], area: this._wizardAreaName(w) };
     } catch (err) {
       w.error = err?.body?.message || err?.message || String(err);
@@ -1348,7 +1366,7 @@ class VccPanelDev extends HTMLElement {
            ${list.length ? "" : `<p class="sub">${t("Geen vrij apparaat van dit soort gevonden.")}</p>`}`;
       body = `<div class="grid wfields">
         <div class="card wfield"><div class="wlabel"><b>${t("Soort")}</b></div>${KINDS.map((k) => radio("kind", k, t(KIND_NAMES[k]))).join("")}</div>
-        <div class="card wfield"><div class="wlabel"><b>${w.kind === "cv_zone" ? t("Kranen") : t("Apparaat")}</b></div>${picker}
+        <div class="card wfield"><div class="wlabel"><b>${w.kind === "cv_zone" ? t("Kranen") : t("Apparaat")}</b></div>${picker}${w.kind === "cv_zone" ? `<div class="wlabel" style="margin-top:10px"><b>${t("Naam")}</b></div><input type="text" data-wiz-field="zoneName" value="${esc(w.zoneName || "")}" placeholder="${t("Bijvoorbeeld: Erker")}"><p class="sub">${t("Zo heet de kraan in VCC. Leeg laten geeft de naam van de HA-entiteit.")}</p>` : ""}
         ${others.length ? `<div class="wiz-other"><p class="sub">${t("Past niet bij deze soort:")}</p>${others.slice(0, 6).map((id) => `<div class="wiz-other-row"><span>${name(id)}</span>
           ${fittingKinds(states[id]).map((k) => `<button type="button" class="btn-pill" data-wiz="askind" data-kind="${k}" data-source="${esc(id)}">${T`Toevoegen als ${esc(t(KIND_NAMES[k]))}`}</button>`).join("")
             || `<span class="muted">${t("niet te regelen door VCC")}</span>`}</div>`).join("")}</div>` : ""}</div>${
@@ -2866,6 +2884,7 @@ class VccPanelDev extends HTMLElement {
         <p class="sub">${t("Radiatoren in deze ruimte zonder regeling: VCC stuurt er niets mee aan. Scheid de namen met een komma.")}</p>
         ${admin
           ? `<input type="text" value="${esc(radiators.join(", "))}" data-room-radiators="${esc(room.key)}">`
+            + radiators.map((n) => `<div><button type="button" class="chip chip-action" data-radiator-link="${esc(n)}" data-room-key="${esc(room.key)}">${T`Kraan koppelen: ${esc(n)}`}</button></div>`).join("")
           : `<b>${radiators.length ? esc(radiators.join(", ")) : t("Geen")}</b>`}</div>`);
     return `<div class="card settings-cat">
         <h4>${t("Ruimte-instellingen")}</h4>
@@ -6280,6 +6299,10 @@ const EN = {
   "VCC leert per apparaat hoeveel vermogen deze ruimte nodig heeft bij elke buitentemperatuur, uit rustige periodes van een half uur waarin de kamer stabiel is en er geen andere warmtebron is. Kp bepaalt hoe sterk een tekort meteen bijstuurt; ki corrigeert trager na verloop van tijd.":
     "VCC learns per device how much power this room needs at every outdoor temperature, from quiet half-hour periods in which the room is steady and there is no other heat source. Kp determines how strongly a shortfall corrects immediately; ki corrects more slowly over time.",
   "Verliesgetal": "Loss figure",
+  "Naam": "Name",
+  "Bijvoorbeeld: Erker": "For example: Bay window",
+  "Zo heet de kraan in VCC. Leeg laten geeft de naam van de HA-entiteit.": "This is the valve's name in VCC. Leave it empty to use the name of the HA entity.",
+  "Kraan koppelen: {}": "Link valve: {}",
   "Vermogen": "Power",
   "Vermogen nodig per buitentemperatuur": "Power needed per outdoor temperature",
   "Verwacht vs. gedaan": "Expected vs. actual",
