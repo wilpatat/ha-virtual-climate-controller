@@ -240,3 +240,17 @@ async def test_house_loads_once_for_devices_that_set_up_together(hass, hass_stor
     assert stored["p1_power_sensor"] == "sensor.p1_power"
     assert stored["max_power_watts"] == 22000.0
     assert stored["sat_climate"] == "climate.sat"
+
+
+async def test_set_house_gas_max_m3h_websocket_persists_and_clears(hass, eurom, controller, hass_ws_client):
+    # The panel's schema once rejected this key ('not a valid option'), so the value never reached the house.
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": f"{DOMAIN}/panel/set_house", "gas_max_m3h": 3.0})
+    msg = await client.receive_json()
+    assert msg["success"], msg
+    assert msg["result"]["gas_max_m3h"] == 3.0
+
+    await client.send_json({"id": 2, "type": f"{DOMAIN}/panel/set_house", "gas_max_m3h": None})
+    msg = await client.receive_json()
+    assert msg["success"], msg
+    assert msg["result"]["gas_max_m3h"] is None
