@@ -1306,6 +1306,11 @@ class VccPanelDev extends HTMLElement {
         .device-cards { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
         .device-card { width: 128px; background: var(--card-background-color); border: 1px solid var(--divider-color, #444); border-radius: 8px; padding: 8px; display: flex; flex-direction: column; align-items: center; text-align: center; }
         .device-card[data-thermostat-pick] { cursor: pointer; }
+        /* Kleurregel (ontwerpregel 11): de rand links is het let-op-signaal. */
+        .device-card.state-fault { box-shadow: inset 4px 0 0 var(--error-color, #db4437); }
+        .device-card.state-limit { box-shadow: inset 4px 0 0 var(--warning-color, #ffa726); }
+        .detail-row.state-fault { box-shadow: inset 4px 0 0 var(--error-color, #db4437); padding-left: 8px; }
+        .detail-row.state-limit { box-shadow: inset 4px 0 0 var(--warning-color, #ffa726); padding-left: 8px; }
         .deviation-note { color: var(--warning-color, #ffa600); }
         .device-card[data-thermostat-pick]:hover { border-color: var(--primary-color, #03a9f4); }
         .device-name { font-weight: 600; font-size: 0.82em; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -154,7 +154,9 @@ export const roomsMethods = {
     // thermostaten om de ruimte zelf" misten dit nog, alleen de grote dial deed het al) -
     // zelfde hass-more-info-event, rechtstreeks op deze ene climate-entiteit.
     const clickable = d.climate_entity_id ? ` data-thermostat-pick="${esc(d.climate_entity_id)}" title="${esc(t("Open de thermostaat"))}"` : "";
-    return `<div class="device-card"${clickable}>
+    // Kleurregel (ontwerpregel 11): rood bij een echte fout (niet bereikbaar), oranje bij een beperking.
+    const state = d.available === false ? " state-fault" : d.power_limit ? " state-limit" : "";
+    return `<div class="device-card${state}"${clickable}>
         <div class="device-name" title="${esc(d.name ?? "–")}">${esc(d.name ?? "–")}</div>
         <div class="device-kind">${esc(this._deviceKindLabel(d.backend_kind))}</div>
         ${visual}

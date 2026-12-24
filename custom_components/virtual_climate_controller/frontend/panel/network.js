@@ -967,25 +967,27 @@ export const networkMethods = {
          <div class="detail-row"><span>${t("Vandaag")}</span><b>${gasToday == null ? "–" : `${esc(gasToday.toFixed(2))} m³`}</b></div>
          ${split ? `<div class="detail-row"><span>${t("Voor CV / tapwater")}</span><b>${m3h(split.gas_for_heating)} / ${m3h(split.gas_for_hot_water)}</b></div>` : ""}`;
     // Aandacht: ruimtes zonder temperatuur en apparaten die Home Assistant niet bereikt.
-    const items = new Set();
+    // Tekst -> soort: "fault" (rood: een apparaat dat niet bereikbaar is) of "limit" (oranje: een
+    // ontbrekende meting of een grens). Kleurregel, ontwerpregel 11.
+    const items = new Map();
     for (const r of rooms) {
-      if (r.backend_kind !== "setpoint" && r.current_temperature == null) items.add(T`${esc(r.name)}: temperatuur onbekend`);
+      if (r.backend_kind !== "setpoint" && r.current_temperature == null) items.set(T`${esc(r.name)}: temperatuur onbekend`, "limit");
       for (const d of r.devices || []) {
         if (!d.source) continue;
         const st = states[d.source];
-        if (!st || st.state === "unavailable") items.add(T`${esc(d.name)} onbereikbaar`);
+        if (!st || st.state === "unavailable") items.set(T`${esc(d.name)} onbereikbaar`, "fault");
       }
     }
     // Huisgrens overschreden: de P1-meting ligt boven de ingestelde huisgrens (eigenaar 24-12: niet "Alles in orde").
     const p1Now = Number(this._house?.energy_snapshot?.p1_power);
     const maxW = Number(this._house?.max_power_watts) || 0;
     if (maxW > 0 && Number.isFinite(p1Now) && p1Now > maxW) {
-      items.add(T`Huisgrens overschreden: ${esc(String(Math.round(p1Now)))} W van ${esc(String(Math.round(maxW)))} W`);
+      items.set(T`Huisgrens overschreden: ${esc(String(Math.round(p1Now)))} W van ${esc(String(Math.round(maxW)))} W`, "limit");
     }
     const attention = !this._rooms
       ? `<p class="sub">${t("Laden…")}</p>`
       : items.size
-        ? [...items].map((i) => `<div class="detail-row"><span>${i}</span></div>`).join("")
+        ? [...items].map(([i, kind]) => `<div class="detail-row state-${kind}"><span>${i}</span></div>`).join("")
         : `<p class="sub">${t("Alles in orde.")}</p>`;
     // Alleen de kolommen voor wat dit huis heeft (houseHeatKinds): geen gas zonder CV of
     // gasmeter, geen elektrische verwarming zonder elektrische kachels.
