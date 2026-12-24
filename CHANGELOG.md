@@ -30,9 +30,18 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
 - The House page did not load settings when a gas field was missing from the sensor list (#168).
 - A saved sensor choice in the health check was only visible after reloading the page.
 
-## 0.10.0 - Rooms, setup wizard, house power limit and central heating (unreleased)
+## 0.10.0 - Rooms, setup wizard, house power limit and central heating
+
+### Breaking change
+
+- VCC entities get the `virtual_` prefix in their entity ID (for example `climate.virtual_…`). Dashboards, automations and scripts that use the old IDs must be updated; the entity names stay the same. Check your dashboards after the update.
 
 ### Added
+
+- Health check (gezondheidscheck): a read-only review of the setup, with a button next to *Apparaat wijzigen* on the House page. It has four steps (Huis, Ruimtes, Apparaten, Klaar). Problems are sorted by severity: red means a required setting is missing, orange a warning, grey a suggestion. A missing room sensor can be chosen and saved right there.
+- Load balancing: the house maximum is shared across the electric heaters in priority order. The Vermogen block on the House page shows the split, a maximum per room, and a table of priorities.
+- Panel: changed values arrive live over Home Assistant's push channel instead of redrawing the whole page; settings refresh every five minutes.
+- Panel: a Regelpad history block that can be folded, grouped per time window.
 
 - Panel (beta b9): the optimisation chart is two separate cards, a table and a chart. The chart has axis titles, a legend, and dots that grow with the number of periods; a band with few periods is marked (#159).
 - Panel (beta b9): each device shows one line with its influence on the room: what it asks, what it gets after priority from another device in the room, and its stand (#161).
