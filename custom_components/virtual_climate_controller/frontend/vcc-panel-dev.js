@@ -2135,6 +2135,26 @@ class VccPanelDev extends HTMLElement {
       </div></div></div>`;
   }
 
+  // Apparaatstatus van de geselecteerde ruimte opnieuw ophalen. Geeft true terug als er iets veranderd is.
+  async _refreshDeviceStates() {
+    const room = (this._rooms || []).find((r) => r.key === this._selected);
+    const ids = [...new Set((room?.devices || []).map((d) => d.entry_id).filter(Boolean))];
+    const fresh = {};
+    await Promise.all(ids.map(async (id) => {
+      try { fresh[id] = await this._hass.callWS({ type: `${DOMAIN}/panel/state`, entry_id: id }); } catch (_err) { /* volgende ronde */ }
+    }));
+    const before = JSON.stringify(ids.map((id) => this._deviceStates[id] ?? null));
+    Object.assign(this._deviceStates, fresh);
+    const after = JSON.stringify(ids.map((id) => this._deviceStates[id] ?? null));
+    return before !== after;
+  }
+
+  // De stand van de gasmeter zoals die nu in hass staat: die verandert zonder dat de backend-data verandert.
+  _gasNowSig() {
+    const id = this._house?.gas_sensor;
+    return id ? this._hass?.states?.[id]?.state ?? null : null;
+  }
+
   // Alle data die de open panelen nodig hebben, voor het eerst of opnieuw. Bij openen (init) en bij de
   // live-verversing, zodat beide dezelfde regels volgen.
   _loadOpenData() {
@@ -2164,17 +2184,23 @@ class VccPanelDev extends HTMLElement {
         this._hass.callWS({ type: `${DOMAIN}/panel/rooms` }),
         this._hass.callWS({ type: `${DOMAIN}/panel/house` }),
       ]);
+      const sig = JSON.stringify([rooms, house, this._gasNowSig()]);
+      const changed = sig !== this._liveSig;
+      this._liveSig = sig;
       this._rooms = rooms.rooms || [];
       this._backendVersion = rooms.version || null;
       this._house = house;
-      this._deviceStates = {};
+      const stateChanged = await this._refreshDeviceStates();
       const now = Date.now();
+      let heavy = false;
       if (!this._slowAt || now - this._slowAt > 5 * 60 * 1000) {
         this._slowAt = now;
+        heavy = true;
         this._deviceHistory = {}; this._deviceForecasts = {}; this._roomPath = {}; this._houseHistory = null;
+        this._deviceSettings = {};
       }
       this._loadOpenData();
-      this._render();
+      if (changed || stateChanged || heavy) this._render();
     } catch (_err) {
       // Bij een fout probeert de volgende ronde het opnieuw; het scherm blijft zoals het was.
     } finally {
