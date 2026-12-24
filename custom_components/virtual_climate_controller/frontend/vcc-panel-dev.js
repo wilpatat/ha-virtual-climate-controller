@@ -6,7 +6,7 @@ import { buildRiserSegments } from "./vcc-pipes.js";
 import { rankEntities, fitsField, SENSOR_FIELDS } from "./vcc-sensors.js";
 import { KINDS, wizardSteps, editSteps, keptSensors, candidateEntities, roomSensorChoices, templatesFromFile, canKeepLearned, buildBackup, roomOf, wizardProblem, templateClass, fittingKinds, roomPowerNotice } from "./vcc-wizard.js";
 import { colorVars, colorVar, roomStatus, ringSvg, heatColor } from "./vcc-colors.js";
-import { roomLayers, deviceLayers, firstDecision, interventionRelevant } from "./vcc-regelpad.js";
+import { roomLayers, deviceLayers, firstDecision, interventionRelevant, noValveRadiators } from "./vcc-regelpad.js";
 import { encodeAddress, decodeAddress } from "./vcc-address.js";
 import { electricSummary, meterFraction } from "./vcc-electric.js";
 import { houseChartSources, sourceIds, houseChartSeries, gasIsMeter, numericPoints, houseHeatKinds, cvRooms, boilerSummary } from "./vcc-house-charts.js";
@@ -2349,6 +2349,19 @@ class VccPanelDev extends HTMLElement {
     return `<div class="device-visual"><div class="device-visual-top">${icon}<div class="stage-label">${esc(STAGE_LABEL[st] ?? st)}</div></div><p class="sub device-note">${note}</p>${limit}</div>`;
   }
 
+  // V37 (bouwplan, 24-12, eigenaar: radiatoren zonder kraan, alleen in beeld): in de
+  // CV-ruimtekaart staan ze links naast de radiator met kraan. Ze hebben geen kop en sturen
+  // niets aan; ze tellen ook niet mee in de vraag, dus ze blijven grijs (er is geen meting).
+  // Hooguit twee tekenen; de volledige lijst staat in de titel.
+  _noValveRadiators(room, x, cardY) {
+    const names = noValveRadiators(room);
+    if (!names.length) return "";
+    const w = 14, h = 22, gap = 4;
+    const icons = names.slice(0, 2).map((_, i) =>
+      this._radiatorIcon(x + 10 + i * (w + gap), cardY + 44, w, h, 0, null, false, false)).join("");
+    return `<g data-no-valve-radiators="${names.length}"><title>${esc(names.join(", "))}</title>${icons}</g>`;
+  }
+
   // Setpoint/cv_zone-apparaat (CV-thermostaat/kraan): radiator-icoon zoals de kraankaarten
   // in het Huis-netwerk al hadden (_radiatorIcon, zelfde tekenfunctie hergebruikt i.p.v. een
   // tweede visuele taal te verzinnen), plus een boost-schaal: hoeveel van de toegestane marge
@@ -3674,6 +3687,7 @@ class VccPanelDev extends HTMLElement {
               <text x="${x + cardW / 2}" y="${cardY + 18}" text-anchor="middle" fill="var(--primary-text-color)" font-size="12" font-weight="600">${esc(r.name ?? r.key ?? "–")}</text>
               <text x="${x + cardW / 2}" y="${cardY + 33}" text-anchor="middle" fill="var(--secondary-text-color)" font-size="11">${esc(statusText)}</text>
               ${this._radiatorIcon(x + (cardW - 56) / 2, cardY + 38, 56, 58, demand, r.target_temperature, on)}
+              ${this._noValveRadiators(r, x, cardY)}
               <text x="${x + 8}" y="${cardY + cardH - 22}" fill="${waiting ? "var(--secondary-text-color)" : supplyBase}" font-size="11" font-weight="600">${fmt(demand, 0, "%")}</text>
               <rect x="${barX}" y="${barY}" width="${barW}" height="${barH}" rx="3" fill="var(--divider-color, #ddd)"/>
               <rect x="${barX}" y="${barY}" width="${barW * demand / 100}" height="${barH}" rx="3" fill="${supplyBase}"/>
