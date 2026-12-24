@@ -1538,6 +1538,7 @@ class VccPanelDev extends HTMLElement {
       { key: "cv", label: "CV", show: kinds.cv },
       { key: "tapwater", label: "Tapwater", show: kinds.hotWater },
       { key: "elektrisch", label: "Elektrische verwarming", show: kinds.electric },
+      { key: "vermogen", label: "Vermogen", show: kinds.electric },
       { key: "instellingen", label: "Instellingen" },
     ].filter((b) => b.show !== false);
     const buttons = BLOCKS.map((b) => `
@@ -1548,6 +1549,7 @@ class VccPanelDev extends HTMLElement {
     const body = (key) => (key === "grafieken" ? this._houseChartsPanel()
       : key === "cv" ? this._houseCvPanel()
       : key === "elektrisch" ? this._houseElectricPanel()
+      : key === "vermogen" ? this._housePowerPanel()
       : key === "tapwater" ? `${this._houseTapPanel()}${tapExtra()}` : this._houseSettingsPage());
     const panels = BLOCKS.filter((b) => this._openHouseBlocks.has(b.key)).map((b) => b.key === "netwerk"
       // Het netwerk heeft al een eigen kaart met kop ("Huis-netwerk"), geen tweede kader.
@@ -1566,7 +1568,7 @@ class VccPanelDev extends HTMLElement {
   // een kaart): instellingen voor Instellingen/Elektrische verwarming, de geschiedenis voor
   // Grafieken en de trends in CV en Tapwater.
   _houseBlockOpened(key) {
-    if (key === "instellingen" || key === "elektrisch") this._ensureAllSettings();
+    if (key === "instellingen" || key === "elektrisch" || key === "vermogen") this._ensureAllSettings();
     if (key === "grafieken" || key === "cv" || key === "tapwater") this._ensureHouseHistory();
   }
   // Klikgedrag (bouwplan stap 5, 2026-12-22): een kaart in het schema of een segment in de

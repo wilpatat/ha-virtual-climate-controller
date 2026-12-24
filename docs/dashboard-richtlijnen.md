@@ -111,9 +111,10 @@ paneel toepast.
 ### 12.3 Kleurregel (device-identiteit)
 - **CV/kraan (cv_zone, setpoint)**: rood/oranje (`--error-color` voor de vlam/ring,
   `--vcc-room`/oranjeachtig voor de kamer-lijn in grafieken).
-- **Elektrische kachel (stage, bijv. Eurom)**: amber (`--vcc-eurom`) - vlam-icoon,
-  ring, Euroms-netwerk-schema-icoon, grafieklijn "Kachelmeting", allemaal dezelfde
-  amberkleur, nooit rood.
+- **Elektrische kachel (stage, bijv. Eurom)**: paars (`--vcc-power`, de kleur van stroom; in het
+  dev-paneel is `--vcc-eurom` daaraan gelijk) - radiator-icoon, ring, Euroms-netwerk-schema-icoon,
+  grafieklijn "Kachelmeting", allemaal dezelfde paarse kleur, nooit rood. Besluit van de eigenaar
+  (2026-12-24): paars, zoals het paneel nu is.
 - **Doel/streeftemperatuur**: blauw (`--vcc-target`).
 - Welk apparaat een ruimte verwarmt wordt bepaald door een backend-veld dat
   daadwerkelijk "verwarmt nu" betekent (`heating_on` voor kraan/cv_zone,
@@ -150,7 +151,7 @@ paneel toepast.
 
 ### 12.5 Iconen per apparaattype
 - CV/kraan: een vlam (`--error-color`).
-- Elektrische kachel: een radiator met hittegolven (amber) - nooit een bliksem-icoon;
+- Elektrische kachel: een radiator met hittegolven (paars) - nooit een bliksem-icoon;
   het bliksem-icoon is gereserveerd voor de echte "ELEKTRA-AANSLUITING"-meter/anchor.
 - Kraankaart toont, net als de Eurom-kaart, een vraag%-balk (rood, `.boost-scale`) naast
   de bestaande boost-marge-info.
@@ -192,6 +193,12 @@ paneel toepast.
   `flex-basis`-regel niet per ongeluk hoogte forceert nadat een kaart van een
   horizontale naar een verticale ouder verhuist, zoals de hoofdkaart-bug van de
   twaalfde ronde).
+
+### 12.12 Waarschuwings- en alarmstijl (besluit eigenaar, 2026-12-24)
+- Een melding die iets niet ingesteld of niet in orde laat zien, heeft één vaste stijl: een oranje kader
+  (rand in `--warning-color`), een korte kop, per punt één regel die zegt wat er gebeurt, en een regel met
+  waar het in te stellen is. Dezelfde stijl overal waar het past (Vermogen-pagina, ruimte-instelling,
+  Aandacht, alarmen in het Regelpad). Bestaande meldingen die hier nog niet aan voldoen, komen bij de review.
 
 ### 12.11 Controle en taal
 - Controleer elke wijziging op 1530×940, 1280×800 en 375px (mobiel), licht/donker waar

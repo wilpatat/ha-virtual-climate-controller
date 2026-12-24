@@ -58,3 +58,14 @@ async def test_no_limit_means_no_allowance(hass, controller):
     assert controller._power_capped_stage("high") == "high"
     assert controller.allowance_watts is None
 
+
+
+async def test_an_off_heater_still_shows_what_it_may_use(hass, controller):
+    """The panel shows "mag nu max" for every stage heater, also one that is off and asks for nothing.
+    Its allowance does not depend on its own request."""
+    house = await async_get_house(hass)
+    house.max_power_watts = 2000.0
+    controller.values["power_high_watts"] = 2000.0
+    controller.requested_watts = None
+    controller._refresh_allowance()
+    assert controller.allowance_watts == 2000.0

@@ -751,6 +751,35 @@ class Controller(StageBackend, LearningControl):
         if self.powers.get(power, 0) > claimed_before:
             self._nudge_power_peers()
 
+    def _budgets(self):
+        """(huis-toekenning, ruimte-toekenning, andere belasting) van deze kachel, nu. None = geen grens."""
+        house = self.hass.data.get(f"{DOMAIN}_house")
+        house_budget = None
+        other_load = None
+        if house is not None and house.max_power_watts is not None:
+            # Stap 6b: with a fresh P1 reading the rest of the house counts too (an oven,
+            # a charging car); without one, only the heaters, as before.
+            other_load = house.other_load_watts(self.hass) if hasattr(house, "other_load_watts") else None
+            house_budget = self._balanced_grant(
+                self.hass.data.get(DOMAIN, {}).values(), "house_priority",
+                max(0.0, house.max_power_watts - (other_load or 0.0)),
+            )
+        room_budget = None
+        room_max = self.room.max_power_watts if self.room is not None else None
+        if room_max is not None:
+            room_budget = self._balanced_grant(self.room.members, "room_priority", room_max)
+        return house_budget, room_budget, other_load
+
+    def _refresh_allowance(self):
+        """Het 'mag nu max' voor het paneel, ook als deze kachel uit staat en niets vraagt: de
+        toekenning hangt niet af van de eigen vraag. Wordt bij elke evaluatie bijgewerkt."""
+        high_watts = self.values.get("power_high_watts") or None
+        if self.backend_kind != BACKEND_STAGE or high_watts is None:
+            self.allowance_watts = None
+            return
+        house_budget, room_budget, _ = self._budgets()
+        self.allowance_watts = pl.allowance(house_budget, room_budget)
+
     def _power_capped_stage(self, desired):
         """Stap 3 (Huis-energie, zie docs/design/cv-ketelsturing-opentherm.md's
         Beslissing 10): downgrade de gevraagde stand als dit de huis-brede
@@ -783,26 +812,11 @@ class Controller(StageBackend, LearningControl):
         if high_watts is None:
             return desired
 
-        house = self.hass.data.get(f"{DOMAIN}_house")
-        house_budget = None
-        other_load = None
         # Load balancing (2026-12-24): what this heater asks for now is reserved, and the budget
         # is shared out in priority order (see _balanced_grant). Lower priority heaters no longer
         # take power a higher priority heater is about to need.
         self.requested_watts = stage_percent(desired, self.powers) / 100.0 * high_watts
-        if house is not None and house.max_power_watts is not None:
-            # Stap 6b: with a fresh P1 reading the rest of the house counts too (an oven,
-            # a charging car); without one, only the heaters, as before.
-            other_load = house.other_load_watts(self.hass) if hasattr(house, "other_load_watts") else None
-            house_budget = self._balanced_grant(
-                self.hass.data.get(DOMAIN, {}).values(), "house_priority",
-                max(0.0, house.max_power_watts - (other_load or 0.0)),
-            )
-
-        room_budget = None
-        room_max = self.room.max_power_watts if self.room is not None else None
-        if room_max is not None:
-            room_budget = self._balanced_grant(self.room.members, "room_priority", room_max)
+        house_budget, room_budget, other_load = self._budgets()
 
         if house_budget is None and room_budget is None:
             self.allowance_watts = None
@@ -828,6 +842,7 @@ class Controller(StageBackend, LearningControl):
 
     async def evaluate(self):
         self.requested_watts = None
+        self._refresh_allowance()
         if not self._startup_ready:
             self.status = "Waiting for Home Assistant startup"
             self.notify()

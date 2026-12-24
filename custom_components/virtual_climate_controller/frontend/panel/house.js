@@ -1,7 +1,8 @@
 // Stap 6 (opsplitsing van vcc-panel-dev.js): de methoden van het onderwerp 'house'.
 // Geen logica-wijziging: ze worden in vcc-panel-dev.js op VccPanelDev.prototype gezet.
-import { ICONS_SM, LOC, MANUAL_POWER_LABEL, T, esc, num, powerLimitText, t } from "./common.js";
+import { ICONS_SM, LOC, MANUAL_POWER_LABEL, T, esc, fmt, num, powerLimitText, t } from "./common.js";
 import { houseHeatKinds } from "../vcc-house-charts.js";
+import { powerBalance, heaterTrack, setupGaps } from "../vcc-power-balance.js";
 
 export const houseMethods = {
 
@@ -88,6 +89,96 @@ export const houseMethods = {
   // de ketel tapwater) en vandaag (liters, uit de watermeter of door VCC geteld uit het
   // debiet - dan met de melding als de dag een gat heeft). Debiet nu en dagtotaal staan los
   // van elkaar, zoals afgesproken. Geen tapwatertemperatuur: de ketel geeft die niet door.
+  // Blok "Vermogen" op de Huis-pagina (besluit van de eigenaar, 2026-12-24): hoe het huismaximum
+  // over de elektrische kachels verdeeld is, in volgorde van prioriteit, en wat er vrij is. Het
+  // staat in een eigen blok, naast de Elektrische verwarming, zodat het overzicht niet vol raakt.
+  // Geen apart blok voor "rest van het huis": dat verbruik ziet de eigenaar in het energiedashboard
+  // van Home Assistant. De rekenregels staan in vcc-power-balance.js (getest in tests/js).
+  _housePowerPanel() {
+    const max = Number(this._house?.max_power_watts) || 0;
+    const setting = (entryId, key) => this._deviceSettings[entryId]?.specs?.find((x) => x.key === key)?.value;
+    const heaters = (this._rooms || []).flatMap((r) => (r.devices || []).filter((d) => d.backend_kind === "stage").map((d) => {
+      const high = Number(d.power_high_watts) || 0;
+      const pct = d.actual_power === "high" ? 100 : d.actual_power === "medium" ? Number(d.power_medium) : d.actual_power === "low" ? Number(d.power_low) : 0;
+      return {
+        name: d.name ?? "–", room: r.name ?? r.key, stand: d.actual_power,
+        nowWatts: high && Number.isFinite(pct) ? (high * pct) / 100 : 0,
+        allowanceWatts: d.allowance_watts ?? null, limit: d.power_limit ?? null, highWatts: high,
+        roomMax: Number(setting(d.entry_id, "room_max_power_watts")) || 0,
+        prio: Number(setting(d.entry_id, "house_priority") ?? 0),
+      };
+    }));
+    if (!heaters.length) return `<p class="sub">${t("Geen elektrische kachels in het huis.")}</p>`;
+    // Bovenaan de hoogste prioriteit (laagste getal): die houdt zijn vermogen het langst.
+    heaters.sort((a, b) => a.prio - b.prio || a.room.localeCompare(b.room));
+    const b = powerBalance({ maxWatts: max, heaters });
+    const kw = (w) => fmt(w / 1000, 1, " kW");
+    const summary = b.max === null
+      ? T`${kw(b.used)} in gebruik (geen huismaximum ingesteld)`
+      : T`${kw(b.used)} van ${kw(b.max)} in gebruik, ${kw(b.free)} vrij`;
+    const palette = (i) => `color-mix(in srgb, var(--vcc-eurom) ${Math.max(45, 100 - i * 12)}%, transparent)`;
+    const bar = b.max === null ? "" : `
+      <div role="img" aria-label="${esc(t("Verdeling van het huismaximum over de kachels"))}"
+        style="display:flex;height:22px;border-radius:6px;overflow:hidden;margin:10px 0 2px;background:color-mix(in srgb, var(--primary-text-color) 10%, transparent)">
+        ${b.segments.map((s, i) => `<div title="${esc(s.kind === "heater" ? `${s.name}: ${Math.round(s.watts)} W` : `${t("Vrij")}: ${Math.round(s.watts)} W`)}"
+          style="width:${s.pct.toFixed(2)}%;flex:none;height:100%;${s.kind === "heater" ? `background:${palette(i)};box-shadow:inset -1px 0 0 var(--card-background-color)` : ""}"></div>`).join("")}
+      </div>
+      <div class="sub" style="display:flex;justify-content:space-between"><span>0</span><span>${esc(kw(b.max))}</span></div>`;
+    // Een kachel per rij: icoon voor de stand, een balk (nu gebruikt, en het "mag nu max"-streepje),
+    // en een icoon voor de reden als de grens hem tegenhoudt. Kleur: amber voor de kachel (§12.3),
+    // waarschuwingskleur alleen voor de limiet-icoon. Details staan in titel en aria-label (§5).
+    const HOUSE_ICON = ICONS_SM.house;
+    const GAUGE_ICON = `<svg viewBox="0 0 24 24" width="16" height="16"><path d="M4 16a8 8 0 1 1 16 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M12 16l4-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>`;
+    const rowHtml = (r) => {
+      const track = heaterTrack({ nowWatts: r.nowWatts, allowanceWatts: r.allowanceWatts, highWatts: r.highWatts });
+      const off = r.stand === "off" || !r.stand;
+      const standLabel = MANUAL_POWER_LABEL[r.stand] ?? r.stand ?? "–";
+      const limitBy = r.limit ? (r.limit.by === "house" ? "house" : "room") : null;
+      const reason = r.limit ? powerLimitText(r.limit, MANUAL_POWER_LABEL) : "";
+      const nowText = t("Nu") + ": " + Math.round(r.nowWatts) + " W";
+      const allowText = r.allowanceWatts == null ? t("Mag nu max") + ": –" : t("Mag nu max") + ": " + Math.round(r.allowanceWatts) + " W";
+      const tip = `${esc(r.name)} · ${esc(standLabel)} · ${esc(nowText)} · ${esc(allowText)}${reason ? ` · ${esc(reason)}` : ""}`;
+      return `<div class="power-row" title="${tip}" aria-label="${tip}"
+          style="display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid color-mix(in srgb, var(--primary-text-color) 10%, transparent);${off ? "opacity:.6" : ""}">
+          <span style="color:var(--vcc-eurom);display:flex" aria-hidden="true">${ICONS_SM.elecHeat}</span>
+          <div style="min-width:0">
+            <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">
+              <span><b>${esc(r.name)}</b> <span class="sub">${esc(r.room)}</span></span>
+              <span class="sub">${esc(standLabel)} · ${Math.round(r.nowWatts)} W</span>
+            </div>
+            <div style="position:relative;height:8px;margin-top:6px;border-radius:4px;background:color-mix(in srgb, var(--primary-text-color) 10%, transparent)">
+              <div style="position:absolute;left:0;top:0;bottom:0;width:${track.nowPct.toFixed(1)}%;border-radius:4px;background:var(--vcc-eurom)"></div>
+              ${track.allowPct === null ? "" : `<div style="position:absolute;top:-3px;bottom:-3px;left:calc(${track.allowPct.toFixed(1)}% - 1px);width:2px;background:var(--primary-text-color);border-radius:1px"></div>`}
+            </div>
+          </div>
+          <span style="display:flex;align-items:center;gap:4px;color:var(--warning-color, var(--primary-text-color))" aria-hidden="${limitBy ? "false" : "true"}">
+            ${limitBy ? `<span title="${esc(reason)}" aria-label="${esc(reason)}" style="display:flex;align-items:center;gap:4px">${limitBy === "house" ? HOUSE_ICON : GAUGE_ICON}<span class="sub">${esc(limitBy === "house" ? t("Huis vol") : t("Ruimte vol"))}</span></span>` : ""}
+          </span>
+        </div>`;
+    };
+    // Niet-ingestelde grenzen (besluit van de eigenaar, 2026-12-24): zonder deze waarden begrenst
+    // VCC het deel niet. Alleen melden als alle instellingen geladen zijn, anders valse meldingen.
+    const loaded = this._allEntryIds().every((id) => this._deviceSettings[id]);
+    const roomMaxByRoom = {};
+    for (const h of heaters) if (h.roomMax > 0) roomMaxByRoom[h.room] = Math.max(roomMaxByRoom[h.room] || 0, h.roomMax);
+    const gaps = loaded ? setupGaps({ houseMaxWatts: max, heaters, roomMaxByRoom }) : [];
+    const gapText = (g) => g.kind === "house" ? t("Huismaximum: nog niet ingesteld. VCC bewaakt de huisgrens nu niet.")
+      : g.kind === "room" ? T`Ruimte-maximum voor ${g.room}: nog niet ingesteld. VCC bewaakt de groep van deze ruimte nu niet.`
+      : T`Vermogen op Hoog bij ${g.name}: nog niet ingesteld. Deze kachel wordt niet begrensd.`;
+    const gapBox = gaps.length ? `<div role="status" style="border:1px solid var(--warning-color, #ffa726);border-radius:8px;padding:8px 10px;margin:8px 0">
+        <div style="font-weight:600;margin-bottom:4px">${t("Niet ingesteld")}</div>
+        <ul style="margin:0;padding-left:18px">${gaps.map((g) => `<li>${esc(gapText(g))}</li>`).join("")}</ul>
+        <div class="sub" style="margin-top:4px">${t("Stel dit in bij de instellingen van het huis of van de ruimte.")}</div></div>` : "";
+    const list = b.rows.map(rowHtml).join("");
+    return `
+      <p class="sub">${t("De elektrische kachels samen blijven onder het huismaximum. Het balkje is dat maximum: de gekleurde delen zijn de kachels, het lege deel is wat nog vrij is. Bij een tekort houdt de kachel bovenaan de lijst zijn vermogen het langst; een kachel lager op de lijst staat lager omdat het budget op is.")}</p>
+      ${gapBox}
+      <p class="sub"><b>${esc(summary)}</b></p>
+      ${bar}
+      <div role="list" aria-label="${esc(t("Kachels in volgorde van prioriteit"))}" style="margin-top:6px">${list}</div>
+      <p class="sub">${t("Vermogen nu is een schatting uit Vermogen op Hoog en de stand, geen meting per kachel.")}</p>`;
+  },
+
   _houseTapPanel() {
     const snap = this._house?.energy_snapshot || {};
     const states = this._hass?.states || {};

@@ -426,6 +426,21 @@ export function renderNav(spec, room) {
 // vcc-panel.js's eigen EN-dictionary: de sleutel is de letterlijke Nederlandse tekst zoals
 // die in dit bestand in t()/T() staat (voor T`` is dat de tekst met {} als plaatshouder).
 export const EN = {
+  "Niet ingesteld": "Not set",
+  "Huismaximum: nog niet ingesteld. VCC bewaakt de huisgrens nu niet.": "House maximum: not set yet. VCC does not monitor the house limit now.",
+  "Ruimte-maximum voor {}: nog niet ingesteld. VCC bewaakt de groep van deze ruimte nu niet.": "Room maximum for {}: not set yet. VCC does not monitor this room's group now.",
+  "Vermogen op Hoog bij {}: nog niet ingesteld. Deze kachel wordt niet begrensd.": "Power on High for {}: not set yet. This heater is not limited.",
+  "Stel dit in bij de instellingen van het huis of van de ruimte.": "Set this in the house or room settings.",
+  "Huis vol": "House full",
+  "Ruimte vol": "Room full",
+  "Kachels in volgorde van prioriteit": "Heaters in priority order",
+  "Vrij": "Free",
+  "Reden": "Reason",
+  "Mag nu max": "May now use max",
+  "Verdeling van het huismaximum over de kachels": "Split of the house maximum over the heaters",
+  "{} in gebruik (geen huismaximum ingesteld)": "{} in use (no house maximum set)",
+  "{} van {} in gebruik, {} vrij": "{} of {} in use, {} free",
+  "De elektrische kachels samen blijven onder het huismaximum. Het balkje is dat maximum: de gekleurde delen zijn de kachels, het lege deel is wat nog vrij is. Bij een tekort houdt de kachel bovenaan de lijst zijn vermogen het langst; een kachel lager op de lijst staat lager omdat het budget op is.": "The electric heaters together stay below the house maximum. The bar is that maximum: the coloured parts are the heaters, the empty part is what is still free. When there is not enough, the heater at the top of the list keeps its power the longest; a heater lower on the list is lower because the budget is used up.",
   "Leeg = de naam uit Home Assistant": "Empty = the name from Home Assistant",
   "vakjes = de standen: Low, Medium, High": "colours = settings: Low, Medium, High",
   "Nog geen sensoren toegevoegd": "No sensors added yet",
