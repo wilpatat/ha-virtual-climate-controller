@@ -20,3 +20,23 @@
   name: Mock kraan slaapkamer
 - platform: mock_setpoint_thermostat
   name: Mock kraan spaarkamer
+- platform: mock_eurom
+  name: Mock Eurom Keuken 1
+- platform: mock_eurom
+  name: Mock Eurom Keuken 2
+- platform: mock_eurom
+  name: Mock Eurom Hal 1
+- platform: mock_eurom
+  name: Mock Eurom Hal 2
+- platform: mock_eurom
+  name: Mock Eurom Slaapkamer 1
+- platform: mock_eurom
+  name: Mock Eurom Slaapkamer 2
+- platform: mock_eurom
+  name: Mock Eurom Logeerkamer 1
+- platform: mock_eurom
+  name: Mock Eurom Logeerkamer 2
+- platform: mock_eurom
+  name: Mock Eurom Douche 1
+- platform: mock_eurom
+  name: Mock Eurom Bijkeuken 1
