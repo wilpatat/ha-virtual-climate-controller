@@ -347,6 +347,7 @@ async def ws_house(hass, connection, msg):
         "outdoor_weather": house.outdoor_weather, "outdoor_sensor": house.outdoor_sensor,
         "max_power_watts": house.max_power_watts,
         "gas_max_m3h": house.gas_max_m3h,
+        "gas_other_appliances": house.gas_other_appliances,
         "p1_power_sensor": house.p1_power_sensor, "gas_sensor": house.gas_sensor,
         "hot_water_flow_sensor": house.hot_water_flow_sensor,
         "water_meter_sensor": house.water_meter_sensor,
@@ -366,6 +367,7 @@ async def ws_house(hass, connection, msg):
     # nooit een geraden ampere-/wattagewaarde, zie house.py.
     vol.Optional("max_power_watts"): vol.Any(None, vol.All(vol.Coerce(float), vol.Range(min=0))),
     vol.Optional("gas_max_m3h"): vol.Any(None, vol.All(vol.Coerce(float), vol.Range(min=0, max=20))),
+    vol.Optional("gas_other_appliances"): vol.Any(None, bool),
     vol.Optional("p1_power_sensor"): vol.Any(None, vol.All(str, vol.Match(r"^(sensor\.[a-z0-9_]+)?$"))),
     vol.Optional("gas_sensor"): vol.Any(None, vol.All(str, vol.Match(r"^(sensor\.[a-z0-9_]+)?$"))),
     vol.Optional("hot_water_flow_sensor"): vol.Any(None, vol.All(str, vol.Match(r"^(sensor\.[a-z0-9_]+)?$"))),
@@ -387,6 +389,8 @@ async def ws_set_house(hass, connection, msg):
         house.max_power_watts = msg["max_power_watts"]
     if "gas_max_m3h" in msg:
         house.gas_max_m3h = msg["gas_max_m3h"]
+    if "gas_other_appliances" in msg:
+        house.gas_other_appliances = bool(msg["gas_other_appliances"])
     for key in ("p1_power_sensor", "gas_sensor", "hot_water_flow_sensor", "water_meter_sensor",
                 "supply_temp_sensor", "return_temp_sensor", "sat_climate"):
         if key in msg:
@@ -398,7 +402,7 @@ async def ws_set_house(hass, connection, msg):
             house.boiler.pop(key, None)
     await house.save(hass)
     changed = set(msg) - {"id", "type"}
-    if changed in ({"max_power_watts"}, {"gas_max_m3h"}):
+    if changed in ({"max_power_watts"}, {"gas_max_m3h"}, {"gas_other_appliances"}):
         # Only the power limit: nothing to reload, but every heater checks the
         # new limit at once (a lower limit steps down now, not after a reload
         # and the next measuring round).
@@ -414,6 +418,7 @@ async def ws_set_house(hass, connection, msg):
         "outdoor_weather": house.outdoor_weather, "outdoor_sensor": house.outdoor_sensor,
         "max_power_watts": house.max_power_watts,
         "gas_max_m3h": house.gas_max_m3h,
+        "gas_other_appliances": house.gas_other_appliances,
         "p1_power_sensor": house.p1_power_sensor, "gas_sensor": house.gas_sensor,
         "hot_water_flow_sensor": house.hot_water_flow_sensor,
         "water_meter_sensor": house.water_meter_sensor,

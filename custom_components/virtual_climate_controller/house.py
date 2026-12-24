@@ -34,7 +34,15 @@ BOILER_FIELDS = (
     "modulation",     # sensor, relatieve modulatie in %
     "pressure",       # sensor, CV-waterdruk
     "burner_hours",   # sensor, branduren
+    "gas_ch",         # sensor, gas dat de ketel voor de CV verbruikt (m3/h); met gas_dhw vergeleken met de gasmeter
+    "gas_dhw",        # sensor, gas dat de ketel voor tapwater verbruikt (m3/h)
 )
+
+# V35 (bouwplan, 2026-12-23): de gasmeter en de ketel moeten gelijk lopen. Een blijvend verschil
+# groter dan dit (m3/h), langer dan GAS_MISMATCH_MINUTES, is een waarschuwing - tenzij de eigenaar
+# heeft aangegeven dat de gasmeter ook andere toestellen voedt.
+GAS_MISMATCH_M3H = 0.05
+GAS_MISMATCH_MINUTES = 30
 
 
 # A change in the other load smaller than this is meter noise, not a reason to decide again.
@@ -77,6 +85,11 @@ class House:
         # begrenzing - een geraden ampèragewaarde is hier riskanter dan gewoon niets
         # doen totdat de eigenaar het echte getal instelt.
         self.max_power_watts = None
+        # V35: de gasmeter voedt ook andere toestellen (fornuis): dan geen verschil-waarschuwing.
+        self.gas_other_appliances = False
+        self._gas_rate_now = None
+        self._gas_diff_now = None
+        self._gas_mismatch_since = None
         # Gasmax van de ketel in m3 per uur, van het typeplaatje (een gewone cv-ketel ligt rond 2,5 tot 3,0).
         # None tot de eigenaar het invult: de naald van de gasmeter blijft dan leeg.
         self.gas_max_m3h = None
@@ -122,6 +135,7 @@ class House:
                 self.gas_per_liter_hot_water = data.get("gas_per_liter_hot_water")
                 self.max_power_watts = data.get("max_power_watts")
                 self.gas_max_m3h = data.get("gas_max_m3h")
+                self.gas_other_appliances = bool(data.get("gas_other_appliances", False))
 
     async def save(self, hass):
         if self._store is None:
@@ -143,6 +157,7 @@ class House:
             "gas_per_liter_hot_water": self.gas_per_liter_hot_water,
             "max_power_watts": self.max_power_watts,
             "gas_max_m3h": self.gas_max_m3h,
+            "gas_other_appliances": self.gas_other_appliances,
             "hot_water": self.hot_water.to_dict(),
         }
 
@@ -159,6 +174,7 @@ class House:
         @callback
         def _on_interval(now):
             self.hot_water_tick(hass)
+            self.gas_check(hass, dt_util.utcnow())
 
         @callback
         def _on_change(event):
@@ -226,7 +242,7 @@ class House:
         from .core.gas_split import split_gas_for_hot_water
 
         p1_power = self._read(hass, self.p1_power_sensor)
-        gas_rate = self._gas_rate(hass)
+        gas_rate = self._gas_rate_now if self._gas_rate_now is not None else self._gas_rate(hass)
         hot_water_flow = self._read(hass, self.hot_water_flow_sensor)
         supply_temp = self._read(hass, self.supply_temp_sensor)
         return_temp = self._read(hass, self.return_temp_sensor)
@@ -242,7 +258,36 @@ class House:
             # peak), as the power limit plans with it; None without a house maximum or a
             # fresh P1 reading.
             "other_load": self.other_load_watts(hass),
+            "gas_leak_warning": self._gas_warning(),
+            "gas_diff": self._gas_diff_now,
         }
+
+    def gas_check(self, hass, now):
+        """V35: gasmeter against the boiler, once a minute. The difference must stay above
+        GAS_MISMATCH_M3H for GAS_MISMATCH_MINUTES before it is a warning. Only when both the
+        boiler CH and tap-water gas sensors are coupled and the meter reads a rate."""
+        rate = self._gas_rate(hass)
+        self._gas_rate_now = rate
+        ch = self._read(hass, self.boiler.get("gas_ch"))
+        dhw = self._read(hass, self.boiler.get("gas_dhw"))
+        if rate is None or ch is None or dhw is None:
+            self._gas_diff_now = None
+            self._gas_mismatch_since = None
+            return
+        diff = rate - (ch + dhw)
+        self._gas_diff_now = round(diff, 3)
+        if abs(diff) > GAS_MISMATCH_M3H and not self.gas_other_appliances:
+            if self._gas_mismatch_since is None:
+                self._gas_mismatch_since = now
+        else:
+            self._gas_mismatch_since = None
+
+    def _gas_warning(self):
+        """The warning dict once the difference has lasted long enough, else None."""
+        since = self._gas_mismatch_since
+        if since is None or dt_util.utcnow() - since < timedelta(minutes=GAS_MISMATCH_MINUTES):
+            return None
+        return {"since": since.isoformat(), "diff": self._gas_diff_now}
 
     def _gas_rate(self, hass):
         """gas_sensor's own reading, read like any other sensor here, unless its own
