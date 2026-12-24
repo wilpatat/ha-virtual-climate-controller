@@ -109,3 +109,10 @@ export function interventionRelevant(room) {
   if (devices.some((d) => d.backend_kind === "cv_zone" || d.backend_kind === "setpoint")) return true;
   return devices.some((d) => d.backend_kind === "stage") && room?.settings?.strategy !== "band";
 }
+
+// V37 (bouwplan, 24-12): de radiatoren zonder kraan in een ruimte, als lijst van namen. Alleen
+// wat echt is opgeslagen (room.settings.radiators_no_valve); ontbreekt het, dan is het [].
+export function noValveRadiators(room) {
+  const names = room?.settings?.radiators_no_valve;
+  return Array.isArray(names) ? names.filter((n) => typeof n === "string" && n !== "") : [];
+}
