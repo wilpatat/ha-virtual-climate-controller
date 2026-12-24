@@ -1617,6 +1617,7 @@ class VccPanelDev extends HTMLElement {
   // apparaat Regelpad-staat (_deviceStates) hierboven, dit is een los, alleen-lezen
   // extraatje erboven.
   async _ensureRoomPath() {
+    this._syncHeavySubs();
     const room = (this._rooms || []).find((r) => r.key === this._selected);
     if (!room) return;
     const devices = room.devices || [];
@@ -1682,6 +1683,7 @@ class VccPanelDev extends HTMLElement {
   // panel/path (alleen voor de gevraagd-vermogen-cijferreeks, niet om de bewust vervallen
   // Regelpad-historie zelf opnieuw te tonen) - per entry_id, één keer per sessie.
   async _ensureDeviceForecasts() {
+    this._syncHeavySubs();
     const room = (this._rooms || []).find((r) => r.key === this._selected);
     const entryIds = [...new Set((room?.devices || []).map((d) => d.entry_id).filter(Boolean))];
     const missing = entryIds.filter((id) => !this._deviceForecasts[id]);
@@ -2169,6 +2171,74 @@ class VccPanelDev extends HTMLElement {
     this._render();
   }
 
+  // Stap 5: de zware data van de gekozen ruimte via de abonnementen (panel/path/subscribe en
+  // panel/forecasts/subscribe). Het abonnement stuurt alleen nieuwe records; de eerste lijst haalt het
+  // paneel één keer op. Alleen zolang het regelpad of de grafieken openstaan.
+  _syncHeavySubs() {
+    this._pathSubs = this._pathSubs || {};
+    this._fcSubs = this._fcSubs || {};
+    const room = (this._rooms || []).find((r) => r.key === this._selected);
+    const ids = [...new Set((room?.devices || []).map((d) => d.entry_id).filter(Boolean))];
+    const hist = [...this._openBlocks].some((k) => this._HISTORY_BLOCKS.has(k));
+    const reg = this._openBlocks.has("regelpad") && ids.length >= 2;
+    this._subscribeSet(this._pathSubs, new Set(hist || reg ? ids : []),
+      `${DOMAIN}/panel/path/subscribe`, (id, rec) => this._onPushedPath(id, rec));
+    this._subscribeSet(this._fcSubs, new Set(hist ? ids : []),
+      `${DOMAIN}/panel/forecasts/subscribe`, (id, rec) => this._onPushedForecast(id, rec));
+  }
+
+  _subscribeSet(store, wanted, type, onRecord) {
+    for (const id of Object.keys(store)) {
+      if (wanted.has(id)) continue;
+      const unsub = store[id];
+      delete store[id];
+      if (typeof unsub === "function") unsub();
+    }
+    for (const id of wanted) {
+      if (store[id] !== undefined) continue;
+      store[id] = null; // aanvraag loopt
+      this._hass.connection.subscribeMessage((rec) => onRecord(id, rec), { type, entry_id: id })
+        .then((unsub) => { if (store[id] === undefined) { unsub(); return; } store[id] = unsub; })
+        .catch(() => { delete store[id]; });
+    }
+  }
+
+  // Een nieuw regelpad-record van een apparaat: in de apparaatlijst (grafiek) en in de rollup van elke
+  // ruimte die het apparaat bevat. Dubbelen (al in de eerste lijst) worden overgeslagen op het tijdstip.
+  _onPushedPath(entryId, rec) {
+    if (!rec) return;
+    let changed = false;
+    const list = this._devicePath[entryId];
+    if (Array.isArray(list) && !list.some((x) => x.time === rec.time)) {
+      this._devicePath[entryId] = [...list, rec].slice(-1000);
+      changed = true;
+    }
+    for (const room of this._rooms || []) {
+      const dev = (room.devices || []).find((d) => d.entry_id === entryId);
+      const roll = this._roomPath[room.key];
+      if (!dev || !Array.isArray(roll) || roll.some((x) => x.time === rec.time && x._heater === (dev.name || entryId))) continue;
+      this._roomPath[room.key] = [{ ...rec, _heater: dev.name || entryId }, ...roll]
+        .sort((a, b) => new Date(b.time) - new Date(a.time)).slice(0, 20);
+      changed = true;
+    }
+    if (changed) this._renderPushed();
+  }
+
+  _onPushedForecast(entryId, rec) {
+    const list = this._deviceForecasts[entryId];
+    if (!rec || !Array.isArray(list) || list.some((x) => x.time === rec.time)) return;
+    this._deviceForecasts[entryId] = [...list, rec];
+    this._renderPushed();
+  }
+
+  // Tekenen na een push, met dezelfde bescherming als de live-ronde: niet tijdens de wizard of een
+  // actief invoerveld; dan wordt het bij de volgende ronde getekend.
+  _renderPushed() {
+    const active = this.shadowRoot?.activeElement;
+    if (this._wizard || (active && /^(INPUT|SELECT|TEXTAREA)$/.test(active.tagName))) { this._stalePush = true; return; }
+    this._render();
+  }
+
   // Het huisoverzicht via een abonnement (panel/house/subscribe): de backend stuurt het meteen, en daarna
   // bij elke wijziging van de huis-sensoren of de instellingen. Geen periodieke opvraging meer.
   _subscribeHouse() {
@@ -2233,6 +2303,7 @@ class VccPanelDev extends HTMLElement {
   // Alle data die de open panelen nodig hebben, voor het eerst of opnieuw. Bij openen (init) en bij de
   // live-verversing, zodat beide dezelfde regels volgen.
   _loadOpenData() {
+    this._syncHeavySubs();
     this._ensureDeviceStates(); // detailkaart, altijd zichtbaar - zie de ruimte-klik
     if (this._openBlocks.has("regelpad")) this._ensureRoomPath();
     if ([...this._openBlocks].some((k) => this._HISTORY_BLOCKS.has(k))) { this._ensureDeviceHistories(); this._ensureDeviceForecasts(); }
@@ -2262,7 +2333,7 @@ class VccPanelDev extends HTMLElement {
       if (!this._slowAt || now - this._slowAt > 5 * 60 * 1000) {
         this._slowAt = now;
         heavy = true;
-        this._deviceHistory = {}; this._deviceForecasts = {}; this._roomPath = {}; this._houseHistory = null;
+        this._deviceHistory = {}; this._houseHistory = null; // regelpad en voorspellingen komen via push
         this._deviceSettings = {};
         // Zekerheid: één opvraging van de ruimtes, voor een wijziging die geen melding gaf.
         this._onPushedRooms(await this._hass.callWS({ type: `${DOMAIN}/panel/rooms` }));
@@ -2283,6 +2354,10 @@ class VccPanelDev extends HTMLElement {
     this._houseSub = undefined;
     if (typeof this._roomsSub === "function") this._roomsSub();
     this._roomsSub = undefined;
+    for (const store of [this._pathSubs, this._fcSubs]) {
+      for (const id of Object.keys(store || {})) if (typeof store[id] === "function") store[id]();
+      if (store) for (const id of Object.keys(store)) delete store[id];
+    }
   }
 
   async _init() {
