@@ -2,7 +2,7 @@
 
 # Troubleshooting for developers
 
-The README's [Troubleshooting](../../README.md#troubleshooting) section is for a user: start
+The README's [Troubleshooting](../user/troubleshooting.md#troubleshooting) section is for a user: start
 with the panel, not the logs. This page is for reproducing the same symptoms with the test suite
 or in the code, when a report needs more than the panel's own export.
 

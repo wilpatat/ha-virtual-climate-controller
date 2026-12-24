@@ -14,6 +14,7 @@ export const settingsMethods = {
   async _setHouse(key, value) {
     try {
       this._house = await this._hass.callWS({ type: `${DOMAIN}/panel/set_house`, [key]: value || null });
+      this._health = undefined; // de gezondheidscheck opnieuw laden bij de volgende weergave
       this._render();
     } catch (err) {
       this._error = err?.message || String(err);
@@ -27,6 +28,7 @@ export const settingsMethods = {
   async _setValue(entryId, key, value) {
     try {
       await this._hass.callWS({ type: `${DOMAIN}/panel/set_value`, entry_id: entryId, key, value });
+      this._health = undefined;
       delete this._deviceStates[entryId];
       delete this._deviceSettings[entryId];
       await Promise.all([this._refetchRooms(), this._ensureDeviceStates(), this._ensureDeviceSettings()]);
@@ -390,6 +392,7 @@ export const settingsMethods = {
     if (!entryIds.length) return;
     try {
       await this._hass.callWS({ type: `${DOMAIN}/panel/set_room_setting`, entry_id: entryIds[0], key, value });
+      this._health = undefined;
       entryIds.forEach((id) => { delete this._deviceStates[id]; delete this._deviceSettings[id]; });
       await Promise.all([this._refetchRooms(), this._ensureDeviceSettings(), this._ensureDeviceStates()]);
     } catch (err) {
@@ -702,14 +705,16 @@ export const settingsMethods = {
     if (!set || set.error) return "";
     const room = (this._rooms || []).find((r) => (r.devices || []).some((d) => d.entry_id === entryId));
     const states = this._hass?.states || {};
-    const mine = (set.room_sensors || []).map((s) => s.entity_id);
+    // Een nog niet opgeslagen keuze (de wachtrij, zoals bij de rest van het paneel) toont al de nieuwe lijst.
+    const staged = this._pending?.get(`data-room-sensors=${entryId}`);
+    const mine = (staged ? staged.list : (set.room_sensors || [])).map((s) => s.entity_id);
     const sameRoom = new Set((room?.devices || []).map((d) => d.entry_id));
     const used = this._allEntryIds().filter((id) => id !== entryId && !sameRoom.has(id)).flatMap((id) => (this._deviceSettings[id]?.room_sensors || []).map((x) => x.entity_id));
     const { inRoom, others } = roomSensorChoices(room?.key ?? null, states, this._hass?.entities, this._hass?.devices, [...used, ...mine]);
     const name = (id) => esc(states[id]?.attributes?.friendly_name || id);
     const dis = this._sensorBusy ? "disabled" : "";
     const options = (ids) => ids.map((id) => `<option value="${esc(id)}">${name(id)}</option>`).join("");
-    return `<div class="sensor-edit">
+    return `<div class="sensor-edit" data-room-sensors="${esc(entryId)}">
         ${mine.length ? `<div class="chip-row">${mine.map((id) => `<span class="chip sensor-chip">${name(id)}<button type="button" class="chip-x" ${dis}
             data-sensor-remove="${esc(entryId)}" data-sensor-id="${esc(id)}" aria-label="${esc(T`${states[id]?.attributes?.friendly_name || id} verwijderen`)}" title="${esc(t("Verwijderen"))}">×</button></span>`).join("")}</div>` : ""}
         ${inRoom.length || others.length ? `<div class="sensor-add">
@@ -725,6 +730,18 @@ export const settingsMethods = {
       </div>`;
   },
 
+  // Een sensorwijziging eerst in de wachtrij (Opslaan/Negeren, zoals de rest van het paneel). De
+  // lijst van de wachtrij bouwt verder op wat er al in staat, tot er opgeslagen of genegeerd wordt.
+  _stageRoomSensors(entryId, change) {
+    const sig = `data-room-sensors=${entryId}`;
+    const before = this._pending.get(sig);
+    const base = before ? before.list : (this._deviceSettings[entryId]?.room_sensors || []).map((s) => ({ ...s }));
+    const entry = { attr: "data-room-sensors", value: entryId, raw: "", list: change(base) };
+    entry.apply = () => this._changeRoomSensors(entryId, () => entry.list);
+    this._pending.set(sig, entry);
+    this._render();
+  },
+
   async _changeRoomSensors(entryId, change) {
     const current = (this._deviceSettings[entryId]?.room_sensors || []).map((s) => ({ ...s }));
     this._sensorBusy = entryId;
@@ -736,6 +753,7 @@ export const settingsMethods = {
       this._error = err?.message || String(err);
     }
     this._sensorBusy = null;
+    this._health = undefined; // pas na het opslaan: de gezondheidscheck laadt dan het resultaat van na de wijziging
     this._forgetRoom(entryId);
     await Promise.all([this._refetchRooms(), this._ensureDeviceStates(), this._ensureDeviceSettings()]);
     this._render();

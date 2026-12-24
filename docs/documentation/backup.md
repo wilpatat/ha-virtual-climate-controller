@@ -3,8 +3,8 @@
 # Export and restore
 
 Implemented in `backup.py`. For how to use this from the panel, see the README's
-[Export and restore](../../README.md#export-and-restore) section and the [upgrade
-guide](../../README.md#upgrading-from-eurom_virtual_climate) that relies on it.
+[Export and restore](../user/export-and-restore.md#export-and-restore) section and the [upgrade
+guide](../user/upgrading-from-eurom-virtual-climate.md#upgrading-from-eurom_virtual_climate) that relies on it.
 
 ```mermaid
 flowchart LR
@@ -42,7 +42,7 @@ imported. It checks:
 - `backup_major` matches exactly.
 - `domain` is either the current domain or one of `LEGACY_DOMAINS` (currently
   `eurom_virtual_climate`) — this is what lets a pre-0.9.0 export be restored onto a freshly
-  re-added heater during the [domain-rename upgrade](../../README.md#upgrading-from-eurom_virtual_climate).
+  re-added heater during the [domain-rename upgrade](../user/upgrading-from-eurom-virtual-climate.md#upgrading-from-eurom_virtual_climate).
 - The shape and type of `options`, `settings` and `learned`.
 - Every enum value (mode, preset, fan, strategy) is one VCC actually recognises.
 - Every tunable setting is numeric and within a sane range.

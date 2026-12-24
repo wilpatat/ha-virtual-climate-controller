@@ -1,5 +1,11 @@
 # Notes for Claude
 
+- **Status beta 0.10.0b10 (2026-12-24)**: the beta bundles the live panel (push updates, only changed
+  values redrawn), the health check (gezondheidscheck, read-only with a sensor picker that saves), load
+  balancing across electric heaters, and the README split into `docs/user/`. Breaking: entity IDs get
+  the `virtual_` prefix (see CHANGELOG). Not yet released to `main`; the owner decides on the final
+  release. Checks green (`dev_cycle.sh --checks`) on the release commit.
+
 - **Status (2026-12-24, avond), lees dit eerst**: #159 (optimalisatie-kaart, V31 variant A), #160 (echo van het eigen setpoint bij kraan en CV-thermostaat), #161 (per apparaat: één regel met de invloed op de ruimte), #162 (CV-netwerk: radiatoren zonder kraan in beeld, V37 eerste deel) en #163 (elektra-netwerk in dezelfde stijl als de CV-weergave) staan in `develop`. Open: #164 (Kraan koppelen: naamveld in de wizard en de actie bij een radiator zonder kraan, V37) en #165 (hotfix: `develop` had drie dubbele import-regels van `vcc-regelpad.js` in `vcc-panel-dev.js`, een SyntaxError waardoor het paneel niet laadde). Les: de node-tests en pytest laden het paneel niet, dus na elke wijziging aan `vcc-panel-dev.js` eerst `node --check` op dat bestand draaien, niet alleen op de pure modules. Volgende: #164 mergen (na #165); dan de end-to-end test van "Kraan koppelen" in de test-HA. De mock-kraan "Mock kraan spaarkamer" staat in de config, maar wordt pas geladen na een herstart van de test-HA door de eigenaar. Daarna de versie-PR voor de volgende beta (`manifest.json` en `VCC_VERSION`), pas als alle feature-PR's van die beta gemerged zijn.
 - **Status (2026-12-24), ronde 2 van het VCC-paneel (bouwplan V32, V34, V39)**: drie PR's naar
   `develop`, elk op de vorige gestapeld: #150 (Regelpad in twee lagen, V32), #151 (kachelkaart

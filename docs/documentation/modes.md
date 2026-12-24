@@ -2,7 +2,7 @@
 
 # Operating modes
 
-See the README's [Using VCC day to day](../../README.md#using-vcc-day-to-day) for what each mode
+See the README's [Using VCC day to day](../user/using-vcc-day-to-day.md#using-vcc-day-to-day) for what each mode
 means to a user. This page is how the same four modes are implemented.
 
 `Controller.operating_mode` derives the mode shown in the panel from three internal flags, in

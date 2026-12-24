@@ -71,7 +71,7 @@ flowchart TD
 ```
 
 This is also exactly what the panel's **Calibrate** feature (described in the README's [Room and
-outdoor temperature](../../README.md#room-and-outdoor-temperature) section) does: link a real
+outdoor temperature](../user/learning-control.md#room-and-outdoor-temperature) section) does: link a real
 room sensor temporarily, let `LeadLearner` accumulate samples for each stage, then remove the
 sensor and keep using the learned value.
 

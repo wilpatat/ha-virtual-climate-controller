@@ -49,3 +49,26 @@ async def test_a_muted_notice_stays_gone_for_this_fault_and_returns_on_a_new_one
         hass.states.async_set(controller.source, "unavailable")  # een nieuwe storing komt weer in beeld
         await hass.async_block_till_done()
         assert create.call_count == 2
+
+
+async def test_the_dismiss_command_removes_the_notice_for_an_admin(hass, controller, hass_ws_client):
+    notice_id = f"{DOMAIN}_unavailable_{controller.entry.entry_id}"
+    client = await hass_ws_client(hass)
+    with patch("homeassistant.components.persistent_notification.async_dismiss") as dismiss:
+        await client.send_json({"id": 1, "type": f"{DOMAIN}/panel/dismiss_fault_notice",
+                                "entry_id": controller.entry.entry_id})
+        reply = await client.receive_json()
+    assert reply["success"] is True
+    assert reply["result"] == {"dismissed": True}
+    dismiss.assert_called_once_with(hass, notice_id)
+
+
+async def test_the_dismiss_command_is_refused_for_a_non_admin(hass, controller, hass_ws_client,
+                                                             hass_read_only_access_token):
+    client = await hass_ws_client(hass, hass_read_only_access_token)
+    with patch("homeassistant.components.persistent_notification.async_dismiss") as dismiss:
+        await client.send_json({"id": 1, "type": f"{DOMAIN}/panel/dismiss_fault_notice",
+                                "entry_id": controller.entry.entry_id})
+        reply = await client.receive_json()
+    assert reply["success"] is False
+    dismiss.assert_not_called()
