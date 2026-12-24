@@ -413,6 +413,12 @@ export const roomsMethods = {
       byEntry.get(d.entry_id).push(d.name);
     }
     const STAGE_LABEL = { off: t("Uit"), low: "Low", medium: "Medium", high: "High" };
+    // D7 (eigenaar, 2026-12-24): wat de ruimte samen nu mag, de som van "mag nu max" per kachel.
+    // Alleen bij twee of meer kachels met een grens; bij één staat het al op de kaart van die kachel.
+    const allowed = devices.map((d) => d.allowance_watts).filter((v) => v != null).map(Number);
+    const roomAllowRow = allowed.length >= 2
+      ? `<div class="detail-row"><span>${t("Ruimte mag nu max")}</span><b>${fmt(allowed.reduce((s, v) => s + v, 0), 0, " W")}</b></div>`
+      : "";
     const verwarmingRows = [...byEntry.entries()].map(([entryId, names]) => {
       const state = this._deviceStates[entryId];
       const heading = names.join(", ");
@@ -457,6 +463,7 @@ export const roomsMethods = {
               <div class="detail-heading"><span class="detail-icon">${ICONS_SM.flame}</span><h4>${t("Verwarming")}</h4></div>
               <div class="detail-row"><span>${t("Vraag nu")}</span><b>${fmt(room.demand_percent, 0, "%")}</b></div>
               ${verwarmingRows || `<p class="sub">${t("Geen apparaten in deze ruimte.")}</p>`}
+              ${roomAllowRow}
             </div>
           </div>
           <div class="detail-col">
@@ -468,7 +475,7 @@ export const roomsMethods = {
             <div class="detail-section">
               <div class="detail-heading"><span class="detail-icon">${ICONS_SM.outdoor}</span><h4>${t("Sensoren")}</h4></div>
               ${this._detailSensorSummary(room, devices)}
-              ${sensorWarnings.length ? `<div class="warnbox">${sensorWarnings.map((w) => `<p class="${w.code === "sensor_shared" ? "state-fault" : "state-limit"}">⚠ ${esc(this._warnText(w))}</p>`).join("")}</div>` : ""}
+              ${sensorWarnings.length ? this._warnBoxes(sensorWarnings) : ""}
             </div>
           </div>
         </div>

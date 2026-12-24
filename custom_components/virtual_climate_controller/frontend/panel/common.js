@@ -124,8 +124,9 @@ export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&a
 // Eén vaste stijl voor een melding (ontwerpregel 9): een oranje kader, een korte kop, per punt een
 // regel wat er gebeurt, en een regel waar je het instelt. De regels en de laatste regel zijn al
 // vertaald (en voor T`` al ge-escaped); de kop wordt hier ge-escaped.
-export const noticeBox = (heading, lines, where) =>
-  `<div class="warnbox" role="status"><p class="state-limit"><b>${esc(heading)}</b></p>${lines.map((l) => `<p class="state-limit">${l}</p>`).join("")}<p class="state-limit">${where}</p></div>`;
+// kind: "limit" (oranje, een grens of een ontbrekend maximum) of "fault" (rood, een echte fout).
+export const noticeBox = (heading, lines, where, kind = "limit") =>
+  `<div class="warnbox" role="status"><p class="state-${kind}"><b>${esc(heading)}</b></p>${lines.map((l) => `<p class="state-${kind}">${l}</p>`).join("")}${where ? `<p class="state-${kind}">${where}</p>` : ""}</div>`;
 // Laatste keuze onthouden (2026-12-22, besluit van de eigenaar: per browser, via
 // localStorage): welke ruimte of Huis open stond, en welke panelen in de knoppenrij -
 // één keuze voor alle ruimtes en een aparte voor Huis. Ontbreekt/faalt de opslag
@@ -431,6 +432,20 @@ export function renderNav(spec, room) {
 // vcc-panel.js's eigen EN-dictionary: de sleutel is de letterlijke Nederlandse tekst zoals
 // die in dit bestand in t()/T() staat (voor T`` is dat de tekst met {} als plaatshouder).
 export const EN = {
+  "Ruimte mag nu max": "Room may now use up to",
+  "Kamersensor onbeschikbaar": "Room sensor unavailable",
+  "Waar: Sensoren van deze ruimte. Zet de sensor terug in Home Assistant, of haal hem weg.": "Where: Sensors of this room. Bring the sensor back in Home Assistant, or remove it.",
+  "Kamersensor bij twee ruimtes": "Room sensor in two rooms",
+  "Waar: Sensoren van de ruimte. Haal hem bij één van de twee ruimtes weg.": "Where: Sensors of the room. Remove it from one of the two rooms.",
+  "Kamersensor geeft geen waarde": "Room sensor gives no value",
+  "Waar: Sensoren van deze ruimte. Controleer de sensor in Home Assistant.": "Where: Sensors of this room. Check the sensor in Home Assistant.",
+  "Kachel meet vaak te warm": "Heater often reads too warm",
+  "Niet instelbaar: het vangnet regelt dit zelf.": "Not adjustable: the safety net handles this itself.",
+  "Kachel meet geleerd te warm": "Heater has learned to read too warm",
+  "Niet instelbaar: VCC leert dit zelf en stelt het bij.": "Not adjustable: VCC learns this itself and adjusts it.",
+  "Vangnet actief": "Safety net active",
+  "Niet instelbaar: het vangnet stopt vanzelf zodra de kachelmeting onder het doel komt.": "Not adjustable: the safety net stops by itself once the heater reading is below the target.",
+  "Melding": "Notice",
   "Demp": "Mute",
   "Herstel": "Restore",
   "Toon": "Show",

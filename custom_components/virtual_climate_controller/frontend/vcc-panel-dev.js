@@ -934,6 +934,22 @@ class VccPanelDev extends HTMLElement {
       default: return T`Melding: ${w.code}`;
     }
   }
+  // Sensor-waarschuwingen in de vaste meldingsstijl (ontwerpregel 9): per waarschuwing een kader met een
+  // kop, de uitleg (_warnText) en een regel waar je het instelt. Rood alleen bij een echte fout
+  // (sensor_shared); de rest oranje (ontwerpregel 11). Gebruikt door het Regelpad en de ruimte-instellingen.
+  _warnBoxes(list) {
+    return list.map((w) => {
+      const spec = {
+        room_sensor_unavailable: { heading: t("Kamersensor onbeschikbaar"), where: t("Waar: Sensoren van deze ruimte. Zet de sensor terug in Home Assistant, of haal hem weg.") },
+        sensor_shared: { heading: t("Kamersensor bij twee ruimtes"), where: t("Waar: Sensoren van de ruimte. Haal hem bij één van de twee ruimtes weg."), kind: "fault" },
+        room_sensor_missing: { heading: t("Kamersensor geeft geen waarde"), where: t("Waar: Sensoren van deze ruimte. Controleer de sensor in Home Assistant.") },
+        reads_too_warm_often: { heading: t("Kachel meet vaak te warm"), where: t("Niet instelbaar: het vangnet regelt dit zelf.") },
+        learned_reads_too_warm: { heading: t("Kachel meet geleerd te warm"), where: t("Niet instelbaar: VCC leert dit zelf en stelt het bij.") },
+        safety_net_active: { heading: t("Vangnet actief"), where: t("Niet instelbaar: het vangnet stopt vanzelf zodra de kachelmeting onder het doel komt.") },
+      }[w.code] || { heading: t("Melding"), where: "" };
+      return noticeBox(spec.heading, [this._warnText(w)], spec.where, spec.kind || "limit");
+    }).join("");
+  }
   // Het scherm bijwerken zonder het te vervangen: de nieuwe HTML wordt in een template gezet en
   // daarna met het bestaande scherm vergeleken. Alleen wat verschilt (tekst, attributen, of een
   // element dat echt anders is) wordt aangepast. Daardoor knippert het paneel niet bij een
@@ -1249,7 +1265,6 @@ class VccPanelDev extends HTMLElement {
           border-bottom: 1px solid var(--divider-color, #444); }
         .detail-heading h4 { margin: 0; font-size: 0.95em; font-weight: 600; color: var(--primary-text-color); }
         .detail-icon { display: flex; opacity: .8; }
-        .detail-row { display: flex; justify-content: space-between; gap: 12px; font-size: 0.88em; padding: 3px 0; }
         .detail-row span { color: var(--secondary-text-color); }
         .detail-progress { height: 5px; border-radius: 3px; background: var(--divider-color, #444); margin: 4px 0 8px; overflow: hidden; }
         .detail-progress span { display: block; height: 100%; background: var(--primary-color, #03a9f4); }
@@ -1280,7 +1295,7 @@ class VccPanelDev extends HTMLElement {
         /* Statuswaarden netjes uitgelijnd (2026-12-16, twaalfde ronde: gecentreerd op
            tekstlengte was niet wat gevraagd werd - een vast tweekoloms-grid i.p.v.
            flex/space-between, zodat elke waarde op dezelfde x-positie begint). */
-        .detail-row { display: grid; grid-template-columns: minmax(90px, 1fr) auto; align-items: baseline; gap: 4px 12px; font-size: 0.88em; padding: 3px 0; }
+        .detail-row { display: grid; grid-template-columns: minmax(90px, 1fr) auto; align-items: baseline; justify-content: space-between; gap: 4px 12px; font-size: 0.88em; padding: 3px 0; }
         .detail-row > b, .detail-row > span + * { text-align: right; justify-self: end; }
 
         /* House-prioriteit per ruimte: compact label+veld bij elkaar i.p.v. over de hele
@@ -1331,7 +1346,6 @@ class VccPanelDev extends HTMLElement {
         .device-visual-top { display: flex; flex-direction: column; align-items: center; gap: 2px; }
         .device-visual svg { flex: none; }
         .stage-label { font-size: 0.78em; font-weight: 600; }
-        .limit-note{color:var(--warning-color,#e8b23c);margin-top:2px}
         /* V32: de twee lagen van het Regelpad. Elke laag een eigen kleur uit vcc-colors.js
            (paars is stroom en blijft dat: die komt hier niet voor). */
         .layer-step { border-bottom: 1px solid var(--divider-color, #333); border-left: 3px solid transparent; padding-left: 8px; }
@@ -1355,7 +1369,7 @@ class VccPanelDev extends HTMLElement {
            Staat na .device-note, zodat de kleur niet grijs wordt. */
         /* Alle beperkingsmeldingen (ook de Regelpad-regel "Uitvoeren", die geen .device-note is) krijgen
            de oranje rand links: de rand is het "let op"-signaal van ontwerpregel 11. */
-        .limit-note { color: var(--warning-color,#e8b23c); font-size: 0.78em; padding: 3px 0 3px 9px; border-radius: 4px;
+        .limit-note { color: var(--warning-color,#e8b23c); margin-top: 2px; font-size: 0.78em; padding: 3px 0 3px 9px; border-radius: 4px;
           box-shadow: inset 3px 0 0 var(--warning-color,#e8b23c); }
         .boost-scale .t { margin-top: 4px; height: 6px; background: var(--divider-color, #ddd); border-radius: 3px; overflow: hidden; }
         .boost-scale .t span { display: block; height: 100%; background: var(--error-color, #c62828); }
