@@ -1061,9 +1061,9 @@ class VccPanelDev extends HTMLElement {
            docs/dashboard-richtlijnen.md. */
         :host { ${colorVars()}
           --vcc-eurom: var(--vcc-color-eurom, var(--vcc-power));
-          --vcc-low: color-mix(in srgb, var(--vcc-power) 28%, transparent);
-          --vcc-medium: color-mix(in srgb, var(--vcc-power) 50%, transparent);
-          --vcc-high: color-mix(in srgb, var(--vcc-power) 75%, transparent); }
+          --vcc-low: rgba(230, 160, 90, 0.28);
+          --vcc-medium: rgba(225, 130, 70, 0.45);
+          --vcc-high: rgba(215, 95, 55, 0.65); }
         :host { display: block; padding: 16px 24px; font-family: var(--paper-font-body1_-_font-family, Roboto, sans-serif); color: var(--primary-text-color); }
         /* Defensief (2026-12-16, vierde ronde): box-sizing:border-box overal, zodat padding
            nooit een element breder dan zijn eigen kolom kan maken - de gemelde afkapping aan

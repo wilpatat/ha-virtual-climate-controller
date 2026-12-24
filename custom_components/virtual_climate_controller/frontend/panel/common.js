@@ -380,7 +380,7 @@ export function renderTimeChart(spec, hidden, below = "") {
     }
     const bands = (panel.bands || []).filter((b) => b.t1 > t0 && b.t0 < t1).map((b) => {
       const w = Math.max(0.5, x(b.t1) - x(b.t0));
-      return `<rect x="${x(b.t0).toFixed(1)}" y="${b.y ?? T}" width="${w.toFixed(1)}" height="${b.h ?? H - T - B}" fill="${b.color}" rx="${b.rx ?? 0}"/>`;
+      return `<rect x="${x(b.t0).toFixed(1)}" y="${b.y ?? T}" width="${w.toFixed(1)}" height="${b.h ?? H - T - B}" fill="${b.color}" rx="${b.rx ?? 0}"/>${b.label && w > 34 ? `<text x="${(x(b.t0) + w / 2).toFixed(1)}" y="${((b.y ?? T) + (b.h ?? H - T - B) / 2 + 4).toFixed(1)}" text-anchor="middle" font-size="10" fill="currentColor" fill-opacity="0.85">${esc(t(b.label))}</text>` : ""}`;
     }).join("");
     const lines = visible.map((ser) => `<path d="${path(ser)}" fill="none" stroke="${ser.color}" stroke-width="${ser.width || 2}"
       ${ser.dash ? `stroke-dasharray="${ser.dash}"` : ""} stroke-linejoin="round" stroke-linecap="round"/>`).join("");
