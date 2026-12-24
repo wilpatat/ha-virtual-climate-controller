@@ -8,6 +8,16 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
 
 ### Added
 
+- Panel (beta b8): the electricity connection's meter needle follows the house load (P1 over the house maximum), like the CV overview bar; without a P1 reading or house maximum it stays empty.
+- Panel (beta b8): the gas connection's meter needle follows the gas use of the last hour against the boiler maximum (m³ per hour), set under Electric heating; empty until that maximum is entered.
+- Panel (beta b8): the room's Regelpad is shown in two layers: the room once (measuring and deciding), then each device (mixing, acting, effect), each step a single line that opens on request.
+- Panel (beta b8): electric heating on the Huis page is a card with the heaters that are on, their power now, the total, the house limit and, with a P1 meter, the room left over. A heater without a power on High counts as unknown.
+- Panel (beta b8): a CV room's radiator is drawn with its valve on top and a heat fill that shows the demand, grey at 0 % and red at 100 %.
+- Panel (beta b8): sensor choices in the house settings use Home Assistant's own picker with the best suggestion as a button and a 'show all sensors' option.
+- Panel (beta b8): changes to the house or room settings are first marked 'not saved', with a Save and Discard button per card; leaving the page with unsaved changes asks first. The address (view, room, open blocks) is kept in the page address.
+- Panel (beta b8): the SAT block is hidden for a room without a CV valve or CV thermostat, the DHW flow sensor accepts L/min units, and the wizard explains how the CV chain fits together.
+- Gas maximum (m³ per hour) for the boiler is a house setting; it is kept in the house backup.
+
 - The CV network and the boiler come from the house now (OpenTherm at house level): the boiler card appears as soon as SAT, a boiler field, gas, supply or return is linked under Huis → Instellingen, with the SAT regulator's name, flow target and status, also without a CV thermostat in VCC. The CV network only shows rooms with a CV valve or CV thermostat (a room with only an electric heater no longer shows up as a CV room), and a CV thermostat is an ordinary room, no longer the boiler.
 - V27 follow-up: a room keeps its target across a restart when every device in it was set by hand (each device stores the room target it last followed), a passthrough valve no longer forgets its hand change at startup, and each ring of the double ring always shows its own devices' target.
 - A setpoint set by hand on one device itself (heater, valve or CV thermostat) is for that device only (V27): the rest of the room keeps the room target and makes up for it, the double ring shows that device's own dot, and its card says so with a "Back to the room" button. A new room target (Smart Heating Control back on its schedule, the panel) ends it; the same target sent again does not. Before, a valve or CV thermostat on "VCC controls" had a hand setpoint sent straight back.
