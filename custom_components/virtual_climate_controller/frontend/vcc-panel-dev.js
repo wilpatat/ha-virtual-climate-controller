@@ -4170,6 +4170,41 @@ class VccPanelDev extends HTMLElement {
     </div>`;
   }
 
+  // Het scherm bijwerken zonder het te vervangen: de nieuwe HTML wordt in een template gezet en
+  // daarna met het bestaande scherm vergeleken. Alleen wat verschilt (tekst, attributen, of een
+  // element dat echt anders is) wordt aangepast. Daardoor knippert het paneel niet bij een
+  // live-ronde, en blijven focus, scrollpositie en de listeners op de shadow root staan.
+  _morph(html) {
+    const tpl = document.createElement("template");
+    tpl.innerHTML = html;
+    const morphChildren = (oldParent, newParent) => {
+      const oldNodes = [...oldParent.childNodes];
+      const newNodes = [...newParent.childNodes];
+      const n = Math.max(oldNodes.length, newNodes.length);
+      for (let i = 0; i < n; i++) {
+        const o = oldNodes[i];
+        const w = newNodes[i];
+        if (!w) { oldParent.removeChild(o); continue; }
+        if (!o) { oldParent.appendChild(document.importNode(w, true)); continue; }
+        morphNode(oldParent, o, w);
+      }
+    };
+    const morphNode = (parent, o, w) => {
+      if (o.nodeType !== w.nodeType || (o.nodeType === 1 && o.tagName !== w.tagName)) {
+        parent.replaceChild(document.importNode(w, true), o);
+        return;
+      }
+      if (o.nodeType !== 1) {
+        if (o.nodeValue !== w.nodeValue) o.nodeValue = w.nodeValue;
+        return;
+      }
+      for (const a of [...o.attributes]) if (!w.hasAttribute(a.name)) o.removeAttribute(a.name);
+      for (const a of [...w.attributes]) if (o.getAttribute(a.name) !== a.value) o.setAttribute(a.name, a.value);
+      morphChildren(o, w);
+    };
+    morphChildren(this.shadowRoot, tpl.content);
+  }
+
   _render() {
     const rooms = this._rooms || [];
     const selected = rooms.find((r) => r.key === this._selected) || null;
@@ -4250,7 +4285,7 @@ class VccPanelDev extends HTMLElement {
     // welk bedieningselement focus had (aan zijn data-attribuut) en zet hem daarna terug.
     const focusSel = this._focusAfter || this._focusSelector(this.shadowRoot.activeElement);
     this._focusAfter = null;
-    this.shadowRoot.innerHTML = `
+    const __html = `
       <style>
         /* Tot de elfde ronde (2026-12-16) waren dit dezelfde kleuren als vcc-panel.js's eigen
            STYLE (richtlijn 6). Op uitdrukkelijk verzoek nu een levendiger eigen palet voor dit
@@ -4666,6 +4701,7 @@ class VccPanelDev extends HTMLElement {
       ${this._detail ? this._detailPopup() : ""}
       ${this._leaveAsk ? this._leaveHtml() : ""}
     `;
+    this._morph(__html);
     if (focusSel) {
       const again = this.shadowRoot.querySelector(focusSel);
       if (again && again !== this.shadowRoot.activeElement) again.focus({ preventScroll: true });
