@@ -110,6 +110,12 @@ export function interventionRelevant(room) {
   return devices.some((d) => d.backend_kind === "stage") && room?.settings?.strategy !== "band";
 }
 
+// V37 (bouwplan, 24-12): de radiatoren zonder kraan in een ruimte, als lijst van namen. Alleen
+// wat echt is opgeslagen (room.settings.radiators_no_valve); ontbreekt het, dan is het [].
+export function noValveRadiators(room) {
+  const names = room?.settings?.radiators_no_valve;
+  return Array.isArray(names) ? names.filter((n) => typeof n === "string" && n !== "") : [];
+}
 // Per apparaat, zonder grafiek (24-12, eigenaar: wil zien welke invloed elk apparaat heeft):
 // wat dit apparaat aan de ruimte vraagt (requested), wat het na voorrang van een ander apparaat
 // in dezelfde ruimte nog krijgt (allocated), en welke stand het nu krijgt. Dat zijn getallen
