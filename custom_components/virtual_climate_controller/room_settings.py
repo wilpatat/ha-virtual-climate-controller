@@ -31,15 +31,19 @@ from .const import CONF_ROOM_SENSORS, DEFAULTS, DOMAIN
 
 ROOM_NUMBERS = ("intervention", "house_priority", "room_max_power_watts")
 STRATEGIES = ("learning", "band")
-ROOM_KEYS = (*ROOM_NUMBERS, "strategy", "keep_learning", CONF_ROOM_SENSORS)
+# V37 (bouwplan, 2026-12-23): radiatoren zonder kraan in deze ruimte. Alleen namen: VCC stuurt
+# er niets mee aan en ze tellen niet mee voor SAT of de vraag van de ruimte.
+RADIATORS = "radiators_no_valve"
+MAX_RADIATORS = 20
+ROOM_KEYS = (*ROOM_NUMBERS, "strategy", "keep_learning", CONF_ROOM_SENSORS, RADIATORS)
 LABELS = {"intervention": "intervention factor", "house_priority": "House priority",
           "room_max_power_watts": "room power limit", "strategy": "strategy", "keep_learning": "Keep learning",
-          CONF_ROOM_SENSORS: "room sensors"}
+          CONF_ROOM_SENSORS: "room sensors", RADIATORS: "radiators without valve"}
 
 
 def defaults() -> dict:
     values = {key: float(DEFAULTS[key]) for key in ROOM_NUMBERS}
-    values.update({"strategy": "learning", "keep_learning": True, CONF_ROOM_SENSORS: []})
+    values.update({"strategy": "learning", "keep_learning": True, CONF_ROOM_SENSORS: [], RADIATORS: []})
     return values
 
 
@@ -69,6 +73,21 @@ def normalize(key, value):
         return value
     if key == "keep_learning":
         return bool(value)
+    if key == RADIATORS:
+        if not isinstance(value, list):
+            raise ValueError("Radiators without valve must be a list of names")
+        names = []
+        for item in value:
+            if not isinstance(item, str) or not item.strip():
+                raise ValueError("A radiator needs a name")
+            names.append(item.strip())
+        if len(names) > MAX_RADIATORS:
+            raise ValueError(f"At most {MAX_RADIATORS} radiators without valve per room")
+        if any(len(name) > 40 for name in names):
+            raise ValueError("A radiator name is at most 40 characters")
+        if len(set(names)) != len(names):
+            raise ValueError("A radiator is listed twice")
+        return names
     if key == CONF_ROOM_SENSORS:
         sensors = [_sensor(item) for item in value or []]
         ids = [s["entity_id"] for s in sensors]
@@ -107,6 +126,8 @@ def text(key, value) -> str:
         return ", ".join(item["entity_id"] for item in value or []) or "none"
     if key == "keep_learning":
         return "on" if value else "off"
+    if key == RADIATORS:
+        return ", ".join(value or []) or "none"
     return str(value)
 
 

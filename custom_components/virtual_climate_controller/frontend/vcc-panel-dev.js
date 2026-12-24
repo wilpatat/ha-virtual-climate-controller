@@ -620,6 +620,12 @@ class VccPanelDev extends HTMLElement {
         const raw = roomSetting.value;
         this._stage(roomSetting, "data-room-setting", roomSetting.dataset.roomSetting, () => this._setRoomSetting(roomKey, key, Number(raw)));
       }
+      const roomRadiators = e.target.closest("[data-room-radiators]");
+      if (roomRadiators) {
+        const roomKey = roomRadiators.dataset.roomRadiators;
+        const names = roomRadiators.value.split(",").map((s) => s.trim()).filter(Boolean);
+        this._stage(roomRadiators, "data-room-radiators", roomKey, () => this._setRoomSetting(roomKey, "radiators_no_valve", names));
+      }
       const roomMaxPower = e.target.closest("[data-room-max-power]");
       if (roomMaxPower) {
         const key = roomMaxPower.dataset.roomMaxPower;
@@ -2847,6 +2853,13 @@ class VccPanelDev extends HTMLElement {
     fields.push(`<div class="card wfield"><div class="wlabel"><b>${t("Kamersensoren")}</b></div>
         <p class="sub">${t("Eén lijst voor de hele ruimte. Toevoegen en verwijderen bij Sensoren.")}</p>
         <b>${sensors.length ? sensors.map((x) => esc(states[x.entity_id]?.attributes?.friendly_name || x.entity_id)).join(", ") : t("Geen: de meting van het apparaat telt.")}</b></div>`);
+    // V37 (bouwplan): radiatoren zonder kraan - alleen namen, geen aansturing.
+    const radiators = Array.isArray(rs.radiators_no_valve) ? rs.radiators_no_valve : [];
+    fields.push(`<div class="card wfield"><div class="wlabel"><b>${t("Radiatoren zonder kraan")}</b></div>
+        <p class="sub">${t("Radiatoren in deze ruimte zonder regeling: VCC stuurt er niets mee aan. Scheid de namen met een komma.")}</p>
+        ${admin
+          ? `<input type="text" value="${esc(radiators.join(", "))}" data-room-radiators="${esc(room.key)}">`
+          : `<b>${radiators.length ? esc(radiators.join(", ")) : t("Geen")}</b>`}</div>`);
     return `<div class="card settings-cat">
         <h4>${t("Ruimte-instellingen")}</h4>
         <p class="sub">${t("Gelden voor de hele ruimte: de ruimte bewaart ze één keer, voor elk apparaat hier.")}</p>
@@ -6360,6 +6373,8 @@ const EN = {
   "Klik op een ruimte om hem te openen.": "Click a room to open it.",
   "Er wordt nu nergens verwarmd.": "Nothing is heating right now.",
   "Ruimte-instellingen": "Room settings",
+  "Radiatoren zonder kraan": "Radiators without valve",
+  "Radiatoren in deze ruimte zonder regeling: VCC stuurt er niets mee aan. Scheid de namen met een komma.": "Radiators in this room without control: VCC sends them nothing. Separate the names with a comma.",
   "Wijzigen bij Huis > Elektrische verwarming, waar de volgorde van alle ruimtes staat.": "Change it under House > Electric heating, where the order of all rooms is.",
   "Gelden voor de hele ruimte: de ruimte bewaart ze één keer, voor elk apparaat hier.": "These apply to the whole room: the room keeps them once, for every device here.",
   "Eén lijst voor de hele ruimte. Toevoegen en verwijderen bij Sensoren.": "One list for the whole room. Add and remove them under Sensors.",
