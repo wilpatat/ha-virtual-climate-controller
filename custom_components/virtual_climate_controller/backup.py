@@ -33,7 +33,7 @@ SYSTEM_MAJOR = 1
 # count, not a setting) - the rest is what House.ensure_loaded reads back.
 HOUSE_KEYS = ("outdoor_weather", "outdoor_sensor", "p1_power_sensor", "gas_sensor", "hot_water_flow_sensor",
               "water_meter_sensor", "boiler", "sat_climate", "supply_temp_sensor", "return_temp_sensor",
-              "gas_per_liter_hot_water", "max_power_watts", "gas_max_m3h")
+              "gas_per_liter_hot_water", "max_power_watts", "gas_max_m3h", "gas_other_appliances")
 LEGACY_DOMAINS = ("eurom_virtual_climate",)
 
 PRESETS = ("comfort", "eco")

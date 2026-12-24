@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   wizardSteps, candidateEntities, roomSensorChoices, templatesFromFile, canKeepLearned, buildBackup,
   deviceFits, wizardProblem, templateClass, editSteps, keptSensors, roomPowerNotice, roomOf,
+  gatewayLeftOut,
 } from "../../custom_components/virtual_climate_controller/frontend/vcc-wizard.js";
 
 let passed = 0;
@@ -202,6 +203,27 @@ test("roomPowerNotice: the room's heaters together over the room maximum is a no
   assert.equal(roomPowerNotice({ power_high_watts: "", room_max_power_watts: 3680 }, [{ name: "x", watts: 3000 }]), null);
   assert.equal(wizardProblem("vermogen", { ...w, house_max: 17250, power_low: "", power_medium: "" }, {}), null,
     "the step itself stays open");
+});
+
+test("OpenTherm Gateway: the thermostat is a CV-thermostaat only, DHW control and room valves never", () => {
+  const gwStates = {
+    "climate.demo_gw_thermostat": { state: "heat", attributes: { friendly_name: "OpenTherm Gateway Thermostat", supported_features: 1, temperature: 20 } },
+    "climate.demo_gw_dhw": { state: "heat", attributes: { friendly_name: "OpenTherm Gateway DHW Control", supported_features: 1, temperature: 55 } },
+    "climate.demo_valve2": { state: "heat", attributes: { friendly_name: "Valve", supported_features: 1, temperature: 20 } },
+  };
+  const gwEntities = {
+    "climate.demo_gw_thermostat": { platform: "opentherm_gw" },
+    "climate.demo_gw_dhw": { platform: "opentherm_gw" },
+  };
+  assert.ok(gatewayLeftOut("cv_zone", "climate.demo_gw_thermostat", gwEntities, gwStates));
+  assert.ok(gatewayLeftOut("stage", "climate.demo_gw_thermostat", gwEntities, gwStates));
+  assert.equal(gatewayLeftOut("setpoint", "climate.demo_gw_thermostat", gwEntities, gwStates), false);
+  assert.ok(gatewayLeftOut("setpoint", "climate.demo_gw_dhw", gwEntities, gwStates));
+  assert.ok(gatewayLeftOut("cv_zone", "climate.demo_gw_dhw", gwEntities, gwStates));
+  const zone = candidateEntities("cv_zone", gwStates, gwEntities, []);
+  assert.ok(![...zone.suggested, ...zone.others].some((id) => id.startsWith("climate.demo_gw_")), "not offered as a valve");
+  const sp = candidateEntities("setpoint", gwStates, gwEntities, []);
+  assert.ok(sp.suggested.includes("climate.demo_gw_thermostat") && !sp.suggested.includes("climate.demo_gw_dhw"));
 });
 
 console.log(`\n${passed} tests passed`);

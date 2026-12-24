@@ -9,6 +9,15 @@ const OWN_PLATFORM = "virtual_climate_controller";
 // Climate-entiteiten die zelf een regelaar boven de apparaten zijn, nooit een apparaat om te
 // laten regelen: VCC zelf, en SAT (die regelt de ketel en leest juist VCC's ruimtes).
 const NOT_A_DEVICE = [OWN_PLATFORM, "sat"];
+// De OpenTherm Gateway (opentherm_gw) is de verbinding met de ketel, geen ruimte-apparaat: de
+// Thermostaat mag wel als CV-thermostaat (huis-breed), de DHW Control (tapwater) nooit.
+const GATEWAY_PLATFORM = "opentherm_gw";
+export function gatewayLeftOut(kind, id, entities, states) {
+  if (entities?.[id]?.platform !== GATEWAY_PLATFORM) return false;
+  if (kind !== "setpoint") return true;
+  const name = `${id} ${states?.[id]?.attributes?.friendly_name || ""}`.toLowerCase();
+  return /dhw/.test(name);
+}
 
 export const KINDS = ["stage", "setpoint", "cv_zone"];
 
@@ -57,7 +66,8 @@ export function candidateEntities(kind, states, entities, usedSources) {
   const used = new Set(usedSources || []);
   const label = (id) => (states[id]?.attributes?.friendly_name || id).toLowerCase();
   const list = Object.keys(states || {}).filter((id) => id.startsWith("climate.")
-    && !NOT_A_DEVICE.includes(entities?.[id]?.platform) && !used.has(id));
+    && !NOT_A_DEVICE.includes(entities?.[id]?.platform) && !used.has(id)
+    && !gatewayLeftOut(kind, id, entities, states));
   const fits = (id) => deviceFits(kind, states[id]);
   return {
     suggested: list.filter(fits).sort((a, b) => label(a).localeCompare(label(b))),

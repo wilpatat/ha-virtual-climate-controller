@@ -589,6 +589,8 @@ class VccPanelDev extends HTMLElement {
         const field = outdoor.dataset.houseOutdoor;
         this._stage(outdoor, "data-house-outdoor", field, () => this._setHouse(field, raw));
       }
+      const houseGasOther = e.target.closest("[data-house-gas-other]");
+      if (houseGasOther) { this._setHouse("gas_other_appliances", houseGasOther.checked); return; }
       const houseGas = e.target.closest("[data-house-gas-max]");
       if (houseGas) {
         const raw = houseGas.value;
@@ -617,6 +619,12 @@ class VccPanelDev extends HTMLElement {
         const [roomKey, key] = roomSetting.dataset.roomSetting.split("|");
         const raw = roomSetting.value;
         this._stage(roomSetting, "data-room-setting", roomSetting.dataset.roomSetting, () => this._setRoomSetting(roomKey, key, Number(raw)));
+      }
+      const roomRadiators = e.target.closest("[data-room-radiators]");
+      if (roomRadiators) {
+        const roomKey = roomRadiators.dataset.roomRadiators;
+        const names = roomRadiators.value.split(",").map((s) => s.trim()).filter(Boolean);
+        this._stage(roomRadiators, "data-room-radiators", roomKey, () => this._setRoomSetting(roomKey, "radiators_no_valve", names));
       }
       const roomMaxPower = e.target.closest("[data-room-max-power]");
       if (roomMaxPower) {
@@ -2845,6 +2853,13 @@ class VccPanelDev extends HTMLElement {
     fields.push(`<div class="card wfield"><div class="wlabel"><b>${t("Kamersensoren")}</b></div>
         <p class="sub">${t("Eén lijst voor de hele ruimte. Toevoegen en verwijderen bij Sensoren.")}</p>
         <b>${sensors.length ? sensors.map((x) => esc(states[x.entity_id]?.attributes?.friendly_name || x.entity_id)).join(", ") : t("Geen: de meting van het apparaat telt.")}</b></div>`);
+    // V37 (bouwplan): radiatoren zonder kraan - alleen namen, geen aansturing.
+    const radiators = Array.isArray(rs.radiators_no_valve) ? rs.radiators_no_valve : [];
+    fields.push(`<div class="card wfield"><div class="wlabel"><b>${t("Radiatoren zonder kraan")}</b></div>
+        <p class="sub">${t("Radiatoren in deze ruimte zonder regeling: VCC stuurt er niets mee aan. Scheid de namen met een komma.")}</p>
+        ${admin
+          ? `<input type="text" value="${esc(radiators.join(", "))}" data-room-radiators="${esc(room.key)}">`
+          : `<b>${radiators.length ? esc(radiators.join(", ")) : t("Geen")}</b>`}</div>`);
     return `<div class="card settings-cat">
         <h4>${t("Ruimte-instellingen")}</h4>
         <p class="sub">${t("Gelden voor de hele ruimte: de ruimte bewaart ze één keer, voor elk apparaat hier.")}</p>
@@ -3750,7 +3765,7 @@ class VccPanelDev extends HTMLElement {
         ${this._meterIcon(riserX + 6, 36, 36, elecColor, meterFraction(this._house?.energy_snapshot?.p1_power, this._house?.max_power_watts))}
       </svg>`);
     if (sections.length) {
-      rows.push(this._electricCard(displayWidth, elecColor, riserX, cardsX));
+      rows.push(this._electricCard(displayWidth, width, elecColor, riserX, cardsX));
       rows.push(pipeRow(connectorH));
     }
 
@@ -4600,6 +4615,7 @@ class VccPanelDev extends HTMLElement {
           row(t("Gas nu"), num(snap.gas_rate, 2, ` ${unit(h.gas_sensor, "")}`)),
           row(t("Gas (verwarmen)"), num(snap.gas_split?.gas_for_heating, 2, " m³/h")),
           row(t("Gas (tapwater)"), num(snap.gas_split?.gas_for_hot_water, 2, " m³/h")),
+          snap.gas_leak_warning ? `<p class="sub" style="color:var(--warning-color, #e0a800)">${t("Gasmeter en ketel lopen al een tijd uiteen (verschil")} ${num(snap.gas_leak_warning.diff, 2, " m³/h")}): ${t("mogelijk een lek, of een ander toestel op de gasmeter. Klopt dat laatste, zet dan Gasmeter voedt ook andere toestellen aan bij Huis.")}</p>` : "",
         ].join("") : `<p class="sub">${t("Nog geen gasmeter gekoppeld - kies die bij Huis > Instellingen.")}</p>`,
         info: [],
       };
@@ -5171,9 +5187,10 @@ class VccPanelDev extends HTMLElement {
   // De kaart "Elektrische verwarming" in het Euroms-schema, tussen de elektra-aansluiting en de
   // leiding, net als de ketelkaart bij de CV. De riser-streep loopt er doorheen, zodat de leiding
   // onafgebroken blijft; de kaart zelf staat op dezelfde x als de kachelkaarten eronder.
-  _electricCard(displayWidth, color, riserX, cardsX) {
+  _electricCard(displayWidth, width, color, riserX, cardsX) {
+    const pct = (v) => `${(v / width * 100).toFixed(3)}%`;
     return `<div style="display:flex;align-items:stretch;max-width:${displayWidth}px;margin:0">
-        <div style="flex:0 0 4px;width:4px;margin:0 ${cardsX - riserX - 2}px 0 ${riserX - 2}px;background:${color};border-radius:2px"></div>
+        <div style="flex:0 0 4px;width:4px;margin:0 ${pct(cardsX - riserX - 2)} 0 ${pct(riserX - 2)};background:${color};border-radius:2px"></div>
         <div class="card elec-summary" style="flex:1;min-width:0;margin:0 0 10px">
           <div class="detail-heading"><span class="detail-icon">${ICONS_SM.elecHeat}</span><h4>${t("Elektrische verwarming")}</h4></div>
           ${this._electricRows()}
@@ -5263,7 +5280,9 @@ class VccPanelDev extends HTMLElement {
     // Eén soort verwarming: die kolom niet over de hele breedte opblazen.
     const single = this._rooms && kinds.cv !== kinds.electric ? " single" : "";
     const cardsX = 66, colWidth = 172, maxCols = 4;
-    let sharedWidth = 350;
+    // Het CV-netwerk heeft altijd de breedte van de ketelrij (zie _houseNetwork): die ondergrens
+    // geldt dan ook voor het elektra-netwerk, anders schaalt de elektra-kaart groter.
+    let sharedWidth = kinds.cv ? 500 : 350;
     if (this._rooms) {
       const counts = this._houseGroups().flatMap((g) => [
         g.rooms.filter((r) => r.backend_kind !== "setpoint").length,
@@ -5406,6 +5425,10 @@ ${!this._rooms || rooms.length ? `      <div class="card">
             ${admin
               ? `<input type="number" min="0" step="0.1" data-house-gas-max value="${esc(this._house?.gas_max_m3h ?? "")}" placeholder="${t("niet ingesteld")}"> <span class="muted">m³/${t("uur")}</span>`
               : (this._house?.gas_max_m3h ? `<b>${esc(this._house.gas_max_m3h)}</b> <span class="muted">m³/${t("uur")}</span>` : `<span class="muted">${t("niet ingesteld")}</span>`)}</div>
+          <div class="card wfield"><div class="wlabel"><b>${t("Gasmeter voedt ook andere toestellen")}</b></div>
+            ${admin
+              ? `<label><input type="checkbox" data-house-gas-other ${this._house?.gas_other_appliances ? "checked" : ""}> ${t("Ja, bijvoorbeeld een gasfornuis")}</label>`
+              : `<span class="muted">${this._house?.gas_other_appliances ? t("Ja") : t("Nee")}</span>`}</div>
         </div>
         <p class="sub">${t("Vermogen op Hoog per kachel en het ruimte-maximum (groep/zekering) staan bij elke kachel, bij Instellingen.")}</p>
       </div>`;
@@ -5463,6 +5486,7 @@ ${!this._rooms || rooms.length ? `      <div class="card">
       ["flame", t("Vlam")], ["ch_active", t("Verwarmt CV")], ["dhw_active", t("Maakt tapwater")],
       ["fault", t("Storing")], ["modulation", t("Modulatie")], ["pressure", t("Waterdruk")],
       ["burner_hours", t("Branduren")],
+      ["gas_ch", t("Gas voor CV (m³/h)")], ["gas_dhw", t("Gas voor tapwater (m³/h)")],
     ];
     if (!admin) {
       return fields.map(([key, label]) => `<div class="detail-row"><span>${label}</span><b>${esc(boiler[key] ? (states[boiler[key]]?.attributes?.friendly_name || boiler[key]) : "\u2013")}</b></div>`).join("");
@@ -6349,6 +6373,8 @@ const EN = {
   "Klik op een ruimte om hem te openen.": "Click a room to open it.",
   "Er wordt nu nergens verwarmd.": "Nothing is heating right now.",
   "Ruimte-instellingen": "Room settings",
+  "Radiatoren zonder kraan": "Radiators without valve",
+  "Radiatoren in deze ruimte zonder regeling: VCC stuurt er niets mee aan. Scheid de namen met een komma.": "Radiators in this room without control: VCC sends them nothing. Separate the names with a comma.",
   "Wijzigen bij Huis > Elektrische verwarming, waar de volgorde van alle ruimtes staat.": "Change it under House > Electric heating, where the order of all rooms is.",
   "Gelden voor de hele ruimte: de ruimte bewaart ze één keer, voor elk apparaat hier.": "These apply to the whole room: the room keeps them once, for every device here.",
   "Eén lijst voor de hele ruimte. Toevoegen en verwijderen bij Sensoren.": "One list for the whole room. Add and remove them under Sensors.",

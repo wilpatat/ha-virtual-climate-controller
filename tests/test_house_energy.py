@@ -20,6 +20,8 @@ async def test_snapshot_is_all_none_without_any_sensor_configured(hass):
         "gas_split": None,
         "hot_water_today": None,
         "other_load": None,
+        "gas_leak_warning": None,
+        "gas_diff": None,
     }
 
 
