@@ -492,16 +492,23 @@ export const roomsMethods = {
     const entries = [...byEntry.keys()];
     if (!entries.length) return `<p class="sub">${t("Geen apparaten in deze ruimte.")}</p>`;
     if (entries.length > 1) {
-      const rows = entries.map((entryId) => {
-        const state = this._deviceStates[entryId];
-        const heading = byEntry.get(entryId).join(", ");
-        if (!state) return `<div class="detail-row"><span>${esc(heading)}</span><b>${t("Laden…")}</b></div>`;
-        if (state.error) return `<div class="detail-row"><span>${esc(heading)}</span><b>${T`Niet beschikbaar: ${esc(state.error)}`}</b></div>`;
-        const sensors = state.room_sensors || [];
-        const used = new Set(state.measurement?.group_result?.used || []);
-        return `<div class="detail-row"><span>${esc(heading)}</span><b>${T`${sensors.filter((s) => used.has(s.entity_id)).length} van ${sensors.length} sensoren gebruikt`}</b></div>`;
-      }).join("");
-      return rows + `<button type="button" class="chip" data-block-toggle="sensoren">${t("Alle sensoren…")}</button>`;
+      // Eén set sensoren per ruimte (voor de kalibratie): samengevoegd over alle apparaten, niet per apparaat.
+      const states = entries.map((entryId) => this._deviceStates[entryId]);
+      if (states.some((st) => !st)) return `<p class="sub">${t("Laden…")}</p>`;
+      const failed = states.find((st) => st.error);
+      if (failed) return `<div class="detail-row"><span>${t("Sensoren van de ruimte")}</span><b>${T`Niet beschikbaar: ${esc(failed.error)}`}</b></div>`;
+      const byId = new Map();
+      const used = new Set();
+      for (const st of states) {
+        for (const x of st.room_sensors || []) byId.set(x.entity_id, x);
+        for (const id of st.measurement?.group_result?.used || []) used.add(id);
+      }
+      const sensors = [...byId.values()];
+      const count = sensors.length
+        ? T`${sensors.filter((x) => used.has(x.entity_id)).length} van ${sensors.length} sensoren gebruikt`
+        : t("Nog geen sensoren toegevoegd");
+      return `<div class="detail-row"><span>${t("Sensoren van de ruimte")}</span><b>${count}</b></div>`
+        + `<button type="button" class="chip" data-block-toggle="sensoren">${t("Alle sensoren…")}</button>`;
     }
     const state = this._deviceStates[entries[0]];
     if (!state) return `<p class="sub">${t("Laden…")}</p>`;
