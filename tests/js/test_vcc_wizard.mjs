@@ -228,3 +228,20 @@ test("OpenTherm Gateway: the thermostat is a CV-thermostaat only, DHW control an
 
 console.log(`\n${passed} tests passed`);
 
+
+// Radiator zonder kraan in de wizard (V37, 24-12): alleen een naam en een ruimte.
+test("wizardSteps radiator: only apparaat, ruimte and controle", () => {
+  assert.deepEqual(wizardSteps("radiator"), ["apparaat", "ruimte", "controle"]);
+});
+
+test("wizardProblem radiator: the name is required, then the room must be a VCC room", () => {
+  const rad = { kind: "radiator", zoneName: "", sources: [], areaId: "", roomKeys: ["woonkamer"], noValveByRoom: { woonkamer: ["Erker"] } };
+  assert.equal(wizardProblem("apparaat", rad, {})?.[0], "Geef de naam van de radiator.");
+  const named = { ...rad, zoneName: "Hal radiator" };
+  assert.equal(wizardProblem("apparaat", named, {}), null, "no 'kies een apparaat' for a radiator");
+  assert.equal(wizardProblem("ruimte", { ...named, areaId: "hal" }, { roomKeys: ["woonkamer"] })?.[0],
+    "Een radiator zonder kraan hoort bij een ruimte die al in VCC staat. Kies zo'n ruimte.");
+  assert.equal(wizardProblem("ruimte", { ...named, areaId: "woonkamer" }, { roomKeys: ["woonkamer"], noValveByRoom: { woonkamer: ["hal radiator"] } })?.[0],
+    "{} staat al in deze ruimte.");
+  assert.equal(wizardProblem("ruimte", { ...named, areaId: "woonkamer" }, { roomKeys: ["woonkamer"], noValveByRoom: { woonkamer: ["Erker"] } }), null);
+});
