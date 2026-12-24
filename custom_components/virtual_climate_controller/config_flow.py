@@ -57,11 +57,13 @@ class VirtualClimateConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             await self.async_set_unique_id(unique_id)
             self._abort_if_unique_id_configured()
             data = {CONF_HEATER_ENTITY: sources[0], CONF_ZONE_ENTITIES: sources, CONF_BACKEND_TYPE: self._backend_type}
-            title = f"Virtual {sources[0].split('.', 1)[1].replace('_', ' ').title()} zone"
+            # V37 (24-12): een naam uit het formulier (de wizard vult die in) gaat voor de titel.
+            title = (user_input.get("name") or "").strip() or f"Virtual {sources[0].split('.', 1)[1].replace('_', ' ').title()} zone"
             return self.async_create_entry(title=title, data=data)
         return self.async_show_form(step_id="zone", data_schema=vol.Schema({
             vol.Required(CONF_ZONE_ENTITIES): selector.EntitySelector(
                 selector.EntitySelectorConfig(domain="climate", multiple=True)),
+            vol.Optional("name"): str,
         }))
 
     @staticmethod

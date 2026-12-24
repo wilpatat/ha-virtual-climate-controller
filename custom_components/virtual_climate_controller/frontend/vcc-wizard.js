@@ -23,6 +23,8 @@ export const KINDS = ["stage", "setpoint", "cv_zone"];
 
 // De stappen, in volgorde. Vermogen bestaat alleen voor een kachel met standen.
 export function wizardSteps(kind) {
+  // Een radiator zonder kraan: alleen een naam en een ruimte. VCC stuurt hem niet aan.
+  if (kind === "radiator") return ["apparaat", "ruimte", "controle"];
   return ["apparaat", "ruimte", "beginpunt", ...(kind === "stage" ? ["vermogen"] : []), "temperatuur", "regeling", "controle"];
 }
 
@@ -210,6 +212,17 @@ const inRange = (v, min, max, whole = false) => v !== "" && v !== null && v !== 
 export function wizardProblem(step, w, ctx) {
   const { states = {}, entities = {}, devices = {} } = ctx;
   const name = (id) => states[id]?.attributes?.friendly_name || id;
+  if (w.kind === "radiator") {
+    if (step === "apparaat") {
+      if (!String(w.zoneName || "").trim()) return ["Geef de naam van de radiator."];
+      return null;
+    }
+    if (step === "ruimte") {
+      if (!(ctx.roomKeys || []).includes(w.areaId)) return ["Een radiator zonder kraan hoort bij een ruimte die al in VCC staat. Kies zo'n ruimte."];
+      const dup = (ctx.noValveByRoom?.[w.areaId] || []).find((n) => n.toLowerCase() === String(w.zoneName || "").trim().toLowerCase());
+      if (dup) return ["{} staat al in deze ruimte.", dup];
+    }
+  }
   if (step === "kiezen") {
     if (!w.entryId) return ["Kies eerst een apparaat."];
     if (!w.template) return ["De huidige instellingen van dit apparaat zijn niet te laden."];

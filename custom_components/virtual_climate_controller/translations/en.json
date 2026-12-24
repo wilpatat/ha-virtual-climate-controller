@@ -19,7 +19,8 @@
         "title": "Virtual Climate Controller",
         "description": "Choose every radiator valve in this room. Each one gets the same target.",
         "data": {
-          "zone_entities": "Valves in this zone"
+          "zone_entities": "Valves in this zone",
+          "name": "Name (optional)"
         }
       }
     },

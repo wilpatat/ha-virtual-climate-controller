@@ -19,7 +19,8 @@
         "title": "Virtual Climate Controller",
         "description": "Kies alle radiatorkranen in deze ruimte. Elke kraan krijgt hetzelfde doel.",
         "data": {
-          "zone_entities": "Kranen in deze zone"
+          "zone_entities": "Kranen in deze zone",
+          "name": "Naam (optioneel)"
         }
       }
     },

@@ -18,3 +18,5 @@
   name: Mock kraan douche
 - platform: mock_setpoint_thermostat
   name: Mock kraan slaapkamer
+- platform: mock_setpoint_thermostat
+  name: Mock kraan spaarkamer

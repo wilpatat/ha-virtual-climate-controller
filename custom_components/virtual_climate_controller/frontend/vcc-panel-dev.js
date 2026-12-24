@@ -6,9 +6,7 @@ import { buildRiserSegments } from "./vcc-pipes.js";
 import { rankEntities, fitsField, SENSOR_FIELDS } from "./vcc-sensors.js";
 import { KINDS, wizardSteps, editSteps, keptSensors, candidateEntities, roomSensorChoices, templatesFromFile, canKeepLearned, buildBackup, roomOf, wizardProblem, templateClass, fittingKinds, roomPowerNotice } from "./vcc-wizard.js";
 import { colorVars, colorVar, roomStatus, ringSvg, heatColor } from "./vcc-colors.js";
-import { roomLayers, deviceLayers, firstDecision, interventionRelevant, noValveRadiators } from "./vcc-regelpad.js";
-import { roomLayers, deviceLayers, firstDecision, interventionRelevant, deviceInfluence } from "./vcc-regelpad.js";
-import { roomLayers, deviceLayers, firstDecision, interventionRelevant, lossDotRadius, fewPeriods } from "./vcc-regelpad.js";
+import { roomLayers, deviceLayers, firstDecision, interventionRelevant, noValveRadiators, deviceInfluence, lossDotRadius, fewPeriods } from "./vcc-regelpad.js";
 import { encodeAddress, decodeAddress } from "./vcc-address.js";
 import { electricSummary, meterFraction } from "./vcc-electric.js";
 import { houseChartSources, sourceIds, houseChartSeries, gasIsMeter, numericPoints, houseHeatKinds, cvRooms, boilerSummary } from "./vcc-house-charts.js";
@@ -322,6 +320,8 @@ class VccPanelDev extends HTMLElement {
         this._changeRoomSensors(sensorRemove.dataset.sensorRemove, (list) => list.filter((s) => s.entity_id !== gone));
         return;
       }
+      const linkBtn = e.target.closest("[data-radiator-link]");
+      if (linkBtn) { this._linkRadiator(linkBtn.dataset.radiatorLink, linkBtn.dataset.roomKey); return; }
       const wiz = e.target.closest("[data-wiz]");
       if (wiz) { this._wizardAction(wiz.dataset.wiz, wiz); return; }
       const tab = e.target.closest("[data-view]");
@@ -969,7 +969,7 @@ class VccPanelDev extends HTMLElement {
     this._wizard = { step: 0, kind: "stage", sources: [], areaId: "", newArea: "", start: "default", copyEntry: "",
       fileTemplates: null, fileIndex: 0, keepLearned: false, sensors: [], showAll: false,
       power_high_watts: "", power_low: "", power_medium: "", room_max_power_watts: "", house_max: "", house_priority: 0, room_priority: 0,
-      target: 20, strategy: "learning", intervention: 0, busy: null, error: null, done: null };
+      target: 20, strategy: "learning", intervention: 0, zoneName: "", linkRoom: null, linkRadiator: null, busy: null, error: null, done: null };
     this._ensureAllSettings().then(() => this._render());
     this._render();
   }
@@ -981,6 +981,16 @@ class VccPanelDev extends HTMLElement {
 
   _wizardTemplateFromFile(w) {
     return w.start === "file" && w.fileTemplates?.length ? w.fileTemplates[w.fileIndex]?.backup : null;
+  }
+
+  // Kraan koppelen (V37, 24-12, eigenaar: naamveld in de wizard): opent de wizard als CV-kraan,
+  // met de naam van de radiator al ingevuld en de ruimte gekozen.
+  _linkRadiator(name, roomKey) {
+    this._wizardOpen();
+    Object.assign(this._wizard, { kind: "cv_zone", zoneName: name, areaId: roomKey, linkRoom: roomKey, linkRadiator: name });
+    // De wizard staat in de Huis-weergave (zie _housePage/_wizardView): daar opent hij.
+    this._view = "house";
+    this._render();
   }
 
   async _wizardField(el) {
@@ -1021,6 +1031,8 @@ class VccPanelDev extends HTMLElement {
       states: this._hass?.states, entities: this._hass?.entities, devices: this._hass?.devices,
       areaNames: (this._areas || []).map((a) => a.name),
       houseMax: Number(this._house?.max_power_watts) || 0,
+      roomKeys: (this._rooms || []).map((r) => r.key),
+      noValveByRoom: Object.fromEntries((this._rooms || []).map((r) => [r.key, r.settings?.radiators_no_valve || []])),
       templateClass: template ? templateClass(template, this._hass?.states, w.start === "copy" ? copyDevice?.backend_kind : null) : null,
     });
     if (!problem) return null;
@@ -1223,12 +1235,23 @@ class VccPanelDev extends HTMLElement {
     let newAreaId = null;
     w.error = null;  // de melding van een vorige, mislukte poging
     try {
+      if (w.kind === "radiator") {
+        // Een radiator zonder kraan: geen apparaat in HA of VCC, alleen de naam in de ruimte.
+        say(t("Radiator toevoegen…"));
+        const name = String(w.zoneName || "").trim();
+        const room = (this._rooms || []).find((r) => r.key === w.areaId);
+        await this._setRoomSetting(w.areaId, "radiators_no_valve", [...(room?.settings?.radiators_no_valve || []), name]);
+        w.busy = null;
+        w.done = { name, area: this._wizardAreaName(w) };
+        this._render();
+        return;
+      }
       say(t("Apparaat aanmaken…"));
       const flowUrl = "config/config_entries/flow";
       const flow = await this._hass.callApi("POST", flowUrl, { handler: DOMAIN, show_advanced_options: false });
       await this._hass.callApi("POST", `${flowUrl}/${flow.flow_id}`, { backend_type: w.kind });
       const done = await this._hass.callApi("POST", `${flowUrl}/${flow.flow_id}`,
-        w.kind === "cv_zone" ? { zone_entities: w.sources } : { heater_entity: w.sources[0] });
+        w.kind === "cv_zone" ? { zone_entities: w.sources, ...(w.zoneName?.trim() ? { name: w.zoneName.trim() } : {}) } : { heater_entity: w.sources[0] });
       if (done.type !== "create_entry") {
         throw new Error(done.reason === "already_configured" ? t("Dit apparaat wordt al door VCC geregeld.") : (done.reason || t("Aanmaken mislukt.")));
       }
@@ -1271,6 +1294,12 @@ class VccPanelDev extends HTMLElement {
         await new Promise((r) => setTimeout(r, 500));
       }
       w.busy = null;
+      // Kraan koppelen (V37): de radiator zonder kraan verdwijnt uit de lijst van de ruimte.
+      if (w.linkRadiator && w.linkRoom) {
+        const linked = (this._rooms || []).find((r) => r.key === w.linkRoom);
+        const names = (linked?.settings?.radiators_no_valve || []).filter((n) => n !== w.linkRadiator);
+        await this._setRoomSetting(w.linkRoom, "radiators_no_valve", names);
+      }
       w.done = { entryId, name: done.title || done.result?.title || w.sources[0], area: this._wizardAreaName(w) };
     } catch (err) {
       w.error = err?.body?.message || err?.message || String(err);
@@ -1300,7 +1329,7 @@ class VccPanelDev extends HTMLElement {
     const STEP_NAMES = { kiezen: "Apparaat", apparaat: "Apparaat", ruimte: "Ruimte", beginpunt: "Beginpunt", vermogen: "Vermogen",
       temperatuur: "Temperatuur", regeling: "Regeling", controle: "Controle" };
     // Dezelfde namen als elders in het paneel (_deviceKindLabel), niet een eigen variant.
-    const KIND_NAMES = { stage: "Elektrische kachel (standen)", setpoint: "CV-thermostaat", cv_zone: "Radiatorkraan (één of meer)" };
+    const KIND_NAMES = { stage: "Elektrische kachel (standen)", setpoint: "CV-thermostaat", cv_zone: "Radiatorkraan (één of meer)", radiator: "Radiator zonder kraan (alleen naam)" };
     const head = edit
       ? `<h3>${t("Apparaat wijzigen")}</h3>
       <p class="sub">${t("Pas een apparaat aan dat VCC al regelt, of haal het uit VCC.")}</p>`
@@ -1366,16 +1395,18 @@ class VccPanelDev extends HTMLElement {
           <p class="sub">${t("Haalt het apparaat uit VCC. Het apparaat zelf blijft in Home Assistant.")}</p>
           <button type="button" class="btn-pill danger" data-wiz="askdelete">${btnIcon("trash")}${t("Uit VCC verwijderen…")}</button></div>` : ""}</div>`;
     } else if (step === "apparaat") {
-      line = t("Kies het soort apparaat en welk Home Assistant-apparaat VCC gaat regelen. Alleen wat bij de soort past staat erbij.");
-      const { suggested, others } = candidateEntities(w.kind, states, this._hass?.entities, usedSources);
+      line = w.kind === "radiator"
+        ? t("Een radiator zonder kraan: VCC stuurt hem niet aan en toont hem alleen in het CV-netwerk. Geef hem een naam; daarna kies je de ruimte.")
+        : t("Kies het soort apparaat en welk Home Assistant-apparaat VCC gaat regelen. Alleen wat bij de soort past staat erbij.");
+      const { suggested, others } = w.kind === "radiator" ? { suggested: [], others: [] } : candidateEntities(w.kind, states, this._hass?.entities, usedSources);
       const list = suggested;
-      const picker = w.kind === "cv_zone"
+      const picker = w.kind === "radiator" ? "" : w.kind === "cv_zone"
         ? `<div class="wiz-list">${list.map((id) => check("zone", id, name(id), w.sources.includes(id))).join("") || `<p class="sub">${t("Geen vrij apparaat van dit soort gevonden.")}</p>`}</div>`
         : `<select data-wiz-field="source"><option value="">${t("Kies…")}</option>${list.map((id) => `<option value="${esc(id)}" ${w.sources[0] === id ? "selected" : ""}>${name(id)}</option>`).join("")}</select>
            ${list.length ? "" : `<p class="sub">${t("Geen vrij apparaat van dit soort gevonden.")}</p>`}`;
       body = `<div class="grid wfields">
-        <div class="card wfield"><div class="wlabel"><b>${t("Soort")}</b></div>${KINDS.map((k) => radio("kind", k, t(KIND_NAMES[k]))).join("")}</div>
-        <div class="card wfield"><div class="wlabel"><b>${w.kind === "cv_zone" ? t("Kranen") : t("Apparaat")}</b></div>${picker}
+        <div class="card wfield"><div class="wlabel"><b>${t("Soort")}</b></div>${[...KINDS, "radiator"].map((k) => radio("kind", k, t(KIND_NAMES[k]))).join("")}</div>
+        <div class="card wfield"><div class="wlabel"><b>${w.kind === "cv_zone" ? t("Kranen") : w.kind === "radiator" ? t("Radiator") : t("Apparaat")}</b></div>${picker}${w.kind === "radiator" ? `<div class="wlabel"><b>${t("Naam van de radiator")}</b></div><input type="text" data-wiz-field="zoneName" value="${esc(w.zoneName || "")}" placeholder="${t("Bijvoorbeeld: Erker")}"><p class="sub">${t("Zo heet de radiator in VCC. Hij krijgt geen kraan.")}</p>` : w.kind === "cv_zone" ? `<div class="wlabel" style="margin-top:10px"><b>${t("Naam")}</b></div><input type="text" data-wiz-field="zoneName" value="${esc(w.zoneName || "")}" placeholder="${t("Bijvoorbeeld: Erker")}"><p class="sub">${t("Zo heet de kraan in VCC. Leeg laten geeft de naam van de HA-entiteit.")}</p>` : ""}
         ${others.length ? `<div class="wiz-other"><p class="sub">${t("Past niet bij deze soort:")}</p>${others.slice(0, 6).map((id) => `<div class="wiz-other-row"><span>${name(id)}</span>
           ${fittingKinds(states[id]).map((k) => `<button type="button" class="btn-pill" data-wiz="askind" data-kind="${k}" data-source="${esc(id)}">${T`Toevoegen als ${esc(t(KIND_NAMES[k]))}`}</button>`).join("")
             || `<span class="muted">${t("niet te regelen door VCC")}</span>`}</div>`).join("")}</div>` : ""}</div>${
@@ -1384,12 +1415,13 @@ class VccPanelDev extends HTMLElement {
             <p class="sub">${t("Koppel de thermostaat of VCC-ruimte zelf in SAT, in de instellingen van SAT. Volgt SAT de thermostaat al, dan is er niets meer te doen. Een kraan zonder iets dat de ketel laat branden verwarmt niets.")}</p>
             <p class="sub">${t("De SAT-regeling kies je bij Huis → Instellingen; VCC gebruikt die alleen om te tonen.")}</p></div>` : ""}</div>`;
     } else if (step === "ruimte") {
-      line = t("Apparaten in dezelfde ruimte leren samen.");
-      const areas = [...(this._areas || [])].sort((a, b) => a.name.localeCompare(b.name));
+      line = w.kind === "radiator" ? t("Kies de ruimte waar deze radiator hangt. Alleen ruimtes die al in VCC staan.") : t("Apparaten in dezelfde ruimte leren samen.");
+      const roomKeys = new Set((this._rooms || []).map((r) => r.key));
+      const areas = [...(this._areas || [])].filter((a) => w.kind !== "radiator" || roomKeys.has(a.area_id)).sort((a, b) => a.name.localeCompare(b.name));
       const others = this._wizardRoomOthers(w);
       body = `<div class="card wfield"><div class="wlabel"><b>${t("Ruimte")}</b></div>
         <select data-wiz-field="areaId"><option value="">${t("Kies…")}</option>${areas.map((a) => `<option value="${esc(a.area_id)}" ${w.areaId === a.area_id ? "selected" : ""}>${esc(a.name)}</option>`).join("")}
-          <option value="__new__" ${w.areaId === "__new__" ? "selected" : ""}>${t("Nieuwe ruimte…")}</option></select>
+          ${w.kind === "radiator" ? "" : `<option value="__new__" ${w.areaId === "__new__" ? "selected" : ""}>${t("Nieuwe ruimte…")}</option>`}</select>
         ${w.areaId === "__new__" ? `<input type="text" data-wiz-field="newArea" value="${esc(w.newArea)}" placeholder="${t("Naam van de ruimte")}">` : ""}
         ${others.length ? `<p class="sub">${T`Hier staat al: ${esc([...new Set(others.map((d) => d.name))].join(", "))}.`}</p>` : ""}
         ${w.areaId === "__new__" ? `<p class="sub">${t("Een nieuwe ruimte wordt ook in Home Assistant aangemaakt.")}</p>` : ""}</div>`;
@@ -1459,6 +1491,13 @@ class VccPanelDev extends HTMLElement {
           : t("Volgorde waarin kachels terugschakelen als de huisaansluiting vol raakt: een lager nummer houdt zijn vermogen het langst.")) : ""}
         ${this._wizardRoomOthers(w).length ? numberField("room_priority", t("Room-prioriteit"), "", 0, 9, 1, "",
           T`Volgorde tussen de apparaten in deze ruimte (nu: ${esc(this._wizardRoomNames(w))}): een lager nummer levert eerst.`) : ""}</div>`;
+    } else if (step === "controle" && w.kind === "radiator") {
+      line = t("Klopt alles? Dan zet VCC de radiator in de ruimte.");
+      const row = (label, value) => `<div class="detail-row"><span>${label}</span><b>${value}</b></div>`;
+      body = `<div class="card wfield"><div class="wlabel"><b>${t("Samenvatting")}</b></div>
+        ${row(t("Soort"), esc(t(KIND_NAMES.radiator)))}
+        ${row(t("Naam"), esc(String(w.zoneName || "").trim()))}
+        ${row(t("Ruimte"), esc(this._wizardAreaName(w) || ""))}</div>`;
     } else if (step === "controle") {
       line = edit ? t("Klopt alles? Dan slaat VCC de wijzigingen op.") : t("Klopt alles? Dan voegt VCC het apparaat toe.");
       const startLabel = w.start === "copy"
@@ -2204,7 +2243,7 @@ class VccPanelDev extends HTMLElement {
     // rest. Met een grotere kop bleef de radiator maar een streepje van 2 px (bevinding V39).
     const kr = Math.min(11, w * 0.2);
     const kcy = topY + kr + 2;
-    const top = valve ? topY + 2 * kr + 8 : topY + 4;
+    const top = topY + 2 * kr + 8;
     const rx = x + 4, rw = w - 8, fullH = Math.max(0, topY + h - 4 - top);
     const kcx = rx + rw / 2;
     const frac = Math.max(0, Math.min(100, Number(demand) || 0));
@@ -2305,7 +2344,19 @@ class VccPanelDev extends HTMLElement {
     // apparaat behoudt zijn eigen kaartje daarbinnen (kader-in-kader).
     return `<div class="card device-cards-frame">
         <h3>${t("Apparaten")}</h3>
-        <div class="device-cards">${devices.map((d) => this._deviceCard(d, room)).join("")}</div>
+        <div class="device-cards">${devices.map((d) => this._deviceCard(d, room)).join("")}${noValveRadiators(room).map((n) => this._noValveRadiatorCard(n, room)).join("")}</div>
+      </div>`;
+  }
+
+  // Een radiator zonder kraan (V37, 24-12, eigenaar: "in de ruimte moet ook de radiator zonder
+  // kraan komen"): dezelfde kaart en hetzelfde radiator-icoon als een kraan-kaart, maar zonder
+  // kop en zonder de regelinfo (vraag-balk, boost, Levert): er valt niets te regelen.
+  _noValveRadiatorCard(name, room) {
+    return `<div class="device-card device-card-noval" data-no-valve-card="${esc(name)}">
+        <div class="device-name" title="${esc(name)}">${esc(name)}</div>
+        <div class="device-kind">${esc(t("Radiator zonder kraan"))}</div>
+        <div class="device-visual"><div class="device-visual-top">${this._radiatorCardIcon(room, false, false, this._noValveFraction(room))}</div>
+          <p class="sub device-note">${esc(t("Geen kraan: VCC stuurt hem niet aan."))}</p></div>
       </div>`;
   }
 
@@ -2376,17 +2427,36 @@ class VccPanelDev extends HTMLElement {
     return `<div class="device-visual"><div class="device-visual-top">${icon}<div class="stage-label">${esc(STAGE_LABEL[st] ?? st)}</div></div><p class="sub device-note">${note}</p>${limit}</div>`;
   }
 
-  // V37 (bouwplan, 24-12, eigenaar: radiatoren zonder kraan, alleen in beeld): in de
-  // CV-ruimtekaart staan ze links naast de radiator met kraan. Ze hebben geen kop en sturen
-  // niets aan; ze tellen ook niet mee in de vraag, dus ze blijven grijs (er is geen meting).
-  // Hooguit twee tekenen; de volledige lijst staat in de titel.
-  _noValveRadiators(room, x, cardY) {
+  // Kaart van een ruimte in het CV-overzicht (V37, 24-12, eigenaar: "per ruimte kraan 1, kraan 2,
+  // geen kraan"): één radiator per kraan en per radiator zonder kraan, twee naast elkaar op het
+  // gewone formaat; de derde gaat op een tweede rij binnen dezelfde kaart. De radiatoren zonder kraan krijgen de vraagkleur
+  // van de ruimte, en hun formaat is dat van de kraan-radiatoren.
+  _roomRadiators(room, x, cardY, demand, on, cardW) {
+    const valves = Math.max(1, (room?.devices || []).filter((d) => d.backend_kind === "cv_zone" || d.backend_kind === "setpoint").length);
     const names = noValveRadiators(room);
-    if (!names.length) return "";
-    const w = 14, h = 22, gap = 4;
-    const icons = names.slice(0, 2).map((_, i) =>
-      this._radiatorIcon(x + 10 + i * (w + gap), cardY + 44, w, h, 0, null, false, false)).join("");
-    return `<g data-no-valve-radiators="${names.length}"><title>${esc(names.join(", "))}</title>${icons}</g>`;
+    const n = valves + names.length;
+    const w = 56, h = 58, perRow = 2, gap = 6, rowH = 64;
+    const slots = Array.from({ length: n }, (_, i) => {
+      const row = Math.floor(i / perRow);
+      const inRow = Math.min(perRow, n - row * perRow);
+      const col = i - row * perRow;
+      const step = inRow === 1 ? 0 : Math.min(w + gap, (cardW - 12 - w) / (inRow - 1));
+      const left = x + (cardW - (w + step * (inRow - 1))) / 2;
+      return { x: left + col * step, y: cardY + 38 + row * rowH, w, h };
+    });
+    let out = "";
+    for (let i = 0; i < valves; i += 1) {
+      const s = slots[i];
+      out += this._radiatorIcon(s.x, s.y, s.w, s.h, demand, room.target_temperature, on);
+    }
+    if (names.length) {
+      const grey = names.map((_, j) => {
+        const s = slots[valves + j];
+        return this._radiatorIcon(s.x, s.y, s.w, s.h, this._noValveFraction(room), null, false, false);
+      }).join("");
+      out += `<g data-no-valve-radiators="${names.length}"><title>${esc(names.join(", "))}</title>${grey}</g>`;
+    }
+    return out;
   }
 
   // Setpoint/cv_zone-apparaat (CV-thermostaat/kraan): radiator-icoon zoals de kraankaarten
@@ -2401,13 +2471,34 @@ class VccPanelDev extends HTMLElement {
   // kraan"): hetzelfde vul-naar-vraagpercentage-concept dat _euromIcon al had, hier via
   // _radiatorIcon (dezelfde functie die de Huis-netwerk-kraankaarten al gebruiken). Blijft
   // naast de bestaande boost-marge-regel staan (ander cijfer, geen dubbeling).
+  // Verwarming aan (V37, 24-12, eigenaar: "puur ter indicatie verwarming aan"): de CV-ketel aan als
+  // die er is (ook met OpenTherm, boilerSummary); anders vraagt een ruimte warmte.
+  _heatingOn() {
+    const b = boilerSummary(this._house, this._hass?.states, this._rooms);
+    if (b?.present && b.on != null) return !!b.on;
+    return (this._rooms || []).some((r) => Number(r.demand_percent) > 0);
+  }
+
+  // De kleur van een radiator zonder kraan: vol warm als de verwarming aan staat, grijs als uit.
+  _noValveFraction() {
+    return this._heatingOn() ? 100 : 0;
+  }
+
+  // Het radiator-icoon van een kaart: de vraag van de ruimte als vulling, en met een kraan een kop
+  // met het doel. valve=false (V37, radiator zonder kraan) tekent dezelfde radiator zonder kop.
+  _radiatorCardIcon(room, on, valve = true, fraction = null) {
+    const demand = room?.demand_percent;
+    const demandPct = fraction != null ? fraction : demand == null ? 0 : Math.max(0, Math.min(100, Number(demand)));
+    return `<svg width="44" height="48" viewBox="0 0 44 48">
+        ${this._radiatorIcon(0, 0, 44, 48, demandPct, room?.target_temperature, on, valve)}
+      </svg>`;
+  }
+
   _boostCardVisual(d, room) {
     const on = (d.output_percent ?? 0) > 0;
     const demand = room?.demand_percent;
     const demandPct = demand == null ? 0 : Math.max(0, Math.min(100, Number(demand)));
-    const icon = `<svg width="44" height="48" viewBox="0 0 44 48">
-        ${this._radiatorIcon(0, 0, 44, 48, demandPct, room?.target_temperature, on)}
-      </svg>`;
+    const icon = this._radiatorCardIcon(room, on);
     const demandBar = demand == null ? "" : `
         <div class="boost-scale demand-scale"><div class="t"><span style="width:${demandPct}%"></span></div></div>
         <p class="sub device-note">${T`Vraag ${fmt(demand, 0, "%")}`}</p>`;
@@ -2906,6 +2997,7 @@ class VccPanelDev extends HTMLElement {
         <p class="sub">${t("Radiatoren in deze ruimte zonder regeling: VCC stuurt er niets mee aan. Scheid de namen met een komma.")}</p>
         ${admin
           ? `<input type="text" value="${esc(radiators.join(", "))}" data-room-radiators="${esc(room.key)}">`
+            + radiators.map((n) => `<div><button type="button" class="chip chip-action" data-radiator-link="${esc(n)}" data-room-key="${esc(room.key)}">${T`Kraan koppelen: ${esc(n)}`}</button></div>`).join("")
           : `<b>${radiators.length ? esc(radiators.join(", ")) : t("Geen")}</b>`}</div>`);
     return `<div class="card settings-cat">
         <h4>${t("Ruimte-instellingen")}</h4>
@@ -3576,14 +3668,27 @@ class VccPanelDev extends HTMLElement {
     // heeft (zie vcc-pipes.js) om te bepalen waar de leiding doorloopt en waar hij stopt --
     // dat is geen gok meer per sectie tijdens het tekenen, maar het resultaat van die ene,
     // los geteste functie.
+    // Radiatoren per kaart (V37, 24-12): twee naast elkaar op het gewone formaat; de derde en
+    // volgende komen op een tweede rij binnen dezelfde ruimtekaart, die dan hoger wordt.
+    const RAD_PER_ROW = 2;
+    const RAD_ROW_H = 64;
+    const roomItems = (room) => Math.max(1, (room.devices || []).filter((d) => d.backend_kind === "cv_zone" || d.backend_kind === "setpoint").length)
+      + noValveRadiators(room).length;
+    const roomExtra = (room) => (Math.ceil(roomItems(room) / RAD_PER_ROW) - 1) * RAD_ROW_H;
     const sections = groups.map((group) => {
       const subRows = Math.ceil(group.rooms.length / maxCols);
+      // Een rij ruimtes is zo hoog als de hoogste kaart in die rij.
+      const rowHeights = Array.from({ length: subRows }, (_, s) =>
+        subRowH + Math.max(0, ...group.rooms.slice(s * maxCols, (s + 1) * maxCols).map(roomExtra)));
+      const subOffsets = rowHeights.map((_, s) => rowHeights.slice(0, s).reduce((a, b) => a + b, 0));
+      const total = rowHeights.reduce((a, b) => a + b, 0);
       return {
         group,
         open: !this._collapsedFloors.has(group.name),
         subRows,
-        bodyHeight: branchY + subRows * subRowH + 10,
-        lastBranchY: branchY + (subRows - 1) * subRowH,
+        subOffsets,
+        bodyHeight: branchY + total + 10,
+        lastBranchY: branchY + subOffsets[subRows - 1],
       };
     });
     const segments = buildRiserSegments(
@@ -3693,7 +3798,7 @@ class VccPanelDev extends HTMLElement {
         group.rooms.forEach((r, i) => {
           const subRow = Math.floor(i / maxCols);
           const col = i % maxCols;
-          const rowBranchY = subRow === 0 ? branchY : branchY + subRow * subRowH;
+          const rowBranchY = branchY + section.subOffsets[subRow];
           const x = cardsX + col * colWidth;
           const cardY = rowBranchY + 14;
           const colsInRow = Math.min(n - subRow * maxCols, maxCols);
@@ -3724,7 +3829,8 @@ class VccPanelDev extends HTMLElement {
                 : `${fmt(r.current_temperature, 1, "°")} → ${r.target_temperature == null ? "–" : Math.round(r.target_temperature) + "°"}`);
           const barX = x + 11;
           const barW = cardW - 22;
-          const barY = cardY + cardH - 16;
+          const roomH = cardH + roomExtra(r);
+          const barY = cardY + roomH - 16;
 
           cardsSvg += `
             <g data-room="${esc(r.key)}" class="svg-room" style="cursor:pointer" role="button" tabindex="0" aria-label="${esc(this._roomSpoken(r))}">
@@ -3732,13 +3838,12 @@ class VccPanelDev extends HTMLElement {
               <line x1="${x + 8}" y1="${rowBranchY}" x2="${x + 8}" y2="${cardY}" stroke="${incoming}" stroke-width="2.5" ${dash}/>
               <line x1="${x + 8 + branchGap}" y1="${rowBranchY + branchGap}" x2="${x + 8 + branchGap}" y2="${cardY}" stroke="${returnColor}" stroke-width="2" opacity="0.7"/>
               </g>
-              <rect x="${x}" y="${cardY}" width="${cardW}" height="${cardH}" rx="10"
+              <rect x="${x}" y="${cardY}" width="${cardW}" height="${roomH}" rx="10"
                     fill="var(--card-background-color, #fff)" stroke="var(--divider-color, #ccc)"/>
               <text x="${x + cardW / 2}" y="${cardY + 18}" text-anchor="middle" fill="var(--primary-text-color)" font-size="12" font-weight="600">${esc(r.name ?? r.key ?? "–")}</text>
               <text x="${x + cardW / 2}" y="${cardY + 33}" text-anchor="middle" fill="var(--secondary-text-color)" font-size="11">${esc(statusText)}</text>
-              ${this._radiatorIcon(x + (cardW - 56) / 2, cardY + 38, 56, 58, demand, r.target_temperature, on)}
-              ${this._noValveRadiators(r, x, cardY)}
-              <text x="${x + 8}" y="${cardY + cardH - 22}" fill="${waiting ? "var(--secondary-text-color)" : supplyBase}" font-size="11" font-weight="600">${fmt(demand, 0, "%")}</text>
+              ${this._roomRadiators(r, x, cardY, demand, on, cardW)}
+              <text x="${x + 8}" y="${cardY + roomH - 22}" fill="${waiting ? "var(--secondary-text-color)" : supplyBase}" font-size="11" font-weight="600">${fmt(demand, 0, "%")}</text>
               <rect x="${barX}" y="${barY}" width="${barW}" height="${barH}" rx="3" fill="var(--divider-color, #ddd)"/>
               <rect x="${barX}" y="${barY}" width="${barW * demand / 100}" height="${barH}" rx="3" fill="${supplyBase}"/>
             </g>`;
@@ -6357,6 +6462,23 @@ const EN = {
   "VCC leert per apparaat hoeveel vermogen deze ruimte nodig heeft bij elke buitentemperatuur, uit rustige periodes van een half uur waarin de kamer stabiel is en er geen andere warmtebron is. Kp bepaalt hoe sterk een tekort meteen bijstuurt; ki corrigeert trager na verloop van tijd.":
     "VCC learns per device how much power this room needs at every outdoor temperature, from quiet half-hour periods in which the room is steady and there is no other heat source. Kp determines how strongly a shortfall corrects immediately; ki corrects more slowly over time.",
   "Verliesgetal": "Loss figure",
+  "Radiator zonder kraan": "Radiator without valve",
+  "Geen kraan: VCC stuurt hem niet aan.": "No valve: VCC does not control it.",
+  "Radiator zonder kraan (alleen naam)": "Radiator without valve (name only)",
+  "Een radiator zonder kraan: VCC stuurt hem niet aan en toont hem alleen in het CV-netwerk. Geef hem een naam; daarna kies je de ruimte.": "A radiator without a valve: VCC does not control it and shows it only in the CV network. Give it a name; then choose the room.",
+  "Naam van de radiator": "Name of the radiator",
+  "Zo heet de radiator in VCC. Hij krijgt geen kraan.": "This is the radiator's name in VCC. It gets no valve.",
+  "Radiator": "Radiator",
+  "Geef de naam van de radiator.": "Give the name of the radiator.",
+  "Een radiator zonder kraan hoort bij een ruimte die al in VCC staat. Kies zo'n ruimte.": "A radiator without a valve belongs to a room that is already in VCC. Choose such a room.",
+  "{} staat al in deze ruimte.": "{} is already in this room.",
+  "Kies de ruimte waar deze radiator hangt. Alleen ruimtes die al in VCC staan.": "Choose the room this radiator hangs in. Only rooms already in VCC.",
+  "Radiator toevoegen…": "Adding radiator…",
+  "Klopt alles? Dan zet VCC de radiator in de ruimte.": "All correct? Then VCC puts the radiator in the room.",
+  "Naam": "Name",
+  "Bijvoorbeeld: Erker": "For example: Bay window",
+  "Zo heet de kraan in VCC. Leeg laten geeft de naam van de HA-entiteit.": "This is the valve's name in VCC. Leave it empty to use the name of the HA entity.",
+  "Kraan koppelen: {}": "Link valve: {}",
   "Invloed op de ruimte": "Influence on the room",
   "nog geen beslissing": "no decision yet",
   "Vraagt {} · krijgt na voorrang {} · stand {}": "Asks {} · gets {} after priority · stand {}",
