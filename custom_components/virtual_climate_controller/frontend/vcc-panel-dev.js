@@ -2319,7 +2319,20 @@ class VccPanelDev extends HTMLElement {
     // apparaat behoudt zijn eigen kaartje daarbinnen (kader-in-kader).
     return `<div class="card device-cards-frame">
         <h3>${t("Apparaten")}</h3>
-        <div class="device-cards">${devices.map((d) => this._deviceCard(d, room)).join("")}</div>
+        <div class="device-cards">${devices.map((d) => this._deviceCard(d, room)).join("")}${noValveRadiators(room).map((n) => this._noValveRadiatorCard(n)).join("")}</div>
+      </div>`;
+  }
+
+  // Een radiator zonder kraan (V37, 24-12, eigenaar: "in de ruimte moet ook de radiator zonder
+  // kraan komen"): een kaartje tussen de apparaten. Geen regelaar, dus geen vraagbalk en geen
+  // Levert-regel; alleen de naam en wat VCC ermee doet (niets).
+  _noValveRadiatorCard(name) {
+    const icon = `<svg width="48" height="48" viewBox="0 0 48 48">${this._radiatorIcon(9, 4, 30, 40, 0, null, false, false)}</svg>`;
+    return `<div class="device-card device-card-noval" data-no-valve-card="${esc(name)}">
+        <div class="device-name" title="${esc(name)}">${esc(name)}</div>
+        <div class="device-kind">${esc(t("Radiator zonder kraan"))}</div>
+        <div class="device-visual"><div class="device-visual-top">${icon}</div>
+          <p class="sub device-note">${esc(t("Geen kraan: VCC stuurt hem niet aan."))}</p></div>
       </div>`;
   }
 
@@ -6336,6 +6349,8 @@ const EN = {
   "VCC leert per apparaat hoeveel vermogen deze ruimte nodig heeft bij elke buitentemperatuur, uit rustige periodes van een half uur waarin de kamer stabiel is en er geen andere warmtebron is. Kp bepaalt hoe sterk een tekort meteen bijstuurt; ki corrigeert trager na verloop van tijd.":
     "VCC learns per device how much power this room needs at every outdoor temperature, from quiet half-hour periods in which the room is steady and there is no other heat source. Kp determines how strongly a shortfall corrects immediately; ki corrects more slowly over time.",
   "Verliesgetal": "Loss figure",
+  "Radiator zonder kraan": "Radiator without valve",
+  "Geen kraan: VCC stuurt hem niet aan.": "No valve: VCC does not control it.",
   "Radiator zonder kraan (alleen naam)": "Radiator without valve (name only)",
   "Een radiator zonder kraan: VCC stuurt hem niet aan en toont hem alleen in het CV-netwerk. Geef hem een naam; daarna kies je de ruimte.": "A radiator without a valve: VCC does not control it and shows it only in the CV network. Give it a name; then choose the room.",
   "Naam van de radiator": "Name of the radiator",
