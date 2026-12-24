@@ -20,6 +20,7 @@
   #132 (detailvenster bij een klik op Huis). Samen botsen ze alleen in CHANGELOG.md en een
   importregel in `__init__.py`: na elke merge oplossen. Volgende: Mushroom 5.5.0 in de test-HA
   (download eerst melden; issue #112), dan de test in de eigen HA met de beta, dan 0.10.0.
+- **Status (2026-12-24, beta 0.10.0b8)**: alle feature-PR's van ronde 1 en 2 staan in `develop`: #147 (SAT-knop, tapwaterdebiet, Eurom-icoon, wizard-keten), #148 (opslaan per kaart en adres per pagina), #149 (zoeken in sensorkeuzes via de kiezer van HA), #150 (Regelpad in twee lagen), #151 (kachelkaart Elektrische verwarming, elektra-meter naar het huisvermogen), #152 (radiator met kraan en warmtebeeld), #153 (gasmaximum-veld opslaan). Dit is de beta om te testen in de eigen HA; de ruimte-thermostaat en ronde 3 zitten er niet in.
 - **Status (2026-12-23, ronde 1 deel 2)**: opslaan per kaart (V29) en het adres per pagina in de hash (V30) staan op claude/opslaan-plek: een wijziging is eerst "niet opgeslagen", wegnavigeren vraagt Opslaan/Negeren/Annuleren, F5 en de terugknop zetten de plek terug. Chips en knoppen slaan nog direct op (bewust). Zie vcc-address.js.
 - **Status (2026-12-23), lees dit eerst**: bouwplan "VCC UI-ontwerp (fase 4e): gefaseerd
   bouwplan" (Claude artifact van de eigenaar) is gebouwd tot en met stap 6d, en alles is gemerged
