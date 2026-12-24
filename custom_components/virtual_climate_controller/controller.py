@@ -64,6 +64,8 @@ POWER_STEP_UP_MARGIN_W = 200.0
 class Controller(StageBackend, LearningControl):
     def __init__(self, hass, entry):
         self.power_limit = None  # why the power limit holds this heater lower, for the panel
+        self.requested_watts = None  # load balancing: the stage this heater asks for now, in W (reserved)
+        self.allowance_watts = None  # load balancing: the most this heater may use now, in W (for the panel)
         self.hass, self.entry = hass, entry
         self.source = entry.data[CONF_HEATER_ENTITY]
         self.name = entry.title
@@ -702,6 +704,38 @@ class Controller(StageBackend, LearningControl):
 
         return House.claimed_percent(device)
 
+    def _balanced_grant(self, devices, priority_key, budget_watts):
+        """Load balancing (2026-12-24): what this heater may use within budget_watts, shared out in
+        priority order by core/power_allocation.py's allocate_house_power. Each stage heater asks for
+        the larger of what it claims now and what it requests now, so a higher priority heater's
+        request is reserved before a lower one gets any of it. None when this heater is not in it.
+        """
+        from .core.power_allocation import allocate_house_power
+
+        members = [
+            d for d in devices
+            if (d is self or getattr(d, "backend_kind", None) == BACKEND_STAGE)
+            and (getattr(d, "values", None) or {}).get("power_high_watts")
+        ]
+        if not any(d is self for d in members):
+            members.append(self)
+        ordered = sorted(members, key=lambda d: self._order_key(d, priority_key))
+        requests = []
+        for index, device in enumerate(ordered):
+            high = float(device.values.get("power_high_watts") or 0.0)
+            claimed = self._claimed_percent(device) / 100.0 * high
+            requested = float(getattr(device, "requested_watts", None) or 0.0)
+            # For this heater itself the answer is what is left after the higher priority heaters (the
+            # budget). Capping it at its own request would take away the step-up margin. Lower priority
+            # heaters come after it, so they cannot change this answer.
+            asked = budget_watts if device is self else max(claimed, requested)
+            requests.append((index, index, asked))
+        granted = allocate_house_power(requests, budget_watts)
+        for index, device in enumerate(ordered):
+            if device is self:
+                return granted[index]
+        return None
+
     def _watts_ahead(self, devices, priority_key):
         """Watts claimed by the stage devices that come before this one."""
         own = self._order_key(self, priority_key)
@@ -765,21 +799,28 @@ class Controller(StageBackend, LearningControl):
         house = self.hass.data.get(f"{DOMAIN}_house")
         house_budget = None
         other_load = None
+        # Load balancing (2026-12-24): what this heater asks for now is reserved, and the budget
+        # is shared out in priority order (see _balanced_grant). Lower priority heaters no longer
+        # take power a higher priority heater is about to need.
+        self.requested_watts = stage_percent(desired, self.powers) / 100.0 * high_watts
         if house is not None and house.max_power_watts is not None:
-            others_watts = self._watts_ahead(self.hass.data.get(DOMAIN, {}).values(), "house_priority")
             # Stap 6b: with a fresh P1 reading the rest of the house counts too (an oven,
             # a charging car); without one, only the heaters, as before.
             other_load = house.other_load_watts(self.hass) if hasattr(house, "other_load_watts") else None
-            house_budget = max(0.0, house.max_power_watts - others_watts - (other_load or 0.0))
+            house_budget = self._balanced_grant(
+                self.hass.data.get(DOMAIN, {}).values(), "house_priority",
+                max(0.0, house.max_power_watts - (other_load or 0.0)),
+            )
 
         room_budget = None
         room_max = self.room.max_power_watts if self.room is not None else None
         if room_max is not None:
-            others_watts = self._watts_ahead(self.room.members, "room_priority")
-            room_budget = max(0.0, room_max - others_watts)
+            room_budget = self._balanced_grant(self.room.members, "room_priority", room_max)
 
         if house_budget is None and room_budget is None:
+            self.allowance_watts = None
             return desired
+        self.allowance_watts = min(b for b in (house_budget, room_budget) if b is not None)
 
         def watts(stage):
             return stage_percent(stage, self.powers) / 100.0 * high_watts
@@ -817,6 +858,7 @@ class Controller(StageBackend, LearningControl):
         return chosen
 
     async def evaluate(self):
+        self.requested_watts = None
         if not self._startup_ready:
             self.status = "Waiting for Home Assistant startup"
             self.notify()

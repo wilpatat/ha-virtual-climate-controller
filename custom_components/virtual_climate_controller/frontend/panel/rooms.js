@@ -201,7 +201,9 @@ export const roomsMethods = {
       : (demand == null ? T`Stand ${esc(STAGE_LABEL[st] ?? st)}.` : T`Stand ${esc(STAGE_LABEL[st] ?? st)} bij ${fmt(demand, 0, "%")} vraag.`);
     // Stap 6b: waarom de vermogensgrens deze kachel lager houdt dan hij wil.
     const limit = d.power_limit ? `<p class="sub device-note limit-note">${esc(powerLimitText(d.power_limit, STAGE_LABEL))}</p>` : "";
-    return `<div class="device-visual"><div class="device-visual-top">${icon}<div class="stage-label">${esc(STAGE_LABEL[st] ?? st)}</div></div><p class="sub device-note">${note}</p>${limit}</div>`;
+    // Load balancing (2026-12-24): wat deze kachel nu mag gebruiken, na prioriteit en de grens.
+    const allow = d.allowance_watts != null ? `<p class="sub device-note allowance-note">${T`Mag nu max ${esc(String(Math.round(d.allowance_watts)))} W.`}</p>` : "";
+    return `<div class="device-visual"><div class="device-visual-top">${icon}<div class="stage-label">${esc(STAGE_LABEL[st] ?? st)}</div></div><p class="sub device-note">${note}</p>${allow}${limit}</div>`;
   },
 
   // Setpoint/cv_zone-apparaat (CV-thermostaat/kraan): radiator-icoon zoals de kraankaarten

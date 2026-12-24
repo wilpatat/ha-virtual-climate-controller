@@ -959,6 +959,7 @@ export const EN = {
   "Bijvoorbeeld: Erker": "For example: Bay window",
   "Zo heet de kraan in VCC. Leeg laten geeft de naam van de HA-entiteit.": "This is the valve's name in VCC. Leave it empty to use the name of the HA entity.",
   "Kraan koppelen: {}": "Link valve: {}",
+  "Mag nu max {} W.": "May use up to {} W now.",
   "Invloed op de ruimte": "Influence on the room",
   "nog geen beslissing": "no decision yet",
   "Vraagt {} · krijgt na voorrang {} · stand {}": "Asks {} · gets {} after priority · stand {}",
