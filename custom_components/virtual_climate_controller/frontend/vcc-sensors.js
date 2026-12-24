@@ -58,6 +58,11 @@ export const SENSOR_FIELDS = {
     platforms: BOILER_PLATFORMS, words: ["water_pressure", "waterdruk"] },
   boiler_burner_hours: { domain: "sensor", deviceClass: ["duration"], keys: ["total_burner_hours"],
     platforms: BOILER_PLATFORMS, words: ["burner_operation_hours", "burner_hours", "branduren"] },
+  // Gasverbruik van de ketel (m³/h), voor CV en voor tapwater: de gasmeter van het huis is apart.
+  boiler_gas_ch: { domain: "sensor", units: ["m³/h", "m3/h"],
+    platforms: BOILER_PLATFORMS, words: ["central_heating_gas", "ch_gas", "gas_ch", "gas_consumption_ch"] },
+  boiler_gas_dhw: { domain: "sensor", units: ["m³/h", "m3/h"],
+    platforms: BOILER_PLATFORMS, words: ["hot_water_gas", "dhw_gas", "gas_dhw", "gas_consumption_dhw"] },
 };
 
 // A ranked suggestion counts from this score: a fitting integration, an integration key or a
