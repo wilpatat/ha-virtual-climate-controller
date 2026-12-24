@@ -53,6 +53,9 @@ own lives in small, pure modules next to it, each with a test in `tests/js/` (ru
   for the pickers under Instellingen.
 - **`vcc-house-charts.js`**: the sources and series of the House charts (outdoor, room demand,
   P1, gas, boiler, hot water), including the gas rate derived from a meter.
+- **`vcc-regelpad.js`**: the layered calculation path (measure, decide, mix, execute, effect) per room and device.
+- **`vcc-electric.js`**: the electric heater's view of stage, power and house limit.
+- **`vcc-colors.js`**: the one place for the panel's colours (`COLORS`); no other colour codes in the panel.
 
 `panel.py` hashes these files into the panel's version, so a browser fetches a new copy after an
 update. The previous panel, `vcc-panel.js`, is still in the repository as a reference but is no

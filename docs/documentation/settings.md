@@ -4,7 +4,7 @@
 
 Every setting below is a `number`, `select` or `switch` entity defined in `number.py`,
 `select.py` or `switch.py`, in the device's *Configuration* section. The description column is
-each entity's own `description` attribute (shown inline on the Instellingen tab), taken directly
+each entity's own `description` attribute (shown inline on the Instellingen panel), taken directly
 from the code so it can't drift from what the panel actually says. Defaults and ranges come from
 `number.py`'s `SPECS` and `const.py`'s `DEFAULTS`.
 
@@ -36,7 +36,7 @@ and lead model, not for day-to-day use.
 |---|---|---|
 | Operating mode | `select.py` (`OperatingMode`) | 1:1 passthrough / Band control / Eurom Eco / Learning control — see [modes.md](modes.md) |
 | Manual power | `select.py` (`ManualPower`) | Automatic / Low / Medium / High — also the thermostat's fan mode |
-| Logging level | `select.py` (`LoggingLevel`) | Basis / Detail / Debug — what the Regelpad tab's decision log records |
+| Logging level | `select.py` (`LoggingLevel`) | Basis / Detail / Debug — what the Regelpad panel's decision log records |
 | Physical Setpoint Override Enabled | `switch.py` (`PhysicalOverride`) | Whether a change made on the heater itself or in its app is adopted as hand control (see [modes.md](modes.md#hand-control)) |
 
 ## Room settings
@@ -51,13 +51,13 @@ the action `virtual_climate_controller.set_room_setting` (`room_service.py`).
 | Way of working | `strategy` | Learning control | Learning or band control, for every device of the room set to "VCC controls" (its operating mode). |
 | Keep learning | `keep_learning` | On | Keeps the room's `Learner`/`LeadLearner` observing; off freezes what was learned. |
 | Intervention factor | `intervention` | 0 % (0–100 %) | How much the learned advice counts. At 0 % VCC only watches and learns; band control alone switches the heater. |
-| House priority | `house_priority` | 0 | Order in which rooms step down under the house power limit (set under House > Electric heating). |
+| House priority | `house_priority` | 0 | Order in which rooms step down under the house power limit (set on the House page, under Vermogen). |
 | Room power limit | `room_max_power_watts` | 0 W (no limit) | What the room's own group or fuse may draw. |
 | Room sensors | `room_sensors` | none | The room's one sensor list, with include/weight/correction per sensor. |
 
 ## Room sensors and outdoor sources
 
-The room sensors are a room setting (above), edited from **Configure**, the Sensoren tab or the
+The room sensors are a room setting (above), edited from **Configure**, the Sensoren panel or the
 room settings; the outdoor source is the house's (House > Settings). Neither is a
 `number`/`select` entity — a sensor list and the
 per-sensor include/weight/correction can't be represented as a single HA entity. See the README's
