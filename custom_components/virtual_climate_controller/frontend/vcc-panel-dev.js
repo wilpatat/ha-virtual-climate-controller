@@ -11,7 +11,7 @@ import { networkMethods } from "./panel/network.js";
 import { roomsMethods } from "./panel/rooms.js";
 import { houseMethods } from "./panel/house.js";
 
-const VCC_VERSION = "0.10.0b10";
+const VCC_VERSION = "0.10.0";
 
 class VccPanelDev extends HTMLElement {
   constructor() {
