@@ -426,6 +426,8 @@ export function renderNav(spec, room) {
 // vcc-panel.js's eigen EN-dictionary: de sleutel is de letterlijke Nederlandse tekst zoals
 // die in dit bestand in t()/T() staat (voor T`` is dat de tekst met {} als plaatshouder).
 export const EN = {
+  "Kachels per verdieping en ruimte": "Heaters per floor and room",
+  "{} (geen max)": "{} (no max)",
   "Niet ingesteld": "Not set",
   "Huismaximum: nog niet ingesteld. VCC bewaakt de huisgrens nu niet.": "House maximum: not set yet. VCC does not monitor the house limit now.",
   "Ruimte-maximum voor {}: nog niet ingesteld. VCC bewaakt de groep van deze ruimte nu niet.": "Room maximum for {}: not set yet. VCC does not monitor this room's group now.",

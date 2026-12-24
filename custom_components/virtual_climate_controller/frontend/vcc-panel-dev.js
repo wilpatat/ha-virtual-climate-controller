@@ -1537,8 +1537,7 @@ class VccPanelDev extends HTMLElement {
       { key: "grafieken", label: "Grafieken" },
       { key: "cv", label: "CV", show: kinds.cv },
       { key: "tapwater", label: "Tapwater", show: kinds.hotWater },
-      { key: "elektrisch", label: "Elektrische verwarming", show: kinds.electric },
-      { key: "vermogen", label: "Vermogen", show: kinds.electric },
+      { key: "elektrisch", label: "Vermogen", show: kinds.electric },
       { key: "instellingen", label: "Instellingen" },
     ].filter((b) => b.show !== false);
     const buttons = BLOCKS.map((b) => `
@@ -1548,8 +1547,7 @@ class VccPanelDev extends HTMLElement {
       [t("Tapwater vandaag"), houseChartSources(this._house, this._rooms, this._hass?.entities, this._hass?.devices).today]])}`;
     const body = (key) => (key === "grafieken" ? this._houseChartsPanel()
       : key === "cv" ? this._houseCvPanel()
-      : key === "elektrisch" ? this._houseElectricPanel()
-      : key === "vermogen" ? this._housePowerPanel()
+      : key === "elektrisch" ? this._housePowerPanel()
       : key === "tapwater" ? `${this._houseTapPanel()}${tapExtra()}` : this._houseSettingsPage());
     const panels = BLOCKS.filter((b) => this._openHouseBlocks.has(b.key)).map((b) => b.key === "netwerk"
       // Het netwerk heeft al een eigen kaart met kop ("Huis-netwerk"), geen tweede kader.
@@ -1568,7 +1566,7 @@ class VccPanelDev extends HTMLElement {
   // een kaart): instellingen voor Instellingen/Elektrische verwarming, de geschiedenis voor
   // Grafieken en de trends in CV en Tapwater.
   _houseBlockOpened(key) {
-    if (key === "instellingen" || key === "elektrisch" || key === "vermogen") this._ensureAllSettings();
+    if (key === "instellingen" || key === "elektrisch") this._ensureAllSettings();
     if (key === "grafieken" || key === "cv" || key === "tapwater") this._ensureHouseHistory();
   }
   // Klikgedrag (bouwplan stap 5, 2026-12-22): een kaart in het schema of een segment in de
@@ -1662,7 +1660,7 @@ class VccPanelDev extends HTMLElement {
       const max = Number(h.max_power_watts) || 0;
       const on = stage.filter((d) => d.actual_power && d.actual_power !== "off");
       return {
-        title: target === "p1" ? t("Elektra-aansluiting") : t("Elektrische verwarming"), more: "elektrisch",
+        title: target === "p1" ? t("Elektra-aansluiting") : t("Vermogen"), more: "elektrisch",
         rows: [
           row(t("Hele huis (P1)"), h.p1_power_sensor ? num(snap.p1_power, 0, ` ${unit(h.p1_power_sensor, "W")}`) : t("geen P1-meter")),
           row(t("Huismaximum"), max > 0 ? `${esc(Math.round(max))} W` : t("geen grens")),

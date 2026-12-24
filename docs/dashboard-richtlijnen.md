@@ -199,6 +199,10 @@ paneel toepast.
   (rand in `--warning-color`), een korte kop, per punt één regel die zegt wat er gebeurt, en een regel met
   waar het in te stellen is. Dezelfde stijl overal waar het past (Vermogen-pagina, ruimte-instelling,
   Aandacht, alarmen in het Regelpad). Bestaande meldingen die hier nog niet aan voldoen, komen bij de review.
+- De linkerrand van een kaart is de markering voor "let op" in het hele paneel. Normaal de kleur van het
+  onderwerp (paars voor elektrische kachels); oranje (`--warning-color`) zodra een grens ingrijpt of een
+  maximum of vermogen op Hoog ontbreekt. Oranje betekent overal hetzelfde; "Niet opgeslagen" in de
+  instellingen is een eigen melding.
 
 ### 12.11 Controle en taal
 - Controleer elke wijziging op 1530×940, 1280×800 en 375px (mobiel), licht/donker waar
