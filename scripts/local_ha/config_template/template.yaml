@@ -166,6 +166,13 @@
       device_class: pressure
       state_class: measurement
       state: "1.6"
+    # Mock gasmeter (see input_number.yaml): a total_increasing reading in m³ that the slider moves up.
+    - name: "Demo meter Gas"
+      unique_id: demo_meter_gas
+      unit_of_measurement: "m³"
+      device_class: gas
+      state_class: total_increasing
+      state: "{{ states('input_number.mock_gas_total') }}"
 # Mock OpenTherm Gateway binary sensors (see input_number.yaml): flame on while the
 # modulation slider is above 0, hot water while the hot water flow slider is above 0.
 - binary_sensor:

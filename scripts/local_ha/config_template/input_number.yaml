@@ -172,3 +172,13 @@ mock_p1_extra_belasting:
   initial: 0
   icon: mdi:flash
 
+
+# Mock gasmeter reading in m³ (see template.yaml). Move it up to give VCC a gas rate.
+mock_gas_total:
+  name: Mock gasmeterstand
+  min: 0
+  max: 100000
+  step: 0.001
+  unit_of_measurement: "m³"
+  initial: 1000.0
+  icon: mdi:gas-meter
