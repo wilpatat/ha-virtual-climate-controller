@@ -804,10 +804,10 @@ class Controller(StageBackend, LearningControl):
         toekenning hangt niet af van de eigen vraag. Wordt bij elke evaluatie bijgewerkt."""
         high_watts = self.values.get("power_high_watts") or None
         if self.backend_kind != BACKEND_STAGE or high_watts is None:
-            self.allowance_watts = None
+            self._set_allowance(None)
             return
         house_budget, room_budget, _ = self._budgets()
-        self.allowance_watts = pl.allowance(house_budget, room_budget)
+        self._set_allowance(pl.allowance(house_budget, room_budget))
 
     def _power_capped_stage(self, desired):
         """Stap 3 (Huis-energie, zie docs/design/cv-ketelsturing-opentherm.md's
@@ -849,10 +849,10 @@ class Controller(StageBackend, LearningControl):
         house_budget, room_budget, other_load = self._budgets()
 
         if house_budget is None and room_budget is None:
-            self.allowance_watts = None
+            self._set_allowance(None)
             self._set_power_limit(limit)
             return desired
-        self.allowance_watts = pl.allowance(house_budget, room_budget)
+        self._set_allowance(pl.allowance(house_budget, room_budget))
 
         # Stepping up on a measured connection needs some room to spare (P1 noise, a heater
         # that uses a bit more than its label); stepping down never waits. The rules themselves
@@ -871,6 +871,13 @@ class Controller(StageBackend, LearningControl):
             }
         self._set_power_limit(limit)
         return chosen
+
+    def _set_allowance(self, watts):
+        """Zet het 'mag nu max' voor het paneel, en meldt het als het verandert: anders ziet de ruimte-pagina
+        een nieuw maximum pas bij een latere ronde (zelfde reden als _set_power_limit)."""
+        if watts != self.allowance_watts:
+            self.allowance_watts = watts
+            self.notify()
 
     def _set_power_limit(self, limit):
         """Zet de reden van de stroomlimiet, en meldt het aan het paneel als die verandert. Een

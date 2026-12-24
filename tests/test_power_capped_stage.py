@@ -83,6 +83,7 @@ async def test_room_max_power_watts_caps_even_without_a_house_max(hass, controll
 
 
 async def test_room_budget_ignores_a_lower_priority_roommate(hass, controller):
+    controller.notify = lambda: None  # this test reads the budgets; the panel is not under test
     controller.values["power_high_watts"] = 2000.0
     controller.values["room_priority"] = 0
     roommate = _FakeSibling(house_priority=0, power_high_watts=2000.0, output_percent=100)
@@ -236,4 +237,20 @@ async def test_a_limit_that_appears_or_ends_notifies_the_panel(hass, controller)
     controller._power_capped_stage("high")
     assert controller.power_limit is None
     assert seen[-1] is None
+    unsub()
+
+
+async def test_a_changed_allowance_notifies_the_panel(hass, controller):
+    # "Mag nu max" verandert met de huisgrens; zonder melding ziet de ruimte-pagina het pas later.
+    house = await async_get_house(hass)
+    house.max_power_watts = 2000.0
+    controller.values["power_high_watts"] = 2000.0
+    controller._refresh_allowance()
+    seen = []
+    unsub = controller.subscribe(lambda: seen.append(controller.allowance_watts))
+    house.max_power_watts = 1000.0
+    controller._refresh_allowance()
+    assert seen == [1000.0], seen
+    controller._refresh_allowance()  # unchanged: no new message
+    assert seen == [1000.0], seen
     unsub()
