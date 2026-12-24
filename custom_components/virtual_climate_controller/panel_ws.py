@@ -28,6 +28,7 @@ WS_FORECASTS = f"{DOMAIN}/panel/forecasts"
 WS_FORECASTS_SUBSCRIBE = f"{DOMAIN}/panel/forecasts/subscribe"
 WS_ROOMS = f"{DOMAIN}/panel/rooms"
 WS_ROOMS_SUBSCRIBE = f"{DOMAIN}/panel/rooms/subscribe"
+WS_DISMISS_FAULT = f"{DOMAIN}/panel/dismiss_fault_notice"
 
 
 @callback
@@ -42,6 +43,7 @@ def async_register(hass):
     websocket_api.async_register_command(hass, ws_forecasts_subscribe)
     websocket_api.async_register_command(hass, ws_rooms)
     websocket_api.async_register_command(hass, ws_rooms_subscribe)
+    websocket_api.async_register_command(hass, ws_dismiss_fault)
 
 
 def _controller(hass, connection, msg):
@@ -107,6 +109,17 @@ def ws_rooms_subscribe(hass, connection, msg):
     _attach()
     connection.send_result(msg["id"])
     _send()
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): WS_DISMISS_FAULT, vol.Required("entry_id"): str})
+@callback
+def ws_dismiss_fault(hass, connection, msg):
+    """Dempen van de storingsmelding in Notificaties (zie Controller.dismiss_fault_notice)."""
+    ctrl = _controller(hass, connection, msg)
+    if ctrl is not None:
+        ctrl.dismiss_fault_notice()
+        connection.send_result(msg["id"], {"dismissed": True})
 
 
 @websocket_api.websocket_command({vol.Required("type"): WS_STATE, vol.Required("entry_id"): str})

@@ -431,6 +431,12 @@ export function renderNav(spec, room) {
 // vcc-panel.js's eigen EN-dictionary: de sleutel is de letterlijke Nederlandse tekst zoals
 // die in dit bestand in t()/T() staat (voor T`` is dat de tekst met {} als plaatshouder).
 export const EN = {
+  "Demp": "Mute",
+  "Herstel": "Restore",
+  "Toon": "Show",
+  "Verberg": "Hide",
+  "{} gedempt": "{} muted",
+  "Gedempt in het paneel, maar de melding in Notificaties is niet weggehaald.": "Muted in the panel, but the notice in Notificaties was not removed.",
   "Ruimte-maximum niet ingesteld": "Room maximum not set",
   "VCC bewaakt de groep van deze ruimte nu niet.": "VCC does not monitor this room's group now.",
   "Waar: hieronder, bij Ruimte-maximum vermogen (W).": "Where: below, at Room maximum power (W).",

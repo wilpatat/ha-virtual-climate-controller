@@ -1,13 +1,35 @@
 // Stap 6 (opsplitsing van vcc-panel-dev.js): de methoden van het onderwerp 'network'.
 // Geen logica-wijziging: ze worden in vcc-panel-dev.js op VccPanelDev.prototype gezet.
-import { ICONS_SM, MANUAL_POWER_LABEL, STAGE_PCT, T, esc, fmt, t } from "./common.js";
+import { DOMAIN, ICONS_SM, MANUAL_POWER_LABEL, STAGE_PCT, T, esc, fmt, t } from "./common.js";
 import { colorVar, heatColor, roomStatus } from "../vcc-colors.js";
 import { electricSummary, meterFraction } from "../vcc-electric.js";
 import { boilerSummary, cvRooms, houseHeatKinds } from "../vcc-house-charts.js";
 import { buildRiserSegments } from "../vcc-pipes.js";
 import { noValveRadiators } from "../vcc-regelpad.js";
+import { loadMuted, pruneMuted, saveMuted, splitMuted } from "../vcc-mute.js";
 
 export const networkMethods = {
+  // Dempen van een melding op het Huis-overzicht (eigenaar, 2026-12-24; zie vcc-mute.js). De demping
+  // hoort bij deze browser. Een beheerder haalt de melding ook uit Notificaties; lukt dat niet, dan blijft
+  // de rij in het paneel gedempt en zegt een regel dat de melding in Notificaties nog staat.
+  _mute(key, entryId) {
+    saveMuted({ ...loadMuted(), [key]: true });
+    this._muteNote = "";
+    if (entryId && this._hass) {
+      this._hass.callWS({ type: `${DOMAIN}/panel/dismiss_fault_notice`, entry_id: entryId })
+        .catch(() => {
+          this._muteNote = t("Gedempt in het paneel, maar de melding in Notificaties is niet weggehaald.");
+          this._render();
+        });
+    }
+    this._render();
+  },
+  _unmute(key) {
+    const muted = loadMuted();
+    delete muted[key];
+    saveMuted(muted);
+    this._render();
+  },
 
   // Alleen de temperatuurwaarde, voor in de kop van het huis-overzicht (geen entiteitsnaam
   // erbij, dat past niet in een korte kopregel). Dezelfde bron als _outdoorLine().
@@ -969,26 +991,48 @@ export const networkMethods = {
     // Aandacht: ruimtes zonder temperatuur en apparaten die Home Assistant niet bereikt.
     // Tekst -> soort: "fault" (rood: een apparaat dat niet bereikbaar is) of "limit" (oranje: een
     // ontbrekende meting of een grens). Kleurregel, ontwerpregel 11.
-    const items = new Map();
+    // Elke melding heeft een vaste sleutel (voor dempen, zie vcc-mute.js): de storing zelf, niet de tekst.
+    const items = [];
+    const add = (key, text, kind, entryId) => {
+      if (!items.some((i) => i.key === key)) items.push({ key, text, kind, entryId });
+    };
     for (const r of rooms) {
-      if (r.backend_kind !== "setpoint" && r.current_temperature == null) items.set(T`${esc(r.name)}: temperatuur onbekend`, "limit");
+      if (r.backend_kind !== "setpoint" && r.current_temperature == null) add(`temp:${r.key}`, T`${esc(r.name)}: temperatuur onbekend`, "limit");
       for (const d of r.devices || []) {
         if (!d.source) continue;
         const st = states[d.source];
-        if (!st || st.state === "unavailable") items.set(T`${esc(d.name)} onbereikbaar`, "fault");
+        if (!st || st.state === "unavailable") add(`unreach:${d.source}`, T`${esc(d.name)} onbereikbaar`, "fault", d.entry_id);
       }
     }
     // Huisgrens overschreden: de P1-meting ligt boven de ingestelde huisgrens (eigenaar 24-12: niet "Alles in orde").
     const p1Now = Number(this._house?.energy_snapshot?.p1_power);
     const maxW = Number(this._house?.max_power_watts) || 0;
     if (maxW > 0 && Number.isFinite(p1Now) && p1Now > maxW) {
-      items.set(T`Huisgrens overschreden: ${esc(String(Math.round(p1Now)))} W van ${esc(String(Math.round(maxW)))} W`, "limit");
+      add("house:overload", T`Huisgrens overschreden: ${esc(String(Math.round(p1Now)))} W van ${esc(String(Math.round(maxW)))} W`, "limit");
     }
+    // Dempen (eigenaar, 2026-12-24): een gedempte melding verdwijnt tot de storing voorbij is.
+    // Een demping waarvan de melding weg is, vervalt (pruneMuted), zodat een nieuwe storing weer komt.
+    let muted = loadMuted();
+    if (this._rooms) {
+      const pruned = pruneMuted(muted, new Set(items.map((i) => i.key)));
+      if (Object.keys(pruned).length !== Object.keys(muted).length) saveMuted(pruned);
+      muted = pruned;
+    }
+    const { shown, hidden } = splitMuted(items, muted);
+    // Alleen een beheerder dempt ook de melding in Notificaties (dat is een wijziging in Home Assistant).
+    const admin = !!this._hass?.user?.is_admin;
+    const row = (i, isHidden) => `<div class="detail-row state-${i.kind}"><span>${i.text}</span>${isHidden
+      ? `<button type="button" class="chip" data-unmute="${esc(i.key)}">${t("Herstel")}</button>`
+      : `<button type="button" class="chip" data-mute="${esc(i.key)}"${i.entryId && admin ? ` data-mute-entry="${esc(i.entryId)}"` : ""}>${t("Demp")}</button>`}</div>`;
+    const hiddenLine = hidden.length
+      ? `<p class="sub">${T`${hidden.length} gedempt`} · <button type="button" class="chip" data-show-muted>${this._showMuted ? t("Verberg") : t("Toon")}</button></p>`
+      : "";
+    const muteNote = this._muteNote ? `<p class="sub">${esc(this._muteNote)}</p>` : "";
     const attention = !this._rooms
       ? `<p class="sub">${t("Laden…")}</p>`
-      : items.size
-        ? [...items].map(([i, kind]) => `<div class="detail-row state-${kind}"><span>${i}</span></div>`).join("")
-        : `<p class="sub">${t("Alles in orde.")}</p>`;
+      : items.length === 0
+        ? `<p class="sub">${t("Alles in orde.")}</p>`
+        : [...shown.map((i) => row(i, false)), ...(this._showMuted ? hidden.map((i) => row(i, true)) : []), hiddenLine, muteNote].join("");
     // Alleen de kolommen voor wat dit huis heeft (houseHeatKinds): geen gas zonder CV of
     // gasmeter, geen elektrische verwarming zonder elektrische kachels.
     const kinds = houseHeatKinds(this._house, rooms);

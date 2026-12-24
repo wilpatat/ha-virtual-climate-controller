@@ -357,6 +357,13 @@ class Controller(StageBackend, LearningControl):
         else:
             persistent_notification.async_dismiss(self.hass, notification_id)
 
+    def dismiss_fault_notice(self):
+        """Dempen vanuit het Huis-overzicht (eigenaar, 2026-12-24): de melding gaat uit Notificaties,
+        maar voor deze storing blijft het zo. _fault_notice blijft waar, dus er komt geen nieuwe
+        melding tot het apparaat weer bereikbaar is en daarna opnieuw wegvalt."""
+        from homeassistant.components import persistent_notification
+        persistent_notification.async_dismiss(self.hass, f"{DOMAIN}_unavailable_{self.entry.entry_id}")
+
     def _clear_fault_notice(self):
         """Bij het afsluiten van dit apparaat (reload, verwijderen) hoort de melding weg te gaan."""
         from homeassistant.components import persistent_notification

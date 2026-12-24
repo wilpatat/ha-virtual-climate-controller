@@ -261,6 +261,12 @@ class VccPanelDev extends HTMLElement {
       }
       // Een ruimte in het venster openen sluit het venster (de klik gaat verder naar data-room).
       if (this._detail && e.target.closest(".vcc-dialog [data-room]")) this._detail = null;
+      // Dempen op het Huis-overzicht (Aandacht): demp, herstel, en toon of verberg de gedempte rijen.
+      const mute = e.target.closest("[data-mute]");
+      if (mute) { this._mute(mute.dataset.mute, mute.dataset.muteEntry); return; }
+      const unmute = e.target.closest("[data-unmute]");
+      if (unmute) { this._unmute(unmute.dataset.unmute); return; }
+      if (e.target.closest("[data-show-muted]")) { this._showMuted = !this._showMuted; this._render(); return; }
       const houseOpen = e.target.closest("[data-house-open]");
       if (houseOpen) {
         this._openDetail(houseOpen.dataset.houseOpen, houseOpen);
