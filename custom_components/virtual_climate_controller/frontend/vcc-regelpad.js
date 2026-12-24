@@ -98,3 +98,14 @@ export function firstDecision(states) {
   }
   return null;
 }
+
+// V33 (eigenaar, 24-12): de ingrijpfactor toont de ruimte alleen waar hij echt iets doet.
+// Bij een CV-kraan of CV-thermostaat stuurt hij de voorsprong (anticipatie) mee, in elke
+// werkwijze: de vraag uit learning.py's mix voedt controller.py's _anticipation_boost.
+// Bij een elektrische kachel doet hij alleen iets in de lerende werkwijze (learning.py's
+// learning_active); in de bandwerkwijze schakelt de bandregeling alleen.
+export function interventionRelevant(room) {
+  const devices = room?.devices || [];
+  if (devices.some((d) => d.backend_kind === "cv_zone" || d.backend_kind === "setpoint")) return true;
+  return devices.some((d) => d.backend_kind === "stage") && room?.settings?.strategy !== "band";
+}

@@ -1,7 +1,7 @@
 // Pure, DOM-free tests for vcc-regelpad.js (bouwplan V32): de twee lagen van het Regelpad.
 // Run with: node tests/js/test_vcc_regelpad.mjs
 import assert from "node:assert/strict";
-import { roomLayers, deviceLayers, firstDecision, parseBandReason, parseMixReason } from "../../custom_components/virtual_climate_controller/frontend/vcc-regelpad.js";
+import { roomLayers, deviceLayers, firstDecision, parseBandReason, parseMixReason, interventionRelevant } from "../../custom_components/virtual_climate_controller/frontend/vcc-regelpad.js";
 
 let passed = 0;
 function test(name, fn) {
@@ -91,6 +91,23 @@ test("firstDecision slaat fouten en lege beslissingen over", () => {
   assert.equal(firstDecision([]), null);
   assert.equal(firstDecision([{ error: "x" }, { decision: {} }, undefined]), null);
   assert.equal(firstDecision([{ decision: {} }, { decision: DECISION }]), DECISION);
+});
+
+test("ingrijpfactor wordt alleen getoond waar hij echt iets doet (V33, 24-12)", () => {
+  const stage = { backend_kind: "stage" };
+  const cv = { backend_kind: "cv_zone" };
+  const sp = { backend_kind: "setpoint" };
+  // CV-kraan of thermostaat: altijd, ook in de bandwerkwijze (de voorsprong telt mee).
+  assert.equal(interventionRelevant({ devices: [cv], settings: { strategy: "band" } }), true);
+  assert.equal(interventionRelevant({ devices: [sp], settings: {} }), true);
+  // Kachel: alleen in de lerende werkwijze (geen strategie gezet telt als lerend, zoals de kaart).
+  assert.equal(interventionRelevant({ devices: [stage], settings: { strategy: "learning" } }), true);
+  assert.equal(interventionRelevant({ devices: [stage], settings: {} }), true);
+  assert.equal(interventionRelevant({ devices: [stage], settings: { strategy: "band" } }), false);
+  // Gemengde ruimte: één CV-apparaat is genoeg.
+  assert.equal(interventionRelevant({ devices: [stage, cv], settings: { strategy: "band" } }), true);
+  assert.equal(interventionRelevant({ devices: [], settings: {} }), false);
+  assert.equal(interventionRelevant(null), false);
 });
 
 console.log(`${passed} tests passed`);

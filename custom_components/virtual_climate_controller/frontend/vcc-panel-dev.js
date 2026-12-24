@@ -6,7 +6,7 @@ import { buildRiserSegments } from "./vcc-pipes.js";
 import { rankEntities, fitsField, SENSOR_FIELDS } from "./vcc-sensors.js";
 import { KINDS, wizardSteps, editSteps, keptSensors, candidateEntities, roomSensorChoices, templatesFromFile, canKeepLearned, buildBackup, roomOf, wizardProblem, templateClass, fittingKinds, roomPowerNotice } from "./vcc-wizard.js";
 import { colorVars, colorVar, roomStatus, ringSvg, heatColor } from "./vcc-colors.js";
-import { roomLayers, deviceLayers, firstDecision } from "./vcc-regelpad.js";
+import { roomLayers, deviceLayers, firstDecision, interventionRelevant } from "./vcc-regelpad.js";
 import { encodeAddress, decodeAddress } from "./vcc-address.js";
 import { electricSummary, meterFraction } from "./vcc-electric.js";
 import { houseChartSources, sourceIds, houseChartSeries, gasIsMeter, numericPoints, houseHeatKinds, cvRooms, boilerSummary } from "./vcc-house-charts.js";
@@ -2829,9 +2829,16 @@ class VccPanelDev extends HTMLElement {
         <p class="sub">${t("Of de ruimte blijft leren. Uit bevriest wat ze geleerd heeft; VCC regelt gewoon door met wat er al is.")}</p>
         <div class="seg">${choice("keep_learning", "1", t("Aan"), " chip-good", keep)}${choice("keep_learning", "0", t("Uit, bevriezen"), " chip-amber", !keep)}</div></div>`);
     const intervention = specOf(entryIds, "intervention");
-    if (intervention) {
+    // V33 (eigenaar, 24-12): alleen tonen waar de factor echt iets doet (vcc-regelpad.js
+    // interventionRelevant); bij een CV-kraan of thermostaat met een uitleg over de voorsprong,
+    // bij een kachel met een uitleg over wanneer VCC de stand kiest.
+    if (intervention && interventionRelevant(room)) {
+      const hasCv = (room.devices || []).some((d) => d.backend_kind === "cv_zone" || d.backend_kind === "setpoint");
+      const hasStage = (room.devices || []).some((d) => d.backend_kind === "stage");
       fields.push(`<div class="card wfield"><div class="wlabel"><b>${esc(t(NAME_NL.intervention))}</b></div>
           <p class="sub">${esc(t(DESC_NL.intervention ?? intervention.description ?? ""))} (${esc(intervention.min)}-${esc(intervention.max)} ${esc(intervention.unit)})</p>
+          ${hasCv ? `<p class="sub">${t("Bij een CV-kraan of CV-thermostaat bepaalt de factor mee hoeveel voorsprong de ruimte krijgt. De maximale voorsprong stel je per apparaat in.")}</p>` : ""}
+          ${hasStage ? `<p class="sub">${t("Bij een elektrische kachel werkt de factor alleen als VCC de stand kiest: lerende werkwijze, comfort en automatische stand.")}</p>` : ""}
           ${interventionTable(intervention.value)}
           ${input(intervention, `data-room-setting="${esc(room.key)}|intervention"`)}</div>`);
     }
@@ -6373,6 +6380,8 @@ const EN = {
   "Klik op een ruimte om hem te openen.": "Click a room to open it.",
   "Er wordt nu nergens verwarmd.": "Nothing is heating right now.",
   "Ruimte-instellingen": "Room settings",
+  "Bij een CV-kraan of CV-thermostaat bepaalt de factor mee hoeveel voorsprong de ruimte krijgt. De maximale voorsprong stel je per apparaat in.": "With a CV valve or CV thermostat, the factor helps decide how much head start the room gets. You set the maximum head start per device.",
+  "Bij een elektrische kachel werkt de factor alleen als VCC de stand kiest: lerende werkwijze, comfort en automatische stand.": "With an electric heater, the factor only works when VCC picks the stage: learning way of working, comfort and automatic stage.",
   "Radiatoren zonder kraan": "Radiators without valve",
   "Radiatoren in deze ruimte zonder regeling: VCC stuurt er niets mee aan. Scheid de namen met een komma.": "Radiators in this room without control: VCC sends them nothing. Separate the names with a comma.",
   "Wijzigen bij Huis > Elektrische verwarming, waar de volgorde van alle ruimtes staat.": "Change it under House > Electric heating, where the order of all rooms is.",
