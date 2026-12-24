@@ -44,6 +44,9 @@ class VirtualClimate(ClimateEntity):
     def __init__(self, ctrl):
         self.ctrl = ctrl
         self._attr_name = ctrl.name
+        # De entity_id krijgt het voorvoegsel "virtual_" (zoals de bestaande VCC-entiteiten), zodat hij nooit
+        # botst met de bron-kachel die dezelfde naam heeft; de naam zelf (wat de app toont) blijft gelijk.
+        self._attr_suggested_object_id = ctrl.name if ctrl.name.lower().startswith("virtual") else f"virtual {ctrl.name}"
         self._attr_unique_id = f"{DOMAIN}_{ctrl.source}"
         self._attr_device_info = {
             "identifiers": {(DOMAIN, ctrl.entry.entry_id)},
