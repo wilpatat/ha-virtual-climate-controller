@@ -1,6 +1,6 @@
 # Known issues and limitations
 
-Current version: 0.10.0b9 (beta). Partly checked against the code on 24 December 2026. Which hardware tests have passed is listed in [docs/TESTING.md](docs/TESTING.md#hardware-status-for-081).
+Current version: 0.10.0. Partly checked against the code on 24 December 2026. Which hardware tests have passed is listed in [docs/TESTING.md](docs/TESTING.md#hardware-status-for-081).
 
 This file lists what is known to be limited or unverified **in the current version**. Fixed problems are described in the [changelog](CHANGELOG.md), not here. Open work that someone can pick up (a bug to reproduce, a hardware test to run) belongs in [GitHub issues](https://github.com/wilpatat/ha-virtual-climate-controller/issues).
 

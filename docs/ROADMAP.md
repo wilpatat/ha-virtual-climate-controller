@@ -2,7 +2,7 @@
 
 Where VCC stands and what comes next. What changed per version is in
 [`CHANGELOG.md`](../CHANGELOG.md); the step-by-step build plan for the panel and the road to
-1.0 is kept with the owner. Updated 23 December 2026.
+1.0 is kept with the owner. Updated 24 December 2026 (release 0.10.0).
 
 ## Done
 
@@ -38,10 +38,13 @@ Where VCC stands and what comes next. What changed per version is in
   shown one-to-one (read only), and the electric heater control validated again there, including
   the house power limit with the real P1 meter. The local test Home Assistant has mocks for all
   of this, but not real heating behaviour.
-- **Release path**: `develop` → a beta pre-release (0.10.0b1) → release tag. Never straight to
-  `main`.
+- **Release path**: feature PRs go to `develop`; a beta (for example 0.10.0b10) is a pre-release
+  from `develop`; the final release goes from `develop` to `main` with a merge commit (not squash),
+  see [`RELEASING.md`](RELEASING.md).
 - **Checklist pass**: the whole panel against [`dashboard-richtlijnen.md`](dashboard-richtlijnen.md)
-  in Dutch and English, on desktop and phone.
+  in Dutch and English, on desktop and phone. Checked on 24 December: the Huis and room pages at
+  1530 px, 1280 px and 375 px (no overflow). Not yet checked: the English text and the button
+  style in detail.
 
 ## After 1.0
 

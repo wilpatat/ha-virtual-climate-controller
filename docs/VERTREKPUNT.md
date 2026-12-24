@@ -1,13 +1,16 @@
-# Vertrekpunt na beta 0.10.0b9
+# Vertrekpunt na release 0.10.0
 
 Stand per 24 december 2026. Dit document vervangt het bouwplan als startpunt voor het werk; de artifact
 "VCC UI-ontwerp (fase 4e): gefaseerd bouwplan" is nog niet bijgewerkt.
 
 ## Stand
 
-- **Beta:** 0.10.0b9, komt uit `develop` (release-PR, zie de PR-link in de chat). Daarna is de testlijst
-  in [testlijst-0.10.0b9.md](testlijst-0.10.0b9.md) voor de eigen HA.
-- **Eindrelease:** 0.10.0 (nog niet). Gaat via `develop` → `main`, met een merge-commit.
+- **Release:** 0.10.0 staat op GitHub als "Latest" (`v0.10.0`). Dat kwam via `develop` → `main`, met
+  de bèta 0.10.0b10 (PR #171) als voorstap. De merge van `develop` naar `main` (#173) is per ongeluk met
+  squash gedaan; daarna is `main` met merge commit (#175) weer met `develop` verbonden. De inhoud van
+  `main` en `develop` is gelijk.
+- **Testlijst:** de lokale testlijst (`docs/testlijst-0.10.0b9.md`) staat niet meer in git. Die blijft op
+  de schijf van de eigenaar.
 
 ## Gedaan sinds beta b8
 
@@ -21,20 +24,30 @@ Stand per 24 december 2026. Dit document vervangt het bouwplan als startpunt voo
 | #164 | Kraan koppelen, naamveld in de wizard, actie bij een radiator zonder kraan |
 | #165 | Hotfix: dubbele import van `vcc-regelpad.js` (het paneel laadde niet op develop) |
 | #166 | CLAUDE.md: statusnotitie na de merges |
-| dit PR | Versie 0.10.0b9, changelog, testlijst en dit vertrekpunt |
+| #171 | Bèta 0.10.0b10: live paneel, gezondheidscheck, load balancing, README-opsplitsing |
+| #172 | Versie 0.10.0 in manifest en paneel |
+| #173 | Release 0.10.0 (develop → main), per ongeluk gesquasht |
+| #175 | `main` terug in de geschiedenis van `develop` (merge commit) |
 
 Eerder in deze ronde (al in b8): #145 tot en met #154, en #156 tot en met #158.
 
 ## Openstaand, in volgorde
 
-1. **Testen in de eigen HA met 0.10.0b9** (eigenaar). De testlijst is de leidraad. Bevindingen komen als
+1. **Testen in de eigen HA met 0.10.0** (eigenaar). Let op: entity-ID's hebben het voorvoegsel `virtual_`;
+   dashboards en automatiseringen met de oude ID's moeten worden bijgewerkt. Bevindingen komen als
    nieuwe, kleine PR's.
-2. **Browsercheck gasmeter en OpenTherm-wizard** (Claude, in de test-HA). De test-HA heeft nog geen
-   gasmeter-mock; die moet er eerst bij.
-3. **"Kraan koppelen" end-to-end** in de test-HA. Vraagt een herstart van de test-HA door de eigenaar,
-   zodat de extra mock-kraan geladen wordt.
-4. **Bevindingen uit stap 1 verwerken**, elk in een eigen PR.
-5. **Eindrelease 0.10.0** (eigenaar merget de release-PR van `develop` naar `main`).
+2. **Gecontroleerd in de test-HA (24 december):** een onbereikbaar apparaat komt in de gezondheidscheck
+   als rode bevinding "Apparaat niet bereikbaar" (de status is daarna weer hersteld). De primaire knop
+   (Apparaat toevoegen, Opslaan, Volgende) had een volle vulling en is vlak gemaakt (PR #178).
+   **Nog open:** de Engelse tekst is niet compleet: op het Huis- en het ruimte-scherm staan nog
+   Nederlandse teksten zoals "Verwarmt nu", "Doorleren", "Alle sensoren…", "Historie" en "Huis"
+   (richtlijn 12.11: elke tekst via `t()` met een Engelse sleutel). De rode tekst van de knop
+   Gezondheidscheck bij een fout is een ontwerpkeuze die de eigenaar moet bevestigen.
+3. **Ringen bewegen los van elkaar** (ontwerpkeuze van de eigenaar): nu krijgen beide ringen een doelstip
+   op dezelfde hoek (zie `frontend/vcc-colors.js`). Wacht op een besluit van de eigenaar.
+4. **Oude afbeeldingen in `docs/images/`** opruimen: alleen na akkoord van de eigenaar, want ze staan in
+   oude changelog-regels.
+5. **Bevindingen uit stap 1 verwerken**, elk in een eigen PR.
 6. **Na v1.0 (planning):**
    - Opsplitsing van `vcc-panel-dev.js` in modules (fase 5). Dat haalt de grootste bron van conflicten weg.
    - Merge-queue op `develop`, of een extra CI-stap die een PR tegen de actuele develop test (admin-rechten nodig).
@@ -44,8 +57,6 @@ Eerder in deze ronde (al in b8): #145 tot en met #154, en #156 tot en met #158.
 
 ## Lokaal klaarliggend (niet gepusht)
 
-- `test/frontend-syntax-check` (8325854): test die elk frontendbestand met `node --check` controleert. Die
-  is al gepusht als branch; de PR is nog niet geopend.
 - `docs/werkafspraak-prs` (9a58c92): werkwijze en planning in CLAUDE.md.
 - `docs/bulk-hoofdthermostaat` (c2e1d24): ontwerp voor de bulk (zie hierboven).
 
