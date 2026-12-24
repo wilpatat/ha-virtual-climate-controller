@@ -220,6 +220,13 @@ class FeedbackMonitor:
                 # adopting it as a manual choice would make no sense.
                 self.ctrl.log(f"Echo of own command ignored {field}={value}", "detail")
                 continue
+            if field == "temperature" and own and own[0] == value and self._within_side_effect_window(own[1]):
+                # A setpoint VCC itself sent a moment ago, reported late by the cloud after
+                # its command was already confirmed. The check above covers the other fields
+                # but not temperature, so such an echo was taken for a dial change on the
+                # Eurom and adopted as the device's own target (bouwplan, 24-12 analysis).
+                self.ctrl.log(f"Echo of own setpoint ignored temperature={value}", "detail")
+                continue
             if field != "temperature" and self._recent_own(field):
                 self.ctrl.log(f"Recent command side effect ignored {field}={value}", "detail")
                 continue
