@@ -8,6 +8,13 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
 
 ### Added
 
+- Panel (beta b9): the optimisation chart is two separate cards, a table and a chart. The chart has axis titles, a legend, and dots that grow with the number of periods; a band with few periods is marked (#159).
+- Panel (beta b9): each device shows one line with its influence on the room: what it asks, what it gets after priority from another device in the room, and its stand (#161).
+- CV network (beta b9): radiators without a valve, set under the room's settings, are drawn next to the valved radiators, two per row, in the room's demand colour and the same size; they are grey when no heat is on (#162).
+- Wizard (beta b9): a radiator without a valve is added by name to an existing room. 'Link valve' on such a radiator opens the valve wizard with that name filled in, and the radiator leaves the list once the valve is added (#164).
+- Wizard (beta b9): a CV valve or CV thermostat can get an optional name, which becomes its title (#164).
+- Panel (beta b9): the electricity connection on the Huis network is one card in the same style as the CV overview, with its own title and rows (#163).
+- Fix (beta b9): a setpoint VCC sends to a valve or CV thermostat that comes back rounded (within 0.5 °C) is no longer taken as a manual change (#160).
 - Panel (beta b8): the electricity connection's meter needle follows the house load (P1 over the house maximum), like the CV overview bar; without a P1 reading or house maximum it stays empty.
 - Panel (beta b8): the gas connection's meter needle follows the gas use of the last hour against the boiler maximum (m³ per hour), set under Electric heating; empty until that maximum is entered.
 - Panel (beta b8): the room's Regelpad is shown in two layers: the room once (measuring and deciding), then each device (mixing, acting, effect), each step a single line that opens on request.
