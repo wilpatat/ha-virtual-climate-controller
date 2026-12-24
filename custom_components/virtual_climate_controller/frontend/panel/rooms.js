@@ -114,11 +114,15 @@ export const roomsMethods = {
   _deviceCards(room) {
     const devices = room.devices || [];
     if (!devices.length) return "";
+    // Per apparaattype achter elkaar (buffer, 24-12): eerst de cv-kranen, dan de radiatoren zonder kraan,
+    // dan de elektrische kachels (stage). Binnen een type blijft de volgorde van de lijst.
+    const cvDevices = devices.filter((d) => d.backend_kind !== "stage");
+    const stageDevices = devices.filter((d) => d.backend_kind === "stage");
     // Eigen kader "Apparaten" binnen het totaalkader (2026-12-16, elfde ronde) - elk
     // apparaat behoudt zijn eigen kaartje daarbinnen (kader-in-kader).
     return `<div class="card device-cards-frame">
         <h3>${t("Apparaten")}</h3>
-        <div class="device-cards">${devices.map((d) => this._deviceCard(d, room)).join("")}${noValveRadiators(room).map((n) => this._noValveRadiatorCard(n, room)).join("")}</div>
+        <div class="device-cards">${cvDevices.map((d) => this._deviceCard(d, room)).join("")}${noValveRadiators(room).map((n) => this._noValveRadiatorCard(n, room)).join("")}${stageDevices.map((d) => this._deviceCard(d, room)).join("")}</div>
       </div>`;
   },
 
