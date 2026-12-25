@@ -234,13 +234,15 @@ test("wizardSteps radiator: only apparaat, ruimte and controle", () => {
   assert.deepEqual(wizardSteps("radiator"), ["apparaat", "ruimte", "controle"]);
 });
 
-test("wizardProblem radiator: the name is required, then the room must be a VCC room", () => {
+test("wizardProblem radiator: the name is required; any HA room or a new named room works", () => {
   const rad = { kind: "radiator", zoneName: "", sources: [], areaId: "", roomKeys: ["woonkamer"], noValveByRoom: { woonkamer: ["Erker"] } };
   assert.equal(wizardProblem("apparaat", rad, {})?.[0], "Geef de naam van de radiator.");
   const named = { ...rad, zoneName: "Hal radiator" };
   assert.equal(wizardProblem("apparaat", named, {}), null, "no 'kies een apparaat' for a radiator");
-  assert.equal(wizardProblem("ruimte", { ...named, areaId: "hal" }, { roomKeys: ["woonkamer"] })?.[0],
-    "Een radiator zonder kraan hoort bij een ruimte die al in VCC staat. Kies zo'n ruimte.");
+  assert.equal(wizardProblem("ruimte", { ...named, areaId: "" }, {})?.[0], "Kies de ruimte waar deze radiator hangt.");
+  assert.equal(wizardProblem("ruimte", { ...named, areaId: "hal" }, { roomKeys: ["woonkamer"] }), null, "an HA room without a VCC device is fine");
+  assert.equal(wizardProblem("ruimte", { ...named, areaId: "__new__", newArea: " " }, {})?.[0], "Geef de naam van de nieuwe ruimte.");
+  assert.equal(wizardProblem("ruimte", { ...named, areaId: "__new__", newArea: "Zolder" }, {}), null);
   assert.equal(wizardProblem("ruimte", { ...named, areaId: "woonkamer" }, { roomKeys: ["woonkamer"], noValveByRoom: { woonkamer: ["hal radiator"] } })?.[0],
     "{} staat al in deze ruimte.");
   assert.equal(wizardProblem("ruimte", { ...named, areaId: "woonkamer" }, { roomKeys: ["woonkamer"], noValveByRoom: { woonkamer: ["Erker"] } }), null);

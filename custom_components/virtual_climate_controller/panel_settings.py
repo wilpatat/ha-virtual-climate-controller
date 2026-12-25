@@ -360,6 +360,7 @@ def house_payload(hass, house):
         "max_power_watts": house.max_power_watts,
         "gas_max_m3h": house.gas_max_m3h,
         "gas_other_appliances": house.gas_other_appliances,
+        "radiators_no_valve": {k: list(v) for k, v in house.radiators_no_valve.items()},
         "p1_power_sensor": house.p1_power_sensor, "gas_sensor": house.gas_sensor,
         "hot_water_flow_sensor": house.hot_water_flow_sensor,
         "water_meter_sensor": house.water_meter_sensor,
@@ -415,10 +416,23 @@ async def ws_house(hass, connection, msg):
     vol.Optional("boiler"): {vol.In(BOILER_FIELDS): vol.Any(None, vol.All(str, vol.Match(r"^((binary_)?sensor\.[a-z0-9_]+)?$")))},
     vol.Optional("supply_temp_sensor"): vol.Any(None, vol.All(str, vol.Match(r"^(sensor\.[a-z0-9_]+)?$"))),
     vol.Optional("return_temp_sensor"): vol.Any(None, vol.All(str, vol.Match(r"^(sensor\.[a-z0-9_]+)?$"))),
+    # Radiatoren zonder kraan per HA-ruimte (area_id -> lijst van namen); lege lijst haalt de ruimte weg.
+    vol.Optional("radiators_no_valve"): {str: list},
 })
 @websocket_api.async_response
 async def ws_set_house(hass, connection, msg):
     house = await async_get_house(hass)
+    if "radiators_no_valve" in msg:
+        try:
+            new_radiators = {area: rs.radiator_names(names) for area, names in msg["radiators_no_valve"].items()}
+        except ValueError as err:
+            connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, str(err))
+            return
+        for area, names in new_radiators.items():
+            if names:
+                house.radiators_no_valve[area] = names
+            else:
+                house.radiators_no_valve.pop(area, None)
     if "outdoor_weather" in msg:
         house.outdoor_weather = msg["outdoor_weather"] or None
     if "outdoor_sensor" in msg:

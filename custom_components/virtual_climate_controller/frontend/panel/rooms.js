@@ -121,7 +121,7 @@ export const roomsMethods = {
     // apparaat behoudt zijn eigen kaartje daarbinnen (kader-in-kader).
     return `<div class="card device-cards-frame">
         <h3>${t("Apparaten")}</h3>
-        <div class="device-cards">${cvDevices.map((d) => this._deviceCard(d, room)).join("")}${noValveRadiators(room).map((n) => this._noValveRadiatorCard(n, room)).join("")}${stageDevices.map((d) => this._deviceCard(d, room)).join("")}</div>
+        <div class="device-cards">${cvDevices.map((d) => this._deviceCard(d, room)).join("")}${noValveRadiators(room, this._house?.radiators_no_valve).map((n) => this._noValveRadiatorCard(n, room)).join("")}${stageDevices.map((d) => this._deviceCard(d, room)).join("")}</div>
       </div>`;
   },
 
@@ -240,7 +240,7 @@ export const roomsMethods = {
     const scale = cap == null
       ? (demand == null ? `<p class="sub device-note">${t("Geen boost-marge ingesteld.")}</p>` : "")
       : `<div class="boost-scale"><div class="t"><span style="width:${used}%"></span></div></div>
-        <p class="sub device-note">+${fmt((cap * used) / 100, 1, "°")} van +${fmt(cap, 1, "°")}</p>`;
+        <p class="sub device-note">${T`+${fmt((cap * used) / 100, 1, "°")} van +${fmt(cap, 1, "°")}`}</p>`;
     return `<div class="device-visual"><div class="device-visual-top">${icon}</div>${demandBar}${scale}</div>`;
   },
 

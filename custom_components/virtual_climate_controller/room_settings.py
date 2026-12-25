@@ -57,6 +57,24 @@ def _sensor(item) -> dict:
             "weight": float(item.get("weight", 1.0)), "correction": float(item.get("correction", 0.0))}
 
 
+def radiator_names(value) -> list:
+    """Radiators without a valve: a list of names. The same rule for a room and for an HA room in the house."""
+    if not isinstance(value, list):
+        raise ValueError("Radiators without valve must be a list of names")
+    names = []
+    for item in value:
+        if not isinstance(item, str) or not item.strip():
+            raise ValueError("A radiator needs a name")
+        names.append(item.strip())
+    if len(names) > MAX_RADIATORS:
+        raise ValueError(f"At most {MAX_RADIATORS} radiators without valve per room")
+    if any(len(name) > 40 for name in names):
+        raise ValueError("A radiator name is at most 40 characters")
+    if len(set(names)) != len(names):
+        raise ValueError("A radiator is listed twice")
+    return names
+
+
 def normalize(key, value):
     """The stored form of one room setting; ValueError if it cannot be one."""
     if key in ROOM_NUMBERS:
@@ -74,20 +92,7 @@ def normalize(key, value):
     if key == "keep_learning":
         return bool(value)
     if key == RADIATORS:
-        if not isinstance(value, list):
-            raise ValueError("Radiators without valve must be a list of names")
-        names = []
-        for item in value:
-            if not isinstance(item, str) or not item.strip():
-                raise ValueError("A radiator needs a name")
-            names.append(item.strip())
-        if len(names) > MAX_RADIATORS:
-            raise ValueError(f"At most {MAX_RADIATORS} radiators without valve per room")
-        if any(len(name) > 40 for name in names):
-            raise ValueError("A radiator name is at most 40 characters")
-        if len(set(names)) != len(names):
-            raise ValueError("A radiator is listed twice")
-        return names
+        return radiator_names(value)
     if key == CONF_ROOM_SENSORS:
         sensors = [_sensor(item) for item in value or []]
         ids = [s["entity_id"] for s in sensors]

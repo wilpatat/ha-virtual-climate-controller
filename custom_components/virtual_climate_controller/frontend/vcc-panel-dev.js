@@ -1641,7 +1641,12 @@ class VccPanelDev extends HTMLElement {
         .house-ov-head { display: flex; align-items: center; gap: 8px; margin: 0 0 2px; }
         .house-ov-head h3 { margin: 0; font-size: 1.05em; font-weight: 600; color: var(--primary-text-color); }
         .house-ov-icon { display: flex; opacity: .8; }
+        /* Telefoon: de zijbalk van HA is alleen via deze knop te openen (het paneel vult het scherm). */
+        .menu-bar { display: none; align-items: center; margin: 0 0 10px; }
+        :host([narrow]) .menu-bar { display: flex; }
+        .menu-btn { display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 0; border-radius: 8px; border: 1px solid var(--divider-color, #888); background: var(--card-background-color, transparent); color: var(--primary-text-color); cursor: pointer; }
       </style>
+      ${this._menuBar()}
       ${this._houseBar()}
       ${this._backendVersion && this._backendVersion !== VCC_VERSION
         ? `<div class="restart-needed">${noticeBox(t("Paneel en Home Assistant lopen niet gelijk"), [T`Dit paneel is VCC ${esc(VCC_VERSION)}, Home Assistant draait VCC ${esc(this._backendVersion)}.`], t("Oplossen: herstart Home Assistant en herlaad daarna deze pagina; tot dan kan het paneel fouten geven."))}</div>`
@@ -1656,6 +1661,9 @@ class VccPanelDev extends HTMLElement {
       ${this._leaveAsk ? this._leaveHtml() : ""}
     `;
     this._morph(__html);
+    // Knop van de telefoon-menubalk: opent de zijbalk van HA (zelfde event als de menuknop van HA).
+    const menuBtn = this.shadowRoot.querySelector("[data-menu]");
+    if (menuBtn) menuBtn.onclick = () => this.dispatchEvent(new CustomEvent("hass-toggle-menu", { bubbles: true, composed: true }));
     if (focusSel) {
       const again = this.shadowRoot.querySelector(focusSel);
       if (again && again !== this.shadowRoot.activeElement) again.focus({ preventScroll: true });
@@ -1664,6 +1672,11 @@ class VccPanelDev extends HTMLElement {
     this._markDirty();
     this._wireCharts();
     this._measureCharts();
+  }
+  // Menubalk voor smalle schermen (telefoon): alleen zichtbaar als HA het paneel smal meldt (CSS :host([narrow])).
+  _menuBar() {
+    return `<div class="menu-bar"><button type="button" class="menu-btn" data-menu aria-label="${esc(t("Menu"))}" title="${esc(t("Menu"))}">
+      <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg></button></div>`;
   }
   // V36c: de kiezer van HA krijgt na het tekenen zijn gegevens: de zoekbare lijst (alleen wat bij
   // het veld past, tenzij "toon alle sensoren") en de huidige keuze.

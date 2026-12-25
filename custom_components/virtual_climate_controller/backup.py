@@ -33,7 +33,7 @@ SYSTEM_MAJOR = 1
 # count, not a setting) - the rest is what House.ensure_loaded reads back.
 HOUSE_KEYS = ("outdoor_weather", "outdoor_sensor", "p1_power_sensor", "gas_sensor", "hot_water_flow_sensor",
               "water_meter_sensor", "boiler", "sat_climate", "supply_temp_sensor", "return_temp_sensor",
-              "gas_per_liter_hot_water", "max_power_watts", "gas_max_m3h", "gas_other_appliances")
+              "gas_per_liter_hot_water", "max_power_watts", "gas_max_m3h", "gas_other_appliances", "radiators_no_valve")
 LEGACY_DOMAINS = ("eurom_virtual_climate",)
 
 PRESETS = ("comfort", "eco")
@@ -298,6 +298,8 @@ def validate_system(data):
         errors.append("'house' ontbreekt of is geen object")
     elif house.get("boiler") is not None and not isinstance(house.get("boiler"), dict):
         errors.append("'house.boiler' is geen object")
+    elif house.get("radiators_no_valve") is not None and not isinstance(house.get("radiators_no_valve"), dict):
+        errors.append("'house.radiators_no_valve' is geen object")
     devices = data.get("devices")
     if not isinstance(devices, list):
         errors.append("'devices' ontbreekt of is geen lijst")
@@ -324,6 +326,8 @@ async def import_system(hass, data):
         value = data["house"][key]
         if key == "boiler":
             house.boiler = {k: v for k, v in (value or {}).items() if v}
+        elif key == "radiators_no_valve":
+            house.radiators_no_valve = {area: list(names) for area, names in (value or {}).items() if isinstance(names, list)}
         else:
             setattr(house, key, value)
     await house.save(hass)

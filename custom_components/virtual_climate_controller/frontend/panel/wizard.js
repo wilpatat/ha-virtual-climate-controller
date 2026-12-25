@@ -3,6 +3,8 @@
 import { DOMAIN, T, btnIcon, esc, interventionTable, noticeBox, num, t } from "./common.js";
 import { KINDS, buildBackup, canKeepLearned, candidateEntities, editSteps, fittingKinds, keptSensors, roomOf, roomPowerNotice, roomSensorChoices, templateClass, templatesFromFile, wizardProblem, wizardSteps } from "../vcc-wizard.js";
 
+import { noValveRadiators } from "../vcc-regelpad.js";
+
 export const wizardMethods = {
 
   // ---- Wizard "Apparaat toevoegen" (bouwplan stap 6a, akkoord 2026-12-22) ------------------
@@ -59,6 +61,17 @@ export const wizardMethods = {
       target: 20, strategy: "learning", intervention: 0, zoneName: "", linkRoom: null, linkRadiator: null, busy: null, error: null, done: null };
     this._ensureAllSettings().then(() => this._render());
     this._render();
+  },
+
+  // Alle ruimtes waar een radiator zonder kraan kan hangen: HA-ruimtes met een VCC-ruimte of een opgeslagen radiator.
+  _noValveKeys() {
+    return [...new Set([...(this._rooms || []).map((r) => r.key), ...Object.keys(this._house?.radiators_no_valve || {})])];
+  },
+
+  // Eén plek voor de radiatoren zonder kraan van een HA-ruimte, ook als die geen VCC-apparaat heeft.
+  async _setHouseRadiators(areaId, names) {
+    await this._hass.callWS({ type: `${DOMAIN}/panel/set_house`, radiators_no_valve: { [areaId]: names } });
+    this._house = { ...(this._house || {}), radiators_no_valve: { ...(this._house?.radiators_no_valve || {}), [areaId]: names } };
   },
 
   _wizardAreaName(w) {
@@ -119,7 +132,7 @@ export const wizardMethods = {
       areaNames: (this._areas || []).map((a) => a.name),
       houseMax: Number(this._house?.max_power_watts) || 0,
       roomKeys: (this._rooms || []).map((r) => r.key),
-      noValveByRoom: Object.fromEntries((this._rooms || []).map((r) => [r.key, r.settings?.radiators_no_valve || []])),
+      noValveByRoom: Object.fromEntries(this._noValveKeys().map((key) => [key, noValveRadiators((this._rooms || []).find((r) => r.key === key), this._house?.radiators_no_valve, key)])),
       templateClass: template ? templateClass(template, this._hass?.states, w.start === "copy" ? copyDevice?.backend_kind : null) : null,
     });
     if (!problem) return null;
@@ -326,8 +339,13 @@ export const wizardMethods = {
         // Een radiator zonder kraan: geen apparaat in HA of VCC, alleen de naam in de ruimte.
         say(t("Radiator toevoegen…"));
         const name = String(w.zoneName || "").trim();
-        const room = (this._rooms || []).find((r) => r.key === w.areaId);
-        await this._setRoomSetting(w.areaId, "radiators_no_valve", [...(room?.settings?.radiators_no_valve || []), name]);
+        let areaId = w.areaId;
+        if (areaId === "__new__") {
+          areaId = (await this._hass.callWS({ type: "config/area_registry/create", name: w.newArea.trim() })).area_id;
+          newAreaId = areaId;
+        }
+        const room = (this._rooms || []).find((r) => r.key === areaId);
+        await this._setHouseRadiators(areaId, [...noValveRadiators(room, this._house?.radiators_no_valve, areaId), name]);
         w.busy = null;
         w.done = { name, area: this._wizardAreaName(w) };
         this._render();
@@ -386,8 +404,10 @@ export const wizardMethods = {
       // Kraan koppelen (V37): de radiator zonder kraan verdwijnt uit de lijst van de ruimte.
       if (w.linkRadiator && w.linkRoom) {
         const linked = (this._rooms || []).find((r) => r.key === w.linkRoom);
-        const names = (linked?.settings?.radiators_no_valve || []).filter((n) => n !== w.linkRadiator);
-        await this._setRoomSetting(w.linkRoom, "radiators_no_valve", names);
+        const shared = (this._house?.radiators_no_valve || {})[w.linkRoom] || [];
+        if (shared.includes(w.linkRadiator)) await this._setHouseRadiators(w.linkRoom, shared.filter((n) => n !== w.linkRadiator));
+        const own = linked?.settings?.radiators_no_valve || [];
+        if (own.includes(w.linkRadiator)) await this._setRoomSetting(w.linkRoom, "radiators_no_valve", own.filter((n) => n !== w.linkRadiator));
       }
       w.done = { entryId, name: done.title || done.result?.title || w.sources[0], area: this._wizardAreaName(w) };
     } catch (err) {
@@ -497,7 +517,11 @@ export const wizardMethods = {
            ${list.length ? "" : `<p class="sub">${t("Geen vrij apparaat van dit soort gevonden.")}</p>`}`;
       // Kraan koppelen (buffer 24-12, eigenaar: "dat was verhuist naar de wizard"): de radiatoren zonder kraan
       // die al in VCC staan, elk met de knop om er de kraan bij te koppelen (opent de wizard als CV-kraan).
-      const linkable = (this._rooms || []).flatMap((r) => (r.settings?.radiators_no_valve || []).map((n) => ({ n, key: r.key, room: r.name || r.key })));
+      const linkable = this._noValveKeys().flatMap((key) => {
+        const room = (this._rooms || []).find((r) => r.key === key);
+        const roomName = room?.name || (this._areas || []).find((a) => a.area_id === key)?.name || key;
+        return noValveRadiators(room, this._house?.radiators_no_valve, key).map((n) => ({ n, key, room: roomName }));
+      });
       const linkCard = linkable.length
         ? `<div class="card wfield"><div class="wlabel"><b>${t("Radiator zonder kraan koppelen")}</b></div>
             <p class="sub">${t("Een radiator die al in VCC staat zonder kraan. Koppel hier de kraan die erbij hoort.")}</p>
@@ -514,13 +538,12 @@ export const wizardMethods = {
             <p class="sub">${t("Koppel de thermostaat of VCC-ruimte zelf in SAT, in de instellingen van SAT. Volgt SAT de thermostaat al, dan is er niets meer te doen. Een kraan zonder iets dat de ketel laat branden verwarmt niets.")}</p>
             <p class="sub">${t("De SAT-regeling kies je bij Huis → Instellingen; VCC gebruikt die alleen om te tonen.")}</p></div>` : ""}</div>`;
     } else if (step === "ruimte") {
-      line = w.kind === "radiator" ? t("Kies de ruimte waar deze radiator hangt. Alleen ruimtes die al in VCC staan.") : t("Apparaten in dezelfde ruimte leren samen.");
-      const roomKeys = new Set((this._rooms || []).map((r) => r.key));
-      const areas = [...(this._areas || [])].filter((a) => w.kind !== "radiator" || roomKeys.has(a.area_id)).sort((a, b) => a.name.localeCompare(b.name));
+      line = w.kind === "radiator" ? t("Kies de ruimte waar deze radiator hangt, of maak een nieuwe ruimte.") : t("Apparaten in dezelfde ruimte leren samen.");
+      const areas = [...(this._areas || [])].sort((a, b) => a.name.localeCompare(b.name));
       const others = this._wizardRoomOthers(w);
       body = `<div class="card wfield"><div class="wlabel"><b>${t("Ruimte")}</b></div>
         <select data-wiz-field="areaId"><option value="">${t("Kies…")}</option>${areas.map((a) => `<option value="${esc(a.area_id)}" ${w.areaId === a.area_id ? "selected" : ""}>${esc(a.name)}</option>`).join("")}
-          ${w.kind === "radiator" ? "" : `<option value="__new__" ${w.areaId === "__new__" ? "selected" : ""}>${t("Nieuwe ruimte…")}</option>`}</select>
+          <option value="__new__" ${w.areaId === "__new__" ? "selected" : ""}>${t("Nieuwe ruimte…")}</option></select>
         ${w.areaId === "__new__" ? `<input type="text" data-wiz-field="newArea" value="${esc(w.newArea)}" placeholder="${t("Naam van de ruimte")}">` : ""}
         ${others.length ? `<p class="sub">${T`Hier staat al: ${esc([...new Set(others.map((d) => d.name))].join(", "))}.`}</p>` : ""}
         ${w.areaId === "__new__" ? `<p class="sub">${t("Een nieuwe ruimte wordt ook in Home Assistant aangemaakt.")}</p>` : ""}</div>`;
