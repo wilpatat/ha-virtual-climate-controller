@@ -433,6 +433,10 @@ export function renderNav(spec, room) {
 // vcc-panel.js's eigen EN-dictionary: de sleutel is de letterlijke Nederlandse tekst zoals
 // die in dit bestand in t()/T() staat (voor T`` is dat de tekst met {} als plaatshouder).
 export const EN = {
+  "Kies de ruimte waar deze radiator hangt.": "Choose the room this radiator hangs in.",
+  "Kies de ruimte waar deze radiator hangt, of maak een nieuwe ruimte.": "Choose the room this radiator hangs in, or make a new room.",
+  "Geef de naam van de nieuwe ruimte.": "Give the name of the new room.",
+  "Menu": "Menu",
   "Huisgrens overschreden: {} W van {} W": "House limit exceeded: {} W of {} W",
   "Kamer {}": "Room {}",
   "Niet gevonden in deze installatie: {}": "Not found in this installation: {}",

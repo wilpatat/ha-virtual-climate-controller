@@ -218,7 +218,8 @@ export function wizardProblem(step, w, ctx) {
       return null;
     }
     if (step === "ruimte") {
-      if (!(ctx.roomKeys || []).includes(w.areaId)) return ["Een radiator zonder kraan hoort bij een ruimte die al in VCC staat. Kies zo'n ruimte."];
+      if (w.areaId === "__new__" && !String(w.newArea || "").trim()) return ["Geef de naam van de nieuwe ruimte."];
+      if (!w.areaId) return ["Kies de ruimte waar deze radiator hangt."];
       const dup = (ctx.noValveByRoom?.[w.areaId] || []).find((n) => n.toLowerCase() === String(w.zoneName || "").trim().toLowerCase());
       if (dup) return ["{} staat al in deze ruimte.", dup];
     }

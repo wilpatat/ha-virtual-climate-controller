@@ -121,7 +121,7 @@ export const roomsMethods = {
     // apparaat behoudt zijn eigen kaartje daarbinnen (kader-in-kader).
     return `<div class="card device-cards-frame">
         <h3>${t("Apparaten")}</h3>
-        <div class="device-cards">${cvDevices.map((d) => this._deviceCard(d, room)).join("")}${noValveRadiators(room).map((n) => this._noValveRadiatorCard(n, room)).join("")}${stageDevices.map((d) => this._deviceCard(d, room)).join("")}</div>
+        <div class="device-cards">${cvDevices.map((d) => this._deviceCard(d, room)).join("")}${noValveRadiators(room, this._house?.radiators_no_valve).map((n) => this._noValveRadiatorCard(n, room)).join("")}${stageDevices.map((d) => this._deviceCard(d, room)).join("")}</div>
       </div>`;
   },
 

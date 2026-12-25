@@ -162,7 +162,7 @@ export const networkMethods = {
   // van de ruimte, en hun formaat is dat van de kraan-radiatoren.
   _roomRadiators(room, x, cardY, demand, on, cardW) {
     const valves = Math.max(1, (room?.devices || []).filter((d) => d.backend_kind === "cv_zone" || d.backend_kind === "setpoint").length);
-    const names = noValveRadiators(room);
+    const names = noValveRadiators(room, this._house?.radiators_no_valve);
     // Elektrische kachels (Eurom, stage) staan niet in de CV-kaart: die tonen het elektra-overzicht.
     const n = valves + names.length;
     const w = 56, h = 58, perRow = 2, gap = 6, rowH = 86;
@@ -431,7 +431,7 @@ export const networkMethods = {
     const RAD_PER_ROW = 2;
     const RAD_ROW_H = 86; // ruimte voor naam en aansturing onder elke radiator (zie _roomRadiators)
     const roomItems = (room) => Math.max(1, (room.devices || []).filter((d) => d.backend_kind === "cv_zone" || d.backend_kind === "setpoint").length)
-      + noValveRadiators(room).length;
+      + noValveRadiators(room, this._house?.radiators_no_valve).length;
     const roomExtra = (room) => (Math.ceil(roomItems(room) / RAD_PER_ROW) - 1) * RAD_ROW_H;
     const sections = groups.map((group) => {
       const subRows = Math.ceil(group.rooms.length / maxCols);
