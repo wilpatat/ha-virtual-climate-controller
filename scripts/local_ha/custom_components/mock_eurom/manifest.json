@@ -1,0 +1,11 @@
+{
+  "domain": "mock_eurom",
+  "name": "Mock Eurom (local test only)",
+  "codeowners": [],
+  "config_flow": false,
+  "dependencies": [],
+  "documentation": "https://github.com/wilpatat/ha-virtual-climate-controller/blob/develop/docs/LOCAL_HA.md",
+  "iot_class": "calculated",
+  "requirements": [],
+  "version": "0.1.0"
+}

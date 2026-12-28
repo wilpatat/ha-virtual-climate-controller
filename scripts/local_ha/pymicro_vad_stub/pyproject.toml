@@ -1,0 +1,8 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pymicro-vad"
+version = "1.0.1"
+description = "Stub: satisfies assist_pipeline's dependency so pip does not try to build the real pymicro-vad, which needs a C toolchain and does not build on current Python. VCC's test Home Assistant never uses Assist's voice pipeline."

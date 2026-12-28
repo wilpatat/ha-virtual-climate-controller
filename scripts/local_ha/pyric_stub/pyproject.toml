@@ -1,0 +1,8 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "PyRIC"
+version = "0.1.6.3"
+description = "Empty stub: satisfies bluetooth-auto-recovery's dependency so pip does not try to build the real PyRIC, whose setup.py no longer builds on current Python/setuptools. VCC's test Home Assistant never uses Bluetooth."

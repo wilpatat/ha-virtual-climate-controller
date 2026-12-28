@@ -1,0 +1,211 @@
+# Legacy "platform: template" under sensor: was removed; this is the current
+# template integration syntax (HA 2026.12.1). Names are chosen so the slug
+# matches the old entity_ids (mock_room_sensor / mock_outdoor_sensor), which
+# scripts/local_ha/configure_vcc.js and the docs still reference.
+- sensor:
+    - name: "Mock room sensor"
+      unique_id: mock_room_sensor
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state: "{{ states('input_number.mock_room_temp') }}"
+    - name: "Mock outdoor sensor"
+      unique_id: mock_outdoor_sensor
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state: "{{ states('input_number.mock_outdoor_temp') }}"
+    - name: "Mock ruimtesensor Bijkeuken kachel"
+      unique_id: mock_ruimtesensor_bijkeuken_kachel
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state_class: measurement
+      state: "{{ (states('input_number.mock_room_temp_bijkeuken') | float + 0.0) | round(1) }}"
+    - name: "Mock ruimtesensor Bijkeuken 1"
+      unique_id: mock_ruimtesensor_bijkeuken_1
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state_class: measurement
+      state: "{{ (states('input_number.mock_room_temp_bijkeuken') | float + 0.2) | round(1) }}"
+    - name: "Mock ruimtesensor Douche 1"
+      unique_id: mock_ruimtesensor_douche_1
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state_class: measurement
+      state: "{{ (states('input_number.mock_room_temp_douche') | float + 0.0) | round(1) }}"
+    - name: "Mock ruimtesensor Douche 2"
+      unique_id: mock_ruimtesensor_douche_2
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state_class: measurement
+      state: "{{ (states('input_number.mock_room_temp_douche') | float + 0.3) | round(1) }}"
+    - name: "Mock ruimtesensor Hal 1"
+      unique_id: mock_ruimtesensor_hal_1
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state_class: measurement
+      state: "{{ (states('input_number.mock_room_temp_hal') | float + 0.0) | round(1) }}"
+    - name: "Mock ruimtesensor Hal 2"
+      unique_id: mock_ruimtesensor_hal_2
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state_class: measurement
+      state: "{{ (states('input_number.mock_room_temp_hal') | float - 0.2) | round(1) }}"
+    - name: "Mock ruimtesensor Keuken 1"
+      unique_id: mock_ruimtesensor_keuken_1
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state_class: measurement
+      state: "{{ (states('input_number.mock_room_temp_keuken') | float + 0.0) | round(1) }}"
+    - name: "Mock ruimtesensor Keuken 2"
+      unique_id: mock_ruimtesensor_keuken_2
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state_class: measurement
+      state: "{{ (states('input_number.mock_room_temp_keuken') | float + 0.2) | round(1) }}"
+    - name: "Mock ruimtesensor Logeerkamer 1"
+      unique_id: mock_ruimtesensor_logeerkamer_1
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state_class: measurement
+      state: "{{ (states('input_number.mock_room_temp_logeerkamer') | float + 0.0) | round(1) }}"
+    - name: "Mock ruimtesensor Logeerkamer 2"
+      unique_id: mock_ruimtesensor_logeerkamer_2
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state_class: measurement
+      state: "{{ (states('input_number.mock_room_temp_logeerkamer') | float + 0.3) | round(1) }}"
+    - name: "Mock ruimtesensor Overloop 1"
+      unique_id: mock_ruimtesensor_overloop_1
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state_class: measurement
+      state: "{{ (states('input_number.mock_room_temp_overloop') | float + 0.0) | round(1) }}"
+    - name: "Mock ruimtesensor Overloop 2"
+      unique_id: mock_ruimtesensor_overloop_2
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state_class: measurement
+      state: "{{ (states('input_number.mock_room_temp_overloop') | float - 0.2) | round(1) }}"
+    - name: "Mock ruimtesensor Slaapkamer 1 a"
+      unique_id: mock_ruimtesensor_slaapkamer_1a
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state_class: measurement
+      state: "{{ (states('input_number.mock_room_temp_slaapkamer') | float + 0.0) | round(1) }}"
+    - name: "Mock ruimtesensor Slaapkamer 1 b"
+      unique_id: mock_ruimtesensor_slaapkamer_1b
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state_class: measurement
+      state: "{{ (states('input_number.mock_room_temp_slaapkamer') | float + 0.6) | round(1) }}"
+    - name: "Mock ruimtesensor Slaapkamer 2"
+      unique_id: mock_ruimtesensor_slaapkamer_2
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state_class: measurement
+      state: "{{ (states('input_number.mock_room_temp_slaapkamer') | float + 0.2) | round(1) }}"
+    - name: "Mock ruimtesensor Slaapkamer 3"
+      unique_id: mock_ruimtesensor_slaapkamer_3
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state_class: measurement
+      state: "{{ (states('input_number.mock_room_temp_slaapkamer') | float - 0.3) | round(1) }}"
+    - name: "Mock ruimtesensor Zolder 1"
+      unique_id: mock_ruimtesensor_zolder_1
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state_class: measurement
+      state: "{{ (states('input_number.mock_room_temp_zolder') | float + 0.0) | round(1) }}"
+    - name: "Mock P1 gesimuleerd"
+      unique_id: mock_p1_gesimuleerd
+      unit_of_measurement: "W"
+      device_class: power
+      state_class: measurement
+      state: >
+        {% set f = {'off': 0, 'low': 0.4, 'medium': 0.6, 'high': 1.0} %}
+        {% set ns = namespace(w=0) %}
+        {% for e in ['climate.mock_eurom_kachel', 'climate.mock_eurom_bijkeuken_1', 'climate.mock_eurom_douche_1', 'climate.mock_eurom_douche_2', 'climate.mock_eurom_hal_1', 'climate.mock_eurom_hal_2', 'climate.mock_eurom_keuken_1', 'climate.mock_eurom_keuken_2', 'climate.mock_eurom_logeerkamer_1', 'climate.mock_eurom_logeerkamer_2', 'climate.mock_eurom_overloop_1', 'climate.mock_eurom_overloop_2', 'climate.mock_eurom_slaapkamer_1', 'climate.mock_eurom_slaapkamer_2', 'climate.mock_eurom_slaapkamer_3', 'climate.mock_eurom_zolder_1'] %}
+          {% if not is_state(e, 'off') %}
+            {% set ns.w = ns.w + f.get(state_attr(e, 'fan_mode'), 0) * 2000 %}
+          {% endif %}
+        {% endfor %}
+        {{ (ns.w + states('input_number.mock_p1_rest_power') | float(0)
+            + states('input_number.mock_p1_extra_belasting') | float(0)) | round(0) }}
+    # Mock OpenTherm Gateway, see input_number.yaml: real name endings, made-up device.
+    - name: "Demo ketel Boiler flow water temperature"
+      unique_id: demo_ketel_boiler_flow_water_temperature
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state_class: measurement
+      state: "{{ states('input_number.mock_otgw_flow_temp') }}"
+    - name: "Demo ketel Return water temperature"
+      unique_id: demo_ketel_return_water_temperature
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state_class: measurement
+      state: "{{ states('input_number.mock_otgw_return_temp') }}"
+    - name: "Demo ketel Hot water flow rate"
+      unique_id: demo_ketel_hot_water_flow_rate
+      unit_of_measurement: "L/min"
+      device_class: volume_flow_rate
+      state_class: measurement
+      state: "{{ states('input_number.mock_otgw_dhw_flow') }}"
+    - name: "Demo ketel Burner operation hours"
+      unique_id: demo_ketel_burner_operation_hours
+      unit_of_measurement: "h"
+      device_class: duration
+      state_class: total_increasing
+      state: "1234"
+    - name: "Demo ketel Relative modulation level"
+      unique_id: demo_ketel_relative_modulation_level
+      unit_of_measurement: "%"
+      state_class: measurement
+      state: "{{ states('input_number.mock_otgw_modulation') }}"
+    - name: "Demo ketel Central heating water pressure"
+      unique_id: demo_ketel_central_heating_water_pressure
+      unit_of_measurement: "bar"
+      device_class: pressure
+      state_class: measurement
+      state: "1.6"
+    # Mock gasmeter (see input_number.yaml): a total_increasing reading in m³ that the slider moves up.
+    - name: "Demo meter Gas"
+      unique_id: demo_meter_gas
+      unit_of_measurement: "m³"
+      device_class: gas
+      state_class: total_increasing
+      state: "{{ states('input_number.mock_gas_total') }}"
+# Mock OpenTherm Gateway binary sensors (see input_number.yaml): flame on while the
+# modulation slider is above 0, hot water while the hot water flow slider is above 0.
+- binary_sensor:
+    - name: "Demo ketel Flame"
+      unique_id: demo_ketel_flame
+      device_class: heat
+      state: "{{ states('input_number.mock_otgw_modulation') | float(0) > 0 }}"
+    - name: "Demo ketel Hot water"
+      unique_id: demo_ketel_hot_water
+      device_class: running
+      state: "{{ states('input_number.mock_otgw_dhw_flow') | float(0) > 0 }}"
+    - name: "Demo ketel Central heating"
+      unique_id: demo_ketel_central_heating
+      device_class: running
+      state: "{{ states('input_number.mock_otgw_modulation') | float(0) > 0 and states('input_number.mock_otgw_dhw_flow') | float(0) == 0 }}"
+    - name: "Demo ketel Fault indication"
+      unique_id: demo_ketel_fault_indication
+      device_class: problem
+      state: "false"
+# Mock P1 meter (see input_number.yaml): trigger-based so it reports every 10 s like a real
+# meter (a reading that stops arriving goes stale in VCC after 2 minutes).
+- trigger:
+    - trigger: time_pattern
+      seconds: "/10"
+    - trigger: state
+      entity_id: [input_number.mock_p1_rest_power, climate.mock_eurom_kachel]
+  sensor:
+    - name: "Demo meter Power consumption"
+      unique_id: demo_meter_power_consumption
+      unit_of_measurement: "W"
+      device_class: power
+      state_class: measurement
+      state: >
+        {% set f = {'off': 0, 'low': 0.4, 'medium': 0.6, 'high': 1.0} %}
+        {% set fan = state_attr('climate.mock_eurom_kachel', 'fan_mode') if not is_state('climate.mock_eurom_kachel', 'off') else 'off' %}
+        {{ (states('input_number.mock_p1_rest_power') | float(0) + 2000 * f.get(fan, 0)) | round(0) }}

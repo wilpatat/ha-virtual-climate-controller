@@ -1,0 +1,1448 @@
+{
+  "format": "derived_samples_v1",
+  "scenario": "fresh_install_no_room_sensor_heater_b",
+  "description": "Nieuwe installatie, enkele uren actief, geen kamersensor. Zelfde ~1C sprong in geschatte room bij stage-wissel als eerder gezien bij een andere installatie zonder sensor (reproduceert het patroon op onafhankelijke hardware). Lead-leren nog op 0 samples per stand (te kort aaneengesloten per stand).",
+  "conditions": {
+    "target": 18,
+    "has_room_sensor": false,
+    "lead_low": 0,
+    "lead_medium": 0,
+    "lead_high": 0
+  },
+  "samples": [
+    {
+      "time": "2026-12-12T13:11:10.101893+00:00",
+      "eurom_reading": 17,
+      "room": 17,
+      "outdoor": 6.3,
+      "stage": "high",
+      "requested_power": 76.8
+    },
+    {
+      "time": "2026-12-12T13:11:10.120335+00:00",
+      "eurom_reading": 17,
+      "room": 17,
+      "outdoor": 6.3,
+      "stage": "high",
+      "requested_power": 76.8
+    },
+    {
+      "time": "2026-12-12T13:11:10.121772+00:00",
+      "eurom_reading": 17,
+      "room": 17,
+      "outdoor": 6.3,
+      "stage": "high",
+      "requested_power": 76.8
+    },
+    {
+      "time": "2026-12-12T13:11:10.342515+00:00",
+      "eurom_reading": 17,
+      "room": 17,
+      "outdoor": 6.3,
+      "stage": "high",
+      "requested_power": 76.8
+    },
+    {
+      "time": "2026-12-12T13:11:17.750266+00:00",
+      "eurom_reading": 17,
+      "room": 17,
+      "outdoor": 6.3,
+      "stage": "medium",
+      "requested_power": 58.4
+    },
+    {
+      "time": "2026-12-12T13:11:17.768682+00:00",
+      "eurom_reading": 17,
+      "room": 17,
+      "outdoor": 6.3,
+      "stage": "medium",
+      "requested_power": 58.4
+    },
+    {
+      "time": "2026-12-12T13:11:17.769910+00:00",
+      "eurom_reading": 17,
+      "room": 17,
+      "outdoor": 6.3,
+      "stage": "medium",
+      "requested_power": 58.4
+    },
+    {
+      "time": "2026-12-12T13:11:18.022910+00:00",
+      "eurom_reading": 17,
+      "room": 17,
+      "outdoor": 6.3,
+      "stage": "medium",
+      "requested_power": 58.4
+    },
+    {
+      "time": "2026-12-12T13:12:10.834137+00:00",
+      "eurom_reading": 17,
+      "room": 17,
+      "outdoor": 6.3,
+      "stage": "medium",
+      "requested_power": 58.5
+    },
+    {
+      "time": "2026-12-12T13:13:10.850174+00:00",
+      "eurom_reading": 17,
+      "room": 17,
+      "outdoor": 6.3,
+      "stage": "medium",
+      "requested_power": 58.6
+    },
+    {
+      "time": "2026-12-12T13:15:10.879927+00:00",
+      "eurom_reading": 18,
+      "room": 17,
+      "outdoor": 6.3,
+      "stage": "medium",
+      "requested_power": 58.7
+    },
+    {
+      "time": "2026-12-12T13:15:40.887377+00:00",
+      "eurom_reading": 18,
+      "room": 17.5,
+      "outdoor": 6.3,
+      "stage": "medium",
+      "requested_power": 51.3
+    },
+    {
+      "time": "2026-12-12T13:16:40.902618+00:00",
+      "eurom_reading": 18,
+      "room": 17.5,
+      "outdoor": 6.3,
+      "stage": "medium",
+      "requested_power": 51.3
+    },
+    {
+      "time": "2026-12-12T13:20:40.962116+00:00",
+      "eurom_reading": 18,
+      "room": 17.5,
+      "outdoor": 6.3,
+      "stage": "medium",
+      "requested_power": 51.5
+    },
+    {
+      "time": "2026-12-12T13:25:41.037667+00:00",
+      "eurom_reading": 18,
+      "room": 17.5,
+      "outdoor": 6.3,
+      "stage": "medium",
+      "requested_power": 51.7
+    },
+    {
+      "time": "2026-12-12T13:26:27.817836+00:00",
+      "eurom_reading": 18,
+      "room": 17.5,
+      "outdoor": 6.3,
+      "stage": "medium",
+      "requested_power": 61.7
+    },
+    {
+      "time": "2026-12-12T13:27:41.069908+00:00",
+      "eurom_reading": 19,
+      "room": 17.5,
+      "outdoor": 6.3,
+      "stage": "medium",
+      "requested_power": 61.7
+    },
+    {
+      "time": "2026-12-12T13:28:11.076815+00:00",
+      "eurom_reading": 19,
+      "room": 18.5,
+      "outdoor": 6.3,
+      "stage": "off",
+      "requested_power": 0
+    },
+    {
+      "time": "2026-12-12T13:28:11.095138+00:00",
+      "eurom_reading": 19,
+      "room": 18.5,
+      "outdoor": 6.3,
+      "stage": "off",
+      "requested_power": 0
+    },
+    {
+      "time": "2026-12-12T13:28:11.275535+00:00",
+      "eurom_reading": 19,
+      "room": 18.5,
+      "outdoor": 6.3,
+      "stage": "off",
+      "requested_power": 0
+    },
+    {
+      "time": "2026-12-12T13:28:11.282540+00:00",
+      "eurom_reading": 19,
+      "room": 18.5,
+      "outdoor": 6.3,
+      "stage": "off",
+      "requested_power": 0
+    },
+    {
+      "time": "2026-12-12T13:33:41.163500+00:00",
+      "eurom_reading": 19,
+      "room": 18.72,
+      "outdoor": 6.3,
+      "stage": "off",
+      "requested_power": 0
+    },
+    {
+      "time": "2026-12-12T13:40:01.409127+00:00",
+      "eurom_reading": 18,
+      "room": 18,
+      "outdoor": 6.2,
+      "stage": "low",
+      "requested_power": 23.6
+    },
+    {
+      "time": "2026-12-12T13:40:01.902875+00:00",
+      "eurom_reading": 18,
+      "room": 18,
+      "outdoor": 6.2,
+      "stage": "low",
+      "requested_power": 23.6
+    },
+    {
+      "time": "2026-12-12T13:40:01.903616+00:00",
+      "eurom_reading": 18,
+      "room": 18,
+      "outdoor": 6.2,
+      "stage": "low",
+      "requested_power": 23.6
+    },
+    {
+      "time": "2026-12-12T13:40:02.348285+00:00",
+      "eurom_reading": 18,
+      "room": 18,
+      "outdoor": 6.2,
+      "stage": "low",
+      "requested_power": 23.6
+    },
+    {
+      "time": "2026-12-12T13:40:02.376856+00:00",
+      "eurom_reading": 18,
+      "room": 18,
+      "outdoor": 6.2,
+      "stage": "low",
+      "requested_power": 23.6
+    },
+    {
+      "time": "2026-12-12T13:40:02.377614+00:00",
+      "eurom_reading": 18,
+      "room": 18,
+      "outdoor": 6.2,
+      "stage": "low",
+      "requested_power": 23.6
+    },
+    {
+      "time": "2026-12-12T13:49:59.397639+00:00",
+      "eurom_reading": 18,
+      "room": 18,
+      "outdoor": 6.3,
+      "stage": "low",
+      "requested_power": 23.4
+    },
+    {
+      "time": "2026-12-12T13:53:22.220217+00:00",
+      "eurom_reading": 19,
+      "room": 18.5,
+      "outdoor": 6.3,
+      "stage": "off",
+      "requested_power": 0
+    },
+    {
+      "time": "2026-12-12T13:53:22.235457+00:00",
+      "eurom_reading": 19,
+      "room": 18.5,
+      "outdoor": 6.3,
+      "stage": "off",
+      "requested_power": 0
+    },
+    {
+      "time": "2026-12-12T13:53:22.415156+00:00",
+      "eurom_reading": 19,
+      "room": 18.5,
+      "outdoor": 6.3,
+      "stage": "off",
+      "requested_power": 0
+    },
+    {
+      "time": "2026-12-12T13:53:22.420871+00:00",
+      "eurom_reading": 19,
+      "room": 18.5,
+      "outdoor": 6.3,
+      "stage": "off",
+      "requested_power": 0
+    },
+    {
+      "time": "2026-12-12T14:00:22.323863+00:00",
+      "eurom_reading": 19,
+      "room": 18.5,
+      "outdoor": 6.5,
+      "stage": "off",
+      "requested_power": 0
+    },
+    {
+      "time": "2026-12-12T14:05:22.399808+00:00",
+      "eurom_reading": 18,
+      "room": 18.5,
+      "outdoor": 6.5,
+      "stage": "off",
+      "requested_power": 0
+    },
+    {
+      "time": "2026-12-12T14:10:22.479852+00:00",
+      "eurom_reading": 18,
+      "room": 18.5,
+      "outdoor": 6.5,
+      "stage": "off",
+      "requested_power": 0
+    },
+    {
+      "time": "2026-12-12T14:11:14.125137+00:00",
+      "eurom_reading": 18,
+      "room": 18.5,
+      "outdoor": 6.5,
+      "stage": "off",
+      "requested_power": 0
+    },
+    {
+      "time": "2026-12-12T14:24:52.691242+00:00",
+      "eurom_reading": 18,
+      "room": 18.5,
+      "outdoor": 6.4,
+      "stage": "off",
+      "requested_power": 0
+    },
+    {
+      "time": "2026-12-12T14:30:22.769553+00:00",
+      "eurom_reading": 18,
+      "room": 18.5,
+      "outdoor": 6.1,
+      "stage": "off",
+      "requested_power": 0
+    },
+    {
+      "time": "2026-12-12T14:34:22.832733+00:00",
+      "eurom_reading": 17,
+      "room": 17.5,
+      "outdoor": 6.1,
+      "stage": "medium",
+      "requested_power": 62.6
+    },
+    {
+      "time": "2026-12-12T14:34:22.848886+00:00",
+      "eurom_reading": 17,
+      "room": 17.5,
+      "outdoor": 6.1,
+      "stage": "medium",
+      "requested_power": 62.6
+    },
+    {
+      "time": "2026-12-12T14:34:22.850306+00:00",
+      "eurom_reading": 17,
+      "room": 17.5,
+      "outdoor": 6.1,
+      "stage": "medium",
+      "requested_power": 62.6
+    },
+    {
+      "time": "2026-12-12T14:34:23.112491+00:00",
+      "eurom_reading": 17,
+      "room": 17.5,
+      "outdoor": 6.1,
+      "stage": "medium",
+      "requested_power": 62.6
+    },
+    {
+      "time": "2026-12-12T14:34:23.113851+00:00",
+      "eurom_reading": 17,
+      "room": 17.5,
+      "outdoor": 6.1,
+      "stage": "medium",
+      "requested_power": 62.6
+    },
+    {
+      "time": "2026-12-12T14:34:23.308257+00:00",
+      "eurom_reading": 17,
+      "room": 17.5,
+      "outdoor": 6.1,
+      "stage": "medium",
+      "requested_power": 62.6
+    },
+    {
+      "time": "2026-12-12T14:34:52.839953+00:00",
+      "eurom_reading": 17,
+      "room": 17.49,
+      "outdoor": 6.1,
+      "stage": "medium",
+      "requested_power": 62.8
+    },
+    {
+      "time": "2026-12-12T14:36:22.863148+00:00",
+      "eurom_reading": 17,
+      "room": 17.48,
+      "outdoor": 6.1,
+      "stage": "medium",
+      "requested_power": 63.5
+    },
+    {
+      "time": "2026-12-12T14:38:52.904037+00:00",
+      "eurom_reading": 17,
+      "room": 17.45,
+      "outdoor": 6.1,
+      "stage": "medium",
+      "requested_power": 64.6
+    },
+    {
+      "time": "2026-12-12T14:40:00.820778+00:00",
+      "eurom_reading": 17,
+      "room": 17.43,
+      "outdoor": 6,
+      "stage": "medium",
+      "requested_power": 65.5
+    },
+    {
+      "time": "2026-12-12T14:43:52.982249+00:00",
+      "eurom_reading": 18,
+      "room": 17.41,
+      "outdoor": 6,
+      "stage": "medium",
+      "requested_power": 66.6
+    },
+    {
+      "time": "2026-12-12T14:46:53.031558+00:00",
+      "eurom_reading": 18,
+      "room": 17.39,
+      "outdoor": 6,
+      "stage": "medium",
+      "requested_power": 67.5
+    },
+    {
+      "time": "2026-12-12T14:51:53.104505+00:00",
+      "eurom_reading": 18,
+      "room": 17.36,
+      "outdoor": 6.1,
+      "stage": "medium",
+      "requested_power": 68.4
+    },
+    {
+      "time": "2026-12-12T14:52:53.119243+00:00",
+      "eurom_reading": 18,
+      "room": 17.36,
+      "outdoor": 6.1,
+      "stage": "medium",
+      "requested_power": 68.6
+    },
+    {
+      "time": "2026-12-12T14:56:53.178833+00:00",
+      "eurom_reading": 18,
+      "room": 17.34,
+      "outdoor": 6.1,
+      "stage": "medium",
+      "requested_power": 69.5
+    },
+    {
+      "time": "2026-12-12T15:01:53.253894+00:00",
+      "eurom_reading": 18,
+      "room": 17.33,
+      "outdoor": 6.2,
+      "stage": "medium",
+      "requested_power": 70
+    },
+    {
+      "time": "2026-12-12T15:04:23.289960+00:00",
+      "eurom_reading": 18,
+      "room": 17.33,
+      "outdoor": 6.2,
+      "stage": "high",
+      "requested_power": 70.4
+    },
+    {
+      "time": "2026-12-12T15:04:23.305933+00:00",
+      "eurom_reading": 18,
+      "room": 17.33,
+      "outdoor": 6.2,
+      "stage": "high",
+      "requested_power": 70.4
+    },
+    {
+      "time": "2026-12-12T15:04:23.306712+00:00",
+      "eurom_reading": 18,
+      "room": 17.33,
+      "outdoor": 6.2,
+      "stage": "high",
+      "requested_power": 70.4
+    },
+    {
+      "time": "2026-12-12T15:04:23.517221+00:00",
+      "eurom_reading": 18,
+      "room": 17.33,
+      "outdoor": 6.2,
+      "stage": "high",
+      "requested_power": 70.4
+    },
+    {
+      "time": "2026-12-12T15:04:53.298490+00:00",
+      "eurom_reading": 19,
+      "room": 17.33,
+      "outdoor": 6.2,
+      "stage": "high",
+      "requested_power": 70.5
+    },
+    {
+      "time": "2026-12-12T15:05:23.305136+00:00",
+      "eurom_reading": 19,
+      "room": 18.32,
+      "outdoor": 6.2,
+      "stage": "off",
+      "requested_power": 0
+    },
+    {
+      "time": "2026-12-12T15:05:23.321994+00:00",
+      "eurom_reading": 19,
+      "room": 18.32,
+      "outdoor": 6.2,
+      "stage": "off",
+      "requested_power": 0
+    },
+    {
+      "time": "2026-12-12T15:05:23.506155+00:00",
+      "eurom_reading": 19,
+      "room": 18.32,
+      "outdoor": 6.2,
+      "stage": "off",
+      "requested_power": 0
+    },
+    {
+      "time": "2026-12-12T15:05:23.511953+00:00",
+      "eurom_reading": 19,
+      "room": 18.32,
+      "outdoor": 6.2,
+      "stage": "off",
+      "requested_power": 0
+    },
+    {
+      "time": "2026-12-12T15:10:53.390962+00:00",
+      "eurom_reading": 19,
+      "room": 18.37,
+      "outdoor": 6.1,
+      "stage": "off",
+      "requested_power": 0
+    },
+    {
+      "time": "2026-12-12T15:15:53.465019+00:00",
+      "eurom_reading": 19,
+      "room": 18.41,
+      "outdoor": 6.1,
+      "stage": "off",
+      "requested_power": 0
+    },
+    {
+      "time": "2026-12-12T15:20:53.539974+00:00",
+      "eurom_reading": 18,
+      "room": 18.41,
+      "outdoor": 5.6,
+      "stage": "off",
+      "requested_power": 0
+    },
+    {
+      "time": "2026-12-12T15:25:53.623040+00:00",
+      "eurom_reading": 18,
+      "room": 18.43,
+      "outdoor": 5.6,
+      "stage": "off",
+      "requested_power": 0
+    },
+    {
+      "time": "2026-12-12T15:30:53.707750+00:00",
+      "eurom_reading": 18,
+      "room": 18.44,
+      "outdoor": 5.6,
+      "stage": "off",
+      "requested_power": 0
+    },
+    {
+      "time": "2026-12-12T15:40:53.875126+00:00",
+      "eurom_reading": 18,
+      "room": 18.47,
+      "outdoor": 5.5,
+      "stage": "off",
+      "requested_power": 0
+    },
+    {
+      "time": "2026-12-12T15:45:23.952728+00:00",
+      "eurom_reading": 17,
+      "room": 17.47,
+      "outdoor": 5.5,
+      "stage": "off",
+      "requested_power": 35.2
+    },
+    {
+      "time": "2026-12-12T15:50:24.039809+00:00",
+      "eurom_reading": 17,
+      "room": 17.43,
+      "outdoor": 5.7,
+      "stage": "off",
+      "requested_power": 36.5
+    },
+    {
+      "time": "2026-12-12T15:57:24.157149+00:00",
+      "eurom_reading": 17,
+      "room": 17.38,
+      "outdoor": 5.7,
+      "stage": "off",
+      "requested_power": 38.6
+    },
+    {
+      "time": "2026-12-12T16:02:24.241382+00:00",
+      "eurom_reading": 17,
+      "room": 17.35,
+      "outdoor": 5.7,
+      "stage": "low",
+      "requested_power": 40.1
+    },
+    {
+      "time": "2026-12-12T16:02:24.257006+00:00",
+      "eurom_reading": 17,
+      "room": 17.35,
+      "outdoor": 5.7,
+      "stage": "low",
+      "requested_power": 40.1
+    },
+    {
+      "time": "2026-12-12T16:02:24.257985+00:00",
+      "eurom_reading": 17,
+      "room": 17.35,
+      "outdoor": 5.7,
+      "stage": "low",
+      "requested_power": 40.1
+    },
+    {
+      "time": "2026-12-12T16:02:24.439058+00:00",
+      "eurom_reading": 17,
+      "room": 17.35,
+      "outdoor": 5.7,
+      "stage": "low",
+      "requested_power": 40.1
+    },
+    {
+      "time": "2026-12-12T16:02:24.439831+00:00",
+      "eurom_reading": 17,
+      "room": 17.35,
+      "outdoor": 5.7,
+      "stage": "low",
+      "requested_power": 40.1
+    },
+    {
+      "time": "2026-12-12T16:02:24.620783+00:00",
+      "eurom_reading": 17,
+      "room": 17.35,
+      "outdoor": 5.7,
+      "stage": "low",
+      "requested_power": 40.1
+    },
+    {
+      "time": "2026-12-12T16:04:24.275619+00:00",
+      "eurom_reading": 17,
+      "room": 17.34,
+      "outdoor": 5.7,
+      "stage": "low",
+      "requested_power": 40.6
+    },
+    {
+      "time": "2026-12-12T16:07:24.324684+00:00",
+      "eurom_reading": 17,
+      "room": 17.32,
+      "outdoor": 5.7,
+      "stage": "low",
+      "requested_power": 41.5
+    },
+    {
+      "time": "2026-12-12T16:11:24.393369+00:00",
+      "eurom_reading": 17,
+      "room": 17.29,
+      "outdoor": 5.7,
+      "stage": "low",
+      "requested_power": 42.7
+    },
+    {
+      "time": "2026-12-12T16:14:24.437184+00:00",
+      "eurom_reading": 17,
+      "room": 17.28,
+      "outdoor": 5.7,
+      "stage": "low",
+      "requested_power": 43.5
+    },
+    {
+      "time": "2026-12-12T16:17:54.487664+00:00",
+      "eurom_reading": 18,
+      "room": 17.42,
+      "outdoor": 5.7,
+      "stage": "low",
+      "requested_power": 39.4
+    },
+    {
+      "time": "2026-12-12T16:18:24.496896+00:00",
+      "eurom_reading": 18,
+      "room": 17.42,
+      "outdoor": 5.7,
+      "stage": "low",
+      "requested_power": 39.5
+    },
+    {
+      "time": "2026-12-12T16:20:03.659139+00:00",
+      "eurom_reading": 18,
+      "room": 17.42,
+      "outdoor": 5.4,
+      "stage": "low",
+      "requested_power": 40.1
+    },
+    {
+      "time": "2026-12-12T16:23:24.567744+00:00",
+      "eurom_reading": 18,
+      "room": 17.41,
+      "outdoor": 5.4,
+      "stage": "low",
+      "requested_power": 40.6
+    },
+    {
+      "time": "2026-12-12T16:28:24.643476+00:00",
+      "eurom_reading": 18,
+      "room": 17.41,
+      "outdoor": 5.4,
+      "stage": "low",
+      "requested_power": 41.2
+    },
+    {
+      "time": "2026-12-12T16:30:54.679830+00:00",
+      "eurom_reading": 18,
+      "room": 17.4,
+      "outdoor": 5.4,
+      "stage": "low",
+      "requested_power": 41.5
+    },
+    {
+      "time": "2026-12-12T16:35:54.752779+00:00",
+      "eurom_reading": 18,
+      "room": 17.4,
+      "outdoor": 5.4,
+      "stage": "low",
+      "requested_power": 42
+    },
+    {
+      "time": "2026-12-12T16:39:54.813580+00:00",
+      "eurom_reading": 18,
+      "room": 17.4,
+      "outdoor": 5.4,
+      "stage": "low",
+      "requested_power": 52.5
+    },
+    {
+      "time": "2026-12-12T16:40:04.363793+00:00",
+      "eurom_reading": 18,
+      "room": 17.4,
+      "outdoor": 4.9,
+      "stage": "low",
+      "requested_power": 53.6
+    },
+    {
+      "time": "2026-12-12T16:45:24.892104+00:00",
+      "eurom_reading": 18,
+      "room": 17.4,
+      "outdoor": 4.9,
+      "stage": "low",
+      "requested_power": 54.1
+    },
+    {
+      "time": "2026-12-12T16:50:24.972157+00:00",
+      "eurom_reading": 18,
+      "room": 17.4,
+      "outdoor": 4.9,
+      "stage": "medium",
+      "requested_power": 54.4
+    },
+    {
+      "time": "2026-12-12T16:50:24.987965+00:00",
+      "eurom_reading": 18,
+      "room": 17.4,
+      "outdoor": 4.9,
+      "stage": "medium",
+      "requested_power": 54.4
+    },
+    {
+      "time": "2026-12-12T16:50:24.988799+00:00",
+      "eurom_reading": 18,
+      "room": 17.4,
+      "outdoor": 4.9,
+      "stage": "medium",
+      "requested_power": 54.4
+    },
+    {
+      "time": "2026-12-12T16:50:25.152279+00:00",
+      "eurom_reading": 18,
+      "room": 17.4,
+      "outdoor": 4.9,
+      "stage": "medium",
+      "requested_power": 54.4
+    },
+    {
+      "time": "2026-12-12T16:52:25.002617+00:00",
+      "eurom_reading": 18,
+      "room": 17.4,
+      "outdoor": 4.9,
+      "stage": "medium",
+      "requested_power": 54.6
+    },
+    {
+      "time": "2026-12-12T16:57:25.078020+00:00",
+      "eurom_reading": 18,
+      "room": 17.4,
+      "outdoor": 4.9,
+      "stage": "medium",
+      "requested_power": 54.9
+    },
+    {
+      "time": "2026-12-12T16:59:25.107243+00:00",
+      "eurom_reading": 19,
+      "room": 18.4,
+      "outdoor": 4.9,
+      "stage": "off",
+      "requested_power": 0
+    },
+    {
+      "time": "2026-12-12T16:59:25.123763+00:00",
+      "eurom_reading": 19,
+      "room": 18.4,
+      "outdoor": 4.9,
+      "stage": "off",
+      "requested_power": 0
+    },
+    {
+      "time": "2026-12-12T16:59:25.310299+00:00",
+      "eurom_reading": 19,
+      "room": 18.4,
+      "outdoor": 4.9,
+      "stage": "off",
+      "requested_power": 0
+    },
+    {
+      "time": "2026-12-12T16:59:25.316023+00:00",
+      "eurom_reading": 19,
+      "room": 18.4,
+      "outdoor": 4.9,
+      "stage": "off",
+      "requested_power": 0
+    },
+    {
+      "time": "2026-12-12T17:04:55.194272+00:00",
+      "eurom_reading": 19,
+      "room": 18.42,
+      "outdoor": 4.8,
+      "stage": "off",
+      "requested_power": 0
+    },
+    {
+      "time": "2026-12-12T17:09:55.268394+00:00",
+      "eurom_reading": 18,
+      "room": 18.44,
+      "outdoor": 4.8,
+      "stage": "off",
+      "requested_power": 0
+    },
+    {
+      "time": "2026-12-12T17:14:55.337238+00:00",
+      "eurom_reading": 18,
+      "room": 18.45,
+      "outdoor": 4.6,
+      "stage": "off",
+      "requested_power": 0
+    },
+    {
+      "time": "2026-12-12T17:19:55.405716+00:00",
+      "eurom_reading": 18,
+      "room": 18.46,
+      "outdoor": 4.6,
+      "stage": "off",
+      "requested_power": 0
+    },
+    {
+      "time": "2026-12-12T17:24:55.474704+00:00",
+      "eurom_reading": 18,
+      "room": 18.47,
+      "outdoor": 4,
+      "stage": "off",
+      "requested_power": 0
+    },
+    {
+      "time": "2026-12-12T17:29:55.541686+00:00",
+      "eurom_reading": 18,
+      "room": 18.48,
+      "outdoor": 4,
+      "stage": "off",
+      "requested_power": 0
+    },
+    {
+      "time": "2026-12-12T17:30:55.555928+00:00",
+      "eurom_reading": 17,
+      "room": 17.48,
+      "outdoor": 4,
+      "stage": "medium",
+      "requested_power": 53.9
+    },
+    {
+      "time": "2026-12-12T17:30:55.572316+00:00",
+      "eurom_reading": 17,
+      "room": 17.48,
+      "outdoor": 4,
+      "stage": "medium",
+      "requested_power": 53.9
+    },
+    {
+      "time": "2026-12-12T17:30:55.573072+00:00",
+      "eurom_reading": 17,
+      "room": 17.48,
+      "outdoor": 4,
+      "stage": "medium",
+      "requested_power": 53.9
+    },
+    {
+      "time": "2026-12-12T17:30:55.730826+00:00",
+      "eurom_reading": 17,
+      "room": 17.48,
+      "outdoor": 4,
+      "stage": "medium",
+      "requested_power": 53.9
+    },
+    {
+      "time": "2026-12-12T17:30:55.731576+00:00",
+      "eurom_reading": 17,
+      "room": 17.48,
+      "outdoor": 4,
+      "stage": "medium",
+      "requested_power": 53.9
+    },
+    {
+      "time": "2026-12-12T17:30:55.922470+00:00",
+      "eurom_reading": 17,
+      "room": 17.48,
+      "outdoor": 4,
+      "stage": "medium",
+      "requested_power": 53.9
+    },
+    {
+      "time": "2026-12-12T17:32:25.573361+00:00",
+      "eurom_reading": 17,
+      "room": 17.46,
+      "outdoor": 4,
+      "stage": "medium",
+      "requested_power": 54.6
+    },
+    {
+      "time": "2026-12-12T17:33:55.595214+00:00",
+      "eurom_reading": 17,
+      "room": 17.44,
+      "outdoor": 4,
+      "stage": "medium",
+      "requested_power": 55.2
+    },
+    {
+      "time": "2026-12-12T17:34:25.601170+00:00",
+      "eurom_reading": 17,
+      "room": 17.43,
+      "outdoor": 4,
+      "stage": "medium",
+      "requested_power": 55.5
+    },
+    {
+      "time": "2026-12-12T17:34:55.608888+00:00",
+      "eurom_reading": 17,
+      "room": 17.42,
+      "outdoor": 4,
+      "stage": "medium",
+      "requested_power": 55.7
+    },
+    {
+      "time": "2026-12-12T17:37:55.649709+00:00",
+      "eurom_reading": 18,
+      "room": 17.41,
+      "outdoor": 4,
+      "stage": "medium",
+      "requested_power": 56.5
+    },
+    {
+      "time": "2026-12-12T17:38:25.655764+00:00",
+      "eurom_reading": 18,
+      "room": 17.4,
+      "outdoor": 4,
+      "stage": "medium",
+      "requested_power": 56.6
+    },
+    {
+      "time": "2026-12-12T17:39:55.678085+00:00",
+      "eurom_reading": 18,
+      "room": 17.39,
+      "outdoor": 4,
+      "stage": "medium",
+      "requested_power": 57.1
+    },
+    {
+      "time": "2026-12-12T17:40:05.967388+00:00",
+      "eurom_reading": 18,
+      "room": 17.39,
+      "outdoor": 3.8,
+      "stage": "medium",
+      "requested_power": 57.5
+    },
+    {
+      "time": "2026-12-12T17:40:25.689668+00:00",
+      "eurom_reading": 18,
+      "room": 17.39,
+      "outdoor": 3.8,
+      "stage": "medium",
+      "requested_power": 57.7
+    },
+    {
+      "time": "2026-12-12T17:42:55.735175+00:00",
+      "eurom_reading": 18,
+      "room": 17.37,
+      "outdoor": 3.8,
+      "stage": "medium",
+      "requested_power": 58.4
+    },
+    {
+      "time": "2026-12-12T17:43:55.749385+00:00",
+      "eurom_reading": 18,
+      "room": 17.36,
+      "outdoor": 3.8,
+      "stage": "medium",
+      "requested_power": 58.6
+    },
+    {
+      "time": "2026-12-12T17:45:55.783777+00:00",
+      "eurom_reading": 18,
+      "room": 17.35,
+      "outdoor": 3.8,
+      "stage": "medium",
+      "requested_power": 59.1
+    },
+    {
+      "time": "2026-12-12T17:47:55.815342+00:00",
+      "eurom_reading": 18,
+      "room": 17.34,
+      "outdoor": 3.8,
+      "stage": "medium",
+      "requested_power": 59.6
+    },
+    {
+      "time": "2026-12-12T17:48:25.824634+00:00",
+      "eurom_reading": 18,
+      "room": 17.34,
+      "outdoor": 3.8,
+      "stage": "medium",
+      "requested_power": 59.7
+    },
+    {
+      "time": "2026-12-12T17:49:55.848404+00:00",
+      "eurom_reading": 18,
+      "room": 17.34,
+      "outdoor": 3.8,
+      "stage": "medium",
+      "requested_power": 60
+    },
+    {
+      "time": "2026-12-12T17:50:06.153325+00:00",
+      "eurom_reading": 18,
+      "room": 17.34,
+      "outdoor": 3.9,
+      "stage": "medium",
+      "requested_power": 59.8
+    },
+    {
+      "time": "2026-12-12T17:51:25.873162+00:00",
+      "eurom_reading": 18,
+      "room": 17.33,
+      "outdoor": 3.9,
+      "stage": "medium",
+      "requested_power": 60
+    },
+    {
+      "time": "2026-12-12T17:53:55.914541+00:00",
+      "eurom_reading": 19,
+      "room": 18.32,
+      "outdoor": 3.9,
+      "stage": "off",
+      "requested_power": 0
+    },
+    {
+      "time": "2026-12-12T17:53:55.929830+00:00",
+      "eurom_reading": 19,
+      "room": 18.32,
+      "outdoor": 3.9,
+      "stage": "off",
+      "requested_power": 0
+    },
+    {
+      "time": "2026-12-12T17:53:56.071986+00:00",
+      "eurom_reading": 19,
+      "room": 18.32,
+      "outdoor": 3.9,
+      "stage": "off",
+      "requested_power": 0
+    },
+    {
+      "time": "2026-12-12T17:53:56.078254+00:00",
+      "eurom_reading": 19,
+      "room": 18.32,
+      "outdoor": 3.9,
+      "stage": "off",
+      "requested_power": 0
+    },
+    {
+      "time": "2026-12-12T17:59:26.007753+00:00",
+      "eurom_reading": 19,
+      "room": 18.39,
+      "outdoor": 3.9,
+      "stage": "off",
+      "requested_power": 0
+    },
+    {
+      "time": "2026-12-12T18:04:26.093257+00:00",
+      "eurom_reading": 18,
+      "room": 18.39,
+      "outdoor": 3.9,
+      "stage": "off",
+      "requested_power": 0
+    },
+    {
+      "time": "2026-12-12T18:09:26.179166+00:00",
+      "eurom_reading": 18,
+      "room": 18.41,
+      "outdoor": 3.9,
+      "stage": "off",
+      "requested_power": 0
+    },
+    {
+      "time": "2026-12-12T18:14:26.253024+00:00",
+      "eurom_reading": 18,
+      "room": 18.43,
+      "outdoor": 3.2,
+      "stage": "off",
+      "requested_power": 0
+    },
+    {
+      "time": "2026-12-12T18:19:26.336711+00:00",
+      "eurom_reading": 18,
+      "room": 18.44,
+      "outdoor": 3.2,
+      "stage": "off",
+      "requested_power": 0
+    },
+    {
+      "time": "2026-12-12T18:24:26.409004+00:00",
+      "eurom_reading": 18,
+      "room": 18.46,
+      "outdoor": 3.2,
+      "stage": "off",
+      "requested_power": 0
+    },
+    {
+      "time": "2026-12-12T18:29:26.484219+00:00",
+      "eurom_reading": 17,
+      "room": 17.46,
+      "outdoor": 3.2,
+      "stage": "medium",
+      "requested_power": 56.7
+    },
+    {
+      "time": "2026-12-12T18:29:26.502091+00:00",
+      "eurom_reading": 17,
+      "room": 17.46,
+      "outdoor": 3.2,
+      "stage": "medium",
+      "requested_power": 56.7
+    },
+    {
+      "time": "2026-12-12T18:29:26.503154+00:00",
+      "eurom_reading": 17,
+      "room": 17.46,
+      "outdoor": 3.2,
+      "stage": "medium",
+      "requested_power": 56.7
+    },
+    {
+      "time": "2026-12-12T18:29:26.771458+00:00",
+      "eurom_reading": 17,
+      "room": 17.46,
+      "outdoor": 3.2,
+      "stage": "medium",
+      "requested_power": 56.7
+    },
+    {
+      "time": "2026-12-12T18:29:26.772490+00:00",
+      "eurom_reading": 17,
+      "room": 17.46,
+      "outdoor": 3.2,
+      "stage": "medium",
+      "requested_power": 56.7
+    },
+    {
+      "time": "2026-12-12T18:29:26.850150+00:00",
+      "eurom_reading": 17,
+      "room": 17.46,
+      "outdoor": 3.2,
+      "stage": "medium",
+      "requested_power": 56.7
+    },
+    {
+      "time": "2026-12-12T18:29:56.494119+00:00",
+      "eurom_reading": 17,
+      "room": 17.46,
+      "outdoor": 3.2,
+      "stage": "medium",
+      "requested_power": 56.9
+    },
+    {
+      "time": "2026-12-12T18:30:07.203997+00:00",
+      "eurom_reading": 17,
+      "room": 17.46,
+      "outdoor": 2.8,
+      "stage": "medium",
+      "requested_power": 57.7
+    },
+    {
+      "time": "2026-12-12T18:32:26.528264+00:00",
+      "eurom_reading": 17,
+      "room": 17.44,
+      "outdoor": 2.8,
+      "stage": "medium",
+      "requested_power": 58.4
+    },
+    {
+      "time": "2026-12-12T18:32:56.536113+00:00",
+      "eurom_reading": 17,
+      "room": 17.44,
+      "outdoor": 2.8,
+      "stage": "medium",
+      "requested_power": 58.6
+    },
+    {
+      "time": "2026-12-12T18:34:56.562822+00:00",
+      "eurom_reading": 17,
+      "room": 17.43,
+      "outdoor": 2.8,
+      "stage": "medium",
+      "requested_power": 59.1
+    },
+    {
+      "time": "2026-12-12T18:36:26.588098+00:00",
+      "eurom_reading": 17,
+      "room": 17.42,
+      "outdoor": 2.8,
+      "stage": "medium",
+      "requested_power": 59.5
+    },
+    {
+      "time": "2026-12-12T18:36:56.593234+00:00",
+      "eurom_reading": 17,
+      "room": 17.41,
+      "outdoor": 2.8,
+      "stage": "medium",
+      "requested_power": 59.7
+    },
+    {
+      "time": "2026-12-12T18:38:26.616452+00:00",
+      "eurom_reading": 18,
+      "room": 17.4,
+      "outdoor": 2.8,
+      "stage": "medium",
+      "requested_power": 60.1
+    },
+    {
+      "time": "2026-12-12T18:39:26.642759+00:00",
+      "eurom_reading": 18,
+      "room": 17.42,
+      "outdoor": 2.8,
+      "stage": "medium",
+      "requested_power": 59.6
+    },
+    {
+      "time": "2026-12-12T18:39:56.649570+00:00",
+      "eurom_reading": 18,
+      "room": 17.42,
+      "outdoor": 2.8,
+      "stage": "medium",
+      "requested_power": 59.7
+    },
+    {
+      "time": "2026-12-12T18:40:07.457980+00:00",
+      "eurom_reading": 18,
+      "room": 17.42,
+      "outdoor": 3,
+      "stage": "medium",
+      "requested_power": 59.2
+    },
+    {
+      "time": "2026-12-12T18:41:26.666227+00:00",
+      "eurom_reading": 18,
+      "room": 17.42,
+      "outdoor": 3,
+      "stage": "medium",
+      "requested_power": 59.5
+    },
+    {
+      "time": "2026-12-12T18:42:56.686808+00:00",
+      "eurom_reading": 18,
+      "room": 17.41,
+      "outdoor": 3,
+      "stage": "medium",
+      "requested_power": 59.7
+    },
+    {
+      "time": "2026-12-12T18:44:56.715978+00:00",
+      "eurom_reading": 18,
+      "room": 17.41,
+      "outdoor": 3,
+      "stage": "medium",
+      "requested_power": 60
+    },
+    {
+      "time": "2026-12-12T18:49:56.791500+00:00",
+      "eurom_reading": 18,
+      "room": 17.4,
+      "outdoor": 3,
+      "stage": "medium",
+      "requested_power": 60.6
+    },
+    {
+      "time": "2026-12-12T18:50:07.750793+00:00",
+      "eurom_reading": 18,
+      "room": 17.4,
+      "outdoor": 3.2,
+      "stage": "medium",
+      "requested_power": 60.2
+    },
+    {
+      "time": "2026-12-12T18:53:26.850885+00:00",
+      "eurom_reading": 18,
+      "room": 17.39,
+      "outdoor": 3.2,
+      "stage": "medium",
+      "requested_power": 60.6
+    },
+    {
+      "time": "2026-12-12T18:54:26.862914+00:00",
+      "eurom_reading": 19,
+      "room": 18.39,
+      "outdoor": 3.2,
+      "stage": "off",
+      "requested_power": 0
+    },
+    {
+      "time": "2026-12-12T18:54:26.881033+00:00",
+      "eurom_reading": 19,
+      "room": 18.39,
+      "outdoor": 3.2,
+      "stage": "off",
+      "requested_power": 0
+    },
+    {
+      "time": "2026-12-12T18:54:27.124226+00:00",
+      "eurom_reading": 19,
+      "room": 18.39,
+      "outdoor": 3.2,
+      "stage": "off",
+      "requested_power": 0
+    },
+    {
+      "time": "2026-12-12T18:54:27.130908+00:00",
+      "eurom_reading": 19,
+      "room": 18.39,
+      "outdoor": 3.2,
+      "stage": "off",
+      "requested_power": 0
+    }
+  ],
+  "anomalies": [
+    {
+      "sample_index": [
+        16,
+        17
+      ],
+      "label": "model_artifact_lead_stage_switch",
+      "reason": "room schat springt 1.0C bij stage-wissel medium->off (eurom 19->19), zonder kamersensor; zelfde patroon als eerder bevestigd bij de bijkeuken-installatie zonder sensor (verdwijnt daar met een echte kamersensor); hier op onafhankelijke hardware gereproduceerd."
+    },
+    {
+      "sample_index": [
+        21,
+        22
+      ],
+      "label": "model_artifact_lead_stage_switch",
+      "reason": "room schat springt -0.72C bij stage-wissel off->low (eurom 19->18), zonder kamersensor; zelfde patroon als eerder bevestigd bij de bijkeuken-installatie zonder sensor (verdwijnt daar met een echte kamersensor); hier op onafhankelijke hardware gereproduceerd."
+    },
+    {
+      "sample_index": [
+        28,
+        29
+      ],
+      "label": "model_artifact_lead_stage_switch",
+      "reason": "room schat springt 0.5C bij stage-wissel low->off (eurom 18->19), zonder kamersensor; zelfde patroon als eerder bevestigd bij de bijkeuken-installatie zonder sensor (verdwijnt daar met een echte kamersensor); hier op onafhankelijke hardware gereproduceerd."
+    },
+    {
+      "sample_index": [
+        38,
+        39
+      ],
+      "label": "model_artifact_lead_stage_switch",
+      "reason": "room schat springt -1.0C bij stage-wissel off->medium (eurom 18->17), zonder kamersensor; zelfde patroon als eerder bevestigd bij de bijkeuken-installatie zonder sensor (verdwijnt daar met een echte kamersensor); hier op onafhankelijke hardware gereproduceerd."
+    },
+    {
+      "sample_index": [
+        59,
+        60
+      ],
+      "label": "model_artifact_lead_stage_switch",
+      "reason": "room schat springt 0.99C bij stage-wissel high->off (eurom 19->19), zonder kamersensor; zelfde patroon als eerder bevestigd bij de bijkeuken-installatie zonder sensor (verdwijnt daar met een echte kamersensor); hier op onafhankelijke hardware gereproduceerd."
+    },
+    {
+      "sample_index": [
+        98,
+        99
+      ],
+      "label": "model_artifact_lead_stage_switch",
+      "reason": "room schat springt 1.0C bij stage-wissel medium->off (eurom 18->19), zonder kamersensor; zelfde patroon als eerder bevestigd bij de bijkeuken-installatie zonder sensor (verdwijnt daar met een echte kamersensor); hier op onafhankelijke hardware gereproduceerd."
+    },
+    {
+      "sample_index": [
+        108,
+        109
+      ],
+      "label": "model_artifact_lead_stage_switch",
+      "reason": "room schat springt -1.0C bij stage-wissel off->medium (eurom 18->17), zonder kamersensor; zelfde patroon als eerder bevestigd bij de bijkeuken-installatie zonder sensor (verdwijnt daar met een echte kamersensor); hier op onafhankelijke hardware gereproduceerd."
+    },
+    {
+      "sample_index": [
+        131,
+        132
+      ],
+      "label": "model_artifact_lead_stage_switch",
+      "reason": "room schat springt 0.99C bij stage-wissel medium->off (eurom 18->19), zonder kamersensor; zelfde patroon als eerder bevestigd bij de bijkeuken-installatie zonder sensor (verdwijnt daar met een echte kamersensor); hier op onafhankelijke hardware gereproduceerd."
+    },
+    {
+      "sample_index": [
+        141,
+        142
+      ],
+      "label": "model_artifact_lead_stage_switch",
+      "reason": "room schat springt -1.0C bij stage-wissel off->medium (eurom 18->17), zonder kamersensor; zelfde patroon als eerder bevestigd bij de bijkeuken-installatie zonder sensor (verdwijnt daar met een echte kamersensor); hier op onafhankelijke hardware gereproduceerd."
+    },
+    {
+      "sample_index": [
+        164,
+        165
+      ],
+      "label": "model_artifact_lead_stage_switch",
+      "reason": "room schat springt 1.0C bij stage-wissel medium->off (eurom 18->19), zonder kamersensor; zelfde patroon als eerder bevestigd bij de bijkeuken-installatie zonder sensor (verdwijnt daar met een echte kamersensor); hier op onafhankelijke hardware gereproduceerd."
+    }
+  ]
+}

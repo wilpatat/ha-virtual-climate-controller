@@ -1,0 +1,19 @@
+{
+  "format": "derived_samples_v1",
+  "note": "Stage/duration segments derived from a real Regelpad export: a heater cycling low/medium against a target, with each active run far shorter than the lead-calibration steady threshold. Under the pre-fix stage tracking (which reset to zero on every stage change, including a brief drop to \"off\") this sequence never calibrates the heater lead at all, no matter how long it runs in total - it is the real-world case that motivated accumulating steady time across short gaps instead of resetting it.",
+  "lag_minutes": 22.0,
+  "segments": [
+    {"stage": "medium", "seconds": 805.4},
+    {"stage": "low", "seconds": 1493.3},
+    {"stage": "off", "seconds": 621.6},
+    {"stage": "low", "seconds": 1350.2},
+    {"stage": "off", "seconds": 450.1},
+    {"stage": "low", "seconds": 1530.2},
+    {"stage": "off", "seconds": 270.0},
+    {"stage": "low", "seconds": 750.0}
+  ],
+  "anomalies": [
+    {"sample_index": [0, 7], "label": "external_disturbance_suspected",
+     "reason": "The room sensor used for this heater is in a different room than the heater itself; the outdoor-band learner's disturbance check (room rising while the heater has been off) triggered at least once shortly before this window, most likely from that other room's own heat source rather than this heater - plausible but not confirmed, and not what this derived file is testing."}
+  ]
+}

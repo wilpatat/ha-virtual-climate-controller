@@ -1,0 +1,409 @@
+{
+ "format": "sanitized_backups_v1",
+ "note": "Real VCC backups (Instellingen -> Backup downloaden) of four heaters in two houses, exported 2026-12-22 on the 0.9.x release, all with electric (Eurom) heaters only. Names, entity ids and the weather source are replaced; settings and learned numbers are as exported. Used by tests/test_upgrade_learned.py to restore a 0.9.x backup into the current code and check the learned data ends up in the room.",
+ "backups": [
+  {
+   "label": "house_a_room_1",
+   "backup": {
+    "backup_major": 1,
+    "domain": "virtual_climate_controller",
+    "exported_at": "2026-12-22T21:59:52.850572+00:00",
+    "heater_entity": "climate.eurom_alutherm",
+    "name": "Virtual Eurom (house a room 1)",
+    "options": {
+     "room_sensors": [],
+     "outdoor_weather": "weather.demo",
+     "outdoor_sensor": "sensor.demo_outdoor_temperature"
+    },
+    "settings": {
+     "target": 20,
+     "mode": "auto",
+     "preset": "comfort",
+     "fan": "auto",
+     "log_level": "debug",
+     "power_control_enabled": true,
+     "physical_override_enabled": true,
+     "fan_expires": null,
+     "strategy": "learning",
+     "keep_learning": true,
+     "medium": 0.5,
+     "high": 1,
+     "hysteresis": 0.5,
+     "delay": 10,
+     "max_overshoot": 2,
+     "feedback_delay": 2,
+     "manual_expiry": 120,
+     "intervention": 100,
+     "heater_limit": 25,
+     "kp": 30,
+     "ki": 10,
+     "lead_low": 0,
+     "lead_medium": 0,
+     "lead_high": 0,
+     "lag_minutes": 22,
+     "power_low": 40,
+     "power_medium": 60,
+     "lead_cap": 1.5,
+     "lead_fade_after": 90
+    },
+    "learned": {
+     "sums": {
+      "0": [
+       8.594042260097417,
+       24.21974234609558
+      ],
+      "2": [
+       12.878889037525088,
+       35.152897637706246
+      ],
+      "4": [
+       19.741523200621202,
+       9.886548804477028
+      ],
+      "6": [
+       29.20795787893591,
+       10.253353806060552
+      ],
+      "8": [
+       20.094210889200514,
+       14.666912234105707
+      ],
+      "10": [
+       8.806397966237348,
+       7.699472903914147
+      ],
+      "-2": [
+       3.9815049762856205,
+       15.137076837043994
+      ],
+      "-4": [
+       1,
+       3.603277964048435
+      ]
+     },
+     "samples": 179,
+     "since": {
+      "0": 907212.5745439952,
+      "2": 131269.4911580001,
+      "4": 42966.218951999945,
+      "6": 103755.48602999996,
+      "8": 36095.17924799994,
+      "10": 608458.5593499998,
+      "-2": 927015.4210049947,
+      "-4": 930615.9629639945
+     },
+     "heater_lead": {
+      "lead": 0.23870517838590638,
+      "stage": "high",
+      "at": "2026-12-22T21:59:52.850611+00:00"
+     },
+     "lead_learned": {
+      "medium": [
+       0.203,
+       2.9999999999999996
+      ],
+      "high": [
+       0.262,
+       3.4
+      ],
+      "_meta": {
+       "medium": {
+        "at": "2026-12-12T20:41:15.059051+00:00",
+        "sensors": [
+         "sensor.demo_room_temperature"
+        ]
+       },
+       "high": {
+        "at": "2026-12-12T21:13:45.339312+00:00",
+        "sensors": [
+         "sensor.demo_room_temperature"
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "label": "house_b_room_1",
+   "backup": {
+    "backup_major": 1,
+    "domain": "virtual_climate_controller",
+    "exported_at": "2026-12-22T21:59:18.537119+00:00",
+    "heater_entity": "climate.eurom_alutherm",
+    "name": "Virtual Eurom (house b room 1)",
+    "options": {
+     "room_sensors": [],
+     "outdoor_weather": "weather.demo",
+     "outdoor_sensor": null
+    },
+    "settings": {
+     "target": 7,
+     "mode": "auto",
+     "preset": "comfort",
+     "fan": "auto",
+     "log_level": "basis",
+     "power_control_enabled": true,
+     "physical_override_enabled": true,
+     "fan_expires": null,
+     "strategy": "learning",
+     "keep_learning": true,
+     "medium": 1.5,
+     "high": 2.5,
+     "hysteresis": 0.5,
+     "delay": 10,
+     "max_overshoot": 2,
+     "feedback_delay": 2,
+     "manual_expiry": 120,
+     "intervention": 100,
+     "heater_limit": 30,
+     "kp": 30,
+     "ki": 10,
+     "lead_low": 0,
+     "lead_medium": 0,
+     "lead_high": 0,
+     "lag_minutes": 22,
+     "power_low": 40,
+     "power_medium": 60,
+     "lead_cap": 1,
+     "lead_fade_after": 90
+    },
+    "learned": {
+     "sums": {
+      "0": [
+       8.132088121912709,
+       0
+      ],
+      "2": [
+       20.87293106428504,
+       0
+      ],
+      "4": [
+       49.790778286226654,
+       0
+      ],
+      "6": [
+       84.05031736018701,
+       0
+      ],
+      "8": [
+       94.46892112587956,
+       0
+      ],
+      "10": [
+       56.74842511256487,
+       0
+      ]
+     },
+     "samples": 462,
+     "since": {
+      "0": 164301.25289299936,
+      "2": 133181.8768919998,
+      "4": 11403.967833000002,
+      "6": 600.2167269999999,
+      "8": 27609.588464,
+      "10": 349012.6591819991
+     },
+     "heater_lead": {
+      "lead": 0,
+      "stage": "off",
+      "at": "2026-12-22T21:59:18.537173+00:00"
+     },
+     "lead_learned": {}
+    }
+   }
+  },
+  {
+   "label": "house_b_room_2",
+   "backup": {
+    "backup_major": 1,
+    "domain": "virtual_climate_controller",
+    "exported_at": "2026-12-22T21:59:35.772523+00:00",
+    "heater_entity": "climate.eurom_alutherm",
+    "name": "Virtual Eurom (house b room 2)",
+    "options": {
+     "room_sensors": [],
+     "outdoor_weather": "weather.demo",
+     "outdoor_sensor": null
+    },
+    "settings": {
+     "target": 19,
+     "mode": "auto",
+     "preset": "comfort",
+     "fan": "auto",
+     "log_level": "basis",
+     "power_control_enabled": true,
+     "physical_override_enabled": true,
+     "fan_expires": null,
+     "strategy": "learning",
+     "keep_learning": true,
+     "medium": 1.5,
+     "high": 2.5,
+     "hysteresis": 0.5,
+     "delay": 10,
+     "max_overshoot": 2,
+     "feedback_delay": 2,
+     "manual_expiry": 120,
+     "intervention": 100,
+     "heater_limit": 25,
+     "kp": 30,
+     "ki": 10,
+     "lead_low": 0,
+     "lead_medium": 0,
+     "lead_high": 0,
+     "lag_minutes": 22,
+     "power_low": 40,
+     "power_medium": 60,
+     "lead_cap": 1,
+     "lead_fade_after": 90,
+     "lead_defaults_migrated": 1
+    },
+    "learned": {
+     "sums": {
+      "0": [
+       4.700473205627355,
+       1.7352863595414765
+      ],
+      "2": [
+       6.854502681230603,
+       14.246427855984306
+      ],
+      "4": [
+       15.917570307264844,
+       26.69509146824478
+      ],
+      "6": [
+       37.3849626054892,
+       40.231174430552535
+      ],
+      "8": [
+       47.004346977115254,
+       45.3777165235675
+      ],
+      "10": [
+       33.34909195711284,
+       38.74442447170108
+      ]
+     },
+     "samples": 215,
+     "since": {
+      "0": 169913.05027299997,
+      "2": 133211.8837269997,
+      "4": 12574.360233000012,
+      "6": 3571.226681999999,
+      "8": 28779.98244799999,
+      "10": 351353.3807710032
+     },
+     "heater_lead": {
+      "lead": 0.07323013360021677,
+      "stage": "low",
+      "at": "2026-12-22T21:59:35.772585+00:00"
+     },
+     "lead_learned": {}
+    }
+   }
+  },
+  {
+   "label": "house_b_room_3",
+   "backup": {
+    "backup_major": 1,
+    "domain": "virtual_climate_controller",
+    "exported_at": "2026-12-22T21:59:28.161207+00:00",
+    "heater_entity": "climate.eurom_alutherm",
+    "name": "Virtual Eurom (house b room 3)",
+    "options": {
+     "room_sensors": [],
+     "outdoor_weather": "weather.demo",
+     "outdoor_sensor": null
+    },
+    "settings": {
+     "target": 7,
+     "mode": "auto",
+     "preset": "comfort",
+     "fan": "auto",
+     "log_level": "basis",
+     "power_control_enabled": true,
+     "physical_override_enabled": true,
+     "fan_expires": null,
+     "strategy": "learning",
+     "keep_learning": true,
+     "medium": 1.5,
+     "high": 2.5,
+     "hysteresis": 0.5,
+     "delay": 10,
+     "max_overshoot": 2,
+     "feedback_delay": 2,
+     "manual_expiry": 120,
+     "intervention": 100,
+     "heater_limit": 25,
+     "kp": 30,
+     "ki": 10,
+     "lead_low": 0,
+     "lead_medium": 0,
+     "lead_high": 0,
+     "lag_minutes": 22,
+     "power_low": 40,
+     "power_medium": 60,
+     "lead_cap": 1,
+     "lead_fade_after": 90,
+     "lead_defaults_migrated": 1
+    },
+    "learned": {
+     "sums": {
+      "0": [
+       6.408944491045918,
+       1.8027096063104764
+      ],
+      "2": [
+       17.75313869386133,
+       17.043600477800762
+      ],
+      "4": [
+       35.461826093010046,
+       55.5717632080271
+      ],
+      "6": [
+       62.59902977944166,
+       57.484959979068954
+      ],
+      "8": [
+       71.05663709441339,
+       111.35733929028568
+      ],
+      "10": [
+       42.091735295124685,
+       42.54217401020025
+      ]
+     },
+     "samples": 345,
+     "since": {
+      "0": 165501.63197000002,
+      "2": 131381.332235,
+      "4": 12934.483958999996,
+      "6": 5731.963659000002,
+      "8": 29140.103055999974,
+      "10": 359245.84131999797
+     },
+     "heater_lead": {
+      "lead": 0.015030310560551522,
+      "stage": "off",
+      "at": "2026-12-22T21:59:28.161267+00:00"
+     },
+     "lead_learned": {}
+    }
+   }
+  }
+ ],
+ "anomalies": [
+  {
+   "sample_index": 1,
+   "label": "model_artifact_learned_above_target",
+   "reason": "house_b_room_1 learned q = 0 in every outdoor band (462 periods): it sat on a frost target of 7 C with the heater off while the room stayed steady well above that, on heat from elsewhere; learning now skips such windows."
+  },
+  {
+   "sample_index": 0,
+   "label": "model_artifact_learned_above_target",
+   "reason": "house_a_room_1 learned q 0.35-0.87 in the mild bands 4-10 against 2.7-3.8 in the colder ones: the mild days were mostly on a frost target with the heater off."
+  }
+ ]
+}
