@@ -14,7 +14,7 @@ from homeassistant.components import frontend, panel_custom
 from homeassistant.components.http import StaticPathConfig
 
 from .const import DOMAIN
-from . import panel_settings, panel_ws
+from . import panel_power_learn, panel_settings, panel_ws
 
 PANEL_URL = "vcc"
 STATIC_URL = f"/{DOMAIN}_panel"
@@ -42,9 +42,15 @@ async def async_setup_panel(hass):
         hass.data[_STATIC_DONE] = True
         panel_ws.async_register(hass)
         panel_settings.async_register(hass)
+        panel_power_learn.async_register(hass)
         if hass.http is not None:
+            # Twee paden naar dezelfde map: het vaste voor de plaatjes in dashboards, en een pad met
+            # de versie voor het paneel. De modules importeren elkaar relatief, dus alleen met de
+            # versie in het pad haalt de browser na een update ook die allemaal opnieuw op.
+            version = await hass.async_add_executor_job(_panel_version)
             await hass.http.async_register_static_paths(
-                [StaticPathConfig(STATIC_URL, str(FRONTEND_DIR), False)])
+                [StaticPathConfig(STATIC_URL, str(FRONTEND_DIR), False),
+                 StaticPathConfig(f"{STATIC_URL}-{version}", str(FRONTEND_DIR), False)])
     if hass.data.get(_PANEL_DONE) or "frontend" not in hass.config.components:
         # Without the frontend (tests, headless installs) there is no sidebar.
         return
@@ -56,7 +62,7 @@ async def async_setup_panel(hass):
         webcomponent_name="vcc-panel-dev",
         sidebar_title="VCC",
         sidebar_icon="mdi:radiator",
-        module_url=f"{STATIC_URL}/vcc-panel-dev.js?v={version}",
+        module_url=f"{STATIC_URL}-{version}/vcc-panel-dev.js",
         require_admin=False,
         config={"domain": DOMAIN},
     )

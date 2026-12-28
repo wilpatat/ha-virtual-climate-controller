@@ -15,7 +15,7 @@ const CATEGORIES = [
   { kind: "info", heading: "Info", cls: "state-info" },
 ];
 const MEASUREMENT = ["sensor_shared", "room_sensor_unavailable", "reads_too_warm_often", "safety_net_active"];
-const KIND_LABEL = { stage: "Elektrische kachel", setpoint: "CV-thermostaat", cv_zone: "CV-kraan" };
+const KIND_LABEL = { stage: "Elektrische kachel", setpoint: "CV-thermostaat", electric_setpoint: "Elektrische thermostaat", cv_zone: "CV-kraan" };
 
 const TEXT = {
   house_max_missing: { heading: "Huismaximum ontbreekt", text: "VCC weet niet hoeveel stroom het huis mag gebruiken, dus begrenst het de kachels niet.", where: "Waar: Instellingen → Huis → Huismaximum (watt)." },
@@ -188,8 +188,8 @@ export const healthMethods = {
     const house = this._health?.house || {};
     const room = (this._health?.rooms || []).find((r) => r.key === f.key);
     const firstDevice = room?.devices?.[0]?.entry_id;
-    const number = (attrs, label) => `<label class="health-field"><span>${esc(t(label))}</span>
-      <input type="number" min="0" step="100" ${attrs}></label>`;
+    const number = (attrs, label, { min = 0, max = null, step = 100 } = {}) => `<label class="health-field"><span>${esc(t(label))}</span>
+      <input type="number" min="${min}" ${max === null ? "" : `max="${max}"`} step="${step}" ${attrs}></label>`;
     switch (f.code) {
       case "house_p1_missing":
         return `<div class="health-pick">${this._entityPicker("p1_power_sensor", house.p1_power_sensor)}</div>`;
@@ -204,7 +204,7 @@ export const healthMethods = {
       case "room_max_missing":
         return number(`data-room-max-power="${esc(f.key)}"`, "Ruimtemaximum (watt)");
       case "power_high_missing":
-        return number(`data-device-set="power_high_watts|${esc(f.key)}"`, "Vermogen hoog (watt)");
+        return number(`data-device-set="power_high_watts|${esc(f.key)}"`, "Vermogen hoog (watt)", { min: 50, max: 5000, step: 50 });
       default:
         return "";
     }
@@ -229,7 +229,7 @@ export const healthMethods = {
     const head = reds ? t("Er moet nog iets gekoppeld worden.") : t("Alles wat nodig is, is gekoppeld.");
     const warn = orange && !reds ? ` ${t("Er zijn wel waarschuwingen.")}` : "";
     return `<div class="health-summary ${level}"><b>${esc(head)}${esc(warn)}</b>
-      <p class="sub">${reds} ${esc(t("noodzakelijk"))} · ${orange} ${esc(t("waarschuwing"))} · ${grey} ${esc(t("suggesties"))}</p></div>`;
+      <p class="sub">${reds} ${esc(t("noodzakelijk"))} · ${orange} ${esc(t("waarschuwing"))} · ${grey} ${esc(grey === 1 ? t("suggestie") : t("suggesties"))}</p></div>`;
   },
 
   // Zijmenu links: de stappen 1 t/m 4 met hun status. Geen Volgende of Terug: je klikt gewoon op de stap.

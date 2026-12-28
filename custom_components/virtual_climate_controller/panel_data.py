@@ -115,6 +115,12 @@ def rooms_overview(hass):
     area_names = {a.id: a.name for a in ar.async_get(hass).async_list_areas()}
     rows = [_room_row(hass, area_id, area_names.get(area_id, area_id), ctrls) for area_id, ctrls in grouped.items()]
     rows += [_room_row(hass, ctrl.entry.entry_id, display_name(hass, ctrl), [ctrl]) for ctrl in standalone]
+    # Ruimtes met alleen een radiator zonder kraan (huisinstellingen, radiators_no_valve): geen VCC-apparaat,
+    # dus alleen een weergave in het paneel - geen verwarmingsbediening.
+    house = hass.data.get(f"{DOMAIN}_house")
+    for area_id, names in (getattr(house, "radiators_no_valve", None) or {}).items():
+        if names and area_id not in grouped:
+            rows.append(_room_row(hass, area_id, area_names.get(area_id, area_id), []))
     total = sum(r["demand_percent"] or 0 for r in rows)
     for r in rows:
         r["share_percent"] = round((r["demand_percent"] or 0) / total * 100, 1) if total else 0.0
@@ -168,6 +174,11 @@ def _device_rows(hass, ctrl):
     values = getattr(ctrl, "values", None) or {}
     base = {
         "backend_kind": backend_kind,
+        # Keuze 1 (2026-12-26): "off" = dit apparaat verwarmt niet; de kaart waarschuwt daarvoor.
+        "mode": getattr(ctrl, "mode", None),
+        # Keuze 3, stap 1: geleerd verbruik van een elektrische kachel (watts, steps, reliable), alleen ter info.
+        "learned_power": json_safe(getattr(ctrl, "learned_power", None)) if backend_kind == "electric_setpoint" else None,
+        "floor_heating": bool(getattr(ctrl, "floor_heating", False)),
         "output_percent": json_safe(getattr(ctrl, "output_percent", None)),
         # Stap G: the same two entities vcc-panel.js's own chartSeries(data, heater) reads
         # out of history/history_during_period (heater.source, heater.climate) - so the
@@ -188,7 +199,7 @@ def _device_rows(hass, ctrl):
         # V34 (bouwplan, 23-12): this heater's own power on High in Watt, for the Huis-kaart
         # "Elektrische verwarming" (kachels aan, vermogen nu, totaal). 0 or unset is None, which
         # the panel shows as unknown; VCC never estimates a Watt figure for it.
-        "power_high_watts": (json_safe(values.get("power_high_watts")) or None) if backend_kind == "stage" else None,
+        "power_high_watts": (json_safe(values.get("power_high_watts")) or None) if backend_kind in ("stage", "electric_setpoint") else None,
         # Setpoint/cv_zone only: the boost ceiling the target may be raised by, for the
         # boost-schaal (see Controller.output_percent and ._anticipation_boost).
         "anticipation_max": json_safe(values.get("anticipation_max")) if backend_kind != "stage" else None,
@@ -200,6 +211,11 @@ def _device_rows(hass, ctrl):
         # backend_kind). Already computed for the room-scene via _heating_on(ctrl);
         # just exposed here too.
         "heating_on": _heating_on(ctrl),
+        # Geschat verbruik vandaag (buffer V10): een schatting uit de aan-tijd x het vermogen, nooit gemeten.
+        # Wh vandaag, uren gemeten, en of dat lang genoeg is om als betrouwbaar te tonen.
+        "energy_wh_today": round(ctrl.energy.wh_today) if getattr(ctrl, "energy", None) else None,
+        "energy_hours": round(ctrl.energy.observed_seconds / 3600.0, 1) if getattr(ctrl, "energy", None) else None,
+        "energy_reliable": bool(ctrl.energy.reliable) if getattr(ctrl, "energy", None) else False,
         # Stap 6b: why the power limit holds this heater lower (house connection or room
         # group full), or None - shown on the heater card and in the electric heating tab.
         "power_limit": json_safe(getattr(ctrl, "power_limit", None)) if backend_kind == "stage" else None,

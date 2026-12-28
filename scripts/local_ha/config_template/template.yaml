@@ -209,3 +209,10 @@
         {% set f = {'off': 0, 'low': 0.4, 'medium': 0.6, 'high': 1.0} %}
         {% set fan = state_attr('climate.mock_eurom_kachel', 'fan_mode') if not is_state('climate.mock_eurom_kachel', 'off') else 'off' %}
         {{ (states('input_number.mock_p1_rest_power') | float(0) + 2000 * f.get(fan, 0)) | round(0) }}
+    - name: "Mock vloersensor elektrisch"
+      unique_id: mock_vloersensor_elektrisch
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state_class: measurement
+      state: "{{ (states('input_number.mock_vloer_temp') | float(0)) | round(1) }}"
+

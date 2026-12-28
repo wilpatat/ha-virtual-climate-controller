@@ -388,6 +388,10 @@ export const houseMethods = {
     const snap = this._house?.energy_snapshot || {};
     const deg = (v) => (v == null ? "–" : `${esc(Number(v).toFixed(1))} °C`);
     const delta = snap.supply_temp != null && snap.return_temp != null ? `${esc((snap.supply_temp - snap.return_temp).toFixed(1))} °C` : "–";
+    // "Modulatie" is what the boiler really does right now: SAT's relative_modulation_value.
+    // The OpenTherm sensor (val("modulation")) is the maximum setting, shown on its own row below.
+    const satMod = Number(states[this._house?.sat_climate]?.attributes?.relative_modulation_value);
+    const actualMod = Number.isFinite(satMod) ? `${esc(satMod.toFixed(0))} %` : "–";
     const anyCoupled = Object.keys(boiler).length || this._house?.supply_temp_sensor || this._house?.return_temp_sensor;
     if (!anyCoupled) return `<p class="sub">${t("Nog geen ketel gekoppeld - koppel de sensoren van de OpenTherm Gateway bij Instellingen.")}</p>`;
     // Status in één woord, in deze volgorde: storing gaat voor, dan tapwater, dan CV.
@@ -404,7 +408,8 @@ export const houseMethods = {
               <div class="detail-heading"><span class="detail-icon">${ICONS_SM.flame}</span><h4>${t("Nu")}</h4></div>
               ${row(t("Status"), status)}
               ${row(t("Vlam"), yesNo(on("flame"), "aan", "uit"))}
-              ${row(t("Modulatie"), val("modulation"))}
+              ${row(t("Modulatie"), actualMod)}
+              ${row(t("Max. modulatie (instelling)"), val("modulation"))}
               ${row(t("Aanvoer"), deg(snap.supply_temp))}
               ${row(t("Retour"), deg(snap.return_temp))}
               ${row(t("Verschil (ΔT)"), delta)}

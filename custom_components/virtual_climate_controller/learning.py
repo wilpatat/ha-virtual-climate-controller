@@ -153,7 +153,7 @@ class LearningControl:
             seconds,
             power=power,
             room=self.room_temperature,
-            outdoor=self.measurement.outdoor_temperature,
+            outdoor=self.measurement.outdoor_effective,
             usable=usable,
             why_not=why,
             target=self.target,
@@ -195,7 +195,7 @@ class LearningControl:
         if room is None or eurom is None:
             self.decision = {}
             return self.decision
-        outdoor = self.measurement.outdoor_temperature
+        outdoor = self.measurement.outdoor_effective
         delta = float(self.target) - float(room)
         band = band_advice(delta, self.commanded, self.fan, BandSettings.from_values(self.values), self.powers)
         learned = self.advisor.advise(self.learner, self.target, room, outdoor)

@@ -19,8 +19,9 @@ from .backup import export_backup, export_system, import_backup, import_system
 from .house import async_get_house
 from .house import BOILER_FIELDS
 from .sensor_check import sensor_used_elsewhere
-from .const import CONF_ROOM_SENSORS, DOMAIN
+from .const import CONF_FLOOR_HEATING, CONF_ROOM_SENSORS, DOMAIN
 from .controller import OPERATING_MODES
+from .core.weather import WIND_FREE_MS, WIND_K
 from .number import DESCRIPTIONS, SPECS
 from . import panel_ws
 from .panel_data import vcc_device
@@ -38,6 +39,7 @@ WS_RESET_LEARNING = f"{DOMAIN}/panel/reset_learning"
 WS_RESET_CALIBRATION = f"{DOMAIN}/panel/reset_calibration"
 WS_KEEP_LEARNING = f"{DOMAIN}/panel/set_keep_learning"
 WS_SET_AREA = f"{DOMAIN}/panel/set_area"
+WS_SET_FLOOR_HEATING = f"{DOMAIN}/panel/set_floor_heating"
 WS_EXPORT = f"{DOMAIN}/panel/export_settings"
 WS_IMPORT = f"{DOMAIN}/panel/import_settings"
 WS_EXPORT_SYSTEM = f"{DOMAIN}/panel/export_system"
@@ -63,7 +65,7 @@ async def ws_health(hass, connection, msg):
 def async_register(hass):
     for handler in (ws_settings, ws_set_value, ws_set_mode, ws_set_options, ws_reset_learning, ws_reset_calibration,
                      ws_keep_learning, ws_set_area, ws_export_settings, ws_import_settings, ws_house, ws_house_subscribe, ws_set_house,
-                     ws_export_system, ws_import_system, ws_set_room_setting, ws_health):
+                     ws_export_system, ws_import_system, ws_set_room_setting, ws_health, ws_set_floor_heating):
         websocket_api.async_register_command(hass, handler)
 
 
@@ -170,6 +172,27 @@ def ws_set_area(hass, connection, msg):
     dr.async_get(hass).async_update_device(device.id, area_id=area_id)
     panel_ws.decision_log(hass, ctrl).note(f"Ruimte: {area.name if area else 'geen'}", _user(connection))
     connection.send_result(msg["id"], {"area_id": area_id})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): WS_SET_FLOOR_HEATING, vol.Required("entry_id"): str,
+                                  vol.Required("floor_heating"): bool})
+@callback
+def ws_set_floor_heating(hass, connection, msg):
+    """BEWAARD VOOR LATER, NIET OPRUIMEN. Vloerverwarming: alleen een eigenschap voor de tekening (het icoon).
+    Geen effect op de regeling of het vermogen (zie const.CONF_FLOOR_HEATING)."""
+    ctrl = panel_ws._controller(hass, connection, msg)
+    if ctrl is None:
+        return
+    entry = hass.config_entries.async_get_entry(msg["entry_id"])
+    if entry is None:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Entry not found")
+        return
+    value = bool(msg["floor_heating"])
+    hass.config_entries.async_update_entry(entry, data={**entry.data, CONF_FLOOR_HEATING: value})
+    ctrl.floor_heating = value
+    panel_ws.decision_log(hass, ctrl).note(f"Vloerverwarming: {'ja' if value else 'nee'}", _user(connection))
+    connection.send_result(msg["id"], {"floor_heating": value})
 
 
 SENSOR = vol.Schema({
@@ -357,9 +380,11 @@ def house_payload(hass, house):
     """The house as the panel shows it (panel/house and panel/house/subscribe)."""
     return {
         "outdoor_weather": house.outdoor_weather, "outdoor_sensor": house.outdoor_sensor,
+        "wind_k": WIND_K, "wind_free_ms": WIND_FREE_MS,
         "max_power_watts": house.max_power_watts,
         "gas_max_m3h": house.gas_max_m3h,
         "gas_other_appliances": house.gas_other_appliances,
+        "radiators_no_valve": {k: list(v) for k, v in house.radiators_no_valve.items()},
         "p1_power_sensor": house.p1_power_sensor, "gas_sensor": house.gas_sensor,
         "hot_water_flow_sensor": house.hot_water_flow_sensor,
         "water_meter_sensor": house.water_meter_sensor,
@@ -415,10 +440,23 @@ async def ws_house(hass, connection, msg):
     vol.Optional("boiler"): {vol.In(BOILER_FIELDS): vol.Any(None, vol.All(str, vol.Match(r"^((binary_)?sensor\.[a-z0-9_]+)?$")))},
     vol.Optional("supply_temp_sensor"): vol.Any(None, vol.All(str, vol.Match(r"^(sensor\.[a-z0-9_]+)?$"))),
     vol.Optional("return_temp_sensor"): vol.Any(None, vol.All(str, vol.Match(r"^(sensor\.[a-z0-9_]+)?$"))),
+    # Radiatoren zonder kraan per HA-ruimte (area_id -> lijst van namen); lege lijst haalt de ruimte weg.
+    vol.Optional("radiators_no_valve"): {str: list},
 })
 @websocket_api.async_response
 async def ws_set_house(hass, connection, msg):
     house = await async_get_house(hass)
+    if "radiators_no_valve" in msg:
+        try:
+            new_radiators = {area: rs.radiator_names(names) for area, names in msg["radiators_no_valve"].items()}
+        except ValueError as err:
+            connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, str(err))
+            return
+        for area, names in new_radiators.items():
+            if names:
+                house.radiators_no_valve[area] = names
+            else:
+                house.radiators_no_valve.pop(area, None)
     if "outdoor_weather" in msg:
         house.outdoor_weather = msg["outdoor_weather"] or None
     if "outdoor_sensor" in msg:

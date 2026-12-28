@@ -36,7 +36,7 @@ async def _run(hass, freezer, eurom, room, seconds, trace, room_sensor=None):
 
 
 def _switches(trace):
-    return sum(1 for a, b in zip(trace, trace[1:]) if a[0] != b[0])
+    return sum(1 for a, b in zip(trace, trace[1:], strict=False) if a[0] != b[0])
 
 
 async def _setup(hass, controller, room, *, sensor=True, intervention=100):
@@ -81,7 +81,7 @@ async def test_full_intervention_holds_the_room(hass, eurom, controller, freezer
     assert max(abs(r - 18) for r in settled) < 0.6
     assert _switches(trace) < 40
     # Only adjacent stages follow each other.
-    for (a, _), (b, _) in zip(trace, trace[1:]):
+    for (a, _), (b, _) in zip(trace, trace[1:], strict=False):
         assert abs(ORDER.index(a) - ORDER.index(b)) <= 1
     assert ctrl.decision["applied"] == "learning"
     assert ctrl.learner.samples > 0

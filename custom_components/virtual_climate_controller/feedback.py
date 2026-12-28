@@ -110,6 +110,11 @@ class FeedbackMonitor:
         self.ctrl.notify()
         self._schedule_verify(field, value)
 
+    def note_own(self, field, value):
+        """Iets dat VCC zelf zet zonder het te bewaken (de vermogensmeting): een late echo ervan
+        is dan geen handbediening."""
+        self._recent[field] = (value, dt_util.utcnow())
+
     def _schedule_verify(self, field, value):
         if field in self._verify_timers:
             self._verify_timers.pop(field)()

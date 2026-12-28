@@ -12,6 +12,8 @@ from pathlib import Path
 
 import pytest
 
+from custom_components.virtual_climate_controller.core.anonymize import anonymize
+
 DATA = Path(__file__).parent / "data"
 
 DERIVED_SAMPLE_FILES = [
@@ -72,3 +74,24 @@ def test_sanitized_backups_capture_is_well_formed():
     backups = data["backups"]
     assert backups and all(b["label"] and b["backup"]["learned"]["sums"] for b in backups)
     _check_anomalies(data.get("anomalies", []), len(backups))
+
+
+def test_sanitized_regelpad_capture_is_well_formed():
+    """Regelpad export from the owner, sanitized (CLAUDE.md): no names, no entity ids, numbers untouched."""
+    text = (DATA / "woonkamer_leren_20261213.json").read_text(encoding="utf-8")
+    data = json.loads(text)
+    assert data["format"] == "regelpad_export_sanitized_v1"
+    assert data["note"]
+    assert data["records"]
+    _check_anomalies(data.get("anomalies", []), len(data["records"]))
+    for field in ("entity", "entry_id", "outdoor_entity", "devices", "area_id"):
+        assert field not in text, field
+    for entity_prefix in ("climate.", "weather.", "sensor.", "input_number."):
+        assert entity_prefix not in text, entity_prefix
+
+
+@pytest.mark.parametrize("path", sorted(DATA.glob("*.json")), ids=lambda p: p.name)
+def test_every_capture_holds_nothing_personal(path):
+    """The repository is public: nothing the anonymiser would remove may be in a kept file."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert anonymize(data) == data, "run scripts/add_testdata.py (or core.anonymize) on this file"

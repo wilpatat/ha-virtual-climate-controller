@@ -33,4 +33,4 @@ It describes the code on `develop`. For planned or future work, see
 
 Diagrams in this set use [Mermaid](https://mermaid.js.org/), which GitHub renders inline; no
 extra tooling is needed to read them. Screenshots referenced here live under
-[../images/](../images/) and are the same ones used in the main README.
+[../images/](../images/), are the same ones used in the main README, and show only mock data from the local test Home Assistant.

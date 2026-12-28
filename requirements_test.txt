@@ -1,4 +1,4 @@
-pytest-homeassistant==2026.12.2
+pytest-homeassistant==2026.12.3
 # habluetooth 10 removed habluetooth.util.recover_adapter, which
 # pytest-homeassistant (still in 2026.12.2) patches in its bluetooth fixture:
 # every test then errors at setup. Drop this pin once pytest-homeassistant

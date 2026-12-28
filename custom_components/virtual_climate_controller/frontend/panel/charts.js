@@ -1,6 +1,6 @@
 // Stap 6 (opsplitsing van vcc-panel-dev.js): de methoden van het onderwerp 'charts'.
 // Geen logica-wijziging: ze worden in vcc-panel-dev.js op VccPanelDev.prototype gezet.
-import { CL, HOUSE_HISTORY, LOC, MANUAL_POWER_LABEL, STAGE_LEGEND, STAGE_PCT, T, chartSeries, esc, fmt, isoLocal, lossLegend, num, periodLabel, renderNav, renderTimeChart, seriesAt, stageBands, t, viewBounds } from "./common.js";
+import { CL, CR, HOUSE_HISTORY, LOC, MANUAL_POWER_LABEL, STAGE_LEGEND, STAGE_PCT, T, chartSeries, esc, fmt, isoLocal, lossLegend, num, periodLabel, renderNav, renderTimeChart, seriesAt, stageBands, t, viewBounds } from "./common.js";
 import { houseChartSeries, houseHeatKinds } from "../vcc-house-charts.js";
 import { fewPeriods, lossDotRadius } from "../vcc-regelpad.js";
 
@@ -428,7 +428,7 @@ export const chartsMethods = {
       if (!panels.length) return `<div class="sensor-device"><h5>${esc(c.title)}</h5><p class="sub">${t("Niets gekoppeld of nog geen metingen - koppel de sensoren bij Instellingen.")}</p></div>`;
       const view = this._chartView[id];
       const [t0, t1] = view ? viewBounds(view, h.t0, h.t1) : [h.t0, h.t1];
-      const spec = { id, t0, t1, full0: h.t0, full1: h.t1, cw: this._cw(id), historyKey: HOUSE_HISTORY,
+      const spec = { id, t0, t1, full0: h.t0, full1: h.t1, cw: this._cw(id), historyKey: HOUSE_HISTORY, captions: true,
         panels: panels.map((p) => ({ ...p, series: p.series.filter((x) => x.points.length) })) };
       this._chartSpecs[id] = spec;
       const navLine = spec.panels[0].series[0].points;

@@ -83,6 +83,10 @@ class SetpointBackend:
             return physical.state
         return physical.attributes.get(field)
 
+    def remember_sent(self, field, value):
+        """Als note_own in feedback.py: een late echo van deze waarde is geen handbediening."""
+        self._last_sent[field] = (value, dt_util.utcnow())
+
     def stop(self):
         for cancel in self._verify_timers.values():
             cancel()
@@ -144,6 +148,21 @@ class SetpointBackend:
         except Exception as exc:
             self._log(f"Retry of {field}={value} failed: {exc}", error=True)
         self._schedule_verify(field, value)
+
+    async def sync_preset(self, preset):
+        """Elektrische thermostaat: de preset op `preset` (manual) houden, zodat het eigen schema van
+        het apparaat de instelling van VCC niet overrulet. Alleen als het apparaat die preset kent.
+        """
+        if not self.available:
+            return
+        if self.physical_value("preset_mode") == preset:
+            return
+        pending = self.commands.get("preset_mode")
+        if pending and pending.expected == preset:
+            return
+        if preset not in (self.physical.attributes.get("preset_modes") or []):
+            return
+        await self._call("set_preset_mode", "preset_mode", preset, preset_mode=preset)
 
     async def apply(self, heating_enabled, target):
         """1:1: Heat/Off plus the virtual target, exactly as requested."""

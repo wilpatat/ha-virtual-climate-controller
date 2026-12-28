@@ -12,7 +12,7 @@ a missing maximum or reading or a limit that intervenes, info = a suggestion.
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
 
-from .const import BACKEND_CV_ZONE, BACKEND_STAGE, DOMAIN
+from .const import BACKEND_CV_ZONE, BACKEND_ELECTRIC_SETPOINT, BACKEND_STAGE, DOMAIN
 from .house import async_get_house
 from .panel_data import display_name, room_area
 
@@ -78,7 +78,9 @@ def findings(house: dict, rooms: list[dict]) -> list[dict]:
             dname, dkey = device.get("name") or device["entry_id"], device["entry_id"]
             if device.get("available") is False:
                 out.append(_f(FAULT, "device_unavailable", "device", dkey, dname))
-            if device.get("backend_kind") == BACKEND_STAGE and not device.get("power_high_watts"):
+            # Een kachel of elektrische thermostaat zonder vermogen op Hoog telt niet in de huisgrens: die zet VCC dan
+            # nooit af. Daarom voor beide meldingen, niet alleen voor de Euroms.
+            if device.get("backend_kind") in (BACKEND_STAGE, BACKEND_ELECTRIC_SETPOINT) and not device.get("power_high_watts"):
                 out.append(_f(FAULT, "power_high_missing", "device", dkey, dname))
             if device.get("backend_kind") == BACKEND_STAGE and not device.get("learned_samples"):
                 out.append(_f(INFO, "learning_not_started", "device", dkey, dname))
@@ -137,6 +139,13 @@ def _sensor_usable(hass, entity_id: str) -> bool:
     return state is not None and state.state not in ("unavailable", "unknown")
 
 
+def _high_watts(backend_kind, values):
+    """Vermogen op Hoog telt voor een Eurom (stage) en voor een elektrische thermostaat/kachel."""
+    if backend_kind not in (BACKEND_STAGE, BACKEND_ELECTRIC_SETPOINT):
+        return None
+    return (values or {}).get("power_high_watts")
+
+
 def _device(hass, ctrl):
     state = hass.states.get(ctrl.source) if ctrl.source else None
     available = state is not None and state.state != "unavailable"
@@ -145,7 +154,7 @@ def _device(hass, ctrl):
         "entry_id": ctrl.entry.entry_id,
         "name": display_name(hass, ctrl),
         "backend_kind": ctrl.backend_kind,
-        "power_high_watts": (ctrl.values or {}).get("power_high_watts") if ctrl.backend_kind == BACKEND_STAGE else None,
+        "power_high_watts": _high_watts(ctrl.backend_kind, ctrl.values),
         "available": available,
         "temperature": getattr(ctrl, "current", None),
         "learned_samples": getattr(learner, "samples", 0) if learner is not None else 0,

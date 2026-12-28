@@ -22,19 +22,44 @@ def claimed_watts(claimed_percent, high_watts):
     return claimed_percent / 100.0 * high_watts
 
 
+def stage_levels(levels_watts, own_watts, margin):
+    """De kosten van elke stand voor de verdeling in hele stappen, met 0 erbij.
+
+    Een stand die boven wat de kachel nu claimt ligt, kost de opschakelmarge erbij: stage_within_budgets
+    eist dat (w + margin <= toekenning). Zo betekent een toekenning die gelijk is aan de kosten van een
+    stand, dat die stand ook echt mag.
+    """
+    costs = {0.0}
+    for watts in levels_watts:
+        costs.add(watts + margin if watts > own_watts + 1e-9 else watts)
+    return sorted(costs)
+
+
+def requested_cost(own_watts, requested_watts, margin):
+    """De kosten van de gevraagde stand, in dezelfde maat als stage_levels (met 0 erbij, de marge erbij
+    als de stand boven wat de kachel nu claimt ligt). Zonder dit vraagt een kachel 660 W voor Low, terwijl
+    Low 860 W kost met de marge: dan past Low nooit en blijft de hele groep uit (gevonden 27 dec 2026)."""
+    return requested_watts + margin if requested_watts > own_watts + 1e-9 else requested_watts
+
+
 def granted_for(own_key, requests, budget_watts):
     """Hoeveel W de kachel own_key binnen budget_watts mag gebruiken.
 
-    requests: (key, order, claimed_watts, requested_watts) per kachel in de groep, waarbij
-    een lagere order een hogere prioriteit is. De eigen kachel vraagt de volle budgetwaarde
-    (de ruimte die overblijft na de hogere prioriteiten; een eigen vraag afkappen zou de
-    stap-omhoog-marge wegnemen). Lagere prioriteiten komen ná de eigen kachel en veranderen
-    dus niets aan dit antwoord.
+    requests: (key, priority, claimed_watts, requested_watts[, levels]) per kachel in de groep, waarbij
+    een lager prioriteitsgetal een hogere prioriteit is. De levels (zie stage_levels) laten de verdeling
+    in hele stappen doorgaan (core/power_allocation.py). De eigen kachel vraagt de volle
+    budgetwaarde: het antwoord is dan wat hij eerlijk krijgt tussen de andere kachels van
+    dezelfde prioriteit, na de hogere prioriteiten. Een eigen vraag afkappen zou de
+    stap-omhoog-marge wegnemen.
     """
-    asked = [
-        (key, order, budget_watts if key == own_key else max(claimed, requested))
-        for key, order, claimed, requested in requests
-    ]
+    asked = []
+    for item in requests:
+        key, order, claimed, requested = item[0], item[1], item[2], item[3]
+        want = budget_watts if key == own_key else max(claimed, requested)
+        if len(item) > 4:
+            asked.append((key, order, want, item[4]))
+        else:
+            asked.append((key, order, want))
     return allocate_house_power(asked, budget_watts)[own_key]
 
 
@@ -67,6 +92,32 @@ def stage_within_budgets(desired, powers, high_watts, own_watts, house_budget, r
             chosen = stage
             break
     return chosen, over_house(desired)
+
+
+def electric_claims_power(hvac_action, commanded_on, command_pending_on):
+    """Telt het Watt van een elektrische thermostaat nu mee in de huisgrens?
+
+    De thermostaat meldt zelf of zijn relais aan staat (hvac_action "heating"): dat is het
+    gemeten verbruik, zonder meter. Staat het relais uit ("idle"/"off"), dan telt niets mee,
+    behalve een aan-commando dat nog niet bevestigd is (dan reserveren we het Watt alvast).
+    Meldt het apparaat geen hvac_action, dan geldt wat VCC zelf commandeert.
+    """
+    if hvac_action == "heating":
+        return True
+    if hvac_action in ("idle", "off"):
+        return bool(command_pending_on)
+    return bool(commanded_on)
+
+
+def electric_within_budgets(high_watts, own_watts, house_budget, room_budget, margin):
+    """Aan of uit voor een elektrische thermostaat (vloerverwarming), binnen de grenzen.
+
+    Zelfde regels als een kachel (stage_within_budgets), met twee standen: uit (0 W) en aan
+    (het eigen vermogen op Hoog). Geeft (aan, door_huis) terug, zoals stage_within_budgets.
+    """
+    powers = {"off": 0, "high": 100}
+    chosen, by_house = stage_within_budgets("high", powers, high_watts, own_watts, house_budget, room_budget, margin)
+    return chosen == "high", by_house
 
 
 def allowance(house_budget, room_budget):

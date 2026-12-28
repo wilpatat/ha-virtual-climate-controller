@@ -8,8 +8,10 @@ from __future__ import annotations
 import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import callback
+from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
+from .core.anonymize import anonymize
 from .panel_data import area_list, heater_list, panel_state, rooms_payload
 from .panel_log import DecisionLog
 
@@ -22,6 +24,7 @@ WS_LIST = f"{DOMAIN}/panel/heaters"
 WS_STATE = f"{DOMAIN}/panel/state"
 WS_SUBSCRIBE = f"{DOMAIN}/panel/subscribe"
 WS_PATH = f"{DOMAIN}/panel/path"
+WS_EXPORT_CAPTURE = f"{DOMAIN}/panel/export_capture"
 WS_PATH_SUBSCRIBE = f"{DOMAIN}/panel/path/subscribe"
 WS_SHC = f"{DOMAIN}/panel/shc"
 WS_FORECASTS = f"{DOMAIN}/panel/forecasts"
@@ -37,6 +40,7 @@ def async_register(hass):
     websocket_api.async_register_command(hass, ws_state)
     websocket_api.async_register_command(hass, ws_subscribe)
     websocket_api.async_register_command(hass, ws_path)
+    websocket_api.async_register_command(hass, ws_export_capture)
     websocket_api.async_register_command(hass, ws_path_subscribe)
     websocket_api.async_register_command(hass, ws_forecasts)
     websocket_api.async_register_command(hass, ws_shc)
@@ -206,6 +210,22 @@ def ws_path(hass, connection, msg):
     if ctrl is not None:
         records = decision_log(hass, ctrl).between(msg.get("since"), msg.get("until"), msg["limit"])
         connection.send_result(msg["id"], {"records": records})
+
+
+@websocket_api.websocket_command({vol.Required("type"): WS_EXPORT_CAPTURE, vol.Required("entry_id"): str})
+@callback
+def ws_export_capture(hass, connection, msg):
+    """De stand en de beslissingen van een apparaat, zonder namen en ids: als bestand te delen."""
+    ctrl = _controller(hass, connection, msg)
+    if ctrl is None:
+        return
+    log = decision_log(hass, ctrl)
+    connection.send_result(msg["id"], {"capture": anonymize({
+        "format": "vcc_capture_v1",
+        "exported": dt_util.utcnow().isoformat(),
+        "state": panel_state(hass, ctrl),
+        "records": log.between(None, None, 5000) if log else [],
+    })})
 
 
 @websocket_api.websocket_command({vol.Required("type"): WS_PATH_SUBSCRIBE, vol.Required("entry_id"): str})

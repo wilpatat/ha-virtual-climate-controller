@@ -2,16 +2,17 @@ import { fitsField, SENSOR_FIELDS } from "./vcc-sensors.js";
 import { colorVars, ringSvg } from "./vcc-colors.js";
 import { encodeAddress, decodeAddress } from "./vcc-address.js";
 import { houseChartSources, sourceIds, gasIsMeter, numericPoints, houseHeatKinds, boilerSummary } from "./vcc-house-charts.js";
-import { DOMAIN, ICONS_SM, PREFS_KEY, T, btnIcon, esc, fmt, loadPrefs, noticeBox, num, setLang, stateSig, t } from "./panel/common.js";
+import { DOMAIN, ICONS_SM, PREFS_KEY, T, btnIcon, esc, fmt, loadPrefs, MANUAL_POWERS, MANUAL_POWER_LABEL, noticeBox, num, setLang, stateSig, t } from "./panel/common.js";
 import { wizardMethods } from "./panel/wizard.js";
 import { settingsMethods } from "./panel/settings.js";
 import { healthMethods } from "./panel/health.js";
 import { chartsMethods } from "./panel/charts.js";
 import { networkMethods } from "./panel/network.js";
+import "./vcc-power-test.js"; // de vermogentest (alleen voor de beheerder), onder de VCC-pagina
 import { roomsMethods } from "./panel/rooms.js";
 import { houseMethods } from "./panel/house.js";
 
-const VCC_VERSION = "0.10.0";
+const VCC_VERSION = "0.11.0b3";
 
 class VccPanelDev extends HTMLElement {
   constructor() {
@@ -48,6 +49,9 @@ class VccPanelDev extends HTMLElement {
     // Gas vandaag: de meterstand van middernacht, één keer per dag opgehaald (zie _ensureGasToday).
     this._gasDayBase = null;
     this._prefRoom = typeof prefs.room === "string" ? prefs.room : null;
+    // Ruimtelijst: grote kaarten of kleine tegels (icoon met naam), op elk schermformaat te kiezen.
+    // Zonder eigen keuze begint een breed scherm groot en een telefoon klein.
+    this._navOpen = typeof prefs.navOpen === "boolean" ? prefs.navOpen : !window.matchMedia("(max-width: 720px)").matches;
     // Zonder onthouden keuze opent het paneel op Huis (was: altijd de eerste ruimte).
     this._view = prefs.view === "rooms" ? "rooms" : "house";
     // V29 (bouwplan 2026-12-23): wijzigingen in de instellingen wachten op Opslaan. Sleutel per
@@ -122,12 +126,29 @@ class VccPanelDev extends HTMLElement {
     // beslissingen, dus die hoeven niet dubbel opgehaald te worden.
     this._deviceForecasts = {};
     this._devicePath = {};
+    // De bedienkaart op de vermogentest staat dicht tot je hem opent.
+    this._powerControlOpen = false;
+    // Een ander apparaat gekozen op de testpagina: de ruimte ervan wordt de gekozen ruimte, zodat de
+    // bedienkaart dezelfde knoppen en dezelfde gegevens gebruikt als de ruimtepagina.
+    this.shadowRoot.addEventListener("vcc-power-pick", () => {
+      const room = this._powerRoom();
+      if (room && room.key !== this._selected) { this._selected = room.key; this._ensureDeviceStates(); }
+      this._render();
+    });
     // Een open vak (de prioriteitstabel) blijft open bij een nieuwe weergave, bijvoorbeeld na Opslaan.
     // "toggle" bubbelt niet, daarom luisteren we in de capture-fase.
     this.shadowRoot.addEventListener("toggle", (e) => {
       if (e.target instanceof HTMLDetailsElement && e.target.classList.contains("prio-details")) this._prioOpen = e.target.open;
+      if (e.target instanceof HTMLDetailsElement && e.target.classList.contains("power-control")) this._powerControlOpen = e.target.open;
     }, true);
     this.shadowRoot.addEventListener("click", (e) => {
+      if (e.target.closest("[data-nav-toggle]")) {
+        this._navOpen = !this._navOpen;
+        this._focusAfter = "[data-nav-toggle]";
+        this._savePrefs();
+        this._render();
+        return;
+      }
       // V29: de vraag bij het wegnavigeren (Opslaan / Negeren / Annuleren).
       const leave = e.target.closest("[data-leave]");
       if (leave) { this._handleLeave(leave.dataset.leave); return; }
@@ -185,6 +206,8 @@ class VccPanelDev extends HTMLElement {
       }
       const linkBtn = e.target.closest("[data-radiator-link]");
       if (linkBtn) { this._linkRadiator(linkBtn.dataset.radiatorLink, linkBtn.dataset.roomKey); return; }
+      const convertBtn = e.target.closest("[data-radiator-convert]");
+      if (convertBtn) { this._wizardOpenConvert(convertBtn.dataset.radiatorConvert, convertBtn.dataset.roomKey); return; }
       const healthEl = e.target.closest("[data-health]");
       if (healthEl) { this._healthAction(healthEl.dataset.health, healthEl); return; }
       const wiz = e.target.closest("[data-wiz]");
@@ -519,7 +542,11 @@ class VccPanelDev extends HTMLElement {
       if (deviceSet) {
         const [key, id] = deviceSet.dataset.deviceSet.split("|");
         const raw = deviceSet.value;
-        if (raw.trim() !== "") this._stage(deviceSet, "data-device-set", id, () => this._setValue(id, key, Number(raw)));
+        if (raw.trim() !== "") {
+          // Buiten de grens (Vermogen hoog: 50 tot 5000 W) meldt de browser het bij het veld, in plaats van een stille fout bij Opslaan.
+          if (!deviceSet.checkValidity()) { deviceSet.reportValidity(); return; }
+          this._stage(deviceSet, "data-device-set", id, () => this._setValue(id, key, Number(raw)));
+        }
         return;
       }
       const devicePrio = e.target.closest("[data-device-prio]");
@@ -639,6 +666,7 @@ class VccPanelDev extends HTMLElement {
         room: this._selected,
         roomBlocks: [...this._openBlocks],
         houseBlocks: [...this._openHouseBlocks],
+        navOpen: this._navOpen,
       }));
     } catch (e) { /* geen opslag beschikbaar: dan gewoon niet onthouden */ }
     this._syncAddress();
@@ -1035,12 +1063,59 @@ class VccPanelDev extends HTMLElement {
         if (o.nodeValue !== w.nodeValue) o.nodeValue = w.nodeValue;
         return;
       }
-      for (const a of [...o.attributes]) if (!w.hasAttribute(a.name)) o.removeAttribute(a.name);
+      // data-mounted zet het paneel zelf (de houder van een vermogentest), dus die blijft staan.
+      for (const a of [...o.attributes]) if (!w.hasAttribute(a.name) && a.name !== "data-mounted") o.removeAttribute(a.name);
       for (const a of [...w.attributes]) if (o.getAttribute(a.name) !== a.value) o.setAttribute(a.name, a.value);
+      // De inhoud van een vermogentest-houder beheert het element zelf: niet leegmaken bij een hertekening
+      // (anders verliest een invoerveld de focus).
+      if (w.hasAttribute("data-power-test-host") && o.dataset.mounted !== undefined) return;
       morphChildren(o, w);
     };
     morphChildren(this.shadowRoot, tpl.content);
   }
+  _powerRoom() {
+    const id = this._powerTest?.selection.entryId;
+    return (this._rooms || []).find((r) => (r.devices || []).some((d) => d.entry_id === id));
+  }
+
+  // De bedienkaart van het gekozen apparaat op de vermogentest: alleen de knoppen om het te bedienen,
+  // zodat je niet weg hoeft te navigeren. Tijdens een meting is niets te bedienen.
+  _powerControlCard(room, entryId, busy) {
+    const device = room.devices.find((d) => d.entry_id === entryId);
+    const state = this._deviceStates[entryId];
+    const dis = this._hass?.user?.is_admin ? "" : "disabled";
+    const chip = (attr, value, label, pressed) => `<button type="button" class="chip${value === "off" ? " chip-off" : ""}" ${attr}="${esc(entryId)}|${value}" aria-pressed="${pressed}" ${dis}>${label}</button>`;
+    let rows = `<p class="sub">${state?.error ? T`Niet beschikbaar: ${esc(state.error)}` : t("Laden…")}</p>`;
+    if (state && !state.error) {
+      const facade = state.mode === "off" ? "off" : "auto";
+      const powers = device.backend_kind === "stage" ? MANUAL_POWERS : ["auto", "off"];
+      rows = `<div class="ctl-row"><span>${t("Thermostaat")}</span>
+          <div class="seg">${chip("data-hvac", "off", t("Uit"), facade === "off")}${chip("data-hvac", "auto", t("Automatisch"), facade === "auto")}</div></div>
+        <div class="ctl-row"><span>${t("Handmatige stand")}</span>
+          <div class="seg">${powers.map((p) => chip("data-manual-power", p, esc(t(MANUAL_POWER_LABEL[p])), (state.manual_power || "auto") === p)).join("")}</div></div>`;
+    }
+    const open = device.climate_entity_id
+      ? `<button type="button" class="chip" data-thermostat-pick="${esc(device.climate_entity_id)}">${t("Open de thermostaat")}</button>` : "";
+    return `<details class="card power-control"${this._powerControlOpen ? " open" : ""}>
+        <summary>${t("Bedienkaart")} · ${esc(device.name)}</summary>
+        ${busy ? `<p class="sub limit-note">${t("Tijdens de meting niet te bedienen.")}</p>` : ""}
+        <fieldset class="plain-set"${busy ? " disabled inert" : ""}>
+          <div class="ctl-row"><span>${esc(room.name ?? "")}: ${fmt(room.current_temperature, 1, "°")}</span>
+            <div class="seg">${this._roomTargetStepper(room)}${open}</div></div>
+          ${rows}
+        </fieldset>
+      </details>`;
+  }
+
+  _renderPowerControl() {
+    let box = this._powerTest.querySelector('[slot="control"]');
+    if (!box) { box = document.createElement("div"); box.slot = "control"; this._powerTest.appendChild(box); }
+    const room = this._powerRoom();
+    const { entryId, busy } = this._powerTest.selection;
+    const html = room ? this._powerControlCard(room, entryId, busy) : "";
+    if (box._html !== html) { box._html = html; box.innerHTML = html; }
+  }
+
   _render() {
     const rooms = this._rooms || [];
     const selected = rooms.find((r) => r.key === this._selected) || null;
@@ -1073,7 +1148,7 @@ class VccPanelDev extends HTMLElement {
     const roomCard = (r) => {
       const on = this._roomCvOn(r);
       const elecOn = this._roomElecOn(r);
-      const sel = this._view !== "house" && r.key === this._selected;
+      const sel = this._view === "rooms" && r.key === this._selected;
       // Kleurregel (ontwerpregel 11): een echte fout is rood, een beperking door de huisgrens of het
       // ruimte-maximum is oranje. Een rand links, zoals de ruimte-kaders.
       const devs = r.devices || [];
@@ -1085,7 +1160,7 @@ class VccPanelDev extends HTMLElement {
           <span class="room-dial ring-dial">${ringSvg({ size: 40, current: r.current_temperature, target: r.target_temperature, rings: this._roomRings(r) })}<span>${fmt(r.current_temperature, 0, "°")}</span></span>
           <div class="room-card-info">
             <div class="room-card-name">${esc(r.name ?? r.key ?? "–")}</div>
-            <div class="room-card-sub">${this._roomStatusDot(r)}${T`Doel ${fmt(r.target_temperature, 0, "°")} · ${fmt(r.demand_percent, 0, "%")} vraag`}</div>
+            <div class="room-card-sub">${this._roomStatusDot(r)}${T`Doel ${fmt(r.target_temperature, 1, "°")} · ${fmt(r.demand_percent, 0, "%")} vraag`}</div>
           </div>
           ${on ? `<span class="room-card-flame" title="${esc(t("CV verwarmt"))}">${ICONS_SM.flame}</span>` : ""}
           ${elecOn ? `<span class="room-card-elec" title="${esc(t("Elektrische kachel verwarmt"))}">${ICONS_SM.elecHeat}</span>` : ""}
@@ -1098,7 +1173,19 @@ class VccPanelDev extends HTMLElement {
     // vorige ronde. Nu staat de hele navigatielijst (Huis, elke ruimte per verdieping, Woning
     // totaal) in ÉÉN kader (.nav-frame, zelfde `.card`-stijl als de rest); de items zelf zijn
     // platte rijen zonder eigen rand, met een duidelijke hover/geselecteerd-achtergrond.
-    const roomList = `<div class="card nav-frame">${houseCard + groups.map((g) => `
+    // De vermogentest staat onder de VCC-pagina zelf (alleen voor de beheerder), direct onder Huis.
+    const isAdmin = !!this._hass?.user?.is_admin;
+    const testCard = isAdmin ? `<div class="room-card house-card${this._view === "test" ? " selected" : ""}" data-view="test" role="button" tabindex="0"
+          aria-label="${esc(`${t("Vermogentest")}: ${t("Vermogen van elektrische apparaten en Euroms meten")}`)}"${this._view === "test" ? ' aria-current="page"' : ""}>
+        <div class="room-dial house-dial">${ICONS_SM.elecHeat}</div>
+        <div class="room-card-info">
+          <div class="room-card-name">${t("Vermogentest")}</div>
+          <div class="room-card-sub">${t("Vermogen per apparaat meten")}</div>
+        </div>
+        <span class="room-card-chevron">${ICONS_SM.chevron}</span>
+      </div>` : "";
+    const navToggle = `<button type="button" class="nav-toggle" data-nav-toggle aria-expanded="${this._navOpen}"><span>${t("Ruimtes")}</span><span class="nav-toggle-hint">${this._navOpen ? t("Klein tonen") : t("Grote kaarten")}${ICONS_SM.chevron}</span></button>`;
+    const roomList = `<div class="card nav-frame${this._navOpen ? "" : " compact"}">${navToggle + houseCard + testCard + groups.map((g) => `
       <div class="floor">
         <div class="floor-name">${esc(t(g.name))}</div>
         ${g.rooms.map(roomCard).join("")}
@@ -1113,7 +1200,10 @@ class VccPanelDev extends HTMLElement {
     // net als het linkermenu één `.nav-frame` heeft met de ruimte-kaartjes erin - elk
     // onderdeel blijft zelf ook een eigen kader (kader-in-kader), de knoppen zelf niet.
     // De gezondheidscheck staat alleen op de huispagina (de eigenaar, 2026-12-24).
-    const detail = this._view === "house"
+    // De vermogentest is een eigen element; het paneel zet het na elke tekening weer op zijn plek.
+    const detail = this._view === "test" && isAdmin
+      ? `<div class="card detail-frame" data-power-test-host></div>`
+      : this._view === "house"
       ? (this._wizard ? this._wizardView() : this._healthView ? this._healthPage() : this._housePage())
       : selected
         ? `<div class="card detail-frame">
@@ -1181,8 +1271,8 @@ class VccPanelDev extends HTMLElement {
           border-color: var(--primary-color, #03a9f4); }
         .room-card.selected .room-card-name { color: var(--primary-color, #03a9f4); }
         /* Kleurregel (ontwerpregel 11): rood = echte fout (apparaat onbereikbaar), oranje = beperking. */
-        .room-card.state-fault { box-shadow: inset 4px 0 0 var(--error-color, #db4437); }
-        .room-card.state-limit { box-shadow: inset 4px 0 0 var(--warning-color, #ffa726); }
+        .room-card.state-fault { box-shadow: inset 4px 0 0 var(--error-color, #db4437); background-image: linear-gradient(color-mix(in srgb, var(--error-color, #db4437) 8%, transparent), color-mix(in srgb, var(--error-color, #db4437) 8%, transparent)); }
+        .room-card.state-limit { box-shadow: inset 4px 0 0 var(--warning-color, #ffa726); background-image: linear-gradient(color-mix(in srgb, var(--warning-color, #ffa726) 8%, transparent), color-mix(in srgb, var(--warning-color, #ffa726) 8%, transparent)); }
         .room-dial { width: 36px; height: 36px; border-radius: 50%; flex: none; display: flex; align-items: center;
           justify-content: center; font-size: 0.72em; font-weight: 600; border: 2px solid var(--divider-color, #555);
           color: var(--primary-text-color); }
@@ -1211,7 +1301,8 @@ class VccPanelDev extends HTMLElement {
         .room-hoofd-flame { flex: none; }
         /* Koplijn (elfde ronde, op verzoek: "onder elke kop een nette scheidingslijn" - geen
            kleur-markering, puur structuur) onder de hele hoofdkaart-kop. */
-        .room-hoofd-sub { margin: 4px 0 10px; padding-bottom: 10px; border-bottom: 1px solid var(--divider-color, #444); }
+        .room-hoofd-sub, .sub.room-hoofd-sub { color: var(--primary-text-color); margin: 4px 0 10px; padding-bottom: 10px; border-bottom: 1px solid var(--divider-color, #444); }
+        .zoombar > .sub { display: block; margin: 4px 0 0; }
         .room-hoofd-body { display: flex; gap: 20px; align-items: center; flex-wrap: wrap; margin-top: 14px; }
         .room-dial-wrap { position: relative; flex: none; }
         .thermostat-picker { position: absolute; top: calc(100% + 6px); left: 0; z-index: 5; display: flex;
@@ -1227,6 +1318,12 @@ class VccPanelDev extends HTMLElement {
         .room-stat-label { font-size: 0.72em; text-transform: uppercase; letter-spacing: .02em; color: var(--secondary-text-color); margin: 0 0 4px; text-align: center; }
         .room-stat-row { display: flex; justify-content: center; gap: 6px; font-size: 0.9em; padding: 2px 0; }
         .block-buttons { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 0 0 12px; max-width: 420px; }
+        /* Telefoon: drie kolommen zijn op 320-360 px te smal voor woorden als "Optimalisatie"; twee kolommen
+           en wrappen in de knop, zodat niets buiten het scherm valt. */
+        @media (max-width: 480px) {
+          .block-buttons { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+          .block-btn { min-width: 0; overflow-wrap: anywhere; white-space: normal; }
+        }
         .block-btn { font: inherit; font-size: 0.85em; font-weight: 500; padding: 6px 14px; border-radius: 16px;
           border: 1.5px solid var(--divider-color, #555);
           background: var(--card-background-color, transparent); color: var(--primary-text-color, #fff); cursor: pointer; }
@@ -1277,7 +1374,9 @@ class VccPanelDev extends HTMLElement {
         .chip-action.amber { border-color: var(--vcc-attention); background: color-mix(in srgb, var(--vcc-attention) 18%, transparent); }
         .chip-action.amber:hover { background: color-mix(in srgb, var(--vcc-attention) 28%, transparent); }
         /* Uit (thermostaat, handmatige stand, doorleren): grijs, geen melding-kleur en niet het blauw van "geselecteerd". */
-        .chip-off[aria-pressed="true"] { border-color: #8d9096; background: color-mix(in srgb, #8d9096 22%, transparent); }
+        /* §12.4: uitzetten is amber, aanzetten is groen - ook als gekozen segment (de tint, geen volle vulling). */
+        .chip-off[aria-pressed="true"] { border-color: var(--vcc-attention, #e0a800); background: color-mix(in srgb, var(--vcc-attention, #e0a800) 22%, transparent); }
+        .chip-good[aria-pressed="true"] { border-color: var(--vcc-delivered, #43a047); background: color-mix(in srgb, var(--vcc-delivered, #43a047) 22%, transparent); }
         .chip-action.danger { border-color: var(--error-color, #c62828); background: color-mix(in srgb, var(--error-color, #c62828) 18%, transparent); }
         .chip-action.danger:hover { background: color-mix(in srgb, var(--error-color, #c62828) 28%, transparent); }
         .chip-action.good { border-color: var(--vcc-delivered); background: color-mix(in srgb, var(--vcc-delivered) 18%, transparent); }
@@ -1375,25 +1474,44 @@ class VccPanelDev extends HTMLElement {
         /* Elk apparaat-blok krijgt zelf ook een kader (2026-12-16, tiende ronde: "kaders in
            het kader" overal, niet alleen in het linkermenu) - zelfde stijl als .card. */
         .sensor-device { margin: 0 0 14px; background: var(--card-background-color); border-radius: 12px;
-          padding: 12px 14px; border: 1px solid var(--divider-color, #444); }
+          padding: 14px 16px; border: 1px solid color-mix(in srgb, var(--divider-color, #444) 70%, transparent); }
         /* Kaart met een beperking: de rand links is oranje (ontwerpregel 11, het let-op-signaal). */
-        .sensor-device.limited { box-shadow: inset 4px 0 0 var(--warning-color, #ffa726); }
+        .sensor-device.limited { box-shadow: inset 4px 0 0 var(--warning-color, #ffa726); background-image: linear-gradient(color-mix(in srgb, var(--warning-color, #ffa726) 8%, transparent), color-mix(in srgb, var(--warning-color, #ffa726) 8%, transparent)); }
         .settings-cat { margin: 0 0 12px; }
         .settings-cat:last-of-type { margin-bottom: 0; }
         .settings-cat h4 { margin: 0 0 8px; font-size: 0.92em; font-weight: 600; color: var(--primary-color, #03a9f4); }
         .sensor-device h5 { margin: 0 0 8px; padding-bottom: 6px; font-size: 0.9em; border-bottom: 1px solid var(--divider-color, #444); }
-        .sensor-table { border-collapse: collapse; font-size: 0.85em; margin-bottom: 6px; }
+        .sensor-table { border-collapse: collapse; font-size: 0.85em; margin-bottom: 6px; display: block; max-width: 100%; overflow-x: auto; }
         .sensor-table th, .sensor-table td { padding: 2px 10px 2px 0; text-align: left; }
+        /* Sensoren van een ruimte: past altijd in de kaart (vaste kolombreedte, tekst breekt af). */
+        .sensor-table-live { display: table; width: 100%; table-layout: fixed; }
+        .sensor-table-live th, .sensor-table-live td { padding: 2px 4px 2px 0; overflow-wrap: break-word; vertical-align: top; }
+        .sensor-table-live th:nth-child(1) { width: 27%; } .sensor-table-live th:nth-child(2) { width: 13%; }
+        .sensor-table-live th:nth-child(3) { width: 17%; } .sensor-table-live th:nth-child(4) { width: 13%; }
+        .sensor-table-live th:nth-child(5) { width: 30%; white-space: nowrap; }
+        /* Een waarde rechts in een detailrij breekt af in plaats van uit de kaart te lopen. */
+        .detail-row > b { overflow-wrap: anywhere; text-align: right; min-width: 0; }
+        /* Telefoon: kaarten in kaarten houden 16px padding per laag; op smal scherm krap houden,
+           anders krijgt een tabel of een rij nog minder ruimte dan het scherm al geeft. */
+        @media (max-width: 480px) {
+          .card .card { padding: 10px 8px; }
+          .sensor-table { font-size: 0.8em; }
+          .sensor-table th, .sensor-table td { padding: 2px 6px 2px 0; }
+        }
         /* Waarschuwingen in het Regelpad: oranje (een ingreep of een ontbrekende meting), rood alleen bij een echte fout. */
         .warnbox p { color: var(--warning-color, #ffa726); font-size: 0.85em; margin: 2px 0; }
-        .warnbox p.state-limit { box-shadow: inset 4px 0 0 var(--warning-color, #ffa726); padding-left: 8px; }
-        .warnbox p.state-fault { color: var(--error-color, #c62828); box-shadow: inset 4px 0 0 var(--error-color, #c62828); padding-left: 8px; }
+        .warnbox p.state-limit { box-shadow: inset 4px 0 0 var(--warning-color, #ffa726); padding-left: 8px; border-radius: 6px; background: color-mix(in srgb, var(--warning-color, #ffa726) 8%, transparent); }
+        .warnbox p.state-fault { color: var(--error-color, #c62828); box-shadow: inset 4px 0 0 var(--error-color, #c62828); padding-left: 8px; border-radius: 6px; background: color-mix(in srgb, var(--error-color, #c62828) 8%, transparent); }
         /* Info (een suggestie): grijs, niet oranje - de eigenaar 2026-12-24: categorieën moeten te zien zijn. */
         .warnbox p.state-info { color: var(--secondary-text-color, #9e9e9e); box-shadow: inset 4px 0 0 var(--secondary-text-color, #9e9e9e); padding-left: 8px; }
         .warnbox p b { font-weight: 600; }
-        .health-btn.health-fault { border-color: var(--error-color, #c62828); color: var(--error-color, #c62828); font-weight: 600; }
-        .health-btn.health-limit { border-color: var(--warning-color, #ffa726); color: var(--warning-color, #ffa726); font-weight: 600; }
-        .health-btn.health-ok { border-color: var(--success-color, #43a047); color: var(--success-color, #43a047); font-weight: 600; }
+        /* Eén kader per melding (op de melding zelf, niet per regel): de regels erin krijgen geen eigen balk. */
+        .warnbox.state-limit { box-shadow: inset 4px 0 0 var(--warning-color, #ffa726); padding: 4px 8px; border-radius: 6px; background: color-mix(in srgb, var(--warning-color, #ffa726) 8%, transparent); }
+        .warnbox.state-fault { box-shadow: inset 4px 0 0 var(--error-color, #c62828); padding: 4px 8px; border-radius: 6px; background: color-mix(in srgb, var(--error-color, #c62828) 8%, transparent); }
+        .warnbox.state-fault p { color: var(--error-color, #c62828); }
+        .health-btn.health-fault { border-color: var(--error-color, #c62828); color: var(--error-color, #c62828); font-weight: 600; background: color-mix(in srgb, var(--error-color, #c62828) 8%, transparent); }
+        .health-btn.health-limit { border-color: var(--warning-color, #ffa726); color: var(--warning-color, #ffa726); font-weight: 600; background: color-mix(in srgb, var(--warning-color, #ffa726) 8%, transparent); }
+        .health-btn.health-ok { border-color: var(--success-color, #43a047); color: var(--success-color, #43a047); font-weight: 600; background: color-mix(in srgb, var(--success-color, #43a047) 8%, transparent); }
         .health-chip.fault { color: var(--error-color, #c62828); }
         .health-chip.limit { color: var(--warning-color, #ffa726); }
         .health-chip.ok { color: var(--success-color, #43a047); }
@@ -1406,8 +1524,8 @@ class VccPanelDev extends HTMLElement {
         .health-row > span:last-child { text-align: right; overflow-wrap: anywhere; }
         .health-kind { display: block; font-size: 0.92em; }
         /* Stap Klaar: punten met aandacht krijgen een rand in hun kleur, de rest geen rand (ontwerpregel 14). */
-        .health-step.fault { box-shadow: inset 4px 0 0 var(--error-color, #db4437); padding-left: 8px; }
-        .health-step.limit { box-shadow: inset 4px 0 0 var(--warning-color, #ffa726); padding-left: 8px; }
+        .health-step.fault { box-shadow: inset 4px 0 0 var(--error-color, #db4437); padding-left: 8px; border-radius: 6px; background: color-mix(in srgb, var(--error-color, #db4437) 8%, transparent); }
+        .health-step.limit { box-shadow: inset 4px 0 0 var(--warning-color, #ffa726); padding-left: 8px; border-radius: 6px; background: color-mix(in srgb, var(--warning-color, #ffa726) 8%, transparent); }
         .health-frame { min-width: 0; max-width: 100%; box-sizing: border-box; }
         .health-frame .wiz-foot { flex-wrap: wrap; }
         .health-where { margin: 4px 0 0; }
@@ -1446,12 +1564,14 @@ class VccPanelDev extends HTMLElement {
         .health-nav-item.fault { --vcc-edge: var(--error-color, #db4437); }
         .health-nav-item.limit { --vcc-edge: var(--warning-color, #ffa726); }
         .health-nav-item.ok { --vcc-edge: var(--success-color, #43a047); }
+        .health-nav-item.fault, .health-nav-item.limit, .health-nav-item.ok { border-radius: 6px; background-image: linear-gradient(color-mix(in srgb, var(--vcc-edge) 8%, transparent), color-mix(in srgb, var(--vcc-edge) 8%, transparent)); }
         /* Geselecteerde stap: de kleur van de status, maar doorzichtig (regel 20), niet grijs. */
         .health-nav-item[aria-pressed="true"] { font-weight: 600;
           background: color-mix(in srgb, var(--vcc-edge) 15%, transparent); }
         .health-main { min-width: 0; }
         @media (max-width: 640px) { .health-body { grid-template-columns: minmax(0, 1fr); } }
         .health-item .warnbox { padding: 0; }
+        .health-item .warnbox.state-limit, .health-item .warnbox.state-fault { box-shadow: none; background: none; border-radius: 0; }
         .health-item .warnbox p { box-shadow: none; padding-left: 0; }
         /* Prioriteiten op het Vermogen-blok: één kader per ruimte; de rand is paars (elektrische kachel, ontwerpregel 10). */
         .prio-rooms { display: grid; gap: 8px; margin-top: 8px; min-width: 0; }
@@ -1480,14 +1600,22 @@ class VccPanelDev extends HTMLElement {
            verzoek van de eigenaar -- was vollebreedte, één onder de ander). */
         .device-cards { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
         .device-card { width: 128px; background: var(--card-background-color); border: 1px solid var(--divider-color, #444); border-radius: 8px; padding: 8px; display: flex; flex-direction: column; align-items: center; text-align: center; }
+        .power-control > summary { cursor: pointer; font-weight: 600; }
+        .power-control[open] > summary { margin-bottom: 10px; }
+        .plain-set { border: 0; margin: 0; padding: 0; min-width: 0; }
+        .plain-set:disabled { opacity: 0.5; }
+        .ctl-row { display: grid; grid-template-columns: minmax(130px, max-content) 1fr; gap: 6px 12px; align-items: center; margin: 6px 0; }
+        @media (max-width: 560px) { .ctl-row { grid-template-columns: 1fr; } }
         .device-card[data-thermostat-pick] { cursor: pointer; }
         /* Kleurregel (ontwerpregel 11): de rand links is het let-op-signaal. */
-        .device-card.state-fault { box-shadow: inset 4px 0 0 var(--error-color, #db4437); }
-        .device-card.state-limit { box-shadow: inset 4px 0 0 var(--warning-color, #ffa726); }
-        .detail-row.state-fault { box-shadow: inset 4px 0 0 var(--error-color, #db4437); padding-left: 8px; }
-        .detail-row.state-limit { box-shadow: inset 4px 0 0 var(--warning-color, #ffa726); padding-left: 8px; }
+        .device-card.state-fault { box-shadow: inset 4px 0 0 var(--error-color, #db4437); background-image: linear-gradient(color-mix(in srgb, var(--error-color, #db4437) 8%, transparent), color-mix(in srgb, var(--error-color, #db4437) 8%, transparent)); }
+        .device-card.state-limit { box-shadow: inset 4px 0 0 var(--warning-color, #ffa726); background-image: linear-gradient(color-mix(in srgb, var(--warning-color, #ffa726) 8%, transparent), color-mix(in srgb, var(--warning-color, #ffa726) 8%, transparent)); }
+        .detail-row.state-fault { box-shadow: inset 4px 0 0 var(--error-color, #db4437); padding-left: 8px; border-radius: 6px; background-image: linear-gradient(color-mix(in srgb, var(--error-color, #db4437) 8%, transparent), color-mix(in srgb, var(--error-color, #db4437) 8%, transparent)); }
+        .detail-row.state-limit { box-shadow: inset 4px 0 0 var(--warning-color, #ffa726); padding-left: 8px; border-radius: 6px; background-image: linear-gradient(color-mix(in srgb, var(--warning-color, #ffa726) 8%, transparent), color-mix(in srgb, var(--warning-color, #ffa726) 8%, transparent)); }
         /* Handmatige afwijking: alleen informatie (besluit eigenaar 2026-12-24), dus grijs, geen melding-oranje. */
         .deviation-note { color: var(--secondary-text-color, #9a9ea6); }
+        /* Geleerd verbruik (keuze 3, stap 1): alleen informatie, dus grijs; geen waarschuwing. */
+        .learn-note { color: var(--secondary-text-color, #9a9ea6); }
         .device-card[data-thermostat-pick]:hover { border-color: var(--primary-color, #03a9f4); }
         .device-name { font-weight: 600; font-size: 0.82em; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .device-kind { color: var(--secondary-text-color); font-size: 0.72em; margin: 0 0 4px; }
@@ -1514,15 +1642,20 @@ class VccPanelDev extends HTMLElement {
         .layer-body dd { margin: 0; padding: 0; text-align: right; line-height: 1.4; overflow-wrap: anywhere; }
         .elec-table .limit-note{white-space:normal;min-width:180px;max-width:260px}
       .device-note { color: var(--secondary-text-color); font-size: 0.68em; margin: 3px 0 0; line-height: 1.25; }
+        /* V20 (2026-12-28): de iconen uit vcc-icons.js hebben klassen, zodat de stylesheet ze kan aanpassen.
+           De waarden hier zijn dezelfde als de attributen in de tekening: het uiterlijk verandert niet. */
+        .vcc-icon-tile { fill: var(--vcc-icon-tile, #3b4048); }
+        .vcc-icon-label { font-family: sans-serif; font-weight: 700; }
+        .vcc-icon-floor { fill: #8a8f98; }
         /* Beperking door de huisgrens of het ruimte-maximum: oranje kader met een rand links (ontwerpregel 9 en 11).
            Staat na .device-note, zodat de kleur niet grijs wordt. */
         /* Alle beperkingsmeldingen (ook de Regelpad-regel "Uitvoeren", die geen .device-note is) krijgen
            de oranje rand links: de rand is het "let op"-signaal van ontwerpregel 11. */
         .limit-note { color: var(--warning-color,#e8b23c); margin-top: 2px; font-size: 0.78em; padding: 3px 0 3px 9px; border-radius: 4px;
-          box-shadow: inset 3px 0 0 var(--warning-color,#e8b23c); }
+          box-shadow: inset 3px 0 0 var(--warning-color,#e8b23c); background-image: linear-gradient(color-mix(in srgb, var(--warning-color,#e8b23c) 8%, transparent), color-mix(in srgb, var(--warning-color,#e8b23c) 8%, transparent)); }
         .boost-scale .t { margin-top: 4px; height: 6px; background: var(--divider-color, #ddd); border-radius: 3px; overflow: hidden; }
         .boost-scale .t span { display: block; height: 100%; background: var(--error-color, #c62828); }
-        .device-meta { display: flex; justify-content: center; gap: 10px; margin: 6px 0 0; width: 100%; }
+        .device-meta { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 10px; margin: 6px 0 0; width: 100%; }
         .device-meta dt { margin: 0; font-size: 0.65em; }
         .device-meta dd { font-size: 0.8em; }
         .tabs { display: flex; gap: 8px; margin: 0 0 16px; }
@@ -1565,6 +1698,8 @@ class VccPanelDev extends HTMLElement {
           letter-spacing: .02em; color: var(--secondary-text-color); white-space: nowrap; }
         .hb-icon { display: flex; opacity: .8; }
         .hb-big { font-size: 1.4em; font-weight: 300; line-height: 1.3; overflow-wrap: anywhere; }
+        .hb-wind { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+        .hb-big:has(.hb-wind) { display: flex; flex-wrap: wrap; align-items: center; column-gap: 12px; }
         .hb-seg.hot .hb-big { color: var(--vcc-supply); }
         .hb-sub { font-size: 0.75em; color: var(--secondary-text-color); overflow-wrap: anywhere; }
         /* Telefoon: een echt raster van twee kolommen, scheidingslijn alleen tussen de kolommen
@@ -1634,14 +1769,44 @@ class VccPanelDev extends HTMLElement {
         .room-stat-hint { font-size: 0.72em; color: var(--secondary-text-color); margin: -2px 0 4px; }
         .room-dial-big-sub { font-size: 0.75em; color: var(--secondary-text-color); }
         .room-dial-wrap > .room-dial-big-target { display: flex; justify-content: center; margin-top: 4px; }
+        @media (max-width: 480px) { .room-dial-wrap { margin-inline: auto; } }
         .detail-progress.elec span { background: var(--vcc-power); }
         @media (max-width: 720px) { .list { flex: 1 1 100%; } }
+        /* Ruimtelijst klein: alleen de ring en de naam. De ring toont al rood (CV) en paars
+           (elektrisch), dus de losse vlammetjes vervallen hier. */
+        /* Kop van de ruimtelijst: de hele breedte is de knop voor groot of klein. */
+        .nav-toggle { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 8px;
+          width: 100%; margin: 0 0 10px; padding: 2px 2px 8px; background: none; border: 0;
+          border-bottom: 1px solid var(--divider-color, #444); color: var(--primary-text-color);
+          font: inherit; font-size: 0.95em; font-weight: 600; text-align: left; cursor: pointer; }
+        .nav-toggle:focus-visible { outline: 2px solid var(--primary-color, #03a9f4); outline-offset: 1px; }
+        .nav-toggle-hint { display: inline-flex; align-items: center; gap: 2px; margin-left: auto;
+          font-size: 0.8em; font-weight: 400; color: var(--secondary-text-color); }
+        .nav-toggle:hover .nav-toggle-hint { color: var(--primary-text-color); }
+        .nav-toggle-hint svg { transform: rotate(90deg); }
+        .nav-toggle[aria-expanded="true"] .nav-toggle-hint svg { transform: rotate(-90deg); }
+        .nav-frame.compact { display: grid; grid-template-columns: repeat(auto-fill, minmax(68px, 1fr)); gap: 6px; align-content: start; }
+        .nav-frame.compact .floor { display: contents; }
+        .nav-frame.compact .nav-toggle, .nav-frame.compact .room-total { grid-column: 1 / -1; margin: 0; }
+        .nav-frame.compact .floor-name, .nav-frame.compact .room-card-sub, .nav-frame.compact .room-card-chevron,
+        .nav-frame.compact .room-card-flame, .nav-frame.compact .room-card-elec { display: none; }
+        .nav-frame.compact .room-card { flex-direction: column; gap: 4px; padding: 6px 2px; margin: 0; min-width: 0; }
+        .nav-frame.compact .room-card-info { flex: none; width: 100%; text-align: center; }
+        .nav-frame.compact .room-card-name { font-size: 0.7em; }
+        /* Naast de pagina (breed scherm) wordt de kleine lijst ook smal: twee tegels naast elkaar. */
+        @media (min-width: 721px) { .list:has(> .compact) { min-width: 0; width: 190px; flex: none; } }
         .warn-line { color: var(--warning-color, #ffa600); margin: 4px 0; font-size: 0.9em; }
         .house-ov-col { flex: 1 1 340px; min-width: 300px; }
+        @media (max-width: 480px) { .house-ov-col { flex: 1 1 100%; min-width: 0; } }
         .house-ov-head { display: flex; align-items: center; gap: 8px; margin: 0 0 2px; }
         .house-ov-head h3 { margin: 0; font-size: 1.05em; font-weight: 600; color: var(--primary-text-color); }
         .house-ov-icon { display: flex; opacity: .8; }
+        /* Telefoon: de zijbalk van HA is alleen via deze knop te openen (het paneel vult het scherm). */
+        .menu-bar { display: none; align-items: center; margin: 0 0 10px; }
+        :host([narrow]) .menu-bar { display: flex; }
+        .menu-btn { display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 0; border-radius: 8px; border: 1px solid var(--divider-color, #888); background: var(--card-background-color, transparent); color: var(--primary-text-color); cursor: pointer; }
       </style>
+      ${this._menuBar()}
       ${this._houseBar()}
       ${this._backendVersion && this._backendVersion !== VCC_VERSION
         ? `<div class="restart-needed">${noticeBox(t("Paneel en Home Assistant lopen niet gelijk"), [T`Dit paneel is VCC ${esc(VCC_VERSION)}, Home Assistant draait VCC ${esc(this._backendVersion)}.`], t("Oplossen: herstart Home Assistant en herlaad daarna deze pagina; tot dan kan het paneel fouten geven."))}</div>`
@@ -1656,6 +1821,19 @@ class VccPanelDev extends HTMLElement {
       ${this._leaveAsk ? this._leaveHtml() : ""}
     `;
     this._morph(__html);
+    // De vermogentest: één blijvend element, dat na elke tekening terug in het detailgebied komt
+    // (zo gaat de stand van de test niet verloren als het paneel zichzelf opnieuw tekent).
+    const powerHost = this.shadowRoot.querySelector("[data-power-test-host]");
+    if (powerHost) {
+      if (!this._powerTest) this._powerTest = document.createElement("vcc-power-test");
+      this._powerTest.hass = this._hass;
+      if (powerHost.firstChild !== this._powerTest) powerHost.replaceChildren(this._powerTest);
+      powerHost.dataset.mounted = powerHost.getAttribute("data-power-test-host");
+      this._renderPowerControl();
+    }
+    // Knop van de telefoon-menubalk: opent de zijbalk van HA (zelfde event als de menuknop van HA).
+    const menuBtn = this.shadowRoot.querySelector("[data-menu]");
+    if (menuBtn) menuBtn.onclick = () => this.dispatchEvent(new CustomEvent("hass-toggle-menu", { bubbles: true, composed: true }));
     if (focusSel) {
       const again = this.shadowRoot.querySelector(focusSel);
       if (again && again !== this.shadowRoot.activeElement) again.focus({ preventScroll: true });
@@ -1664,6 +1842,11 @@ class VccPanelDev extends HTMLElement {
     this._markDirty();
     this._wireCharts();
     this._measureCharts();
+  }
+  // Menubalk voor smalle schermen (telefoon): alleen zichtbaar als HA het paneel smal meldt (CSS :host([narrow])).
+  _menuBar() {
+    return `<div class="menu-bar"><button type="button" class="menu-btn" data-menu aria-label="${esc(t("Menu"))}" title="${esc(t("Menu"))}">
+      <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg></button></div>`;
   }
   // V36c: de kiezer van HA krijgt na het tekenen zijn gegevens: de zoekbare lijst (alleen wat bij
   // het veld past, tenzij "toon alle sensoren") en de huidige keuze.
@@ -1734,7 +1917,7 @@ class VccPanelDev extends HTMLElement {
       { key: "grafieken", label: "Grafieken" },
       { key: "cv", label: "CV", show: kinds.cv },
       { key: "tapwater", label: "Tapwater", show: kinds.hotWater },
-      { key: "elektrisch", label: "Vermogen", show: kinds.electric },
+      { key: "elektrisch", label: "Elektrische verwarming", show: kinds.electric },
       { key: "instellingen", label: "Instellingen" },
     ].filter((b) => b.show !== false);
     const buttons = BLOCKS.map((b) => `
@@ -1824,13 +2007,13 @@ class VccPanelDev extends HTMLElement {
           row(t("Status"), boiler.on == null ? "–" : boiler.on ? t("Aan") : t("Uit")),
           row(t("Vraag"), boiler.demand == null ? "–" : `${Math.round(boiler.demand)}%`),
           row(t("Aanvoerdoel"), num(boiler.target, 0, "°")),
-          row(t("Modulatie"), num(stateNum(h.boiler?.modulation), 0, "%")),
+          row(t("Modulatie"), num(boiler.modulation, 0, "%")),
           row(t("Aanvoer"), num(snap.supply_temp, 1, "°")),
           row(t("Retour"), num(snap.return_temp, 1, "°")),
           row(t("Gas (verwarmen)"), num(snap.gas_split?.gas_for_heating, 2, " m³/h")),
         ].join(""),
         info: [["SAT", h.sat_climate], ...climates.map((id) => [t("Thermostaat"), id]),
-          [t("Modulatie"), h.boiler?.modulation], [t("Aanvoer"), h.supply_temp_sensor], [t("Retour"), h.return_temp_sensor]],
+          [t("Max. modulatie (instelling)"), h.boiler?.modulation], [t("Aanvoer"), h.supply_temp_sensor], [t("Retour"), h.return_temp_sensor]],
       };
     }
     if (target === "gas") {
@@ -1859,7 +2042,7 @@ class VccPanelDev extends HTMLElement {
       const max = Number(h.max_power_watts) || 0;
       const on = stage.filter((d) => d.actual_power && d.actual_power !== "off");
       return {
-        title: target === "p1" ? t("Elektra-aansluiting") : t("Vermogen"), more: "elektrisch",
+        title: target === "p1" ? t("Elektra-aansluiting") : t("Elektrische verwarming"), more: "elektrisch",
         rows: [
           row(t("Hele huis (P1)"), h.p1_power_sensor ? num(snap.p1_power, 0, ` ${unit(h.p1_power_sensor, "W")}`) : t("geen P1-meter")),
           row(t("Huismaximum"), max > 0 ? `${esc(Math.round(max))} W` : t("geen grens")),
@@ -1875,6 +2058,8 @@ class VccPanelDev extends HTMLElement {
         title: t("Buiten"), more: "buiten", moreLabel: t("Naar de buitengrafiek"),
         rows: [
           row(t("Buitentemperatuur"), this._outdoorShort()),
+          ...[this._outdoorWind()].filter(Boolean).map((w) => row(t("Wind"), w.text)
+            + (w.effective ? row(t("VCC rekent met"), w.effective) + `<p class="sub">${esc(this._windReason(w))}</p>` : "")),
           row(t("Bron"), entity ? esc(states[entity]?.attributes?.friendly_name || entity) : t("geen bron")),
         ].join(""),
         info: [[t("Bron"), entity]],

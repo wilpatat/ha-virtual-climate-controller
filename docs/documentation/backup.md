@@ -63,7 +63,8 @@ the entry) or reloads the config entry directly.
 `panel_settings.py`'s `ws_export_settings`/`ws_import_settings` (websocket commands
 `panel/export_settings`/`panel/import_settings`) are the admin-only backup/restore actions behind
 the Instellingen panel's *Export*/*Restore* buttons. The Instellingen panel's same Export section also
-has *Regelpad exporteren* (English: *Export control path*), open to every user, which is a separate,
-client-side JSON export built directly from the panel's current state (`frontend/panel/settings.js`,
-`data-export-regelpad`) — the decision/forecast
-history for a bug report, not this settings/learned-data backup.
+has *Regelpad exporteren* (English: *Export control path*), open to every user. It is a separate JSON file
+(`panel/export_capture` in `panel_ws.py`): the current state and the logged decisions of one device,
+for a bug report or as test data, not this settings/learned-data backup. It goes through
+`core/anonymize.py` first, which removes names, users, entity ids, entry ids and addresses; the
+numbers stay. `scripts/add_testdata.py` keeps such a file in `tests/data/`.

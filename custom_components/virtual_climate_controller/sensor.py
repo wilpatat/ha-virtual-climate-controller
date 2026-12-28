@@ -128,7 +128,9 @@ class Diagnosis(SensorEntity):
                           "feedback": self.ctrl.feedback.status, "last_change_source": self.ctrl.feedback.last_source})
         if self.key == "outdoor":
             attrs.update({"source": m.outdoor.source,
-                          "age_minutes": round(m.outdoor.age / 60) if m.outdoor.value is not None else None})
+                          "age_minutes": round(m.outdoor.age / 60) if m.outdoor.value is not None else None,
+                          "wind_ms": round(m.wind.value, 1) if m.wind.value is not None else None,
+                          "effective": round(m.outdoor_effective, 1) if m.outdoor_effective is not None else None})
         return attrs or None
 
 

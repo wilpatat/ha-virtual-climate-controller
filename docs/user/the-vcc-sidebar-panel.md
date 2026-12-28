@@ -4,28 +4,63 @@ Back to the [README](../../README.md). This page is part of the user guide, see 
 
 After installation a **VCC** entry appears in the sidebar. It follows your Home Assistant language: Dutch for Dutch, English otherwise. Every user can view it; only administrators can change settings there.
 
-At the top, the **house bar** sums up the whole house: central heating, electric heating, outside temperature, rooms at target and which rooms are heating. Click a segment to open its part of the House page. On the left are **Huis** (House) and the rooms, grouped by floor; the panel remembers what you had open, per browser.
+![The House page with the house bar, the room list and the house network](../images/panel-house.jpg)
 
-Each room in the list has a ring around its temperature: an arc over 5–30 °C with a dot on the target. A room heated by central heating has a red ring, one with electric heaters a purple ring, and a room with both has two (central heating outside, electric inside); a ring is full while that source heats and tinted while it does not. A coloured dot before the room's line says *on target*, *too cold*, *device unreachable* or *no reading*. The colours are the same everywhere in the panel: central heating red (supply) and blue (return), electricity purple, gas amber, hot water light blue. Rooms and cards work with the keyboard (Tab, Enter) and have a label for screen readers.
+*Screenshots show the local test Home Assistant with mock devices and made-up numbers.*
 
-**Huis (House).** A short overview of gas (now and today, and how much went to heating and to hot water when a split is available), electric heating (now, the house maximum and the load) and anything that needs attention. Below it, buttons open the parts you want to see; any combination can be open at once:
+## The house bar
+
+At the top, the **house bar** sums up the whole house: central heating, electric heating, outside temperature, rooms at target and which rooms are heating. Click a segment to open its part of the House page. On a windy day the outside segment also shows the wind and the temperature VCC calculates with.
+
+## The room list
+
+On the left are **Huis** (*House*), **Vermogentest** (*Power test*, administrators) and the rooms, grouped by floor. Click the **Ruimtes** (*Rooms*) heading to switch between large cards and small tiles. A wide screen starts with large cards and a phone with small tiles; the panel remembers your choice per browser.
+
+Each room has a ring around its temperature: an arc over 5–30 °C with a dot on the target. A room heated by central heating has a red ring, one with electric heaters a purple ring, and a room with both has two (central heating outside, electric inside); a ring is full while that source heats and tinted while it does not. On a large card a coloured dot says *on target*, *too cold*, *device unreachable* or *no reading*. Rooms and cards work with the keyboard (Tab, Enter) and have a label for screen readers.
+
+The colours are the same everywhere in the panel: central heating red (supply) and blue (return), electricity purple, gas amber, hot water light blue.
+
+## The House page
+
+A short overview of gas, electric heating and anything that needs attention, with three buttons on top: **Gezondheidscheck** (*Health check*), **Apparaat wijzigen** (*Change device*) and **Apparaat toevoegen** (*Add device*). Below it, buttons open the parts you want to see; any combination can be open at once.
 
 | Button | What you see |
 |---|---|
-| **Netwerk** (Network) | The heating network as a picture: the gas connection, the boiler and hot water, the supply and return pipes to every room per floor, and the electric heaters on the house's electricity connection. Click the boiler, hot water or gas card, or a room, to open its detail. |
-| **Grafieken** (Charts) | Outside temperature with every room's heat demand, house electricity and gas use, boiler temperatures and modulation, and hot water. Each chart can be zoomed and its lines switched on and off. |
-| **CV** (Central heating) | The boiler (temperatures, flame, modulation, pressure, burner hours) and the SAT control loop, a 24-hour trend, and buttons that open the raw sensors in Home Assistant. |
-| **Tapwater** (Hot water) | Hot water flow and today's use, with a trend. |
-| **Vermogen** (Power) | Every electric heater with its stage, estimated power, room maximum and house priority, next to the whole house's electricity (P1) and the rest of the house; why a heater was stepped down; see [House power limit](house-power-limit.md#house-power-limit). |
-| **Instellingen** (Settings) | The house-wide settings: outdoor temperature, house power limit, the house sensors (P1 meter, gas meter, boiler, hot water and SAT), and the backup of the whole system. |
+| **Netwerk** (Network) | The gas connection, the boiler and hot water, the supply and return pipes to every room per floor, and the electric heaters on the electricity connection. Click a block or a room for its detail. |
+| **Grafieken** (Charts) | Outside temperature with every room's heat demand, house electricity and gas use, boiler temperatures and modulation, and hot water. Each chart zooms and its lines switch on and off. |
+| **CV** (Boiler) | Temperatures, flame, modulation, pressure, burner hours and the SAT control loop, with a 24-hour trend and buttons to the raw sensors. |
+| **Tapwater** (Hot water) | Flow and today's use, with a trend. |
+| **Elektrische verwarming** (Electric heating) | Every electric heater with its stage, estimated power, room maximum and house priority, next to the whole house (P1); why a heater was stepped down. See [House power limit](house-power-limit.md). |
+| **Instellingen** (Settings) | Outdoor temperature, house power limit, the house sensors (P1, gas meter, boiler, hot water, SAT) and the backup of the whole system. |
 
-**A room.** The thermostat dial and what the room asks for now and in the coming hour, a detail card (temperatures, heating, learning, sensors), and a card per device in the room (an electric heater's stage, a radiator valve, a central heating zone). Buttons open **Bediening** (control: mode, target, manual power), **Regelpad** (the calculation path of each decision), **SAT** (only in a room with a central-heating valve or thermostat), **Grafieken** (the room and each device's temperatures and stages over time), **Optimalisatie** (learning status and the heater model; admins can reset learned values here), **Sensoren** (each room sensor with value, correction and weight, and the outdoor sources; admins add and remove room sensors here, with the same rules as the wizard) and **Instellingen** (every setting of the device, with a short explanation where you change it; backup, restore and the control-path export for bug reports live here too).
+![The house network: boiler, pipes and every room, with the electric heaters beside it](../images/panel-network.jpg)
 
-![A room: the thermostat, the detail card and the cards of the devices in that room (local test data)](../images/panel-room.jpg)
+## Health check
 
-The charts have a period picker (6 or 12 hours, the whole period or a custom period). Drag across a chart to zoom in, and hover or tap for the values of that moment.
+Lists what is not connected or not set yet, per step (house, rooms, devices). Red is missing and needed, orange limits something or would make it better, grey is a tip. It only reads; each message says where to set it.
 
-The panel is responsive and works the same on a phone:
+## A room page
 
-<img src="docs/images/panel-phone.jpg" alt="The VCC panel on a phone: the house bar and the room list" width="360">
+![A room: the thermostat dial, demand now and next hour, temperatures, heating and learning](../images/panel-room.jpg)
 
+The thermostat dial and what the room asks for now and in the coming hour, a detail card (temperatures, heating, learning, sensors) and a card per device. Buttons open:
+
+| Button | What you do there |
+|---|---|
+| **Bediening** (Control) | Mode, target and manual power |
+| **Regelpad** (Control path) | How each decision was reached: measure, decide, mix, execute, effect |
+| **SAT** | Only in a room with a radiator valve or setpoint thermostat |
+| **Grafieken** (Charts) | Temperatures and stages of the room and each device over time |
+| **Optimalisatie** (Optimisation) | What was learned and the heater model; administrators can clear it |
+| **Sensoren** (Sensors) | Each room sensor with value, correction and weight, and the outdoor sources |
+| **Instellingen** (Settings) | Every setting of the device with an explanation, backup, restore and the export for bug reports |
+
+The charts have a period picker. Drag across a chart to zoom in, and hover or tap for the values of that moment.
+
+## Power test
+
+Measures what an electric heater really draws with your P1 meter. See [Power test](power-test.md).
+
+## On a phone
+
+<img src="../images/panel-phone.png" alt="The panel on a phone: the room list as small tiles, and a room page" width="600">

@@ -28,4 +28,4 @@ or in the code, when a report needs more than the panel's own export.
    instead of re-describing the scenario by hand.
 3. Run only the affected test file first (`.venv/bin/python -m pytest -q tests/test_X.py`), then
    the full suite before pushing — see [docs/TESTING.md](../TESTING.md) and
-   CLAUDE.md for why the full suite needs Python ≥ 3.14.2.
+   [TESTING.md](../TESTING.md) for why the full suite needs Python ≥ 3.14.2.

@@ -80,6 +80,18 @@ mkdir -p "$CONFIG_DIR/custom_components"
 ln -s "$REPO_ROOT/custom_components/virtual_climate_controller" "$CONFIG_DIR/custom_components/virtual_climate_controller"
 ln -s "$SCRIPT_DIR/custom_components/mock_eurom" "$CONFIG_DIR/custom_components/mock_eurom"
 ln -s "$SCRIPT_DIR/custom_components/mock_setpoint_thermostat" "$CONFIG_DIR/custom_components/mock_setpoint_thermostat"
+ln -s "$SCRIPT_DIR/custom_components/mock_electric_thermostat" "$CONFIG_DIR/custom_components/mock_electric_thermostat"
+# Third-party integrations (SAT = Alexwijn/SAT, advanced_climate) are not in this repo.
+# Their code lives in .local_ha/vendor/<domain> (gitignored), copied there once from a
+# working install. Their config entries stay in .storage, so without the code their
+# entities go unavailable: re-link every vendor folder on each setup.
+for vendor in "$REPO_ROOT"/.local_ha/vendor/*/; do
+  [ -d "$vendor" ] || continue
+  ln -s "${vendor%/}" "$CONFIG_DIR/custom_components/$(basename "$vendor")"
+done
+if [ ! -d "$REPO_ROOT/.local_ha/vendor/sat" ]; then
+  echo "WARNING: $REPO_ROOT/.local_ha/vendor/sat is missing; SAT will not load in the test HA."
+fi
 
 if [ ! -f "$CONFIG_DIR/.storage/auth" ]; then
   echo "==> Creating the admin and viewer users"

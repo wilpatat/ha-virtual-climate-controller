@@ -34,6 +34,10 @@ pytest
 | `tests/test_house_power_simulation.py` | Three 2000 W heaters under a 3680 W house maximum, with ordered and equal House priorities: never above the limit, and the lowest number gets the most energy. |
 | `tests/test_core_house_load.py`, `tests/test_p1_power_limit.py` | The P1-based limit: the rest of the house held for 5 minutes, stale readings, kW meters, no double counting of the heaters, the margin for stepping up, and a meter that reports late after a step down. |
 | `tests/test_remove_entry.py` | Removing a device from VCC also removes its stored learned data, forecasts and control path. |
+| `tests/test_core_weather.py` | Wind correction of the outdoor temperature (pure core): unit conversion, invalid wind ignored, no change below 2 m/s, linear above it. |
+| `tests/test_core_energy_plan.py` | Hourly heat demand in kWh (pure core), the cheapest hours, the price and PV plan with its cost, and the SG Ready modes 1 to 4 with their reasons. |
+| `tests/test_stress_generated.py` | Generated cases for the learning and the power rules: about 5000 seeded cases per run (seeds from 0; `VCC_STRESS_SEED_BASE` starts from another seed for new cases). Run it with `pytest tests/test_stress_generated.py`. |
+| `tests/test_data_captures.py` | Smoke test for every kept capture in `tests/data/`: it parses, has a format and a note, every anomaly has a label and a reason, and the sanitized Regelpad export holds no entity IDs or personal fields. |
 | `tests/test_js_modules.py` | Runs the panel's pure JS module tests (`tests/js/*.mjs`, 13 files: among others network pipes, sensor rules, wizard, house charts, colours, regelpad, electric, power balance, radiator without valve) with node, so CI runs them too. |
 
 `tests/conftest.py` contains a fake Eurom that behaves like the real device: no setpoint without firmware Auto, fan off together with HVAC off, Medium and High switch it on, and optionally late state reports.

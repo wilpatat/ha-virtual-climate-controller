@@ -25,7 +25,9 @@ flowchart LR
 from `LearningControl.learn_tick()`. It accumulates calm 30-minute (`WINDOW_SECONDS`) windows and
 learns the percent power needed per °C of room-minus-outdoor difference, kept **separately per
 2 °C outdoor band** (`outdoor_band()`), because a room's effective heat loss depends on how cold
-it is outside (wind, the heater's own efficiency, etc.). A window is skipped (`_skip(reason)`)
+it is outside (wind, the heater's own efficiency, etc.). Wind is taken into account from 0.11.0 on:
+the `outdoor=` value is the effective outdoor temperature (`measurement.outdoor_effective`, see
+`core/weather.py`), which is lower when the weather entity reports more than 2 m/s of wind. A window is skipped (`_skip(reason)`)
 when it isn't usable — for example another heat source was active, or room/outdoor values were
 missing — so only genuinely representative data is learned from.
 

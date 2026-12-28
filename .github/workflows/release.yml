@@ -5,13 +5,13 @@ name: Release
 # CHANGELOG.md. HACS and Home Assistant show the version and the notes.
 #
 # main:    final versions only (0.8.0). Marked as the latest release.
-# develop: beta versions only (0.8.0b1, 0.8.0rc1). Marked as pre-release;
+# develop, beta: beta versions only (0.8.0b1, 0.8.0rc1). Marked as pre-release;
 #          HACS offers them when "Show beta versions" is on. A beta uses the
 #          "## 0.8.0b1" section, or else the "## 0.8.0" section.
 # See docs/RELEASING.md.
 on:
   push:
-    branches: [main, develop]
+    branches: [main, develop, beta]
     paths:
       - custom_components/virtual_climate_controller/manifest.json
       - CHANGELOG.md

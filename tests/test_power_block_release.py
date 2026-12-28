@@ -73,7 +73,7 @@ async def test_a_full_connection_teaches_nothing_and_releases_cleanly(hass: Home
     assert at_release["samples"] == samples_before  # nothing learned from the blocked hour
     assert max(totals) <= LIMIT, max(totals)
     after = trace[blocked:]
-    changes = [sum(1 for a, b in zip(after, after[1:]) if a[k][0] != b[k][0]) for k in range(3)]
+    changes = [sum(1 for a, b in zip(after, after[1:], strict=False) if a[k][0] != b[k][0]) for k in range(3)]
     assert max(changes) <= 1, changes  # each heater steps up once and stays there
     assert after[-1][0][0] == "high"  # the first in the order gets the most
 

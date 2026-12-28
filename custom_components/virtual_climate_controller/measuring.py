@@ -23,6 +23,7 @@ from .const import (CONF_ROOM_SENSORS, DOMAIN, FLICKER_SECONDS,
                     MEASURE_INTERVAL, SENSOR_GRACE_SECONDS)
 from .core.measure import (COARSE_STEADY_LAGS, LEARNED_STAGES, STAGE_GAP_LAGS, GroupSensor, HeldValue, LeadEstimator,
                            LeadLearner, LeadSafetyNet, group_average)
+from .core.weather import valid_wind_ms, wind_to_ms, wind_adjusted_outdoor
 from .sensor_check import clear_issues, sensor_used_elsewhere, sync_issues
 from .timers import call_later
 
@@ -70,6 +71,7 @@ class Measurement:
         self._stage_progress = {}  # learned stage -> [accumulated steady seconds, seconds since last active]
         self._coarse_sampled_at = {}  # learned stage -> accumulated seconds at its last coarse sample
         self.outdoor = HeldValue()
+        self.wind = HeldValue()  # m/s, from the weather entity; the same hold rule as outdoor
         self.group_result = None
         self._unsubs = []
         self._timer = None
@@ -162,6 +164,7 @@ class Measurement:
         self._track_stage(seconds)
         self._maybe_learn_lead_coarse()
         self.outdoor.tick(seconds)
+        self.wind.tick(seconds)
         self._refresh_inputs()
         self._guard(seconds)
         self.ctrl.learn_tick(seconds)
@@ -354,6 +357,12 @@ class Measurement:
             self.outdoor.update(weather, self.weather)
         elif sensor is not None:
             self.outdoor.update(sensor, self.outdoor_sensor)
+        # Wind comes with the weather entity only, in that entity's unit (km/h unless it says otherwise).
+        if self.weather:
+            state = self.hass.states.get(self.weather)
+            speed = _number(state, "wind_speed")
+            wind = valid_wind_ms(wind_to_ms(speed, state.attributes.get("wind_speed_unit"))) if speed is not None else None
+            self.wind.update(wind, self.weather)
         # Neither: the last good value is held until it is 3 hours old.
 
     # --- outputs ---------------------------------------------------------
@@ -382,3 +391,8 @@ class Measurement:
     @property
     def outdoor_temperature(self):
         return self.outdoor.value
+
+    @property
+    def outdoor_effective(self):
+        """Outdoor temperature as the learning and forecast see it: lower when it is windy."""
+        return wind_adjusted_outdoor(self.outdoor.value, self.wind.value)

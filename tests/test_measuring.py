@@ -453,3 +453,20 @@ async def test_safety_net_takes_over_when_heating_leans_on_the_correction(hass, 
     assert any(w["code"] == "reads_too_warm_often" for w in m.warnings)
     assert _issue(hass, "reads_too_warm_often", ctrl) is not None
     assert m.lead <= 1.0 * m.safety.factor + 1e-9
+
+
+async def test_wind_from_the_weather_entity_lowers_the_effective_outdoor_temperature(hass, eurom, controller, freezer):
+    """Wind (km/h from HA, 36 km/h = 10 m/s) lowers the temperature the learning and forecast use.
+
+    The measured outdoor temperature stays as it is; only the effective one moves.
+    """
+    from custom_components.virtual_climate_controller.core.weather import WIND_K
+
+    hass.states.async_set("weather.buienradar", "windy", {"temperature": 4.0, "wind_speed": 36.0})
+    controller = await _configure(hass, controller, [], outdoor_weather="weather.buienradar")
+    diag = _diag(hass, "outdoor")
+    assert float(diag.state) == 4.0
+    assert diag.attributes["wind_ms"] == 10.0
+    assert diag.attributes["effective"] == round(4.0 - WIND_K * (10.0 - 2.0), 1)
+    assert controller.measurement.outdoor_temperature == 4.0
+    assert controller.measurement.outdoor_effective < 4.0

@@ -49,6 +49,9 @@ GAS_MISMATCH_MINUTES = 30
 POWER_CHECK_STEP_W = 50.0
 
 
+POWER_KINDS = ("stage", "electric_setpoint")  # apparaten die hun Watt in de huisgrens tellen
+
+
 class House:
     def __init__(self):
         self._load_lock = asyncio.Lock()
@@ -89,6 +92,8 @@ class House:
         self.max_power_watts = None
         # V35: de gasmeter voedt ook andere toestellen (fornuis): dan geen verschil-waarschuwing.
         self.gas_other_appliances = False
+        # Radiatoren zonder kraan per HA-ruimte (area_id -> namen): één plek, ook voor ruimtes zonder VCC-apparaat.
+        self.radiators_no_valve = {}
         self._gas_rate_now = None
         self._gas_diff_now = None
         self._gas_mismatch_since = None
@@ -138,6 +143,7 @@ class House:
                 self.max_power_watts = data.get("max_power_watts")
                 self.gas_max_m3h = data.get("gas_max_m3h")
                 self.gas_other_appliances = bool(data.get("gas_other_appliances", False))
+                self.radiators_no_valve = {k: list(v) for k, v in (data.get("radiators_no_valve") or {}).items() if isinstance(v, list)}
 
     async def save(self, hass):
         if self._store is None:
@@ -160,6 +166,7 @@ class House:
             "max_power_watts": self.max_power_watts,
             "gas_max_m3h": self.gas_max_m3h,
             "gas_other_appliances": self.gas_other_appliances,
+            "radiators_no_valve": {k: list(v) for k, v in self.radiators_no_valve.items()},
             "hot_water": self.hot_water.to_dict(),
         }
 
@@ -383,7 +390,7 @@ class House:
         draw until the meter caught up (core/house_load.py's HeldDraw)."""
         total = 0.0
         for key, device in hass.data.get(DOMAIN, {}).items():
-            if getattr(device, "backend_kind", None) != "stage":
+            if getattr(device, "backend_kind", None) not in POWER_KINDS:
                 continue
             high = (getattr(device, "values", None) or {}).get("power_high_watts") or None
             if high:
@@ -461,7 +468,7 @@ class House:
             return
         self._p1_acted_on = value
         for device in list(hass.data.get(DOMAIN, {}).values()):
-            if getattr(device, "backend_kind", None) != "stage" or not getattr(device, "_startup_ready", False):
+            if getattr(device, "backend_kind", None) not in POWER_KINDS or not getattr(device, "_startup_ready", False):
                 continue
             if not ((getattr(device, "values", None) or {}).get("power_high_watts") or None):
                 continue

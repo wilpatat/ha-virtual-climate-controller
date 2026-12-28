@@ -4,6 +4,65 @@ Experimental development history. No stable release has been declared. Entries d
 
 Each `## <version>` section becomes the release notes of the GitHub release `v<version>`. Home Assistant and HACS show those notes under "Read release announcement".
 
+## 0.11.0b3 - Calculation layers, room limits and panel design (beta)
+
+### Added
+
+- Power test (administrators, under *Huis*): measure what an electric heater or a Eurom really draws with the house P1 meter, per stage or all stages in a row. Choose by room or by searching, with a control card for the chosen device. The other heaters go off during the measurement and come back in steps of 5 seconds, also after a restart of Home Assistant in the middle of a measurement. Cycles that deviate too much are left out, and each cycle is explained. A measured value can be taken over as the heater's power setting.
+- The outdoor block of the house overview also shows the wind, and the temperature VCC calculates with when the wind lowers it. Wind from a weather station in another unit than km/h is now read correctly.
+- House graphs with more than one panel (such as tap water) name each panel and its unit, and two texts that showed in English in the Dutch panel are translated.
+- Energy: a stress test with generated cases covers power allocation, house limit, on/off decisions, learning and the relay observer. Two ten-million-case runs passed after a fix (see Fixed).
+- Calculation layers, not yet visible in the panel: heat demand per hour (kWh), an hourly plan with dynamic prices and solar, and SG Ready modes 1 to 4 with a reason.
+- Electric floor thermostat: the device wizard offers a *Vloerverwarming* icon option, shown on the device card only; it does not change control.
+- *Export control path* now saves the last 7 days of decisions next to the current state, without names, users or ids, so the file can be shared as it is.
+- Radiator without a valve: it can be converted to a CV thermostat in the wizard; the room card works without a VCC device.
+
+### Changed
+
+- The room list switches between large cards and small tiles by clicking its heading, on any screen. A phone starts with small tiles; the choice is remembered per browser.
+- A change to a room's maximum power is applied at once (within about 2 seconds) instead of at the next evaluation.
+- Status cards use one glass-look style across the panel; warnings use one box per message.
+- Radiator and valve icons share one square frame; floor-heating tiles use a square frame too.
+- English texts for the new panel and several backend reasons and statuses.
+
+### Fixed
+
+- After an update the browser could keep old panel modules next to the new main file; the version is now part of the path, so all are fetched again.
+- *Keep learning* on a room card showed whether the learned advice steers the heater, not whether VCC keeps learning.
+- Reasons of the controller that still showed in English in the Dutch panel are translated, as are the reliability notes of the power test in the English panel. Small layout and wording points (zoom hint, one suggestion, thermostat dial and wind on a phone).
+- Learning: a heater whose readings spread just above the limit is no longer marked as reliable; the display shows four decimals so it matches the decision. Found by the ten-million-case run.
+
+## 0.11.0b2 - Room list target and beta fixes (beta)
+
+### Fixed
+
+- Room list: the target shows one decimal, like the room page (19.7 is no longer shown as 20). Issue #180.
+
+## 0.11.0b1 - Wind, energy calculations and fixes (beta)
+
+### Added
+
+- Wind in the calculations: learning and the rough forecast use an outdoor temperature that is lower when it is windy (0.15 °C per m/s above 2 m/s, a design value that still needs tuning with measurements). The panel keeps showing the measured outdoor temperature. The outdoor sensor shows the wind speed (`wind_ms`) and the effective temperature (`effective`) as attributes. Without wind data nothing changes.
+- Calculation layers, not yet visible in the panel: expected heat demand per hour in kWh, an hourly plan with dynamic prices and solar (cheapest hours, hours covered by PV, cost and saving against heating every hour), and the SG Ready modes 1 to 4 with a reason. They are tested, but not yet connected to price or PV sensors.
+- Estimated energy use per heater: the room card shows "Geschat vandaag" (estimated today) in kWh, from the time a heater was on times its power. It is an estimate, not a meter reading, it resets at midnight and after a restart, and it does not count towards the house limit. The card says how many hours have been measured so far while that is still under an hour.
+
+### Changed
+
+- CV overview: *Modulatie* is now the real modulation reported by SAT. The boiler's maximum setting is shown on its own line, *Max. modulatie (instelling)*. Before, the setting was shown as the modulation.
+- The *Automatisch* button in Settings is blue, as the button style guide asks.
+- Room card: a *CV-brander* row, translated reasons for the heater's state and shorter learning rows.
+- House page: an electric floor thermostat counts as an electric heater in the *Elektrische verwarming* tile and its total. The House page tab that was called *Vermogen* is now called *Elektrische verwarming*.
+- Wizard and dashboard: a CV thermostat no longer offers *Automatisch*, which VCC does not accept for it. The step *Apparaat* shows one line of help per kind of device, and the devices that do not fit that kind sit in a collapsed list.
+- Health check: *Vermogen hoog* accepts 50 to 5000 W in steps of 50; a value outside that range is refused before it is saved.
+
+### Fixed
+
+- House power limit: the share of the budget is now handed out in whole stands. Before, 36 heaters that all wanted Low (660 W) and 21100 W free each got 586 W, so none reached Low and the room said "huisaansluiting vol" while the house used 5 %. Now 31 get Low and 5 stay off. A heater still reserves what it wants, so the limit keeps its safety margin.
+- House power limit with a measured P1 meter: a heater that asks for Low was never granted it, because the step-up margin made Low cost more than the request. The request now counts the same margin, so the heaters that want Low get it while the house stays within its maximum.
+- Room page: the backend's English reasons "Below restart hysteresis threshold" and "Echo of own temperature=… ignored" are translated.
+- Learning: a heater whose readings spread just above the limit is no longer marked as reliable. A stress test with ten million generated cases found 13 such cases; the display now shows four decimals so it matches the decision.
+- English texts for several backend reasons and statuses.
+
 ## 0.10.0b10 - Live panel, health check and load balancing (beta)
 
 ### Breaking change

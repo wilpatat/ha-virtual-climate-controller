@@ -3,7 +3,7 @@ import pytest
 from homeassistant.core import HomeAssistant
 
 from custom_components.virtual_climate_controller.const import BACKEND_CV_ZONE, BACKEND_SETPOINT, BACKEND_STAGE
-from custom_components.virtual_climate_controller.health_check import FAULT, INFO, LIMIT, findings
+from custom_components.virtual_climate_controller.health_check import FAULT, INFO, LIMIT, _high_watts, findings
 
 
 def _house(**over):
@@ -133,6 +133,21 @@ def test_eurom_without_high_setting_is_a_limit_and_no_learning_is_a_suggestion()
     items = findings(_house(), [_room(devices=[_device(power_high_watts=None, learned_samples=0)])])
     kinds = {f["code"]: f["kind"] for f in items}
     assert kinds == {"power_high_missing": FAULT, "learning_not_started": INFO}
+
+
+def test_the_high_setting_reaches_the_check_for_electric_heaters_too():
+    """Regressie: de snapshot gaf het Hoog-vermogen alleen voor een Eurom door; een kachel met 1000 W werd toch gemeld."""
+    from custom_components.virtual_climate_controller.const import BACKEND_ELECTRIC_SETPOINT, BACKEND_CV_ZONE
+    assert _high_watts(BACKEND_ELECTRIC_SETPOINT, {"power_high_watts": 1000}) == 1000
+    assert _high_watts(BACKEND_STAGE, {"power_high_watts": 2000}) == 2000
+    assert _high_watts(BACKEND_CV_ZONE, {"power_high_watts": 1000}) is None
+
+
+def test_an_electric_heater_without_high_setting_is_a_limit_too():
+    """Een elektrische thermostaat zonder vermogen op Hoog telt niet in de huisgrens: ook een fout."""
+    from custom_components.virtual_climate_controller.const import BACKEND_ELECTRIC_SETPOINT
+    device = _device(backend_kind=BACKEND_ELECTRIC_SETPOINT, power_high_watts=None, learned_samples=0)
+    assert [(f["code"], f["kind"]) for f in findings(_house(), [_room(devices=[device])]) if f["scope"] == "device"] == [("power_high_missing", FAULT)]
 
 
 def test_an_unreachable_device_is_a_fault():

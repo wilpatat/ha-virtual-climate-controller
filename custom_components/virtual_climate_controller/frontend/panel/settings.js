@@ -205,11 +205,12 @@ export const settingsMethods = {
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   },
 
-  _exportRegelpad(entryId) {
-    const device = this._deviceForEntry(entryId);
-    const state = this._deviceStates[entryId];
-    this._downloadJson(`vcc-regelpad-${(device?.name || "apparaat").replace(/\W+/g, "_")}.json`,
-      { device: { name: device?.name, entry_id: entryId }, exported: new Date().toISOString(), state });
+  // De export komt van de backend, die namen, gebruikers en ids eruit haalt: meteen te delen.
+  async _exportRegelpad(entryId) {
+    try {
+      const res = await this._hass.callWS({ type: `${DOMAIN}/panel/export_capture`, entry_id: entryId });
+      this._downloadJson(`vcc-meting-${new Date().toISOString().slice(0, 10)}.json`, res.capture);
+    } catch (err) { this._error = err?.message || String(err); this._render(); }
   },
 
   async _exportBackup(entryId) {
@@ -470,7 +471,7 @@ export const settingsMethods = {
         <p class="sub">${t("Instellingen die voor alle kachels gelden staan op de Huis-tab.")}</p>
         ${kind === "stage" ? "" : `<p class="sub">${t("Een CV-kraan of thermostaat heeft geen standen of eigen vermogen: alleen de instellingen die zijn regeling gebruikt staan hier.")}</p>`}
         ${catCards}
-        <p class="sub">${t("Regelpad-export: de huidige stand en beslissing van dit apparaat, als bestand voor diagnose.")}</p>
+        <p class="sub">${t("Regelpad-export: de stand en de beslissingen van dit apparaat, zonder namen of ids, als bestand om te delen.")}</p>
         <button type="button" class="btn-pill" data-export-regelpad="${esc(entryId)}">${btnIcon("download")}${t("Regelpad exporteren")}</button>
         ${admin ? `
           <p class="sub">${t("Instellingen-backup: de instellingen en geleerde waarden van dit apparaat in één bestand.")}
@@ -525,7 +526,8 @@ export const settingsMethods = {
     const deviceModes = ["vcc", "eco", "passthrough"].filter((m) => (m === "vcc" ? modes.includes("learning") || modes.includes("band")
       : m === "eco" ? backendKind === "stage" && modes.includes(m) : modes.includes(m)));
     const deviceMode = ["learning", "band"].includes(state.operating_mode) ? "vcc" : state.operating_mode;
-    return `<div class="sensor-device">
+    // §12.13: een apparaat dat uit staat is een beperkte kaart (glas-look, oranje balk), zodat je het ziet.
+    return `<div class="sensor-device${facade === "off" ? " limited" : ""}">
         <h5>${esc(heading)}</h5>
         <div class="detail-cols">
           <div class="detail-col">
@@ -571,7 +573,8 @@ export const settingsMethods = {
       "other heat source": t("andere warmtebron"), "room not steady": t("kamer niet stabiel"), "too warm outside": t("te warm buiten"),
       "thermostat off": t("thermostaat uit"), "manual stage": t("handmatige stand"), "heater unavailable": t("kachel onbereikbaar"),
       "learning paused": t("doorleren staat uit"), "VCC does not choose the stage": t("VCC kiest de stand niet"),
-      "hand control on the heater": t("handbediening op de kachel"), "room above target": t("kamer ruim boven het doel") };
+      "hand control on the heater": t("handbediening op de kachel"), "room above target": t("kamer ruim boven het doel"),
+      "other device in room heating": t("een ander apparaat in de ruimte verwarmt") };
     // Eén gedeelde Learner per ruimte (2026-12-16, tiende ronde correctie): room.py geeft
     // elk apparaat in dezelfde ruimte letterlijk hetzelfde Learner-object (zie Room.learner),
     // dus state.learner (periodes/verliesgetal/kp/ki) was tot nu toe per apparaat verdubbeld
@@ -591,7 +594,7 @@ export const settingsMethods = {
       if (state.error) return `<div class="detail-row"><span>${esc(heading)}</span><b>${T`Niet beschikbaar: ${esc(state.error)}`}</b></div>`;
       const calConfirming = this._confirmResetCalibration === entryId;
       const inf = deviceInfluence(state.decision, state);
-      const stageLabel = inf.stage ? (MANUAL_POWER_LABEL[inf.stage] ?? inf.stage) : null;
+      const stageLabel = MANUAL_POWER_LABEL[inf.stage] ?? null; // een onbekende stand laten we weg
       const influence = inf.requested === null ? t("nog geen beslissing")
         : inf.reduced && stageLabel ? T`Vraagt ${fmt(inf.requested, 0, "%")} · krijgt na voorrang ${fmt(inf.allocated, 0, "%")} · stand ${stageLabel}`
         : inf.reduced ? T`Vraagt ${fmt(inf.requested, 0, "%")} · krijgt na voorrang ${fmt(inf.allocated, 0, "%")}`
@@ -781,7 +784,7 @@ export const settingsMethods = {
         <td>${corr ? fmt(corr, 1, "°") : "–"}</td><td>${s.include ? t("ja") : t("nee")}</td><td>${esc(status)}</td></tr>`;
     }).join("") : "";
     const warnings = (Array.isArray(m.warnings) ? m.warnings : []).map((w) => (typeof w === "string" ? { code: w } : w || {})).filter((w) => w.code);
-    return `${sensors.length ? `<table class="sensor-table"><tr><th>${t("Sensor")}</th><th>${t("Waarde")}</th><th>${t("Correctie")}</th><th>${t("Telt mee")}</th><th>${t("Status")}</th></tr>${rows}</table>`
+    return `${sensors.length ? `<table class="sensor-table sensor-table-live"><tr><th>${t("Sensor")}</th><th>${t("Waarde")}</th><th>${t("Correctie")}</th><th>${t("Telt mee")}</th><th>${t("Status")}</th></tr>${rows}</table>`
         : `<p class="sub">${t("Geen kamersensoren; VCC schat de kamer uit de kachelmeting.")}</p>`}
       <p class="sub">${sensors.length > 1 ? t("Gewogen kamertemperatuur") : t("Kamertemperatuur")}: ${fmt(m.room_temperature, 1, "°")} · ${t("buiten")}: ${fmt(m.outdoor_temperature, 1, "°")}${state.outdoor_entity ? ` (${esc(this._hass?.states?.[state.outdoor_entity]?.attributes?.friendly_name || state.outdoor_entity)})` : ""}</p>
       ${warnings.length ? this._warnBoxes(warnings) : ""}`;
@@ -874,7 +877,7 @@ export const settingsMethods = {
       </div>
       <div class="card">
         <h3>${t("Huis-energiesensoren")}</h3>
-        <p class="sub">${t("Voor het ketel-infoblok en de kleur van de CV-leidingen in het Huis-netwerk. Leeg = \u2013 in het infoblok en grijze leidingen.")}</p>
+        <p class="sub">${t("Voor het ketel-infoblok en de kleur van de CV-leidingen in het Huis-netwerk. Niets gekozen? Dan toont het infoblok een streepje en blijven de leidingen grijs.")}</p>
         ${this._houseEnergyPicker()}
       </div>
       <div class="card">

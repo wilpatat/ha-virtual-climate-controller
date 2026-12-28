@@ -1,0 +1,17 @@
+set_current_temperature:
+  name: Set current temperature
+  description: Mock only - sets the reading of this mock thermostat so tests can drive it.
+  target:
+    entity:
+      domain: climate
+  fields:
+    value:
+      name: Value
+      description: The temperature to report, in degrees Celsius.
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 40
+          step: 0.1
+          unit_of_measurement: "°C"

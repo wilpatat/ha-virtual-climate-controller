@@ -185,11 +185,15 @@ export function boilerSummary(house, states, rooms) {
   const demand = demands.length ? Math.max(0, Math.min(100, Math.max(...demands))) : null;
   if (on == null && demand != null) on = demand > 0;
   const setpoint = Number(sat?.attributes?.setpoint);
+  // Werkelijke relatieve modulatie komt van SAT zelf (relative_modulation_value). De sensor
+  // "max_rel_modulation_level_setting" is het maximum dat is ingesteld, niet de huidige stand.
+  const modulationRaw = Number(sat?.attributes?.relative_modulation_value);
   return {
     present: configured || thermostats.length > 0,
     name: sat?.attributes?.friendly_name || null,
     on,
     target: Number.isFinite(setpoint) ? setpoint : null,
+    modulation: Number.isFinite(modulationRaw) ? modulationRaw : null,
     demand,
     thermostats: [...new Set(thermostats.map((d) => d.climate_entity_id).filter(Boolean))],
   };

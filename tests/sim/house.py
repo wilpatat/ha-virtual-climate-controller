@@ -73,7 +73,7 @@ async def build_house(hass, hass_ws_client, items, *, start, outdoor, power_high
     client = await hass_ws_client(hass)
     msg_id = 1
     sims = []
-    for i, (item, eurom, name) in enumerate(zip(items, euroms, names)):
+    for i, (item, eurom, name) in enumerate(zip(items, euroms, names, strict=False)):
         room = Room(room=start, outdoor=outdoor)
         sensor = f"sensor.sim_room_{i}"
         hass.states.async_set(sensor, f"{room.room:.2f}", _TEMP)

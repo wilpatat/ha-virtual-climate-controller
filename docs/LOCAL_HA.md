@@ -69,6 +69,32 @@ exports and hardware checklist in [TESTING.md](TESTING.md).
   `localtest123` (no admin rights — for the H17-style "sidebar as a
   non-admin" check).
 
+### Added on 2026-12-27
+
+- **Nine rooms, not seven.** Overloop and Zolder are added, with their own sliders
+  (`input_number.mock_room_temp_overloop` and `_zolder`) and their own mock valves.
+- **A bigger generated house** (`scripts/local_ha/gen_extra_mocks.py`, not yet committed to
+  the repository): 40 extra mock Euroms, 15 electric heaters, 60 valves and 70 temperature
+  sensors, spread over ten rooms in the generator (the nine above, plus Spaarkamer). The generated blocks in `config_template/`
+  sit between `# --- BEGIN grote testopstelling` and `# --- END grote testopstelling` markers.
+- **Third-party integrations, kept locally.** SAT (Alexwijn/SAT) and `advanced_climate` are not
+  in this repository. Their code lives in `.local_ha/vendor/<domain>/` (git-ignored), and
+  `setup_local_ha.sh` links every folder there into the config. Without that link their config
+  entries stay but their entities go unavailable (this happened on 2026-12-27 after a setup run).
+  Four boiler sensors (device fault, pressure, modulation sync, power) stay unavailable without
+  a real OpenTherm Gateway; that is expected.
+- **`sensor.huis_kamertemperatuur_mediaan`**: the median of the nine room estimates, meant as
+  SAT's inside sensor. Wiring it into SAT's settings is a manual step on the test HA.
+- **Mock thermostats have a `services.yaml`** for `set_current_temperature`, so Home Assistant
+  no longer warns about a missing file at startup.
+- **Scenario runner in the browser**: `scripts/local_ha/run_scenarios_browser.js` runs the four
+  standard scenarios on all nine rooms with the admin session already open. It needs no access
+  token. Paste it into the console, or load it from the test HA's `www/` folder. Wait 120 s per
+  scenario: the room estimate follows a changed valve reading only after roughly 100 s.
+  `run_scenarios.py` still needs a long-lived token and covers only the original seven rooms.
+- **Re-linking after setup**: `setup_local_ha.sh` rebuilds `custom_components/` on every run.
+  Anything that is not a symlink there (such as SAT) disappears, so keep it in `.local_ha/vendor/`.
+
 Everything lives under `.local_ha/` at the repository root (git-ignored):
 a Python venv and a Home Assistant config directory. Nothing is installed
 outside the repository, and nothing here reaches the maintainer's own

@@ -1,6 +1,6 @@
 # Known issues and limitations
 
-Current version: 0.10.0b9 (beta). Partly checked against the code on 24 December 2026. Which hardware tests have passed is listed in [docs/TESTING.md](docs/TESTING.md#hardware-status-for-081).
+Current version: 0.11.0b3 (beta). Partly checked against the code on 28 December 2026. Which hardware tests have passed is listed in [docs/TESTING.md](docs/TESTING.md#hardware-status-for-081).
 
 This file lists what is known to be limited or unverified **in the current version**. Fixed problems are described in the [changelog](CHANGELOG.md), not here. Open work that someone can pick up (a bug to reproduce, a hardware test to run) belongs in [GitHub issues](https://github.com/wilpatat/ha-virtual-climate-controller/issues).
 
@@ -38,6 +38,8 @@ This file lists what is known to be limited or unverified **in the current versi
 | KI-25 | Unverified | The setup wizard (add, change, remove), adding and removing room sensors in the panel, and the system backup have been checked in the local test Home Assistant, not yet in a real installation with several houses' worth of devices. |
 | KI-26 | Unverified | The move of the room settings to the room (0.10.0b2 to b3 or b4; b3 could also empty the house settings on that first start, fixed in b4 by #139: the room takes its first device's values, one notice per room where another device differed, the device copies and the per-device entities removed) has run in automated tests and on copies of the local test Home Assistant (with b4 from b2 storage: house unchanged, 9 room stores), not yet in a real installation. |
 | KI-19 | Mostly resolved (one evening) | On 2026-12-08, 21:39-22:53, a reference sensor in the room rose to about 1 °C above the Eurom's own reading while it heated; held right next to the Eurom's own sensor afterward, the two agreed within about 0.3 °C (five samples). So the Eurom's sensor itself reads about right for where it sits; the rest of the room gets warmer than the air right at the heater. That is the reverse of the old fitted model (2.3 / 3.5 / 5.9 °C), confirms the *reads too warm* maximum of 1 °C as a sound default, and argues for a second sensor away from the heater (at sitting height) rather than for a higher maximum. One evening and few samples: not yet a hardware test (H13, H29), since the sensor was deliberately not linked into VCC and the 0.8.1 code was not yet installed on this instance. |
+| KI-27 | Unverified | The power test, including putting the devices back after a restart during a measurement, has only run in the local test Home Assistant with mock heaters and a mock P1 meter. |
+| KI-28 | Open | How much wind lowers the outdoor temperature VCC calculates with (0.15 °C per m/s above 2 m/s) is a design value, not yet tuned with measurements. |
 
 ## Resolved items from earlier versions
 

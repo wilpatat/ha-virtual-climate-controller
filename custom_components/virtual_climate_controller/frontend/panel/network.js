@@ -1,3 +1,4 @@
+import { TILE_BG, electricGlyph, euromSymbol, radiatorGlyph, tile } from "../vcc-icons.js";
 // Stap 6 (opsplitsing van vcc-panel-dev.js): de methoden van het onderwerp 'network'.
 // Geen logica-wijziging: ze worden in vcc-panel-dev.js op VccPanelDev.prototype gezet.
 import { DOMAIN, ICONS_SM, MANUAL_POWER_LABEL, STAGE_PCT, T, esc, fmt, t } from "./common.js";
@@ -40,6 +41,27 @@ export const networkMethods = {
     if (!st) return "–";
     const temp = this._house?.outdoor_weather ? st.attributes?.temperature : st.state;
     return temp === undefined || temp === null || temp === "" || Number.isNaN(Number(temp)) ? "–" : fmt(temp, 1, "°");
+  },
+
+  // Wind hoort bij het buitenweer: bij wind rekent VCC met een lagere buitentemperatuur
+  // (core/weather.py; de twee getallen komen van de server). Alleen met een weerstation.
+  _outdoorWind() {
+    const st = this._house?.outdoor_weather ? this._hass?.states?.[this._house.outdoor_weather] : null;
+    const raw = st?.attributes?.wind_speed;
+    if (raw === undefined || raw === null || raw === "" || Number.isNaN(Number(raw))) return null;
+    const unit = st.attributes.wind_speed_unit || "km/h";
+    const toMs = { "km/h": 1 / 3.6, "m/s": 1, mph: 0.44704, kn: 0.514444, "ft/s": 0.3048 }[unit];
+    const temp = Number(st.attributes.temperature);
+    const drop = toMs === undefined ? 0
+      : (this._house.wind_k || 0) * Math.max(0, Number(raw) * toMs - (this._house.wind_free_ms || 0));
+    return {
+      text: fmt(raw, 0, ` ${unit === "km/h" ? t("km/u") : esc(unit)}`),
+      effective: drop >= 0.05 && Number.isFinite(temp) ? fmt(temp - drop, 1, "°") : null,
+    };
+  },
+
+  _windReason(wind) {
+    return wind?.effective ? T`Door de wind koelt het huis sneller af. VCC rekent daarom met ${wind.effective} in plaats van ${this._outdoorShort()}.` : "";
   },
 
   // De huis-buitentemperatuur: een weather-entiteit geeft z'n huidige temperatuur via
@@ -101,28 +123,14 @@ export const networkMethods = {
   // kraan (later, bouwplan V37) hergebruikt dit icoon met valve = false: dan geen kop en geen steel.
   // Kleuren komen uit vcc-colors.js (heatColor voor het warmtebeeld). De temperatuur op de kop
   // is het doel; on maakt de kop iets warmer van toon als er warmte gevraagd wordt.
+  // Kraan / radiator in het netwerk-overzicht: de tekening uit de iconbibliotheek (vcc-icons.js), in de
+  // warmtekleur van de vraag, met het doel in de kraankop. Geschaald in het vak (x, topY, w, h).
   _radiatorIcon(x, topY, w, h, demand, target, on, valve = true) {
-    // Geometrie: de kop (kr) en de steel bovenaan nemen samen 2kr + 8 px; de radiator krijgt de
-    // rest. Met een grotere kop bleef de radiator maar een streepje van 2 px (bevinding V39).
-    const kr = Math.min(11, w * 0.2);
-    const kcy = topY + kr + 2;
-    const top = topY + 2 * kr + 8;
-    const rx = x + 4, rw = w - 8, fullH = Math.max(0, topY + h - 4 - top);
-    const kcx = rx + rw / 2;
     const frac = Math.max(0, Math.min(100, Number(demand) || 0));
-    const heat = heatColor(frac);
-    // Het lijf iets doorschijnend, de vinnen vol: zo blijven de vinnen zichtbaar in elke kleur.
-    const fins = [0, 1, 2, 3, 4].map((j) =>
-      `<rect x="${rx + 4 + (j * (rw - 8)) / 5}" y="${top}" width="${(rw - 8) / 5 - 3}" height="${fullH}" rx="2"
-         fill="${heat}"/>`).join("");
-    const kop = valve ? `
-      <rect x="${kcx - 3}" y="${kcy + kr - 2}" width="6" height="${Math.max(0, top - (kcy + kr) + 2)}" fill="${colorVar("valveRim")}"/>
-      <circle cx="${kcx}" cy="${kcy}" r="${kr}" fill="${colorVar("valve")}" stroke="${colorVar("valveRim")}" stroke-width="2"/>
-      <circle cx="${kcx}" cy="${kcy}" r="${kr - 4}" fill="${on ? colorVar("valveOn") : colorVar("valveOff")}"/>
-      <text x="${kcx}" y="${kcy + kr * 0.35}" text-anchor="middle" font-size="${Math.min(11, kr * 0.75)}" font-weight="600"
-            fill="${colorVar("valveText")}">${target == null ? "–" : Math.round(target)}°</text>` : "";
-    return `
-      <rect x="${rx}" y="${top}" width="${rw}" height="${fullH}" rx="4" fill="${heat}" fill-opacity=".55"/>${fins}${kop}`;
+    const color = on ? heatColor(frac) : "#8a8f98";
+    const label = target != null && Number.isFinite(Number(target)) ? `${Math.round(Number(target))}°` : "";
+    const size = Math.min(w, h);
+    return tile(radiatorGlyph({ color, valve, label }), { size, x: x + (w - size) / 2, y: topY + (h - size) / 2 });
   },
 
   // Stap 6d: ringen rond de temperatuur. Welke bronnen een ruimte heeft (CV: kraan of
@@ -162,7 +170,7 @@ export const networkMethods = {
   // van de ruimte, en hun formaat is dat van de kraan-radiatoren.
   _roomRadiators(room, x, cardY, demand, on, cardW) {
     const valves = Math.max(1, (room?.devices || []).filter((d) => d.backend_kind === "cv_zone" || d.backend_kind === "setpoint").length);
-    const names = noValveRadiators(room);
+    const names = noValveRadiators(room, this._house?.radiators_no_valve);
     // Elektrische kachels (Eurom, stage) staan niet in de CV-kaart: die tonen het elektra-overzicht.
     const n = valves + names.length;
     const w = 56, h = 58, perRow = 2, gap = 6, rowH = 86;
@@ -196,7 +204,7 @@ export const networkMethods = {
       const grey = names.map((name, j) => {
         const s = slots[valves + j];
         // Zelfde kleur als de kranen van deze ruimte (buffer, 24-12); alleen de kop van de kraan ontbreekt.
-        return this._radiatorIcon(s.x, s.y, s.w, s.h, demand, room.target_temperature, on, false) + label(s, name);
+        return this._radiatorIcon(s.x, s.y, s.w, s.h, demand, room.target_temperature, on, "mechanical") + label(s, name);
       }).join("");
       out += `<g data-no-valve-radiators="${names.length}"><title>${esc(names.join(", "))}</title>${grey}</g>`;
     }
@@ -299,14 +307,12 @@ export const networkMethods = {
     // V38 (2026-12-23, eigenaar: wit icoon): aan staat het icoon wit op het paarse vlak;
     // het paarse icoon op dezelfde paarse vulling viel weg.
     const heatColor = on ? "#fff" : "#aaa";
-    const scale = (Math.min(bw, bh) / 24) * 0.5;
-    const iconX = bx + bw / 2 - 12 * scale, iconY = by + bh / 2 - 12 * scale;
+    const scale = (Math.min(bw, bh) / 48) * 0.9;
+    const iconX = bx + bw / 2 - 24 * scale, iconY = by + bh / 2 - 24 * scale;
     return `
-      <rect x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="6" fill="${on ? "#5b5f66" : "#6b6e73"}" stroke="#3d4147"/>
+      <rect x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="6" fill="${TILE_BG}" stroke="#3d4147"/>
       ${frac > 0 ? `<rect x="${bx}" y="${by + bh - fillH}" width="${bw}" height="${fillH}" rx="6" fill="${colorVar("power")}" fill-opacity=".45"/>` : ""}
-      <g transform="translate(${iconX},${iconY}) scale(${scale})">
-        <path fill="none" stroke="${heatColor}" stroke-width="2" stroke-linecap="round" d="M6 20v-8a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v8M5 20h14M8 11V8M12 11V8M16 11V8"/>
-        <path fill="none" stroke="${heatColor}" stroke-width="1.8" stroke-linecap="round" d="M7 5.5c.7-.8.7-1.7 0-2.5M12 5.5c.7-.8.7-1.7 0-2.5M17 5.5c.7-.8.7-1.7 0-2.5"/>
+      <g transform="translate(${iconX},${iconY}) scale(${scale})">${electricGlyph(on ? "on" : "off", { color: heatColor, grey: "#aaa" })}
       </g>`;
   },
 
@@ -431,7 +437,7 @@ export const networkMethods = {
     const RAD_PER_ROW = 2;
     const RAD_ROW_H = 86; // ruimte voor naam en aansturing onder elke radiator (zie _roomRadiators)
     const roomItems = (room) => Math.max(1, (room.devices || []).filter((d) => d.backend_kind === "cv_zone" || d.backend_kind === "setpoint").length)
-      + noValveRadiators(room).length;
+      + noValveRadiators(room, this._house?.radiators_no_valve).length;
     const roomExtra = (room) => (Math.ceil(roomItems(room) / RAD_PER_ROW) - 1) * RAD_ROW_H;
     const sections = groups.map((group) => {
       const subRows = Math.ceil(group.rooms.length / maxCols);
@@ -851,6 +857,7 @@ export const networkMethods = {
     // huis, de thermostaat is een gewone ruimte).
     const normal = rooms;
     const boiler = boilerSummary(this._house, this._hass?.states, rooms);
+    const wind = this._outdoorWind();
     const onTarget = normal.filter((r) => r.current_temperature != null && r.target_temperature != null
       && Math.abs(r.current_temperature - r.target_temperature) <= 0.3);
     const heatingNow = normal.filter((r) => this._roomCvOn(r));
@@ -859,12 +866,17 @@ export const networkMethods = {
 
     // Alle Eurom-achtige (stage) apparaten, uit alle ruimtes - dezelfde percentages-per-stand
     // als de ruimte-scene (_roomView): Low/Medium uit de eigen instelling, High = vol vermogen.
+    // V8 (besloten 27-12): ook de elektrische thermostaten (vloerverwarming) horen bij deze tegel. Een
+    // vloerthermostaat staat aan of uit, dus die telt als 100 % of 0 %.
     const stageDevices = rooms.flatMap((r) => r.devices || []).filter((d) => d.backend_kind === "stage");
-    const stagePct = (d) => d.actual_power === "high" ? 100
+    const floorDevices = rooms.flatMap((r) => r.devices || []).filter((d) => d.backend_kind === "electric_setpoint");
+    const electricDevices = [...stageDevices, ...floorDevices];
+    const stagePct = (d) => d.backend_kind === "electric_setpoint" ? (d.heating_on ? 100 : 0)
+      : d.actual_power === "high" ? 100
       : d.actual_power === "medium" ? (Number(d.power_medium) || STAGE_PCT.medium)
       : d.actual_power === "low" ? (Number(d.power_low) || STAGE_PCT.low) : 0;
-    const stageOn = stageDevices.filter((d) => d.actual_power && d.actual_power !== "off");
-    const stageAvgPct = stageDevices.length ? stageDevices.reduce((s, d) => s + stagePct(d), 0) / stageDevices.length : null;
+    const stageOn = electricDevices.filter((d) => d.backend_kind === "electric_setpoint" ? d.heating_on : (d.actual_power && d.actual_power !== "off"));
+    const stageAvgPct = electricDevices.length ? electricDevices.reduce((s, d) => s + stagePct(d), 0) / electricDevices.length : null;
 
     const kinds = houseHeatKinds(this._house, rooms);
     const segments = [
@@ -873,10 +885,12 @@ export const networkMethods = {
         !boiler.present ? t("geen ketel/regelaar gevonden")
           : (boiler.demand != null ? boiler.demand > 0 : boiler.on) ? t("vraagt warmte") : t("geen vraag"), "", "cv"),
       kinds.electric && this._houseSegment(ICONS_SM.eurom, t("Elektrische verwarming"),
-        stageDevices.length ? `${stageOn.length}/${stageDevices.length}` : "–",
-        stageDevices.length ? T`${fmt(stageAvgPct, 0, "%")} gemiddeld vermogen` : t("geen elektrische kachels"), "", stageDevices.length ? "elektrisch" : ""),
+        electricDevices.length ? `${stageOn.length}/${electricDevices.length}` : "–",
+        electricDevices.length ? T`${fmt(stageAvgPct, 0, "%")} gemiddeld vermogen` : t("geen elektrische kachels"), "", electricDevices.length ? "elektrisch" : ""),
       this._houseSegment(ICONS_SM.outdoor, t("Buiten"),
-        this._outdoorShort(), outdoorSource ? esc(outdoorSource) : t("geen bron"), "", "buiten"),
+        `${this._outdoorShort()}${wind ? `<span class="hb-wind" aria-label="${t("Wind")}">${ICONS_SM.wind}${wind.text}</span>` : ""}`,
+        [outdoorSource ? esc(outdoorSource) : t("geen bron"), wind?.effective && T`VCC rekent met ${wind.effective} door de wind`].filter(Boolean).join("<br>"),
+        "", "buiten"),
       this._houseSegment(ICONS_SM.target, t("Kamers op doel"),
         `${onTarget.length}/${normal.length}`, t("binnen 0,3°"), "", normal.length ? "doel" : ""),
       this._houseSegment(ICONS_SM.flame, t("Verwarmt nu"),
@@ -909,12 +923,16 @@ export const networkMethods = {
   // en met P1 de ruimte die er nog over is. Een kachel zonder Vermogen op Hoog telt als onbekend:
   // er wordt niets geschat, en de kaart noemt welke kachel het is.
   _electricSummary() {
+    // V9 (besloten 27-12): de vloerthermostaten tellen mee in het huistotaal, net als in de grenscontrole.
+    // Een vloerthermostaat is aan (de stand high, 100 % van zijn Vermogen op Hoog) of uit.
     const heaters = (this._rooms || []).flatMap((r) => (r.devices || [])
-      .filter((d) => d.backend_kind === "stage")
-      .map((d) => ({
-        name: d.name, stage: d.actual_power, power_low: d.power_low,
-        power_medium: d.power_medium, power_high_watts: d.power_high_watts,
-      })));
+      .filter((d) => d.backend_kind === "stage" || d.backend_kind === "electric_setpoint")
+      .map((d) => d.backend_kind === "electric_setpoint"
+        ? { name: d.name, stage: d.heating_on ? "high" : "off", power_high_watts: d.power_high_watts }
+        : {
+          name: d.name, stage: d.actual_power, power_low: d.power_low,
+          power_medium: d.power_medium, power_high_watts: d.power_high_watts,
+        }));
     // P1 telt alleen mee als de meter in W meet; in kW zou de ruimte op de grens verkeerd zijn.
     const p1Unit = this._hass?.states?.[this._house?.p1_power_sensor]?.attributes?.unit_of_measurement || "W";
     const p1 = this._house?.energy_snapshot?.p1_power;

@@ -33,7 +33,7 @@ async def _run(hass, freezer, eurom, room, seconds, trace):
 
 
 def _switches(trace):
-    return sum(1 for a, b in zip(trace, trace[1:]) if a[0] != b[0])
+    return sum(1 for a, b in zip(trace, trace[1:], strict=False) if a[0] != b[0])
 
 
 def test_model_matches_fitted_sensor_lead():
@@ -56,7 +56,7 @@ async def test_cold_start_reaches_target_and_never_stalls(hass, eurom, controlle
     assert any(stage != "off" for stage, _ in hours[0])
     assert max(r for _, r in trace) < 18.5
     # Never stalls: whenever the room is clearly cold, the heater runs within 5 minutes.
-    for i, (stage, r) in enumerate(trace[:-30]):
+    for i, (_stage, r) in enumerate(trace[:-30]):
         if r < 17:
             assert any(s != "off" for s, _ in trace[i:i + 30]), f"stalled at step {i}"
     # Known limitation of band control, fixed by phases C and D: it regulates

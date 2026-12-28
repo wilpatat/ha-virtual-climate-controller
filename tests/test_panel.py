@@ -103,7 +103,8 @@ async def test_panel_registered_once_and_removed_with_last_heater(hass: HomeAssi
         kwargs = vcc_calls[0].kwargs
         assert kwargs["frontend_url_path"] == "vcc"
         assert kwargs["require_admin"] is False
-        assert kwargs["module_url"].startswith("/virtual_climate_controller_panel/vcc-panel-dev.js?v=")
+        # De versie zit in het pad, zodat ook de relatief geimporteerde modules na een update vers zijn.
+        assert kwargs["module_url"] == f"{panel.STATIC_URL}-{panel._panel_version()}/vcc-panel-dev.js"
         await hass.config_entries.async_unload(controller.entry.entry_id)
         remove.assert_any_call(hass, "vcc", warn_if_unknown=False)
 
@@ -246,7 +247,7 @@ async def test_shc_tab_sees_calls_changes_and_rooms(hass: HomeAssistant, control
     client = await hass_ws_client(hass)
     await client.send_json({"id": 1, "type": f"{DOMAIN}/panel/shc", "entry_id": controller.entry.entry_id})
     result = (await client.receive_json())["result"]
-    assert [l["title"] for l in result["links"]] == ["Huis"]
+    assert [link["title"] for link in result["links"]] == ["Huis"]
     assert result["links"][0]["manages"] and result["links"][0]["rooms"][0]["title"] == "Kamer 1"
     assert [c["service"] for c in result["calls"]] == ["set_temperature", "set_hvac_mode"]
     assert result["calls"][0]["data"] == {"temperature": 19}

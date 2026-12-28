@@ -1,9 +1,26 @@
 // Stap 6 (opsplitsing van vcc-panel-dev.js): de methoden van het onderwerp 'rooms'.
 // Geen logica-wijziging: ze worden in vcc-panel-dev.js op VccPanelDev.prototype gezet.
-import { ICONS_SM, LOC, MODE_NAMES, T, bandReasonText, esc, fmt, mixReasonText, powerLimitText, t } from "./common.js";
-import { ringSvg } from "../vcc-colors.js";
+import { ICONS_SM, LOC, MODE_NAMES, T, backendText, bandReasonText, esc, fmt, mixReasonText, powerLimitText, t } from "./common.js";
+import { heatColor, ringSvg } from "../vcc-colors.js";
+import { electricGlyph, floorGlyph, radiatorGlyph, tile } from "../vcc-icons.js";
 import { PATH_WINDOWS_HOURS, bundleRoomPath } from "./path.js";
 import { deviceLayers, firstDecision, noValveRadiators, roomLayers } from "../vcc-regelpad.js";
+
+
+// Het doel van de ruimte in de kraankop, zoals de oude kraan ("21°"); leeg als er geen doel is.
+const targetLabel = (room) => (room?.target_temperature != null && Number.isFinite(Number(room.target_temperature))
+  ? `${Math.round(Number(room.target_temperature))}°` : "");
+
+// Geschat verbruik vandaag (buffer V10, besloten 27-12): altijd met "geschat", en met het aantal gemeten
+// uren erbij zolang het nog kort is. Het telt niet mee voor de huisgrens.
+const energyNote = (d) => {
+  if (d.energy_wh_today == null) return "";
+  const kwh = (Number(d.energy_wh_today) / 1000).toFixed(2).replace(".", ",");
+  const hours = Number(d.energy_hours ?? 0).toFixed(1).replace(".", ",");
+  return `<p class="sub device-note energy-note">${d.energy_reliable
+    ? T`Geschat vandaag: ${kwh} kWh.`
+    : T`Geschat vandaag: ${kwh} kWh (nog maar ${hours} uur gemeten).`}</p>`;
+};
 
 export const roomsMethods = {
 
@@ -43,8 +60,8 @@ export const roomsMethods = {
     const when = s.start === s.end ? clock(s.start) : `${clock(s.start)} – ${clock(s.end)}`;
     const stand = STAGE_LABEL[st.pending ?? st.commanded] ?? (st.pending ?? st.commanded) ?? "–";
     const what = s.rec.note
-      ? `<b>${esc(s.rec.note)}</b>${s.rec.user ? ` <span class="muted">${esc(T`door ${s.rec.user}`)}</span>` : ""}`
-      : `<b>${esc(stand)}</b>${st.status ? ` · ${esc(st.status)}` : ""}`;
+      ? `<b>${esc(backendText(s.rec.note))}</b>${s.rec.user ? ` <span class="muted">${esc(T`door ${s.rec.user}`)}</span>` : ""}`
+      : `<b>${esc(stand)}</b>${st.status && !/^Learning control: (off|low|medium|high)$/.test(st.status) ? ` · ${esc(backendText(st.status))}` : ""}`;
     return `<p class="sub">${esc(when)} - <b>${esc(s.heater)}</b>: ${what}${s.count > 1 ? ` <span class="muted">(${s.count}×)</span>` : ""}</p>`;
   },
 
@@ -78,7 +95,7 @@ export const roomsMethods = {
 
   // Namen van backend_kind, voor het basisinfo-blok en de apparaatkaarten.
   _deviceKindLabel(kind) {
-    return t({ stage: "Kachel (standen)", setpoint: "CV-thermostaat", cv_zone: "Radiatorkraan" }[kind] ?? kind ?? "–");
+    return t({ stage: "Kachel (standen)", setpoint: "CV-thermostaat", electric_setpoint: "Elektrische thermostaat", cv_zone: "Radiatorkraan" }[kind] ?? kind ?? "–");
   },
 
   // House-prioriteit heeft maar één bewerkplek (de Huis-tab, zie _houseSettingsPage) - op
@@ -112,7 +129,9 @@ export const roomsMethods = {
   // staan al in _baseInfoBlock en worden hier niet herhaald.
   _deviceCards(room) {
     const devices = room.devices || [];
-    if (!devices.length) return "";
+    // Een ruimte met alleen radiatoren zonder kraan (geen VCC-apparaat) toont ze ook.
+    const noValve = noValveRadiators(room, this._house?.radiators_no_valve);
+    if (!devices.length && !noValve.length) return "";
     // Per apparaattype achter elkaar (buffer, 24-12): eerst de cv-kranen, dan de radiatoren zonder kraan,
     // dan de elektrische kachels (stage). Binnen een type blijft de volgorde van de lijst.
     const cvDevices = devices.filter((d) => d.backend_kind !== "stage");
@@ -121,7 +140,7 @@ export const roomsMethods = {
     // apparaat behoudt zijn eigen kaartje daarbinnen (kader-in-kader).
     return `<div class="card device-cards-frame">
         <h3>${t("Apparaten")}</h3>
-        <div class="device-cards">${cvDevices.map((d) => this._deviceCard(d, room)).join("")}${noValveRadiators(room).map((n) => this._noValveRadiatorCard(n, room)).join("")}${stageDevices.map((d) => this._deviceCard(d, room)).join("")}</div>
+        <div class="device-cards">${cvDevices.map((d) => this._deviceCard(d, room)).join("")}${noValve.map((n) => this._noValveRadiatorCard(n, room)).join("")}${stageDevices.map((d) => this._deviceCard(d, room)).join("")}</div>
       </div>`;
   },
 
@@ -132,8 +151,9 @@ export const roomsMethods = {
     return `<div class="device-card device-card-noval" data-no-valve-card="${esc(name)}">
         <div class="device-name" title="${esc(name)}">${esc(name)}</div>
         <div class="device-kind">${esc(t("Radiator zonder kraan"))}</div>
-        <div class="device-visual"><div class="device-visual-top">${this._radiatorCardIcon(room, false, false, this._noValveFraction(room))}</div>
+        <div class="device-visual"><div class="device-visual-top">${tile(radiatorGlyph({ color: heatColor(this._noValveFraction(room)), valve: "mechanical" }))}</div>
           <p class="sub device-note">${esc(t("Geen kraan: VCC stuurt hem niet aan."))}</p></div>
+        ${this._hass?.user?.is_admin ? `<button type="button" class="chip chip-action" data-radiator-convert="${esc(name)}" data-room-key="${esc(room?.key || "")}">${t("Omzetten naar CV-thermostaat")}</button>` : ""}
       </div>`;
   },
 
@@ -146,20 +166,38 @@ export const roomsMethods = {
     return new Set((room?.devices || []).map((d) => d.entry_id).filter(Boolean)).size > 1;
   },
 
+  // Het geleerde verbruik van een elektrische kachel (keuze 3, stap 1): een schatting is er pas met genoeg
+  // goede schakelingen, en blijft zichtbaar als "niet betrouwbaar" tot de spreiding klein genoeg is.
+  _learnNote(d) {
+    const l = d.learned_power;
+    const cls = "sub device-note learn-note";
+    if (!l) return `<p class="${cls}">${t("Nog niets geleerd: VCC kijkt alleen mee.")}</p>`;
+    if (l.watts == null) return `<p class="${cls}">${T`Nog niet genoeg schakelingen om te leren (${esc(String(l.steps ?? 0))} tot nu toe).`}</p>`;
+    if (l.reliable) return `<p class="${cls}">${T`Geleerd verbruik ${esc(String(l.watts))} W (${esc(String(l.steps))} schakelingen, betrouwbaar).`}</p>`;
+    return `<p class="${cls}">${T`Geleerd ${esc(String(l.watts))} W, nog niet betrouwbaar (${esc(String(l.steps))} schakelingen). Ingesteld: ${esc(String(d.power_high_watts ?? "–"))} W.`}</p>`;
+  },
+
   _deviceCard(d, room) {
     const priority = d.room_priority == null ? "–" : fmt(d.room_priority, 0);
     const output = d.output_percent == null ? "–" : fmt(d.output_percent, 0, "%");
-    const visual = d.backend_kind === "setpoint" || d.backend_kind === "cv_zone" ? this._boostCardVisual(d, room) : this._stageCardVisual(d, room);
+    // Vloerverwarming (eigenschap, alleen tekening): een vloer met warmtestralen i.p.v. het apparaatplaatje.
+    const visual = d.floor_heating ? this._floorCardVisual(d, room)
+      : d.backend_kind === "setpoint" || d.backend_kind === "cv_zone" ? this._boostCardVisual(d, room) : this._stageCardVisual(d, room);
     // Een apparaatkaart opent nu ook zijn eigen thermostaat (2026-12-16, tiende ronde: "de
     // thermostaten om de ruimte zelf" misten dit nog, alleen de grote dial deed het al) -
     // zelfde hass-more-info-event, rechtstreeks op deze ene climate-entiteit.
     const clickable = d.climate_entity_id ? ` data-thermostat-pick="${esc(d.climate_entity_id)}" title="${esc(t("Open de thermostaat"))}"` : "";
     // Kleurregel (ontwerpregel 11): rood bij een echte fout (niet bereikbaar), oranje bij een beperking.
-    const state = d.available === false ? " state-fault" : d.power_limit ? " state-limit" : "";
+    const off = d.mode === "off";
+    const state = d.available === false ? " state-fault" : (d.power_limit || off) ? " state-limit" : "";
+    // Keuze 1 (2026-12-26): een apparaat dat uit staat verwarmt niet; dat zegt de kaart, met waar het aan gaat.
+    const offNote = off ? `<p class="sub device-note limit-note off-note"><b>${t("Staat uit: verwarmt niet.")}</b> ${t("Zet hem aan bij Bediening > Thermostaat (Automatisch).")}</p>` : "";
+    // Keuze 3, stap 1: het geleerde verbruik van een elektrische kachel, altijd met betrouwbaarheid erbij.
+    const learnNote = d.backend_kind === "electric_setpoint" ? this._learnNote(d) : "";
     return `<div class="device-card${state}"${clickable}>
         <div class="device-name" title="${esc(d.name ?? "–")}">${esc(d.name ?? "–")}</div>
         <div class="device-kind">${esc(this._deviceKindLabel(d.backend_kind))}</div>
-        ${visual}
+        ${visual}${offNote}${learnNote}
         ${this._deviationNote(d, room)}
         <dl class="device-meta">
           <dt>${t("Levert")}</dt><dd>${output}</dd>
@@ -185,18 +223,18 @@ export const roomsMethods = {
   // toont voor een kachel: de stand in tekst, en één zin die 'm koppelt aan de
   // werkelijke vraag van de ruimte (room.demand_percent, al beschikbaar, niets nieuws
   // berekend) -- zelfde soort uitleg als vcc-panel.js's _heaterSum/calcSum.
+  // Een vierkant kader voor elke apparaatsoort: zelfde maat (48) en achtergrond als de elektrische en de
+  // vloer-tegel, zodat de kaarten naast elkaar gelijk staan.
+  _tile(inner) {
+    return tile(inner);
+  },
+
   _stageCardVisual(d, room) {
     const STAGE_LABEL = { off: t("Uit"), low: "Low", medium: "Medium", high: "High" };
     const st = d.actual_power || "off";
     const waveN = { off: 0, low: 1, medium: 2, high: 3 };
-    // Amber (--vcc-eurom), niet rood: rood is voor CV (kranen/vlam), elektrisch
-    // (Eurom/stage) krijgt overal dezelfde amberkleur (2026-12-16, kleurcorrectie).
-    const waves = Array.from({ length: (waveN[st] ?? 0) * 2 }, (_, j) => `
-      <path d="M${10 + (j % 2) * 16} 18 q 4 -6 0 -12 q -4 -6 0 -12" fill="none" stroke="var(--vcc-eurom)" stroke-width="2" stroke-linecap="round"/>`).join("");
-    const dots = ["low", "medium", "high"].map((s, k) => `<circle cx="${14 + k * 10}" cy="40" r="3" fill="${(waveN[st] ?? 0) > k ? "var(--vcc-eurom)" : "var(--divider-color, #999)"}"/>`).join("");
-    const icon = `<svg width="48" height="48" viewBox="0 0 48 48">
-        <rect x="2" y="2" width="44" height="44" rx="7" fill="#3b4048"/>${waves}${dots}
-      </svg>`;
+    // Elektrisch krijgt overal dezelfde amberkleur (--vcc-eurom); de tekening komt uit vcc-icons.js.
+    const icon = tile(electricGlyph(st, { color: "var(--vcc-eurom)" }));
     const demand = room?.demand_percent;
     const note = st === "off"
       ? (demand != null && demand > 0 ? T`Staat uit, vraag is ${fmt(demand, 0, "%")}.` : t("Geen vraag, staat uit."))
@@ -205,7 +243,7 @@ export const roomsMethods = {
     const limit = d.power_limit ? `<p class="sub device-note limit-note">${esc(powerLimitText(d.power_limit, STAGE_LABEL))}</p>` : "";
     // Load balancing (2026-12-24): wat deze kachel nu mag gebruiken, na prioriteit en de grens.
     const allow = d.allowance_watts != null ? `<p class="sub device-note allowance-note">${T`Mag nu max ${esc(String(Math.round(d.allowance_watts)))} W.`}</p>` : "";
-    return `<div class="device-visual"><div class="device-visual-top">${icon}<div class="stage-label">${esc(STAGE_LABEL[st] ?? st)}</div></div><p class="sub device-note">${note}</p>${allow}${limit}</div>`;
+    return `<div class="device-visual"><div class="device-visual-top">${icon}<div class="stage-label">${esc(STAGE_LABEL[st] ?? st)}</div></div><p class="sub device-note">${note}</p>${allow}${limit}${energyNote(d)}</div>`;
   },
 
   // Setpoint/cv_zone-apparaat (CV-thermostaat/kraan): radiator-icoon zoals de kraankaarten
@@ -227,11 +265,28 @@ export const roomsMethods = {
     return Number.isFinite(demand) ? Math.max(0, Math.min(100, demand)) : 0;
   },
 
+  // Vloerverwarming: de tekening is een vloer met warmtestralen; de stralen kleuren als het apparaat aan staat.
+  _floorCardVisual(d, room) {
+    const on = (d.output_percent ?? 0) > 0;
+    // Kleur volgt de soort: elektrisch (Eurom, thermostaat) in de elektrische kleur; een CV-kraan of
+    // CV-thermostaat in de warmtevraagkleur van de CV (zoals het radiatorplaatje).
+    const electric = d.backend_kind === "stage" || d.backend_kind === "electric_setpoint";
+    const rays = !on ? "var(--divider-color, #999)" : electric ? "var(--vcc-eurom)" : heatColor(Number(room?.demand_percent) || 0);
+    const icon = tile(floorGlyph(rays));
+    const demand = room?.demand_percent;
+    const note = on ? t("Vloer staat aan.") : t("Vloer staat uit.");
+    const sub = demand != null ? `<p class="sub device-note">${T`Vraag ${fmt(demand, 0, "%")}.`}</p>` : "";
+    const limit = d.power_limit ? `<p class="sub device-note limit-note">${esc(powerLimitText(d.power_limit, {}))}</p>` : "";
+    const allow = d.allowance_watts != null ? `<p class="sub device-note allowance-note">${T`Mag nu max ${esc(String(Math.round(d.allowance_watts)))} W.`}</p>` : "";
+    return `<div class="device-visual"><div class="device-visual-top">${icon}<div class="stage-label">${on ? t("Aan") : t("Uit")}</div></div><p class="sub device-note">${note}</p>${sub}${allow}${limit}${energyNote(d)}</div>`;
+  },
+
   _boostCardVisual(d, room) {
     const on = (d.output_percent ?? 0) > 0;
     const demand = room?.demand_percent;
     const demandPct = demand == null ? 0 : Math.max(0, Math.min(100, Number(demand)));
-    const icon = this._radiatorCardIcon(room, on);
+    // Zelfde vierkante radiator als de radiator zonder kraan (met kraanknop); de kleur toont de warmtevraag.
+    const icon = tile(radiatorGlyph({ color: on ? heatColor(demandPct) : "#8a8f98", valve: true, label: targetLabel(room) }));
     const demandBar = demand == null ? "" : `
         <div class="boost-scale demand-scale"><div class="t"><span style="width:${demandPct}%"></span></div></div>
         <p class="sub device-note">${T`Vraag ${fmt(demand, 0, "%")}`}</p>`;
@@ -240,7 +295,8 @@ export const roomsMethods = {
     const scale = cap == null
       ? (demand == null ? `<p class="sub device-note">${t("Geen boost-marge ingesteld.")}</p>` : "")
       : `<div class="boost-scale"><div class="t"><span style="width:${used}%"></span></div></div>
-        <p class="sub device-note">+${fmt((cap * used) / 100, 1, "°")} van +${fmt(cap, 1, "°")}</p>`;
+        <p class="sub device-note">${T`+${fmt((cap * used) / 100, 1, "°")} van +${fmt(cap, 1, "°")}`}</p>`;
+    // Zelfde opbouw als de vloer- en elektrische kaart: het icoon, en daaronder de Aan/Uit-regel.
     return `<div class="device-visual"><div class="device-visual-top">${icon}</div>${demandBar}${scale}</div>`;
   },
 
@@ -295,7 +351,7 @@ export const roomsMethods = {
       : "";
     const outputs = devices.map((d) => Number(d.output_percent)).filter((n) => !Number.isNaN(n));
     const avgOutput = outputs.length ? outputs.reduce((a, b) => a + b, 0) / outputs.length : null;
-    const learningOn = devices.some((d) => d.entry_id && this._deviceStates[d.entry_id]?.learning_active);
+    const learningOn = devices.some((d) => d.entry_id && this._deviceStates[d.entry_id] && this._deviceStates[d.entry_id].keep_learning !== false);
     // Ringen (stap 6d, zie _roomRings): CV rood buiten, elektrisch paars binnen; vol als die
     // bron nu verwarmt, getint als niet.
     return `<div class="card room-hoofdkaart">
@@ -324,7 +380,7 @@ export const roomsMethods = {
               <div class="room-stat-row"><span>${t("Levert")}</span><b>${avgOutput == null ? "–" : fmt(avgOutput, 0, "%")}</b></div>
               <div class="room-stat-hint">${t("zoveel geven de apparaten nu")}</div>
               <div class="room-stat-row"><span>${t("Doorleren")}</span><b>${devices.length ? (learningOn ? t("Aan") : t("Uit")) : "–"}</b></div>
-              <div class="room-stat-hint">${t("VCC blijft bijleren wat de ruimte nodig heeft")}</div>
+              <div class="room-stat-hint">${learningOn || !devices.length ? t("VCC blijft bijleren wat de ruimte nodig heeft") : t("VCC leert nu niet bij; wat al geleerd is blijft staan")}</div>
             </div>
             <div class="room-stat-block">
               <div class="room-stat-label">${t("Verwacht komend uur")}</div>
@@ -419,6 +475,12 @@ export const roomsMethods = {
     const roomAllowRow = allowed.length >= 2
       ? `<div class="detail-row"><span>${t("Ruimte mag nu max")}</span><b>${fmt(allowed.reduce((s, v) => s + v, 0), 0, " W")}</b></div>`
       : "";
+    // CV-brander (vlam) aan of uit, uit het ketel-blok van het huis. Ontbreekt de sensor, dan geen regel.
+    const flameId = this._house?.boiler?.flame;
+    const flameState = flameId ? this._hass?.states?.[flameId]?.state : null;
+    const flameRow = flameState === "on" || flameState === "off"
+      ? `<div class="detail-row"><span>${t("CV-brander")}</span><b>${flameState === "on" ? t("aan") : t("uit")}</b></div>`
+      : "";
     const verwarmingRows = [...byEntry.entries()].map(([entryId, names]) => {
       const state = this._deviceStates[entryId];
       const heading = names.join(", ");
@@ -429,7 +491,7 @@ export const roomsMethods = {
       // stond hier "stand unknown" (2026-12-22).
       const staged = devices.some((x) => x.entry_id === entryId && x.backend_kind === "stage");
       const stand = STAGE_LABEL[state.actual_power] ?? state.commanded ?? "–";
-      const last = state.reason || state.last_action || state.status || "–";
+      const last = backendText(state.reason || state.last_action || state.status) || "–";
       const parts = [d.requested != null ? T`gevraagd ${fmt(d.requested, 0, "%")}` : null, staged ? `${t("stand")} ${esc(stand)}` : null].filter(Boolean);
       return `<div class="detail-row"><span>${esc(heading)}</span><b>${parts.join(", ") || "–"}</b></div>
         <div class="detail-row"><span>${t("Laatste beslissing")}</span><b>${esc(last)}</b></div>`;
@@ -441,7 +503,7 @@ export const roomsMethods = {
       const L = state.learner;
       const total = L.samples ?? 0;
       const pct = Math.max(0, Math.min(100, total));
-      return `<div class="detail-row"><span>${esc(heading)}</span><b>${T`${total} periodes geleerd`}${state.learning_active ? ` · ${t("stuurt mee")}` : ` · ${t("kijkt nog alleen mee")}`}</b></div>
+      return `<div class="detail-row"><span>${esc(heading)}</span><b>${T`${total} periodes`}${state.learning_active ? ` · ${t("stuurt mee")}` : ` · ${t("kijkt mee")}`}</b></div>
         <div class="detail-progress"><span style="width:${pct}%"></span></div>`;
     }).join("");
     const sensorWarnings = devices.flatMap((d) => {
@@ -462,6 +524,7 @@ export const roomsMethods = {
             <div class="detail-section">
               <div class="detail-heading"><span class="detail-icon">${ICONS_SM.flame}</span><h4>${t("Verwarming")}</h4></div>
               <div class="detail-row"><span>${t("Vraag nu")}</span><b>${fmt(room.demand_percent, 0, "%")}</b></div>
+              ${flameRow}
               ${verwarmingRows || `<p class="sub">${t("Geen apparaten in deze ruimte.")}</p>`}
               ${roomAllowRow}
             </div>
@@ -580,7 +643,7 @@ export const roomsMethods = {
       const stand = staged ? (STAGE_LABEL[L.uitvoeren.stage] ?? L.uitvoeren.stage ?? "–") : "–";
       const applied = L.uitvoeren.applied ? (APPLIED[L.uitvoeren.applied] ?? L.uitvoeren.applied) : "–";
       const limit = L.uitvoeren.powerLimit ? `<p class="sub limit-note">${esc(powerLimitText(L.uitvoeren.powerLimit, STAGE_LABEL))}</p>` : "";
-      const last = L.effect.lastAction ?? "–";
+      const last = backendText(L.effect.lastAction) || "–";
       // De rand links van de kaart is het let-op-signaal (ontwerpregel 11): oranje zodra de huisgrens
       // of het ruimte-maximum deze kachel begrenst.
       return `<div class="sensor-device layer-device${L.uitvoeren.powerLimit ? " limited" : ""}">

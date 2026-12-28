@@ -250,7 +250,8 @@ async def test_a_changed_allowance_notifies_the_panel(hass, controller):
     unsub = controller.subscribe(lambda: seen.append(controller.allowance_watts))
     house.max_power_watts = 1000.0
     controller._refresh_allowance()
-    assert seen == [1000.0], seen
+    # Met hele stappen (27 dec 2026) is "mag nu max" de hoogste stand die past: Low (800 W) van de 1000 W.
+    assert seen == [800.0], seen
     controller._refresh_allowance()  # unchanged: no new message
-    assert seen == [1000.0], seen
+    assert seen == [800.0], seen
     unsub()
