@@ -28,10 +28,11 @@ A short overview of gas, electric heating and anything that needs attention, wit
 |---|---|
 | **Netwerk** (Network) | The gas connection, the boiler and hot water, the supply and return pipes to every room per floor, and the electric heaters on the electricity connection. The pipes turn grey while the boiler is off, and a radiator without a valve heats along with the boiler. Click a block or a room for its detail. |
 | **Grafieken** (Charts) | Outside temperature with every room's heat demand, house electricity and gas use, boiler temperatures and modulation, and hot water. Each chart zooms and its lines switch on and off. |
+| **Energie** (Energy) | Where the energy went, gas and electricity, over the whole house and per room, today or any period. See [Energy and gas](energy-and-gas.md#the-energy-tab). |
 | **CV** (Boiler) | Temperatures, flame, modulation, pressure, burner hours and the SAT control loop, with a 24-hour trend and buttons to the raw sensors. |
 | **Tapwater** (Hot water) | Flow and today's use, with a trend. |
 | **Elektrische verwarming** (Electric heating) | Every electric heater with its stage, estimated power, room maximum and house priority, next to the whole house (P1); why a heater was stepped down or kept off. See [House power limit](house-power-limit.md). |
-| **Instellingen** (Settings) | Outdoor temperature, house power limit, the house sensors (P1, gas meter, boiler, hot water, SAT) and the backup of the whole system. |
+| **Instellingen** (Settings) | Outdoor temperature, house power limit, the house sensors (P1, gas meter, boiler, hot water, SAT), the gas figures (energy per m³, gas per 100 litres of hot water) and the backup of the whole system. |
 
 ![The house network: boiler, pipes and every room, with the electric heaters beside it](../images/panel-network.jpg)
 
@@ -55,6 +56,7 @@ The thermostat dial and what the room asks for now and in the coming hour, a det
 | **Regelpad** (Control path) | How each decision was reached: measure, decide, mix, execute, effect |
 | **SAT** | Only in a room with a radiator valve or setpoint thermostat |
 | **Grafieken** (Charts) | Temperatures and stages of the room and each device over time |
+| **Energie** (Energy) | What this room used, today or any period, and each device; only in a room with heating VCC counts |
 | **Optimalisatie** (Optimisation) | What was learned and the heater model, and per stage how much the heater reads too warm; administrators can clear it |
 | **Sensoren** (Sensors) | Add or remove room sensors, see each value, correction and whether it counts, and the outdoor sources |
 | **Instellingen** (Settings) | Every setting of the device with an explanation, backup, restore and the export for bug reports |

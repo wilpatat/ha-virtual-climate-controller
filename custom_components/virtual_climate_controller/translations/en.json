@@ -128,6 +128,33 @@
           "starting": "Starting",
           "unavailable": "Heater unavailable"
         }
+      },
+      "estimated_power": {
+        "name": "Estimated power"
+      },
+      "estimated_energy": {
+        "name": "Estimated energy"
+      },
+      "room_estimated_power": {
+        "name": "{room} estimated power"
+      },
+      "room_estimated_energy": {
+        "name": "{room} estimated energy"
+      },
+      "house_estimated_power": {
+        "name": "Electric heating estimated power"
+      },
+      "house_estimated_energy": {
+        "name": "Electric heating estimated energy"
+      },
+      "gas_heating": {
+        "name": "Gas for heating"
+      },
+      "gas_hot_water": {
+        "name": "Gas for hot water"
+      },
+      "room_estimated_gas": {
+        "name": "{room} estimated gas"
       }
     },
     "number": {

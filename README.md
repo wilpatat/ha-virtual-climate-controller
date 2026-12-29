@@ -45,6 +45,11 @@ flowchart LR
 | <img src="docs/images/panel-network.jpg" alt="The house network: gas connection, boiler and hot water, supply and return pipes to every room per floor, and the electric heaters on the electricity connection" width="340"> | <img src="docs/images/panel-room.jpg" alt="A room page: the thermostat dial, what the room asks for now and in the coming hour, temperatures, heating and learning" width="520"> |
 | Pipes, boiler and every heater in one picture | What the room needs, what the devices give, and why |
 
+| Where the energy goes | Per room |
+|:---:|:---:|
+| <img src="docs/images/panel-energy.png" alt="The Energy tab: ring charts for gas against electricity and for the split over the rooms, and a bar per room with its share of gas and electricity and what is expected by midnight" width="420"> | <img src="docs/images/panel-energy-room.png" alt="The energy block of a room: the total, what is expected by midnight, gas and electricity, and each device" width="420"> |
+| Gas and electricity, today or any period, with a forecast until midnight | Each room's own figures and its largest users |
+
 <p align="center">
 <img src="docs/images/panel-power-test.jpg" alt="The power test: house consumption per stage as measured by the P1 meter, the steps the device went through and the outcome in watts per stage" width="600"><br/>
 <sub><b>Power test:</b> measure what a heater really draws, stage by stage, with your own P1 meter.</sub>
@@ -70,6 +75,11 @@ flowchart LR
 **Electricity**
 - A house limit with an optional reserve and a limit per room (circuit), with the order in which heaters step down. With a P1 meter the oven and the charging car count too.
 - A **power test** that switches one heater through its stages and reads the real consumption from your P1 meter, then puts everything back the way it was.
+
+**Energy**
+- Estimated power (W) and energy (kWh) per electric heater, room and house, and the gas meter split into heating and hot water: sensors [ready for the energy dashboard](docs/user/energy-and-gas.md), without helpers.
+- An **Energy tab** and an energy block on every room page: where it went today or over any period, what is expected by midnight, and the largest user.
+- Works for gas only, electricity only or both; the energy in a cubic metre of gas is yours to set.
 
 **Central heating**
 - Radiator-valve zones and setpoint thermostats, OpenTherm Gateway boiler data, the SAT control loop, hot water use and the gas split between heating and water.
@@ -105,18 +115,18 @@ Needs Home Assistant 2024.10 or newer. New versions appear under **Settings → 
 ## Quick start
 
 1. Open **VCC** in the sidebar and choose **Apparaat toevoegen** (*Add device*). The wizard asks which device, which room, where to start from, the watts (electric heaters), the room sensors and the way of control, and shows a summary before it saves anything.
-2. Under **Huis → Instellingen** (*House → Settings*) set the outdoor temperature source, the house maximum (and a reserve if you want power kept free) and whatever sensors you have (P1, gas meter, boiler, hot water, SAT). Leave out what you do not have.
+2. Under **Huis → Instellingen** (*House → Settings*) set the outdoor temperature source, the house maximum (and a reserve if you want power kept free) and whatever sensors you have (P1, gas meter, boiler, hot water, SAT). Leave out what you do not have. With a gas meter, *Gas per 100 litres of hot water* lets VCC keep showers apart from heating.
 3. Run the **Gezondheidscheck** (*Health check*): red is missing, orange limits or weakens something, grey is a tip.
 4. Point your scheduler or dashboard at the **virtual** thermostat, not at the heater.
 5. Try a room with **Band control** first. When the heater responds as expected, switch to **Learning control** and raise the intervention factor step by step.
-6. Updated VCC and the panel looks odd? Reload the page without cache (Ctrl+F5, or restart the companion app).
+6. Updated VCC and the panel warns that the versions differ, or looks odd? Use **Pagina vers laden** (*Load page afresh*) on the warning, reload without cache (Ctrl+F5), or restart the companion app.
 
 ## Documentation
 
 | Start here | Going further | For developers |
 |---|---|---|
 | [Using VCC day to day](docs/user/using-vcc-day-to-day.md) | [Learning control](docs/user/learning-control.md) | [Developer documentation](docs/documentation/README.md) |
-| [The VCC sidebar panel](docs/user/the-vcc-sidebar-panel.md) | [House power limit](docs/user/house-power-limit.md) | [Testing and hardware checklist](docs/TESTING.md) |
+| [The VCC sidebar panel](docs/user/the-vcc-sidebar-panel.md) | [House power limit](docs/user/house-power-limit.md) · [Energy and gas](docs/user/energy-and-gas.md) | [Testing and hardware checklist](docs/TESTING.md) |
 | [Power test](docs/user/power-test.md) | [Smart Heating Control](docs/user/smart-heating-control.md) | [Local test Home Assistant](docs/LOCAL_HA.md) |
 | [Troubleshooting](docs/user/troubleshooting.md) | [Settings reference](docs/user/settings-reference.md) | [Known issues](KNOWN_ISSUES.md) |
 | [Compatibility and safety](docs/user/device-compatibility-and-safety.md) | [Dashboard from standard cards](docs/user/dashboard-from-standard-cards.md) | [Releasing](docs/RELEASING.md) |

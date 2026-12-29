@@ -13,6 +13,7 @@ from .controller import Controller
 from .house import adopt_device_outdoor, async_get_house
 from . import room_service, room_settings as rs
 from .sensor import HOT_WATER_HOST
+from .consumption import CONSUMPTION
 from .panel_data import notify_rooms, room_area
 from .room import Room
 from .sensor_check import clear_issues
@@ -178,8 +179,17 @@ async def async_unload_entry(hass, entry):
             house = await async_get_house(hass)
             house.stop_hot_water_tracking(hass)
             house.stop_power_tracking()
+        meter = hass.data.get(CONSUMPTION)
         if hass.data.get(HOT_WATER_HOST) == entry.entry_id:
             hass.data.pop(HOT_WATER_HOST)
+            if meter is not None:
+                meter.drop_host()
+        if meter is not None:
+            if hass.data[DOMAIN]:
+                meter.tick()
+            else:
+                await meter.stop()
+                hass.data.pop(CONSUMPTION)
     return ok
 
 

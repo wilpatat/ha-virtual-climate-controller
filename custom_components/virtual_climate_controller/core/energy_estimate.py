@@ -6,7 +6,7 @@ telt niet mee voor de huisgrens (die blijft op het ingestelde Vermogen op Hoog, 
 wordt alleen getoond met het woord "geschat".
 
 Geen Home Assistant, geen tijd-bron: de aanroeper geeft de tijd in seconden (een oplopende klok) en de
-lokale datum. Na een herstart van Home Assistant begint de telling op nul; er wordt niets opgeslagen.
+lokale datum. Na een herstart van Home Assistant begint de telling op nul; consumption.py bewaart de dag en zet hem terug.
 """
 
 # Pas als er zo lang is gemeten, is de schatting betrouwbaar genoeg om te tonen als "betrouwbaar".
@@ -36,6 +36,15 @@ class EnergyEstimate:
             self.observed_seconds += elapsed
         self._last_time = now
         self._last_watts = max(0.0, float(watts or 0.0))
+
+    def state(self):
+        """Today's count, to keep over a restart; None before the first update."""
+        return None if self._day is None else [self._day.isoformat(), self.wh_today, self.observed_seconds]
+
+    def restore(self, state, day):
+        """Take up a kept count of today, unless this one already counted more."""
+        if state and state[0] == day.isoformat() and (self._day != day or self.wh_today < state[1]):
+            self._day, self.wh_today, self.observed_seconds = day, float(state[1]), float(state[2])
 
     @property
     def reliable(self):

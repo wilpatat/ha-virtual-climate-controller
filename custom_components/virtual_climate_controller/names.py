@@ -25,4 +25,8 @@ class TranslatedName:
         if platform is None:
             return self._id_name
         key = f"component.{DOMAIN}.entity.{platform.domain}.{self.translation_key}.name"
-        return platform.platform_translations.get(key, self._id_name)
+        text = platform.platform_translations.get(key)
+        if text is None:
+            return self._id_name
+        placeholders = getattr(self, "_attr_translation_placeholders", None)
+        return text.format(**placeholders) if placeholders else text

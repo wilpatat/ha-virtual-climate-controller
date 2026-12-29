@@ -54,15 +54,22 @@ STAGE_ONLY = {
     ("number", "lead_fade_after"): "safety_net_fade_out_reads_too_warm_after",
     ("number", "power_high_watts"): "power_on_high",
     ("number", "lag_minutes"): "heater_lead_lag",
+    ("sensor", "estimated_power"): "estimated_power",
+    ("sensor", "estimated_energy"): "estimated_energy",
 }
 CV_ONLY = {("number", "anticipation_max"): "maximum_setpoint_boost"}
-HOT_WATER = ("sensor.vcc_huis_tapwater_vandaag", f"{DOMAIN}_house_hot_water_today")
+HOUSE = {("sensor.vcc_huis_tapwater_vandaag", f"{DOMAIN}_house_hot_water_today"),
+         ("sensor.vcc_huis_gas_heating", f"{DOMAIN}_house_gas_heating"),
+         ("sensor.vcc_huis_gas_hot_water", f"{DOMAIN}_house_gas_hot_water")}
+# Only with an electric heater in the house.
+HOUSE_ELECTRIC = {(f"sensor.vcc_huis_electric_heating_{suffix}", f"{DOMAIN}_house_{suffix}")
+                  for suffix in ("estimated_power", "estimated_energy")}
 
 
 def expected(source, extra):
     ids = {(f"{platform}.virtual_eurom_{object_id}", f"{DOMAIN}_{source}_{suffix}")
            for (platform, suffix), object_id in {**SHARED, **extra}.items()}
-    return ids | {HOT_WATER}
+    return ids | HOUSE | (HOUSE_ELECTRIC if extra is STAGE_ONLY else set())
 
 
 async def setup_vcc(hass, language, data):

@@ -14,6 +14,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
 from .core.anonymize import anonymize
+from .energy_period import ws_energy_period
 from .panel_data import paced, area_list, heater_list, panel_state, rooms_payload, virtual_entity_id
 from .panel_log import DecisionLog
 
@@ -39,6 +40,7 @@ WS_DISMISS_FAULT = f"{DOMAIN}/panel/dismiss_fault_notice"
 @callback
 def async_register(hass):
     websocket_api.async_register_command(hass, ws_heaters)
+    websocket_api.async_register_command(hass, ws_energy_period)
     websocket_api.async_register_command(hass, ws_state)
     websocket_api.async_register_command(hass, ws_subscribe)
     websocket_api.async_register_command(hass, ws_path)

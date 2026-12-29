@@ -15,7 +15,7 @@ import { houseMethods } from "./panel/house.js";
 import { matchChildren, nodeKey } from "./vcc-morph.js";
 import { FIELD_CSS } from "./vcc-fields.js";
 
-const VCC_VERSION = "0.11.0b6";
+const VCC_VERSION = "0.11.0b7";
 
 function versionBadge(states, panels) {
   const now = parseVersion(VCC_VERSION);
@@ -418,6 +418,23 @@ class VccPanelDev extends HTMLElement {
       }
       const zoomBtn = e.target.closest("[data-zoom]");
       if (zoomBtn) { this._zoomChart(zoomBtn.dataset.zoom, zoomBtn.closest("[data-chart]")?.dataset.chart); return; }
+      if (e.target.closest("[data-panel-reload]")) { this._reloadFresh(); return; }
+      const energyMore = e.target.closest("[data-energy-more]");
+      if (energyMore) {
+        const what = energyMore.dataset.energyMore;
+        this._energyOpen = this._energyOpen || new Set();
+        if (!this._energyOpen.delete(what)) this._energyOpen.add(what);
+        this._render();
+        return;
+      }
+      const energyRange = e.target.closest("[data-energy-range]");
+      if (energyRange) { this._setEnergyRange(energyRange.dataset.energyRange); return; }
+      if (e.target.closest("[data-energy-apply]")) {
+        const at = (name) => { const el = this.shadowRoot.querySelector(`[data-energy-${name}]`); return el?.value ? new Date(el.value).getTime() : NaN; };
+        const from = at("from"), to = at("to");
+        if (Number.isFinite(from) && Number.isFinite(to) && to > from) { this._energyCustom = [from, to]; this._loadEnergyPeriod(from, to); }
+        return;
+      }
       const rangeBtn = e.target.closest("[data-range]");
       if (rangeBtn) { const [id, hours] = rangeBtn.dataset.range.split("|"); this._setChartRange(id, Number(hours)); return; }
       const customToggle = e.target.closest("[data-custom-range-toggle]");
@@ -550,6 +567,18 @@ class VccPanelDev extends HTMLElement {
       if (houseGas) {
         const raw = houseGas.value;
         this._stage(houseGas, "data-house-gas-max", "", () => this._setHouse("gas_max_m3h", raw.trim() === "" ? null : Number(raw)));
+        return;
+      }
+      const houseGasLiter = e.target.closest("[data-house-gas-liter]");
+      if (houseGasLiter) {
+        const raw = houseGasLiter.value;
+        this._stage(houseGasLiter, "data-house-gas-liter", "", () => this._setHouse("gas_per_liter_hot_water", raw.trim() === "" ? null : Number(raw) / 100));
+        return;
+      }
+      const houseGasKwh = e.target.closest("[data-house-gas-kwh]");
+      if (houseGasKwh) {
+        const raw = houseGasKwh.value;
+        this._stage(houseGasKwh, "data-house-gas-kwh", "", () => this._setHouse("gas_kwh_per_m3", raw.trim() === "" ? null : Number(raw)));
         return;
       }
       const housePower = e.target.closest("[data-house-power]");
@@ -1991,7 +2020,7 @@ class VccPanelDev extends HTMLElement {
       ${this._menuBar()}
       ${this._houseBar()}
       ${this._backendVersion && this._backendVersion !== VCC_VERSION
-        ? `<div class="restart-needed">${noticeBox(t("Paneel en Home Assistant lopen niet gelijk"), [T`Dit paneel is VCC ${esc(VCC_VERSION)}, Home Assistant draait VCC ${esc(this._backendVersion)}.`], t("Oplossen: herstart Home Assistant en herlaad daarna deze pagina; tot dan kan het paneel fouten geven."))}</div>`
+        ? `<div class="restart-needed">${noticeBox(t("Paneel en Home Assistant lopen niet gelijk"), [T`Dit paneel is VCC ${esc(VCC_VERSION)}, Home Assistant draait VCC ${esc(this._backendVersion)}.`], t("Oplossen: laad de pagina vers. Blijft dit staan, herstart dan Home Assistant."))}<button type="button" class="btn-pill" data-panel-reload>${t("Pagina vers laden")}</button></div>`
         : ""}
       ${this._error
         ? `<p class="error">${T`Ophalen is mislukt: ${esc(this._error)}`}</p>`
@@ -2097,6 +2126,7 @@ class VccPanelDev extends HTMLElement {
     const BLOCKS = [
       { key: "netwerk", label: "Netwerk" },
       { key: "grafieken", label: "Grafieken" },
+      { key: "energie", label: "Energie", show: kinds.cv || kinds.electric },
       { key: "cv", label: "CV", show: kinds.cv },
       { key: "tapwater", label: "Tapwater", show: kinds.hotWater },
       { key: "elektrisch", label: "Elektrische verwarming", show: kinds.electric },
@@ -2108,6 +2138,7 @@ class VccPanelDev extends HTMLElement {
       [t("Debiet"), this._house?.hot_water_flow_sensor], [t("Watermeter"), this._house?.water_meter_sensor],
       [t("Tapwater vandaag"), houseChartSources(this._house, this._rooms, this._hass?.entities, this._hass?.devices).today]])}`;
     const body = (key) => (key === "grafieken" ? this._houseChartsPanel()
+      : key === "energie" ? this._houseEnergyPanel()
       : key === "cv" ? this._houseCvPanel()
       : key === "elektrisch" ? this._housePowerPanel()
       : key === "tapwater" ? `${this._houseTapPanel()}${tapExtra()}` : this._houseSettingsPage());
@@ -2131,6 +2162,7 @@ class VccPanelDev extends HTMLElement {
   // Grafieken en de trends in CV en Tapwater.
   _houseBlockOpened(key) {
     if (key === "instellingen" || key === "elektrisch") this._ensureAllSettings();
+    if (key === "energie") this._ensureGasToday();
     if (key === "grafieken" || key === "cv" || key === "tapwater") this._ensureHouseHistory();
   }
   // Klikgedrag (bouwplan stap 5, 2026-12-22): een kaart in het schema of een segment in de
@@ -2303,6 +2335,13 @@ class VccPanelDev extends HTMLElement {
   // Gas vandaag (bouwplan stap 2: "het verschil van de meterstand sinds middernacht"): de
   // eerste meterstand van vandaag, één keer per dag uit HA's geschiedenis; de stand nu komt
   // live uit hass.states. Alleen voor een cumulatieve meter - een debietsensor heeft geen stand.
+  // Wat Ctrl+Shift+R voor dit paneel doet: de eigen bestanden langs de cache ophalen en herladen.
+  async _reloadFresh() {
+    const own = performance.getEntriesByType("resource").map((r) => r.name).filter((n) => n.includes("/virtual_climate_controller_panel"));
+    await Promise.all([...new Set(own)].map((url) => fetch(url, { cache: "reload" }).catch(() => {})));
+    location.reload();
+  }
+
   async _ensureGasToday() {
     const id = this._house?.gas_sensor;
     const st = id ? this._hass?.states?.[id] : null;

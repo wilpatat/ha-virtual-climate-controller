@@ -1,7 +1,7 @@
 import { TILE_BG, electricGlyph, euromSymbol, radiatorGlyph, tile } from "../vcc-icons.js";
 // Stap 6 (opsplitsing van vcc-panel-dev.js): de methoden van het onderwerp 'network'.
 // Geen logica-wijziging: ze worden in vcc-panel-dev.js op VccPanelDev.prototype gezet.
-import { DOMAIN, ICONS_SM, MANUAL_POWER_LABEL, STAGE_PCT, T, dec, esc, fmt, houseLimit, isElectric, t } from "./common.js";
+import { heaterWatts, DOMAIN, ICONS_SM, MANUAL_POWER_LABEL, STAGE_PCT, T, dec, esc, fmt, houseLimit, isElectric, t } from "./common.js";
 import { colorVar, heatColor, roomStatus } from "../vcc-colors.js";
 import { electricSummary, meterFraction } from "../vcc-electric.js";
 import { boilerSummary, cvDemand, cvRooms, houseHeatKinds, boilerModulation, noValveWarmth } from "../vcc-house-charts.js";
@@ -888,6 +888,9 @@ export const networkMethods = {
       : d.actual_power === "low" ? (Number(d.power_low) || STAGE_PCT.low) : 0;
     const stageOn = electricDevices.filter((d) => d.backend_kind === "electric_setpoint" ? d.heating_on : (d.actual_power && d.actual_power !== "off"));
     const stageAvgPct = electricDevices.length ? electricDevices.reduce((s, d) => s + stagePct(d), 0) / electricDevices.length : null;
+    // Met ingesteld vermogen is het in watt bekend; anders blijft het percentage.
+    const wattsNow = electricDevices.length && electricDevices.every((d) => Number(d.power_high_watts) > 0)
+      ? electricDevices.reduce((s, d) => s + heaterWatts(d), 0) : null;
 
     const kinds = houseHeatKinds(this._house, rooms);
     // De ketel vraagt warmte als hij de radiatoren stookt, ook zonder kraan of CV-thermostaat in VCC.
@@ -901,7 +904,8 @@ export const networkMethods = {
           : cvAsks ? t("vraagt warmte") : boiler.on ? t("maakt tapwater") : t("geen vraag"), "", "cv"),
       kinds.electric && this._houseSegment(ICONS_SM.eurom, t("Elektrische verwarming"),
         electricDevices.length ? `${stageOn.length}/${electricDevices.length}` : "–",
-        electricDevices.length ? T`${fmt(stageAvgPct, 0, "%")} gemiddeld vermogen` : t("geen elektrische kachels"), "", electricDevices.length ? "elektrisch" : ""),
+        !electricDevices.length ? t("geen elektrische kachels")
+          : wattsNow == null ? T`${fmt(stageAvgPct, 0, "%")} gemiddeld vermogen` : T`${fmt(wattsNow, 0, " W")} nu`, "", electricDevices.length ? "elektrisch" : ""),
       this._houseSegment(ICONS_SM.outdoor, t("Buiten"),
         `${this._outdoorShort()}${wind ? `<span class="hb-wind" aria-label="${t("Wind")}">${ICONS_SM.wind}${wind.text}</span>` : ""}`,
         [outdoorSource ? esc(outdoorSource) : t("geen bron"), wind?.effective && T`VCC rekent met ${wind.effective} door de wind`].filter(Boolean).join("<br>"),

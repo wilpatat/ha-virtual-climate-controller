@@ -17,8 +17,10 @@ from homeassistant.helpers.event import async_track_state_change_event, async_tr
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from .const import DOMAIN
+from .const import BACKEND_CV_ZONE, BACKEND_SETPOINT, DOMAIN
 from .core.hot_water import DailyHotWater, liters, liters_per_minute
+from .core.gas_shares import GasShares
+from .core.gas_totals import GasTotals
 from .core.house_load import HeldDraw, OtherLoad, watts_from
 
 STORAGE_VERSION = 1
@@ -90,6 +92,11 @@ class House:
         # dit gemeten/ingesteld is - zonder deze factor levert energy_snapshot() geen
         # gas-opsplitsing (zie core/gas_split.py).
         self.gas_per_liter_hot_water = None
+        self.gas_kwh_per_m3 = None  # None: the default (core/energy.py)
+        self.gas_totals = GasTotals()  # m3 for heating and hot water, kept over restarts
+        self._gas_total_mark = None    # meter stand (m3) already divided over the two
+        self._gas_total_time = None
+        self.gas_shares = GasShares()  # today's heating gas per CV device, estimated
         # Stap 3 (terugschakelvolgorde, zie Beslissing 10): het huis-brede maximum
         # vermogen (Watt) van de hoofdaansluiting. None (de default) betekent geen
         # begrenzing - een geraden ampèragewaarde is hier riskanter dan gewoon niets
@@ -161,6 +168,9 @@ class House:
                 self.supply_temp_sensor = data.get("supply_temp_sensor")
                 self.return_temp_sensor = data.get("return_temp_sensor")
                 self.gas_per_liter_hot_water = data.get("gas_per_liter_hot_water")
+                self.gas_kwh_per_m3 = data.get("gas_kwh_per_m3")
+                self.gas_totals = GasTotals(data.get("gas_totals"))
+                self.gas_shares = GasShares(data.get("gas_shares"))
                 self.max_power_watts = data.get("max_power_watts")
                 self.reserve_watts = data.get("reserve_watts")
                 self.hidden_phases = [n for n in data.get("hidden_phases") or [] if n in (1, 2, 3)]
@@ -187,6 +197,7 @@ class House:
             "supply_temp_sensor": self.supply_temp_sensor,
             "return_temp_sensor": self.return_temp_sensor,
             "gas_per_liter_hot_water": self.gas_per_liter_hot_water,
+            "gas_kwh_per_m3": self.gas_kwh_per_m3,
             "max_power_watts": self.max_power_watts,
             "reserve_watts": self.reserve_watts,
             "hidden_phases": list(self.hidden_phases),
@@ -195,6 +206,8 @@ class House:
             "radiators_no_valve": {k: list(v) for k, v in self.radiators_no_valve.items()},
             "radiator_sensors": dict(self.radiator_sensors),
             "hot_water": self.hot_water.to_dict(),
+            "gas_totals": self.gas_totals.to_dict(),
+            "gas_shares": self.gas_shares.to_dict(),
         }
 
     # --- Tapwater vandaag ------------------------------------------------
@@ -218,6 +231,7 @@ class House:
         def _on_interval(now):
             self.hot_water_tick(hass)
             self.gas_check(hass, dt_util.utcnow())
+            self.gas_total_tick(hass, dt_util.utcnow())
             self.notify_house()
 
         @callback
@@ -261,6 +275,8 @@ class House:
                 self._boiler_m3 = self._burning_since = self._gas_compared = None
                 self._gas_intervals.clear()
                 self._mark_is_change = False
+                self._gas_total_mark = self._gas_total_time = None
+                self.gas_totals.reset()
             if meters[1] != self._meters[1]:
                 self.hot_water.meter_base = None  # today's litres stay, the new meter continues them
         self._meters = meters
@@ -345,7 +361,7 @@ class House:
         one-phase connection, which has at most L1)."""
         if not self.p1_power_sensor:
             return None
-        for pattern in ("{}_phase_{}", "{}_phase_l{}", "{}_l{}"):
+        for pattern in ("{}_phase_{}", "{}_phase_l{}", "{}_l{}", "{}_fase_{}", "{}_fase_l{}"):
             states = [hass.states.get(pattern.format(self.p1_power_sensor, n)) for n in (1, 2, 3)]
             if all(states):
                 return states
@@ -411,6 +427,83 @@ class House:
             "gas_leak_warning": self._gas_warning(),
             "gas_diff": self._gas_diff_now,
         }
+
+    def gas_split_ready(self):
+        """Everything the split needs: a gas meter, the gas per liter and a hot water count."""
+        return bool(self.gas_sensor and self.gas_per_liter_hot_water and self.hot_water.source)
+
+    def gas_total_tick(self, hass, now):
+        """Divide the gas since the last tick: over hot water and heating when that split is set
+        up (core/gas_totals.py), and the heating part over the CV devices (core/gas_shares.py).
+        A meter stand counts by its difference, a flow sensor (m3/h) over the time between two
+        ticks. Gas used while Home Assistant was down is not counted: its hot water is unknown."""
+        state = hass.states.get(self.gas_sensor) if self.gas_sensor else None
+        split = self.gas_split_ready()
+        if not split:
+            self.gas_totals.reset()
+        if state is None:
+            self._gas_total_mark = self._gas_total_time = None
+            return
+        last, self._gas_total_time = self._gas_total_time, now
+        if split:
+            counted = self.hot_water.snapshot()
+            self.gas_totals.add_liters(counted["day"], counted["liters"], self.gas_per_liter_hot_water, now.timestamp())
+        self.gas_shares.weigh(self._gas_weights(hass))
+        reading = self._read(hass, self.gas_sensor)
+        if reading is None:
+            return  # the next stand has this gas too
+        unit = (state.attributes.get("unit_of_measurement") or "").replace("\u00b3", "3").lower()
+        m3 = 0.0
+        if self._cumulative_gas(hass):
+            if unit != "m3":
+                return
+            mark, self._gas_total_mark = self._gas_total_mark, reading
+            if mark is not None and reading >= mark:
+                m3 = reading - mark
+        elif unit == "m3/h" and last is not None:
+            m3 = reading * min((now - last).total_seconds(), 120) / 3600
+        heating = m3  # without the split all of it: the hot water then counts as heating
+        if split:
+            before = self.gas_totals.heating
+            self.gas_totals.add_gas(m3, now.timestamp())
+            heating = self.gas_totals.heating - before
+        from .panel_data import room_area
+        rooms = {c.source: room_area(hass, c) for c in self._cv_controllers(hass)}
+        self.gas_shares.add_gas(dt_util.as_local(now).date().isoformat(), heating, rooms)
+        # Written at once: the delayed save of the hot water count moves on every minute.
+        if m3 > 0 and self._store is not None:
+            hass.async_create_task(self._store.async_save(self._data()))
+        for listener in list(self._hw_listeners):
+            listener()
+
+    def _cv_controllers(self, hass):
+        return [c for c in hass.data.get(DOMAIN, {}).values()
+                if getattr(c, "backend_kind", None) in (BACKEND_SETPOINT, BACKEND_CV_ZONE)
+                and getattr(c, "started", False)]
+
+    def _gas_weights(self, hass):
+        """The CV devices that ask for heat now, each by how much it asks."""
+        return {c.source: max(c.demand_percent or 100, 10) for c in self._cv_controllers(hass) if c.heating_now}
+
+    def gas_share(self, hass, source):
+        """(estimated m3 today, estimated m3/h now) of one CV device, or (None, None) without a
+        gas meter; the rate is None while the meter has not shown one."""
+        if not self.gas_sensor or hass.states.get(self.gas_sensor) is None:
+            return None, None
+        used = self.gas_shares.used(source, dt_util.now().date().isoformat())
+        total = self._heating_rate(hass)
+        return round(used, 3), None if total is None else round(self.gas_shares.rate(source, total), 3)
+
+    def _heating_rate(self, hass):
+        """m3/h going to heating now; all gas without the split. Cheap: asked for every CV device."""
+        from .core.gas_split import split_gas_for_hot_water
+
+        rate = self._gas_rate_now if self._cumulative_gas(hass) else self._read(hass, self.gas_sensor)
+        state = hass.states.get(self.hot_water_flow_sensor) if self.hot_water_flow_sensor else None
+        flow = None if state is None else liters_per_minute(
+            self._read(hass, self.hot_water_flow_sensor), state.attributes.get("unit_of_measurement"))
+        split = split_gas_for_hot_water(rate, flow, self.gas_per_liter_hot_water)
+        return split["gas_for_heating"] if split else rate
 
     def gas_check(self, hass, now):
         """V35: gasmeter against the boiler, once a minute. The difference must stay above

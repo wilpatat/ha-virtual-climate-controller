@@ -1217,7 +1217,7 @@ class Controller(StageBackend, LearningControl):
             self.power_limit = limit
             self.notify()
 
-    def _estimated_watts(self):
+    def estimated_watts(self):
         """Het vermogen dat de kachel nu gebruikt, voor de schatting van het verbruik: de stand (Low, Medium,
         High) of, voor een vloerthermostaat, zijn Vermogen op Hoog als het relais aan staat."""
         if not self.available:
@@ -1234,7 +1234,7 @@ class Controller(StageBackend, LearningControl):
 
     async def evaluate(self):
         # Het verbruik van de vorige stand loopt tot nu toe door; de nieuwe stand geldt vanaf nu.
-        self.energy.update(time.monotonic(), self._estimated_watts(), dt_util.now().date())
+        self.energy.update(time.monotonic(), self.estimated_watts(), dt_util.now().date())
         self.requested_watts = None
         self._refresh_allowance()
         if self.power_learning:

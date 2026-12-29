@@ -189,7 +189,7 @@ async def test_hot_water_today_counts_the_flow_sensor_and_prefers_a_meter(hass):
     assert house.hot_water.snapshot()["liters"] == 22.0  # the 12 L so far, plus 10 L on the meter
 
 
-@pytest.mark.parametrize("suffix", ["_phase_{}", "_phase_l{}", "_l{}"])
+@pytest.mark.parametrize("suffix", ["_phase_{}", "_phase_l{}", "_l{}", "_fase_{}", "_fase_l{}"])
 async def test_snapshot_reads_the_phases_beside_the_p1_sensor(hass, suffix):
     house = await async_get_house(hass)
     house.p1_power_sensor = "sensor.meter_power"

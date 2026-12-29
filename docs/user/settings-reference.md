@@ -26,3 +26,11 @@ All settings are entities of the device (the *Configuration* section) and are ex
 | Learning response to shortfall, slow correction | 30 %/°C, 10 %/°C/h | Tuning of the learned advice (entities disabled by default) |
 | Heater lead on Low / Medium / High, lead lag | 0 / 0 / 0 °C (calibrated per heater), 22 min | Heater model for the room estimate (entities disabled by default) |
 
+## Gas (House → Settings → Gas)
+
+| Setting | Default | Purpose |
+|---|---:|---|
+| Energy per m³ of gas | 9.8 kWh | Adds gas and electricity together in the Energy tab; see your annual bill |
+| Gas per 100 litres of hot water | not set | Splits the gas meter into heating and hot water |
+
+See [Energy and gas](energy-and-gas.md).

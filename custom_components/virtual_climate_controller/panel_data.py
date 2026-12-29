@@ -222,6 +222,7 @@ def _device_rows(hass, ctrl):
         # path instead of each growing their own.
         "source": getattr(ctrl, "source", None),
         "climate_entity_id": virtual_entity_id(hass, ctrl),
+        **_gas_share(hass, ctrl, backend_kind),
         "room_priority": json_safe(values.get("room_priority")),
         # V27: this device's own target, and whether it was set by hand on the device itself
         # (then it differs from the room's; the ring draws its own dot for it).
@@ -265,6 +266,10 @@ def _device_rows(hass, ctrl):
     if not zone_entities:
         return [{"key": ctrl.entry.entry_id, "entry_id": ctrl.entry.entry_id, "name": display_name(hass, ctrl), "zone_count": None,
                  "available": _reachable(hass, getattr(ctrl, "source", None)), **base}]
+    # One gas share per regulator: split it over its valves, or every sum counts it once per valve.
+    for key in ("gas_today_m3", "gas_rate_m3h"):
+        if base.get(key) is not None:
+            base[key] = round(base[key] / len(zone_entities), 3)
     return [
         {"key": f"{ctrl.entry.entry_id}:{entity_id}", "entry_id": ctrl.entry.entry_id,
          "name": friendly_name(hass, entity_id) or ctrl.name,
@@ -301,6 +306,15 @@ def heater_list(hass):
                     "climate_name": friendly_name(hass, climate), "devices": device_ids(hass, ctrl),
                     "area_id": room_area(hass, ctrl)})
     return sorted(out, key=lambda h: str(h["name"]).lower())
+
+
+def _gas_share(hass, ctrl, backend_kind):
+    """A CV device's estimated part of the heating gas (House.gas_share); empty for the rest."""
+    house = hass.data.get(f"{DOMAIN}_house")
+    if house is None or backend_kind not in ("cv_zone", "setpoint"):
+        return {}
+    today, rate = house.gas_share(hass, ctrl.source)
+    return {"gas_today_m3": today, "gas_rate_m3h": rate}
 
 
 def _heating_on(ctrl):

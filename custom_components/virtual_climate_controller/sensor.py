@@ -4,6 +4,7 @@ from homeassistant.core import callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity import EntityCategory
 from .const import DOMAIN
+from .consumption import async_setup_sensors
 from .house import async_get_house
 from .names import TranslatedName
 from . import explain, status_text
@@ -36,10 +37,13 @@ async def async_setup_entry(hass, entry, async_add_entities):
         if entity_id:
             registry.async_remove(entity_id)
     entities = [*(Diagnosis(ctrl, key) for key in LABELS), Situation(ctrl)]
-    if hass.data.get(HOT_WATER_HOST) in (None, entry.entry_id):
+    host = hass.data.get(HOT_WATER_HOST) in (None, entry.entry_id)
+    if host:
         hass.data[HOT_WATER_HOST] = entry.entry_id
-        entities.append(HotWaterToday(await async_get_house(hass)))
+        house = await async_get_house(hass)
+        entities += [HotWaterToday(house), GasTotal(house, "heating"), GasTotal(house, "hot_water")]
     async_add_entities(entities)
+    await async_setup_sensors(hass, entry, ctrl, async_add_entities, host)
 
 
 class HotWaterToday(TranslatedName, SensorEntity):
@@ -73,6 +77,34 @@ class HotWaterToday(TranslatedName, SensorEntity):
     def extra_state_attributes(self):
         today = self._house.hot_water_today()
         return {} if today is None else {"complete": today["complete"], "source": today["source"], "day": today["day"]}
+
+
+class GasTotal(TranslatedName, SensorEntity):
+    """The gas meter split into heating and hot water, counted up from when the split is set up
+    (House.gas_total_tick). Both belong to the house."""
+
+    _attr_has_entity_name = False
+    _attr_device_class = SensorDeviceClass.GAS
+    _attr_state_class = SensorStateClass.TOTAL_INCREASING
+    _attr_native_unit_of_measurement = UnitOfVolume.CUBIC_METERS
+    _attr_suggested_display_precision = 2
+    _attr_icon = "mdi:fire"
+    _attr_should_poll = False
+
+    def __init__(self, house, part):
+        self._house, self._part = house, part
+        self._id_name = "Gas heating" if part == "heating" else "Gas hot water"
+        self._attr_translation_key = f"gas_{part}"
+        self._attr_unique_id = f"{DOMAIN}_house_gas_{part}"
+        self._attr_device_info = {"identifiers": {(DOMAIN, "house")}, "name": "VCC Huis"}
+
+    async def async_added_to_hass(self):
+        self.async_on_remove(self._house.add_hot_water_listener(self.async_write_ha_state))
+
+    @property
+    def native_value(self):
+        value = getattr(self._house.gas_totals, self._part)
+        return round(value, 3) if value or self._house.gas_split_ready() else None
 
 
 class Diagnosis(TranslatedName, SensorEntity):

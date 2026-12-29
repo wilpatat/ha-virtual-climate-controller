@@ -128,6 +128,33 @@
           "starting": "Opstarten",
           "unavailable": "Kachel onbereikbaar"
         }
+      },
+      "estimated_power": {
+        "name": "Vermogen (geschat)"
+      },
+      "estimated_energy": {
+        "name": "Verbruik (geschat)"
+      },
+      "room_estimated_power": {
+        "name": "{room} vermogen (geschat)"
+      },
+      "room_estimated_energy": {
+        "name": "{room} verbruik (geschat)"
+      },
+      "house_estimated_power": {
+        "name": "Vermogen elektrische verwarming (geschat)"
+      },
+      "house_estimated_energy": {
+        "name": "Verbruik elektrische verwarming (geschat)"
+      },
+      "gas_heating": {
+        "name": "Gas verwarmen"
+      },
+      "gas_hot_water": {
+        "name": "Gas tapwater"
+      },
+      "room_estimated_gas": {
+        "name": "{room} gas (geschat)"
       }
     },
     "number": {

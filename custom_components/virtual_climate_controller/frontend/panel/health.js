@@ -27,6 +27,8 @@ const TEXT = {
   gas_silent: { heading: "Gasmeter geeft niets", text: "De gekoppelde gasmeter geeft geen waarde. Het gasverbruik ontbreekt tot hij weer meet.", where: "Waar: controleer de meter in Home Assistant." },
   water_silent: { heading: "Watersensor geeft niets", text: "Een gekoppelde watersensor geeft geen waarde. Het tapwaterverbruik klopt dan niet.", where: "Waar: controleer de sensor in Home Assistant." },
   boiler_silent: { heading: "Ketel geeft niets", text: "Een gekoppelde ketelsensor of de CV-regeling geeft geen waarde.", where: "Waar: controleer de ketelkoppeling in Home Assistant." },
+  gas_liter_missing: { heading: "Gas per 100 liter niet ingesteld", text: "VCC weet niet hoeveel gas het warme water kost. Warm water telt dan mee als verwarmen, en de gassensoren voor verwarmen en tapwater blijven leeg.", where: "Waar: Instellingen → Huis → Gas → Gas per 100 liter warm water." },
+  room_uses_most: { heading: "Een ruimte gebruikt het meeste", text: "", where: "Waar: Huis → Energie." },
   priorities_equal: { heading: "Alle ruimtes even belangrijk", text: "Bij stroomtekort heeft dan geen ruimte voorrang. Geef een ruimte een lagere huisprioriteit als die voor moet gaan.", where: "Waar: Elektrische verwarming → Prioriteiten per ruimte en apparaat." },
   priority_group_big: { heading: "Te veel vermogen op één prioriteit", text: "", where: "Waar: Elektrische verwarming → Prioriteiten per ruimte en apparaat." },
   house_overload: { heading: "Huisgrens overschreden", text: "", where: "Waar: Elektrische verwarming." },
@@ -53,7 +55,8 @@ const CHECKS = [
   { name: "P1-meter", what: "Is de meter gekoppeld en geeft hij waarden. Na 2 minuten stilte telt VCC alleen de kachels.", now: "p1", todo: "Kies de meter bij Huis > Instellingen, of kijk in Home Assistant of hij nog meet.", codes: ["house_p1_missing", "house_p1_silent"] },
   { name: "Fasen van de P1-meter", what: "VCC kijkt een dag lang: pas als een fase zo lang niets geeft, meldt hij het.", now: "phases", todo: "Zet hieronder per fase aan wat je wilt zien.", codes: ["p1_phase_silent"] },
   { name: "Buitentemperatuur", what: "Is er een weer of buitensensor, en geeft die iets.", now: "outdoor", todo: "Kies een andere bron bij Huis > Instellingen.", codes: ["outdoor_missing", "outdoor_silent"] },
-  { name: "Gasmeter", what: "Optioneel. Geeft de gekoppelde meter iets.", now: "gas", todo: "Kijk in Home Assistant of de meter nog meet.", codes: ["gas_silent"] },
+  { name: "Gasmeter", what: "Optioneel. Geeft de gekoppelde meter iets.", now: "gas", todo: "Kijk in Home Assistant of de meter nog meet.", codes: ["gas_silent", "gas_liter_missing"] },
+  { name: "Verdeling van het verbruik", what: "Gebruikt een ruimte vandaag meer dan de helft van de verwarming.", now: "use", todo: "Kijk bij die ruimte of het doel, een open raam of de sensor klopt.", codes: ["room_uses_most"] },
   { name: "Warm water", what: "Optioneel. Geven de watersensoren iets.", now: "water", todo: "Kijk in Home Assistant of de sensor nog meet.", codes: ["water_silent"] },
   { name: "Ketel", what: "Optioneel. Geven de gekoppelde ketelsensoren en de CV-regeling iets.", now: "boiler", todo: "Kijk in Home Assistant of de ketelkoppeling nog werkt.", codes: ["boiler_silent"] },
   { name: "Prioriteiten", what: "Heeft één prioriteit niet meer vermogen dan het huis mag, en heeft een volle ruimte een volgorde.", now: "priorities", todo: "Stel de volgorde in bij Elektrische verwarming → Prioriteiten per ruimte en apparaat.", codes: ["priorities_equal", "priority_group_big", "room_priority_equal"] },
@@ -217,6 +220,7 @@ export const healthMethods = {
     const p = f.params || {};
     const kw = (watts) => fmt((watts || 0) / 1000, 1, " kW");
     if (f.code === "house_overload") return T`De P1 meet ${kw(p.p1_watts)}, het huismaximum is ${kw(p.max_watts)}.`;
+    if (f.code === "room_uses_most") return T`Deze ruimte gebruikte vandaag ongeveer ${p.percent}% van alle verwarming. Klopt dat niet met wat je verwacht, kijk dan naar het doel, een open raam of de sensor.`;
     if (f.code === "priority_group_big") {
       return T`Prioriteit ${p.priority}: ${p.rooms} ruimtes vragen samen ${kw(p.demand_watts)}, het huis mag ${kw(p.limit_watts)}. Bij tekort krijgt ieder weinig en sommige niets. Geef de belangrijkste ruimtes een lager getal (0 gaat voor).`;
     }
@@ -289,6 +293,8 @@ export const healthMethods = {
         return firstDevice ? `<div class="health-pick">${this._sensorEditor(firstDevice)}</div>` : "";
       case "room_max_missing":
         return number(`data-room-max-power="${esc(f.key)}"`, "Ruimtemaximum (watt)");
+      case "gas_liter_missing":
+        return number('data-house-gas-liter=""', "Gas per 100 liter warm water (m³)", { max: 10, step: 0.01 });
       case "power_high_missing":
         return number(`data-device-set="power_high_watts|${esc(f.key)}"`, "Vermogen hoog (watt)", { min: 50, max: 5000, step: 50 });
       default:
@@ -324,6 +330,7 @@ export const healthMethods = {
     const list = (ids) => (ids?.length ? ids.map((id) => `${this._healthName(id)}: ${value(id)}`).join(", ") : off);
     const of = (n, total) => T`${n} van ${total}`;
     switch (kind) {
+      case "use": return "";
       case "max": return house.max_power_watts ? `${house.max_power_watts} W` : off;
       case "p1": return house.p1_power_sensor ? value(house.p1_power_sensor) : off;
       case "phases": return house.has_phases ? "" : t("Geen fasesensoren gevonden: er zijn geen balkjes.");

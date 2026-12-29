@@ -4,6 +4,23 @@ Experimental development history. No stable release has been declared. Entries d
 
 Each `## <version>` section becomes the release notes of the GitHub release `v<version>`. Home Assistant and HACS show those notes under "Read release announcement".
 
+## 0.11.0b7 - Energy sensors and Energy tab (beta)
+
+### Added
+
+- Estimated power (W) and energy (kWh) sensors for each electric heater, each room and the house, ready for Home Assistant's energy dashboard without helpers. They carry the room as `area`.
+- A new **Energie** (energy) tab on the House page: ring charts for gas against electricity and for the split over the rooms, each room's total in one bar with its share of gas and electricity under it, what is expected by midnight, and earlier periods (6 hours to 30 days, or your own). Rooms with radiator valves get an estimated gas sensor (m³).
+- New house setting *Energy per m³ of gas* (default 9.8 kWh), and a button on the version warning that loads the page afresh.
+- Each room page has its own energy block with the same periods: ring charts, a comparison with the average room and the time before, and a bar per device. Houses without gas or without electric heating see only what they have.
+- The Energy tab compares with the period before and names the largest user; the health check points out a room that takes more than half of the heating and a missing gas per 100 litres.
+- Two gas sensors that split the gas meter into heating and hot water (m³), with the new house setting *Gas per 100 litres of hot water*.
+- The panel shows the estimated use: now and today, per room the largest user, for the house the room that used the most.
+- Where the kind of energy is known the panel shows it instead of a percentage: watts for electric heaters, and an estimated part of the gas for radiator valves and thermostats (per device, room and house).
+
+### Fixed
+
+- The phases of a P1 meter whose sensors have Dutch entity ids (ending in `_fase_1` or `_fase_l1`, for example HomeWizard on a Dutch Home Assistant) are found: the phase bars appear and the health check no longer says there are no phase sensors.
+
 ## 0.11.0b6 - Housekeeping (beta)
 
 No changes to how VCC heats or to the panel you see. This beta is also a way to check that the panel

@@ -449,6 +449,8 @@ def house_payload(hass, house):
         "hidden_phases": list(house.hidden_phases),
         "gas_max_m3h": house.gas_max_m3h,
         "gas_other_appliances": house.gas_other_appliances,
+        "gas_per_liter_hot_water": house.gas_per_liter_hot_water,
+        "gas_kwh_per_m3": house.gas_kwh_per_m3,
         "radiators_no_valve": {k: list(v) for k, v in house.radiators_no_valve.items()},
         "radiator_sensors": dict(house.radiator_sensors),
         "p1_power_sensor": house.p1_power_sensor, "gas_sensor": house.gas_sensor,
@@ -506,6 +508,9 @@ async def ws_house(hass, connection, msg):
     vol.Optional("reserve_watts"): vol.Any(None, vol.All(vol.Coerce(float), vol.Range(min=0, max=100000))),
     vol.Optional("gas_max_m3h"): vol.Any(None, vol.All(vol.Coerce(float), vol.Range(min=0, max=20))),
     vol.Optional("gas_other_appliances"): vol.Any(None, bool),
+    # m3 gas per liter hot water, for the split of the gas meter; empty or 0 turns the split off.
+    vol.Optional("gas_per_liter_hot_water"): vol.Any(None, vol.All(vol.Coerce(float), vol.Range(min=0, max=0.1))),
+    vol.Optional("gas_kwh_per_m3"): vol.Any(None, vol.All(vol.Coerce(float), vol.Range(min=5, max=30))),
     vol.Optional("hidden_phases"): vol.Any(None, [vol.In([1, 2, 3])]),
     vol.Optional("p1_power_sensor"): vol.Any(None, vol.All(str, vol.Match(r"^(sensor\.[a-z0-9_]+)?$"))),
     vol.Optional("gas_sensor"): vol.Any(None, vol.All(str, vol.Match(r"^(sensor\.[a-z0-9_]+)?$"))),
@@ -552,6 +557,10 @@ async def ws_set_house(hass, connection, msg):
         house.hidden_phases = sorted(set(msg["hidden_phases"] or []))
     if "gas_max_m3h" in msg:
         house.gas_max_m3h = msg["gas_max_m3h"]
+    if "gas_per_liter_hot_water" in msg:
+        house.gas_per_liter_hot_water = msg["gas_per_liter_hot_water"] or None
+    if "gas_kwh_per_m3" in msg:
+        house.gas_kwh_per_m3 = msg["gas_kwh_per_m3"]
     if "gas_other_appliances" in msg:
         house.gas_other_appliances = bool(msg["gas_other_appliances"])
     for key in ("p1_power_sensor", "gas_sensor", "hot_water_flow_sensor", "water_meter_sensor",
@@ -570,7 +579,7 @@ async def ws_set_house(hass, connection, msg):
     if changed and changed <= {"radiators_no_valve", "radiator_sensors", "hidden_phases"}:
         pass  # alleen weergave: geen apparaat leest dit, dus niets herladen
     elif changed in ({"max_power_watts"}, {"reserve_watts"}, {"max_power_watts", "reserve_watts"},
-                     {"gas_max_m3h"}, {"gas_other_appliances"}):
+                     {"gas_max_m3h"}, {"gas_other_appliances"}, {"gas_per_liter_hot_water"}, {"gas_kwh_per_m3"}):
         # Only the power limit: nothing to reload, but every heater checks the
         # new limit at once (a lower limit steps down now, not after a reload
         # and the next measuring round).

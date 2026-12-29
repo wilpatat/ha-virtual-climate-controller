@@ -995,6 +995,14 @@ ${!hasBoiler ? "" : `      <div class="card">
             ${admin
               ? `<input type="number" min="0" step="0.1" data-house-gas-max value="${esc(this._house?.gas_max_m3h ?? "")}" placeholder="${t("niet ingesteld")}"> <span class="muted">m³/${t("uur")}</span>`
               : (this._house?.gas_max_m3h ? `<b>${esc(this._house.gas_max_m3h)}</b> <span class="muted">m³/${t("uur")}</span>` : `<span class="muted">${t("niet ingesteld")}</span>`)}</div>
+          <div class="card wfield"><div class="wlabel"><b>${t("Gas per 100 liter warm water")}</b></div><p class="sub">${t("Hiermee splitst VCC de gasmeter in tapwater en verwarmen. Meten: verwarming uit, 100 liter warm water tappen en de meterstand ervoor en erna aftrekken. Leeg: niet splitsen.")}</p>
+            ${admin
+              ? `<input type="number" min="0" max="10" step="0.01" data-house-gas-liter value="${esc(this._house?.gas_per_liter_hot_water ? +(this._house.gas_per_liter_hot_water * 100).toFixed(3) : "")}" placeholder="${t("niet ingesteld")}"> <span class="muted">m³</span>`
+              : (this._house?.gas_per_liter_hot_water ? `<b>${esc(+(this._house.gas_per_liter_hot_water * 100).toFixed(3))}</b> <span class="muted">m³</span>` : `<span class="muted">${t("niet ingesteld")}</span>`)}</div>
+          <div class="card wfield"><div class="wlabel"><b>${t("Energie per m³ gas")}</b></div><p class="sub">${t("Om gas en stroom bij elkaar op te tellen. Standaard 9,8 (Nederlands aardgas); op je jaarafrekening staat de calorische waarde.")}</p>
+            ${admin
+              ? `<input type="number" min="5" max="30" step="0.01" data-house-gas-kwh value="${esc(this._house?.gas_kwh_per_m3 ?? 9.8)}"> <span class="muted">kWh</span>`
+              : `<b>${esc(this._house?.gas_kwh_per_m3 ?? 9.8)}</b> <span class="muted">kWh</span>`}</div>
           <div class="card wfield"><div class="wlabel"><b>${t("Gasmeter voedt ook andere toestellen")}</b></div>
             ${admin
               ? `<label><input type="checkbox" data-house-gas-other ${this._house?.gas_other_appliances ? "checked" : ""}> ${t("Ja, bijvoorbeeld een gasfornuis")}</label>`

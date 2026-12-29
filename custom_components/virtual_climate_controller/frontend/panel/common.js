@@ -60,6 +60,27 @@ export const houseLimit = (house) => {
 };
 
 export const isElectric = (d) => d.backend_kind === "stage" || d.backend_kind === "electric_setpoint";
+// Vermogen nu van een elektrische kachel: Vermogen op Hoog x de stand (geschat). 0 zonder ingesteld vermogen.
+export const heaterWatts = (d) => {
+  const high = Number(d.power_high_watts) || 0;
+  // Een elektrische thermostaat kent alleen aan (zijn volle vermogen) en uit.
+  const stand = d.backend_kind === "electric_setpoint" ? (d.heating_on ? "on" : "off") : d.actual_power;
+  const pct = stand === "high" || stand === "on" ? 100 : stand === "medium" ? Number(d.power_medium) : stand === "low" ? Number(d.power_low) : 0;
+  return high && Number.isFinite(pct) ? (high * pct) / 100 : 0;
+};
+
+// Wat apparaten nu leveren, in energie: W voor elektrisch, m³/uur gas voor CV (allebei geschat). null als
+// het van een van ze niet bekend is; het paneel toont dan het percentage.
+export const nowText = (devices) => {
+  const electric = devices.filter(isElectric);
+  const cv = devices.filter((d) => !isElectric(d));
+  if (!devices.length || electric.some((d) => !(Number(d.power_high_watts) > 0)) || cv.some((d) => d.gas_rate_m3h == null)) return null;
+  const parts = [];
+  if (cv.length) parts.push(`${fmt(cv.reduce((s, d) => s + Number(d.gas_rate_m3h), 0), 2)} m³/${t("uur")}`);
+  if (electric.length) parts.push(fmt(electric.reduce((s, d) => s + heaterWatts(d), 0), 0, " W"));
+  return parts.join(" · ");
+};
+
 export const MANUAL_POWER_LABEL = { auto: "Automatisch", off: "Uit", low: "Laag", medium: "Midden", high: "Hoog" };
 
 // V31, variant A (24-12): de legenda onder de Optimalisatie-grafiek, in de plaats van de
@@ -1113,6 +1134,68 @@ export const EN = {
   "Lerende regeling: {}": "Learning control: {}",
   "Eigen commando teruggemeld ({}), genegeerd": "Own command reported back ({}), ignored", "instelpunt {} °C": "setpoint {} °C", "ventilatorstand {}": "fan {}", "kachel uit": "heater off", "werkstand {}": "mode {}", "voorkeurstand {}": "preset {}",
   "Geschat vandaag: {} kWh.": "Estimated today: {} kWh.",
+  "Verbruik (geschat)": "Use (estimated)",
+  "Minder tonen": "Show less",
+  "Nog {} ruimtes ▾": "{} more rooms ▾",
+  "Nog {} apparaten ▾": "{} more devices ▾",
+  "Verdeling over de apparaten": "Split over the devices",
+  "apparaten": "devices",
+  "Vergelijk": "Compare",
+  "Gemiddelde ruimte": "Average room",
+  "nog geen gegevens": "no data yet",
+  "Per apparaat is er alleen voor vandaag.": "Per device there is only today.",
+  "Oplossen: laad de pagina vers. Blijft dit staan, herstart dan Home Assistant.": "Fix: load the page afresh. If this stays, restart Home Assistant.",
+  "Pagina vers laden": "Load page afresh",
+  "Energie per m³ gas": "Energy per m³ of gas",
+  "Om gas en stroom bij elkaar op te tellen. Standaard 9,8 (Nederlands aardgas); op je jaarafrekening staat de calorische waarde.": "To add gas and electricity together. Default 9.8 (Dutch natural gas); your annual bill shows the calorific value.",
+  "De verdeling over de ruimtes is een schatting. 1 m³ gas telt als {} kWh.": "The split over the rooms is an estimate. 1 m³ of gas counts as {} kWh.",
+  "Koppel een gasmeter bij Huis > Instellingen om het gas per ruimte te zien.": "Link a gas meter under House > Settings to see the gas per room.",
+  "Hier is geen verwarming die VCC telt.": "There is no heating here that VCC counts.",
+  "Aandeel van het huis": "Share of the house",
+  "De verdeling over de ruimtes is een schatting.": "The split over the rooms is an estimate.",
+  "Gisteren tot dit tijdstip": "Yesterday up to this time",
+  "De periode ervoor": "The period before",
+  "Grootste verbruiker": "Largest user",
+  "Gas per 100 liter niet ingesteld": "Gas per 100 liters not set",
+  "VCC weet niet hoeveel gas het warme water kost. Warm water telt dan mee als verwarmen, en de gassensoren voor verwarmen en tapwater blijven leeg.": "VCC does not know how much gas the hot water takes. Hot water then counts as heating, and the gas sensors for heating and hot water stay empty.",
+  "Waar: Instellingen → Huis → Gas → Gas per 100 liter warm water.": "Where: Settings → House → Gas → Gas per 100 liters of hot water.",
+  "Gas per 100 liter warm water (m³)": "Gas per 100 liters of hot water (m³)",
+  "Een ruimte gebruikt het meeste": "One room uses the most",
+  "Waar: Huis → Energie.": "Where: House → Energy.",
+  "Deze ruimte gebruikte vandaag ongeveer {}% van alle verwarming. Klopt dat niet met wat je verwacht, kijk dan naar het doel, een open raam of de sensor.": "This room used about {}% of all heating today. If that is not what you expect, look at its target, an open window or the sensor.",
+  "Verdeling van het verbruik": "Split of the use",
+  "Gebruikt een ruimte vandaag meer dan de helft van de verwarming.": "Does one room use more than half of today's heating.",
+  "Kijk bij die ruimte of het doel, een open raam of de sensor klopt.": "Check that room's target, an open window or the sensor.",
+  "{} dagen": "{} days",
+  "De geschiedenis kon niet worden gelezen.": "The history could not be read.",
+  "Kies van en tot, en daarna Toepassen.": "Choose from and to, then Apply.",
+  "Tapwater: {} gas.": "Hot water: {} of gas.",
+  "Er is geschiedenis vanaf het moment dat deze sensoren zijn gemaakt.": "There is history from the moment these sensors were made.",
+  "Niets geteld in deze periode.": "Nothing counted in this period.",
+  "In deze periode (geschat)": "In this period (estimated)",
+  "Rest van het huis nu: {}.": "Rest of the house now: {}.",
+  "Tot nu toe (geschat)": "So far (estimated)",
+  "Verwacht tot middernacht": "Expected by midnight",
+  "Verwarming: gas en stroom": "Heating: gas and electricity",
+  "Verdeling over de ruimtes": "Split over the rooms",
+  "ruimtes": "rooms",
+  "De verwachting volgt na een half uur tellen.": "The forecast appears after half an hour of counting.",
+  "Vol is al geteld, gestreept komt er naar verwachting nog bij, volgens het verbruik van vandaag en de warmtevraag met het weer.": "Solid is what is counted, striped is what is still expected, from today's use and the heat demand with the weather.",
+  "Gas voor verwarmen": "Gas for heating",
+  "Gas voor tapwater": "Gas for hot water",
+  "Vandaag nog niets geteld.": "Nothing counted yet today.",
+  "Niet verdeeld": "Not divided",
+  "Per ruimte": "Per room",
+  "Geschat vandaag: {} m³ gas.": "Estimated today: {} m³ of gas.",
+  "Gas vandaag": "Gas today",
+  "Gas voor verwarmen vandaag (geschat)": "Gas for heating today (estimated)",
+  "Meeste gas vandaag": "Most gas today",
+  "{} nu": "{} now",
+  "Vermogen nu": "Power now",
+  "Vandaag": "Today",
+  "Grootste verbruiker vandaag": "Largest user today",
+  "Vandaag samen (geschat)": "Today together (estimated)",
+  "Meest verbruikt vandaag": "Most used today",
   "Geschat vandaag: {} kWh (nog maar {} uur gemeten).": "Estimated today: {} kWh (only {} hours measured so far).",
   "Nog niet ver genoeg onder het doel om aan te gaan": "Not far enough below target to restart yet",
   "Uit: geen vermogen over binnen de vermogensgrens": "Off: no power left within the power limit",
@@ -1436,6 +1519,8 @@ export const EN = {
   "Gas voor CV (m³/h)": "Gas for central heating (m³/h)",
   "Gas voor tapwater (m³/h)": "Gas for hot water (m³/h)",
   "Gasmeter voedt ook andere toestellen": "Gas meter also feeds other appliances",
+  "Gas per 100 liter warm water": "Gas per 100 liters of hot water",
+  "Hiermee splitst VCC de gasmeter in tapwater en verwarmen. Meten: verwarming uit, 100 liter warm water tappen en de meterstand ervoor en erna aftrekken. Leeg: niet splitsen.": "VCC uses this to split the gas meter into hot water and heating. To measure: heating off, draw 100 liters of hot water and subtract the meter stand before from the one after. Empty: no split.",
   "Geen vrij apparaat van dit soort gevonden.": "No free device of this kind found.",
   "Ja": "Yes",
   "Nee": "No",
@@ -1531,7 +1616,6 @@ export const EN = {
   "Waar: Ruimte-maximum vermogen (W) in de ruimte-instellingen.": "Where: Room maximum power (W) in the room settings.",
   "Paneel en Home Assistant lopen niet gelijk": "Panel and Home Assistant do not match",
   "Dit paneel is VCC {}, Home Assistant draait VCC {}.": "This panel is VCC {}, Home Assistant runs VCC {}.",
-  "Oplossen: herstart Home Assistant en herlaad daarna deze pagina; tot dan kan het paneel fouten geven.": "Fix: restart Home Assistant and then reload this page; until then the panel may show errors.",
   "Gasmeter en ketel lopen uiteen": "Gas meter and boiler differ",
   "Gasmeter en ketel lopen al een tijd uiteen (verschil {}): mogelijk een lek, of een ander toestel op de gasmeter.": "Gas meter and boiler have differed for a while (difference {}): possibly a leak, or another appliance on the gas meter.",
   "Klopt dat laatste, zet dan \"Gasmeter voedt ook andere toestellen aan\" bij Huis.": "If that is the case, set \"Gas meter also feeds other appliances\" under House.",

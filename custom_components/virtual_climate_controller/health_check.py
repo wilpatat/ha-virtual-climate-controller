@@ -9,10 +9,12 @@ builds that data from the live controllers. The panel shows each finding in the 
 notice style (docs/dashboard-richtlijnen.md): fault (red) = a real error, limit (orange) =
 a missing maximum or reading or a limit that intervenes, info = a suggestion.
 """
+from homeassistant.util import dt as dt_util
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
 
 from .const import BACKEND_CV_ZONE, BACKEND_ELECTRIC_SETPOINT, BACKEND_SETPOINT, BACKEND_STAGE, DOMAIN
+from .core.energy import room_kwh
 from .house import async_get_house
 from .panel_data import display_name, room_area
 
@@ -26,6 +28,10 @@ MEASUREMENT_KIND = {
     "reads_too_warm_often": LIMIT,
     "safety_net_active": LIMIT,
 }
+
+
+# Below this much heating today a room taking most of it says nothing.
+MOST_MIN_KWH = 5
 
 
 def _f(kind, code, scope, key, name=None, **params):
@@ -79,6 +85,15 @@ def findings(house: dict, rooms: list[dict]) -> list[dict]:
     elif house.get("outdoor_fresh") is False:
         out.append(_f(LIMIT, "outdoor_silent", "house", "house"))
 
+    if house.get("gas_sensor") and house.get("water_sensors") and not house.get("gas_per_liter"):
+        out.append(_f(INFO, "gas_liter_missing", "house", "house"))
+    used = [(r.get("use_kwh") or 0, r) for r in rooms]
+    total = sum(u for u, _r in used)
+    if total >= MOST_MIN_KWH and len([u for u, _r in used if u > 0]) >= 3:
+        most, room = max(used, key=lambda pair: pair[0])
+        if most > total / 2:
+            out.append(_f(INFO, "room_uses_most", "room", room["key"], room.get("name") or room["key"],
+                          percent=5 * round(most / total * 20)))
     for code in ("gas_silent", "water_silent", "boiler_silent"):
         if house.get(code):
             out.append(_f(LIMIT, code, "house", "house"))
@@ -185,6 +200,7 @@ async def collect(hass: HomeAssistant) -> dict:
         "hidden_phases": list(house.hidden_phases),
         # Wat er nu gemeten wordt, voor het tabje Controles (entiteiten; het paneel toont hun waarde).
         "gas_sensor": house.gas_sensor,
+        "gas_per_liter": house.gas_per_liter_hot_water,
         "water_sensors": [e for e in (house.hot_water_flow_sensor, house.water_meter_sensor) if e],
         "boiler_sensors": [e for e in (house.sat_climate, house.supply_temp_sensor, house.return_temp_sensor,
                                        *house.boiler.values()) if e],
@@ -226,6 +242,10 @@ async def collect(hass: HomeAssistant) -> dict:
             "temperature_unknown": (all(d["temperature"] is None for d in devices)
                                     and not all(d["backend_kind"] == BACKEND_SETPOINT for d in devices)),
             "devices": devices,
+            "use_kwh": room_kwh(
+                sum(c.energy.wh_today for c in members if c.backend_kind in (BACKEND_STAGE, BACKEND_ELECTRIC_SETPOINT)) / 1000,
+                sum(house.gas_shares.used(c.source, dt_util.now().date().isoformat()) for c in members),
+                house.gas_kwh_per_m3),
         })
     return {"house": house_data, "rooms": sorted(rooms, key=lambda r: str(r["name"]).lower())}
 
