@@ -140,7 +140,7 @@ def _flat(run: list[Sample], level: float, watts: float) -> float:
 
 
 def analyze(samples: list[Sample], expected_watts: float | None = None,
-            margin_pct: float = DEFAULT_MARGIN_PCT, cuts=(), choices=()) -> Result:
+            margin_pct: float = DEFAULT_MARGIN_PCT, cuts=(), choices=(), bases=()) -> Result:
     """Het vermogen van de kachel uit een reeks metingen met aan- en uitfases.
 
     Eerst wordt de vertraging van de meter geschat en de reeks daarvoor verschoven. Per aan-fase: de
@@ -150,6 +150,9 @@ def analyze(samples: list[Sample], expected_watts: float | None = None,
 
     De gebruiker kan bijsturen: `cuts` zijn stukken (van, tot) die niet meetellen, `choices` zijn paren
     (tijdstip, meetellen) die voor de cyclus rond dat tijdstip boven de automatische keuze gaan.
+    `bases` zijn blokken (van, tot, watt) waarin de gebruiker het basisverbruik zelf aanwijst: een aan-fase
+    die zo'n blok raakt gebruikt dat getal in plaats van de uit-fases eromheen (die vervuild kunnen zijn),
+    en heeft die uit-fases dan niet nodig. Raken er meer blokken dezelfde fase, dan telt het laatste.
     """
     lag = meter_lag(samples)
     if lag:
@@ -161,14 +164,22 @@ def analyze(samples: list[Sample], expected_watts: float | None = None,
     cycles: list[tuple[float, float, float, float]] = []  # (start, eind, verschil in W, verbruik zonder)
     flats: list[float] = []
     for i, (on, run) in enumerate(runs):
-        if not on or i == 0 or i == len(runs) - 1:
+        if not on:
             continue
-        before = _steady(runs[i - 1][1])
-        after = _steady(runs[i + 1][1])
         during = _steady(run)
-        if before is None or after is None or during is None:
+        if during is None:
             continue
-        base = (before + after) / 2
+        set_base = next((w for a, b, w in reversed(list(bases)) if a <= run[-1].t and b >= run[0].t), None)
+        if set_base is None:
+            if i == 0 or i == len(runs) - 1:
+                continue
+            before = _steady(runs[i - 1][1])
+            after = _steady(runs[i + 1][1])
+            if before is None or after is None:
+                continue
+            base = (before + after) / 2
+        else:
+            base = set_base
         # De tijden terug naar het moment van schakelen, zodat ze bij de tijdlijn passen.
         cycles.append((max(0.0, run[0].t - lag), max(0.0, run[-1].t - lag), during - base, base))
         flats.append(_flat(runs[i][1], during, during - base))

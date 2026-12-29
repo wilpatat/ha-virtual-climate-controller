@@ -22,7 +22,7 @@ from homeassistant.core import callback
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import dt as dt_util
 
-from .const import (BACKEND_STAGE, CONF_ROOM_SENSORS, DOMAIN, FLICKER_SECONDS, IDLE_SETPOINT_GAP,
+from .const import (BACKEND_STAGE, CONF_ROOM_SENSORS, DOMAIN, FLICKER_SECONDS,
                     MEASURE_INTERVAL, SENSOR_GRACE_SECONDS)
 from .core.measure import (COARSE_STEADY_LAGS, LEARNED_STAGES, LEAD_MAX, STAGE_GAP_LAGS, FrozenSensorWatch, HeaterStuckWatch, StuckMembers, GroupSensor,
                            HeldValue, LeadEstimator, LeadLearner, LeadSafetyNet, group_average)
@@ -483,7 +483,9 @@ class Measurement:
             self._room_before = (room_learner, {k: list(v) for k, v in room_learner.sums.items()},
                                  room_learner.samples, dict(room_learner._since), room_learner.taken_back)
         found = self.frozen.advance(seconds, self.stage != "off", self._sensor_value,
-                                    self.estimator.reading, target, self._estimate)
+                                    self.estimator.reading, target, self._estimate,
+                                    strong=(self.ctrl.backend_kind == BACKEND_STAGE
+                                            and self.stage in ("medium", "high")))
         if not found:
             return
         if self._lead_before is not None:
@@ -507,11 +509,7 @@ class Measurement:
             return
         if not self.ctrl.heating_permitted:
             self.heater_stuck.reset()  # switching VCC off and on starts afresh
-        physical = self.ctrl.physical
-        setpoint = None if physical is None else _number(physical, "temperature")
-        gap = IDLE_SETPOINT_GAP.get(self.hass.config.units.temperature_unit, 5.0)
-        idle = setpoint is not None and self._raw is not None and self._raw - setpoint >= gap
-        if self.heater_stuck.advance(seconds, self.stage, self._raw, self._sensor_value, idle):
+        if self.heater_stuck.advance(seconds, self.stage, self._raw, self._sensor_value):
             self.ctrl.log(f"Heater reading does not move at {self._raw} C while heating; heater stopped", error=True)
             self.ctrl.room_changed()
 

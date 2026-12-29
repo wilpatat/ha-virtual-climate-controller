@@ -437,7 +437,7 @@ export const settingsMethods = {
       if (!lowSpec || !medSpec) return "";
       const low = Math.round((Number(lowSpec.value) / 100) * high);
       const med = Math.round((Number(medSpec.value) / 100) * high);
-      return `<p class="sub">${T`Low ${esc(low)} W · Medium ${esc(med)} W · High ${esc(Math.round(high))} W`}</p>`;
+      return `<p class="sub">${T`Laag ${esc(low)} W · Midden ${esc(med)} W · Hoog ${esc(Math.round(high))} W`}</p>`;
     };
     const field = (x) => `<div class="card wfield"><div class="wlabel"><b>${esc(t(NAME_NL[x.key] ?? x.name))}</b></div>
         <p class="sub">${esc(t(DESC_NL[x.key] ?? x.description ?? ""))} (${esc(x.min)}-${esc(x.max)} ${esc(x.unit)})</p>
@@ -691,7 +691,7 @@ export const settingsMethods = {
     return `<div class="room-chart">
         <div class="card">
           <h4>${t("Geleerd per buitentemperatuur")}</h4>
-          <p class="sub">${T`${L.samples ?? 0} bruikbare periodes geleerd`} · ${esc(REASONS[L.last_reason] ?? L.last_reason ?? "–")}</p>
+          <p class="sub">${L.samples === 1 ? t("1 bruikbare periode geleerd") : T`${L.samples ?? 0} bruikbare periodes geleerd`} · ${esc(REASONS[L.last_reason] ?? L.last_reason ?? "–")}</p>
           <p class="sub">${t("kp (ingrijpfactor per °C tekort)")}: ${fmt(v.kp, 1, "%/°C")} · ${t("ki (trage correctie)")}: ${fmt(v.ki, 1, "%/°C/h")}</p>
           ${bandRows ? `<table class="sensor-table"><tr><th>${t("Buitentemperatuur")}</th><th>${t("Verliesgetal")}</th><th>${t("Periodes")}</th></tr>${bandRows}</table>`
             : `<p class="sub">${t("Nog niets geleerd; VCC gebruikt het startgetal.")}</p>`}
@@ -732,7 +732,7 @@ export const settingsMethods = {
         <p class="sub">${t("Welke sensoren VCC per apparaat gebruikt, met waarschuwingen. Zonder kamersensor schat VCC de kamer uit het apparaat.")}</p>
         <div class="device-stack">${[...byEntry.entries()].map(([entryId, names]) => this._sensorsForDevice(entryId, names.join(", "))).join("")}</div>
         ${admin ? `<div class="card settings-cat">
-          <p class="sub">${t("Elke wijziging hier wordt meteen opgeslagen in de integratie-instellingen (dezelfde als via Configureren) en blijft bewaard na een herstart. De kachel herlaadt kort.")}</p>
+          <p class="sub">${t("Na Opslaan staan wijzigingen in de integratie-instellingen (dezelfde als via Configureren) en blijven ze bewaard na een herstart. De kachel herlaadt dan kort.")}</p>
           <button type="button" class="btn-pill" data-open-integration>${btnIcon("external")}${t("Integratie-instellingen openen")}</button>
         </div>` : ""}
       </div>`;
@@ -845,6 +845,11 @@ export const settingsMethods = {
   // Een huisveld kiezen (de eigen lijst of de kiezer van HA): eerst "niet opgeslagen".
   _stageHouseField(el, field, raw) {
     el.value = raw; // de waarde uit de keuze zelf, ook als het veld hem nog niet had
+    // De kiezer meldt ook bij sluiten zonder keuze (Escape) of bij dezelfde keuze: dan is er niets gewijzigd.
+    if ((raw || "") === (el.dataset.current || "")) {
+      if (this._pending.delete(`data-house-outdoor=${field}`)) this._render();
+      return;
+    }
     if (field.startsWith("boiler_")) this._stage(el, "data-house-outdoor", field, () => this._setHouse("boiler", { [field.slice(7)]: raw || null }));
     else this._stage(el, "data-house-outdoor", field, () => this._setHouse(field, raw));
   },
@@ -963,7 +968,7 @@ ${!this._rooms || rooms.length ? `      <div class="card">
         ${priorityRows}
       </div>` : ""}
 ${!showGeneral ? "" : `      <div class="card">
-        <h3>${!hasElectric ? t("Algemeen (geldt voor alle CV-apparaten)") : entryIds.length > 1 ? t("Algemeen (geldt voor alle kachels)") : t("Algemeen (geldt voor deze kachel)")}</h3>
+        <h3>${!hasElectric ? t("Algemeen (geldt voor alle CV-apparaten)") : t("Algemeen (geldt voor alle kachels)")}</h3>
         <p class="sub">${hasElectric && entryIds.length > 1 ? t("Een wijziging hier wordt naar elke kachel geschreven.") : ""}</p>
         ${generalBlock}
       </div>

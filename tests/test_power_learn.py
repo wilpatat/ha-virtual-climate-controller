@@ -258,3 +258,27 @@ def test_an_unsteady_on_phase_lowers_the_reliability():
     result = analyze(bumpy)
     assert result.flat_pct < 70 and result.reliability == "laag"
     assert "schommelt" in result.note
+
+
+def test_a_base_load_block_replaces_the_off_phases_it_covers():
+    from custom_components.virtual_climate_controller import power_learn as learn
+    # Two cycles; the first off phase is polluted (something else was still on).
+    watts = [1100] * 6 + [500] * 6 + [180] * 6 + [520] * 6 + [180] * 6
+    samples = [learn.Sample(i * 5.0, w, 6 <= i < 12 or 18 <= i < 24) for i, w in enumerate(watts)]
+    assert learn.analyze(samples).cycle_base == (640, 180)
+    # A block over the first cycle only: the second one keeps its own off phases.
+    result = learn.analyze(samples, bases=[(30, 55, 180)])
+    assert result.cycle_base == (180, 180)
+    assert result.cycle_watts == (320, 340)
+    # Per block its own level, and the last block on a cycle wins.
+    assert learn.analyze(samples, bases=[(30, 55, 100), (90, 115, 200), (40, 45, 150)]).cycle_base == (150, 200)
+    # With a block the on phase needs no off phase around it.
+    assert learn.analyze(samples[6:12], bases=[(30, 55, 180)]).watts == 320
+
+
+def test_another_stage_during_the_measurement_lowers_the_reliability():
+    from custom_components.virtual_climate_controller import panel_power_learn as panel
+    assert panel._stand_check({"seen": [("high", "high"), ("high", "high")]}, "high") == {
+        "stand_ok_pct": 100, "stand_other": []}
+    assert panel._stand_check({"seen": [("high", "high"), ("high", "off")]}, "high") == {
+        "stand_ok_pct": 50, "stand_other": ["off"], "reliability": "laag"}

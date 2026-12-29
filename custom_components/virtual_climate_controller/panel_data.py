@@ -128,9 +128,12 @@ def rooms_overview(hass):
             row["radiator_sensor"] = sensor
             row["current_temperature"] = _sensor_temperature(hass, sensor)
             rows.append(row)
-    total = sum(r["demand_percent"] or 0 for r in rows)
+    # The share of the boiler's demand: an electric-only room takes none of it.
+    cv = {r["key"]: (r["demand_percent"] or 0) if any(d["backend_kind"] in ("cv_zone", "setpoint") for d in r["devices"]) else 0
+          for r in rows}
+    total = sum(cv.values())
     for r in rows:
-        r["share_percent"] = round((r["demand_percent"] or 0) / total * 100, 1) if total else 0.0
+        r["share_percent"] = round(cv[r["key"]] / total * 100, 1) if total else 0.0
     return sorted(rows, key=lambda r: str(r["name"]).lower())
 
 

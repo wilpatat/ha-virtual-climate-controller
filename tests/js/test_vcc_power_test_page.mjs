@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 
 globalThis.HTMLElement = class {};
 globalThis.customElements = { get: () => undefined, define: () => {} };
-const { clampView, niceStep, noteText, panView, standOrderProblems, takeValue, wattScale, whyReliability, zoomView } = await import("../../custom_components/virtual_climate_controller/frontend/vcc-power-test.js");
+const { clampView, highFirst, mergeCuts, niceStep, noteText, panView, scaleWatts, setBase, standOrderProblems, takeValue, wattScale, whyReliability, zoomView } = await import("../../custom_components/virtual_climate_controller/frontend/vcc-power-test.js");
 
 assert.deepEqual(wattScale([230, 1159]), { lo: 200, hi: 1200, step: 200 });
 assert.deepEqual(wattScale([500, 510]), { lo: 440, hi: 560, step: 20 }, "a flat line still gets a visible range");
@@ -27,4 +27,13 @@ assert.deepEqual(takeValue("stage", "high", 1980.4, 2000), ["power_high_watts", 
 assert.deepEqual(takeValue("electric", null, 1500, 0), ["power_high_watts", 1500]);
 assert.equal(takeValue("stage", "medium", 1200, 0), null, "a percentage needs a High power");
 assert.equal(takeValue("stage", "low", Number("abc"), 2000), null);
+assert.deepEqual(mergeCuts([[261, 279], [246, 250], [249, 251]]), [[246, 251], [261, 279]], "overlapping cuts become one");
+assert.equal(highFirst(944, 2000), true, "measured High not taken over yet");
+assert.equal(highFirst(944, 944), false);
+assert.equal(highFirst(undefined, 2000), false, "no High measured: nothing to wait for");
+assert.deepEqual(setBase([[0, 10, 200], [20, 30, 300]], [25, 40, 500]), [[0, 10, 200], [25, 40, 500]], "a new block replaces what it touches");
+assert.deepEqual(scaleWatts([[0, 13000], [5, 500], [10, 1300]], 5), [500, 1300], "the start-up peak does not flatten the chart");
+assert.deepEqual(scaleWatts([[5, 1300], [20, 500], [30, 13000]], 5, 22), [1300, 500], "nor does the peak after the last cycle");
+assert.deepEqual(scaleWatts([[0, 1100], [5, 2000]], 5), [1100, 2000]);
+assert.deepEqual(scaleWatts([[0, 13000], [5, 500]], undefined), [13000, 500], "zoomed in everything counts");
 console.log("ok - vermogentest: assen, toelichting, zoomen, standcontrole en overnemen");

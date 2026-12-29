@@ -73,6 +73,14 @@
           "medium": "Medium",
           "high": "High"
         }
+      },
+      "logging_level": {
+        "name": "Logging level",
+        "state": {
+          "basis": "Basic",
+          "detail": "Detail",
+          "debug": "Debug"
+        }
       }
     },
     "button": {
@@ -81,6 +89,30 @@
       }
     },
     "sensor": {
+      "room": {
+        "name": "Room temperature"
+      },
+      "outdoor": {
+        "name": "Outdoor temperature"
+      },
+      "status": {
+        "name": "Control status"
+      },
+      "requested_percent": {
+        "name": "Requested power percent"
+      },
+      "lead": {
+        "name": "Heater lead"
+      },
+      "band_advice": {
+        "name": "Band advice"
+      },
+      "learned_advice": {
+        "name": "Learned advice"
+      },
+      "hot_water_today": {
+        "name": "Hot water today"
+      },
       "situation": {
         "name": "Situation",
         "state": {
@@ -96,6 +128,85 @@
           "starting": "Starting",
           "unavailable": "Heater unavailable"
         }
+      }
+    },
+    "number": {
+      "medium": {
+        "name": "Medium threshold"
+      },
+      "high": {
+        "name": "High threshold"
+      },
+      "hysteresis": {
+        "name": "Minimum temperature change"
+      },
+      "delay": {
+        "name": "Stability delay"
+      },
+      "max_overshoot": {
+        "name": "Maximum overshoot"
+      },
+      "feedback_delay": {
+        "name": "Command feedback delay"
+      },
+      "manual_expiry": {
+        "name": "Manual power and hand control duration"
+      },
+      "intervention": {
+        "name": "Intervention factor"
+      },
+      "heater_limit": {
+        "name": "Maximum heater reading"
+      },
+      "kp": {
+        "name": "Learning response to shortfall"
+      },
+      "ki": {
+        "name": "Learning slow correction"
+      },
+      "lead_low": {
+        "name": "Heater lead on Low"
+      },
+      "lead_medium": {
+        "name": "Heater lead on Medium"
+      },
+      "lead_high": {
+        "name": "Heater lead on High"
+      },
+      "lag_minutes": {
+        "name": "Heater lead lag"
+      },
+      "power_low": {
+        "name": "Power on Low"
+      },
+      "power_medium": {
+        "name": "Power on Medium"
+      },
+      "lead_cap": {
+        "name": "Maximum reads too warm"
+      },
+      "lead_fade_after": {
+        "name": "Safety net: fade out reads too warm after"
+      },
+      "anticipation_max": {
+        "name": "Maximum setpoint boost"
+      },
+      "room_priority": {
+        "name": "Room priority"
+      },
+      "house_priority": {
+        "name": "House priority"
+      },
+      "power_high_watts": {
+        "name": "Power on High"
+      },
+      "room_max_power_watts": {
+        "name": "Room power limit"
+      }
+    },
+    "switch": {
+      "physical_override": {
+        "name": "Physical Setpoint Override Enabled"
       }
     }
   },

@@ -48,10 +48,6 @@ def test_a_working_heater_a_warm_one_or_a_rising_room_is_left_alone():
     low = HeaterStuckWatch()
     _run(low, 40, "off", lambda m: 17)
     assert not _run(low, 600, "low", lambda m: 17)
-    own_thermostat = HeaterStuckWatch()
-    _run(own_thermostat, 40, "off", lambda m: 17)
-    for minute in range(600):
-        assert not own_thermostat.advance(60, "medium", 17, None, idle=True)
 
 
 def test_a_silent_sensor_on_target_while_the_idle_heater_measures_colder():

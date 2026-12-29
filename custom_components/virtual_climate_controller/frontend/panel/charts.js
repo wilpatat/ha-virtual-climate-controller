@@ -381,14 +381,17 @@ export const chartsMethods = {
   // Grafieken en de kleine trends in de tabs CV en Tapwater (stap 5) - één definitie, zodat
   // de trend in CV precies dezelfde lijnen toont als de ketelgrafiek bij Grafieken.
   _houseChartDefs(ser) {
-    const DEMAND_COLORS = ["#e57373", "#64b5f6", "#81c784", "#ffb74d", "#ba68c8", "#4db6ac", "#f06292", "#a1887f", "#90a4ae", "#dce775"];
+    const DEMAND_COLORS = ["#64b5f6", "#81c784", "#ffb74d", "#ba68c8", "#4db6ac", "#f06292", "#a1887f", "#90a4ae", "#dce775", "#e57373"];
     return [
       { id: "huis-buiten", title: t("Buiten en warmtevraag"), panels: [
         { height: 120, unit: "°C", label: t("Buitentemperatuur"), series: [
           { key: "h-outdoor", label: t("Buiten"), color: "var(--vcc-outdoor)", points: ser.outdoor, width: 2, unit: " °C" },
         ] },
-        { height: 120, min: 0, max: 100, unit: "%", label: t("Vraag per ruimte"), series: ser.demand.map((d, i) => (
-          { key: `h-demand-${d.room}`, label: d.name, color: DEMAND_COLORS[i % DEMAND_COLORS.length], points: d.points, step: true, width: 1.5, unit: "%", digits: 0 })) },
+        { height: 120, min: 0, max: 100, unit: "%", label: ser.cv?.length ? t("Vraag: ketel en ruimtes") : t("Vraag per ruimte"), series: [
+          // De ketel vraagt ook zonder kraan of CV-thermostaat in VCC.
+          ...(ser.cv?.length ? [{ key: "h-cv", label: t("CV (ketel)"), color: "var(--vcc-supply)", points: ser.cv, step: true, width: 2.5, unit: "%", digits: 0 }] : []),
+          ...ser.demand.map((d, i) => (
+            { key: `h-demand-${d.room}`, label: d.name, color: DEMAND_COLORS[i % DEMAND_COLORS.length], points: d.points, step: true, width: 1.5, unit: "%", digits: 0 }))] },
       ] },
       { id: "huis-energie", title: t("Energie"), panels: [
         { height: 110, min: 0, unit: "W", label: t("Stroom (P1)"), ystep: 0, series: [

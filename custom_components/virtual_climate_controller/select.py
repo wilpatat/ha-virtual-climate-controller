@@ -9,6 +9,7 @@ from homeassistant.helpers.entity import EntityCategory
 
 from .const import DOMAIN
 from .controller import OPERATING_MODES, manual_power_options
+from .names import TranslatedName
 from .on_change import WriteOnChange
 
 
@@ -17,7 +18,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
     async_add_entities([LoggingLevel(ctrl), OperatingMode(ctrl), ManualPower(ctrl)])
 
 
-class _ControllerSelect(WriteOnChange, SelectEntity):
+class _ControllerSelect(TranslatedName, WriteOnChange, SelectEntity):
     _attr_should_poll = False
     _attr_entity_category = EntityCategory.CONFIG
     _key = ""
@@ -32,7 +33,8 @@ class _ControllerSelect(WriteOnChange, SelectEntity):
 
 
 class LoggingLevel(_ControllerSelect):
-    _attr_name = "Logging level"
+    _id_name = "Logging level"
+    _attr_translation_key = "logging_level"
     _attr_options = ["basis", "detail", "debug"]
     _key = "logging_level"
 
@@ -47,7 +49,7 @@ class LoggingLevel(_ControllerSelect):
 class OperatingMode(_ControllerSelect):
     """How VCC reaches the thermostat target."""
 
-    _attr_name = "Operating mode"
+    _id_name = "Operating mode"
     _attr_translation_key = "operating_mode"
     _attr_options = list(OPERATING_MODES)
     _attr_extra_state_attributes = {
@@ -70,7 +72,7 @@ class ManualPower(_ControllerSelect):
     """Temporary fixed power stage; returns to automatic after the expiry time.
     Low/Medium/High only for backend_kind "stage" - see manual_power_options()."""
 
-    _attr_name = "Manual power"
+    _id_name = "Manual power"
     _attr_translation_key = "manual_power"
     _attr_extra_state_attributes = {
         "description": "auto lets VCC choose the stage. Low, Medium, High or Off hold that stage "

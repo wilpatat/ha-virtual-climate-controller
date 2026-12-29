@@ -76,16 +76,21 @@ async def async_start_heater(hass, ctrl):
 
 
 async def async_unload_heater(hass, entry_id):
-    """Stop the heater's logs; drop the sidebar entry after the last heater."""
+    """Stop the heater's logs; drop the sidebar entry when no heater is left (not on a reload)."""
     await panel_ws.stop_decision_log(hass, entry_id)
     await panel_ws.stop_forecast_log(hass, entry_id)
     await panel_ws.stop_shc_watch(hass, entry_id)
     async_remove_panel_if_unused(hass)
 
 
-def async_remove_panel_if_unused(hass):
-    """Take the sidebar entry away when the last heater is removed."""
-    if hass.data.get(DOMAIN):
+def async_remove_panel_if_unused(hass, leaving=None):
+    """Take the sidebar entry away when the last heater is removed or disabled.
+
+    Not while it is only reloading: a panel that disappears for a moment sends a browser on
+    that page to the default dashboard (seen on a house with one device, 29 Dec).
+    leaving is the entry that is being removed."""
+    if hass.data.get(DOMAIN) or any(e.entry_id != leaving and not e.disabled_by
+                                    for e in hass.config_entries.async_entries(DOMAIN)):
         return
     if hass.data.pop(_PANEL_DONE, False):
         frontend.async_remove_panel(hass, PANEL_URL, warn_if_unknown=False)

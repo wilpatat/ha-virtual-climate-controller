@@ -101,10 +101,10 @@ def findings(house: dict, rooms: list[dict]) -> list[dict]:
         unusable = set(room.get("sensors_unusable") or [])
         usable = [s for s in configured if s not in unusable]
         if not usable:
-            # Rood alleen als de ruimte geen kamermeting heeft. Meldt een kraan er wel een, dan is het oranje.
-            # Alleen een kraan telt als kamermeting (de eigenaar, 2026-12-24). Een thermostaat of kachel
-            # die een temperatuur meldt, telt niet: die ruimte blijft rood.
-            if any(d.get("temperature") is not None and d.get("backend_kind") == BACKEND_CV_ZONE for d in devices):
+            # Rood alleen als de ruimte geen kamermeting heeft. Meldt een kraan of elektrische kachel er wel een,
+            # dan is het oranje (de eigenaar, 2026-12-29). Een thermostaat die een temperatuur meldt, telt niet.
+            if any(d.get("temperature") is not None and d.get("backend_kind") in (BACKEND_CV_ZONE, BACKEND_STAGE)
+                   for d in devices):
                 out.append(_f(LIMIT, "room_sensor_device_only", "room", key, name))
             else:
                 out.append(_f(FAULT, "room_sensor_missing", "room", key, name))

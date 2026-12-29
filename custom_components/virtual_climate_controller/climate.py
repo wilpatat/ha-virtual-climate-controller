@@ -22,7 +22,7 @@ from homeassistant.const import PRECISION_TENTHS, UnitOfTemperature
 from homeassistant.core import callback
 from homeassistant.util import slugify
 
-from .const import BACKEND_STAGE, DOMAIN, IDLE_SETPOINT_GAP
+from .const import BACKEND_STAGE, DOMAIN
 from .ha_compat import CLIMATE_NATIVE_TEMPERATURES
 from .controller import MANUAL_POWERS
 
@@ -125,11 +125,8 @@ class VirtualClimate(ClimateEntity):
             return HVACAction.HEATING if reported == "heating" else HVACAction.IDLE
         if self.ctrl.actual_power not in HEATING_STAGES:
             return HVACAction.IDLE
-        setpoint = physical.attributes.get("temperature")
-        measured = physical.attributes.get("current_temperature")
-        gap = IDLE_SETPOINT_GAP.get(self.hass.config.units.temperature_unit, 5.0)
-        if isinstance(setpoint, (int, float)) and isinstance(measured, (int, float)) and measured - setpoint >= gap:
-            return HVACAction.IDLE
+        # The heater's own setpoint says nothing here: in a fixed fan stage the tested Eurom
+        # ignores it and keeps heating (confirmed with a P1 meter, 29 Dec).
         return HVACAction.HEATING
 
     @property

@@ -55,11 +55,42 @@ export function whyReliability(r) {
   const parts = [r.cycles === 1 ? t("1 cyclus telt mee") : T`${r.cycles} cycli tellen mee`];
   if (r.spread_pct != null) parts.push(T`onderling ${Math.round(r.spread_pct)}% verschil`);
   if (r.flat_pct != null) parts.push(T`tijdens Aan ${Math.round(r.flat_pct)}% van de tijd vlak`);
-  return `${t("Betrouwbaarheid")} ${t(r.reliability)}: ${parts.join(", ")}. ${t("Voor hoog zijn 3 cycli nodig, hooguit 10% verschil en 85% vlak.")}`;
+  if (r.stand_other?.length) parts.push(t("het apparaat meldde ook een andere stand"));
+  return `${t("Betrouwbaarheid")} ${t(r.reliability)}: ${parts.join(", ")}. ${t("Voor een hoge betrouwbaarheid zijn 3 cycli nodig, hooguit 10% verschil en 85% vlak.")}`;
 }
 
 // Welke instelling hoort bij een gemeten stand, en met welke waarde. Laag en Midden zijn percentages van Hoog.
 // `null` als het niet kan: geen geldig getal, of Laag/Midden zonder vermogen op Hoog.
+// Knipsels die elkaar raken of overlappen worden er één, in volgorde van tijd.
+export function mergeCuts(cuts) {
+  const out = [];
+  for (const [from, to] of [...cuts].sort((a, b) => a[0] - b[0])) {
+    const last = out[out.length - 1];
+    if (last && from <= last[1]) last[1] = Math.max(last[1], to);
+    else out.push([from, to]);
+  }
+  return out;
+}
+
+// Een nieuw blok met basisverbruik vervangt de blokken die het raakt.
+export function setBase(bases, block) {
+  return [...(bases || []).filter(([from, to]) => to <= block[0] || from >= block[1]), block].sort((a, b) => a[0] - b[0]);
+}
+
+// Voor de schaal van de grafiek: een piek van vóór de eerste of na de laatste aan-fase (de andere kachels
+// gaan uit of weer aan) mag de meting niet platdrukken; de lijn loopt dan gewoon de grafiek uit.
+export function scaleWatts(series, from, to = Infinity, others = []) {
+  const core = (p) => from === undefined || (p[0] >= from && p[0] <= to);
+  const top = Math.max(...series.filter(core).map((p) => p[1]), ...others, 0) * 1.2;
+  return [...series.filter((p) => core(p) || !top || p[1] <= top).map((p) => p[1]), ...others];
+}
+
+// Laag en Midden worden als percentage van Hoog bewaard. Is Hoog gemeten maar nog niet overgenomen, dan
+// klopt dat percentage straks niet meer: eerst Hoog overnemen.
+export function highFirst(measuredHigh, high) {
+  return Number(measuredHigh) > 0 && Math.abs(Number(measuredHigh) - Number(high || 0)) >= 1;
+}
+
 export function takeValue(kind, stand, watts, high) {
   if (!Number.isFinite(watts) || watts <= 0) return null;
   if (kind === "electric" || !stand || stand === "high") return ["power_high_watts", Math.round(watts)];
@@ -324,7 +355,7 @@ class VccPowerTest extends HTMLElement {
 
   // De vermogensinstellingen van het apparaat, met de gemeten waarden als knop om over te nemen.
   // Laag en Midden zijn percentages van Hoog, dus een gemeten Laag of Midden wordt daarnaar omgerekend.
-  _settingsCard(device, id) {
+  _settingsCard(device, id, busy = false) {
     const v = device.settings || {};
     const high = v.power_high_watts ? Number(v.power_high_watts) : 0;
     const rows = [];
@@ -340,20 +371,25 @@ class VccPowerTest extends HTMLElement {
     rows.push(`<div class="set-row"><span>${t("Vermogen op Hoog")}</span><b>${high ? `${Math.round(high)} W` : t("niet ingesteld")}</b></div>`);
     const measured = Object.values(this._s.results[id] || {}).filter((r) => r.watts != null);
     // Per gemeten stand een veld met de uitkomst (na het wegknippen): met de hand bij te stellen vóór het overnemen.
+    const top = measured.find((r) => r.stand === "high");
+    const wait = device.kind === "stage" && !!top && highFirst(this._s.adjust[`${id}|high`] ?? Math.round(top.watts), high);
     const takes = measured.map((r) => {
       const stand = r.stand || "";
       const value = this._s.adjust[`${id}|${stand}`] ?? Math.round(r.watts);
+      const later = wait && stand !== "" && stand !== "high";
       const taken = takeValue(device.kind, r.stand, Number(value), high);
       if (!taken && device.kind === "stage" && r.stand && r.stand !== "high" && !high) return "";
       const name = device.kind === "stage" && r.stand ? t(STAND_LABEL[r.stand] || r.stand) : t("Hoog");
       const share = taken && taken[0] !== "power_high_watts" ? ` (${taken[1]} %)` : "";
+      // Tijdens een meting staat alles vast, ook het overnemen van een al gemeten stand.
       return `<div class="take-row">
-          <label>${esc(name)} (W)<input type="number" min="1" max="10000" step="10" value="${esc(value)}" data-adjust="${esc(stand)}"></label>
-          <button type="button" class="chip" data-take="${esc(stand)}"${taken ? "" : " disabled"}>${t("Neem over als")} ${esc(name)}${share}</button>
+          <label>${esc(name)} (W)<input type="number" min="1" max="10000" step="10" value="${esc(value)}" data-adjust="${esc(stand)}"${busy ? " disabled" : ""}></label>
+          <button type="button" class="chip" data-take="${esc(stand)}"${taken && !busy && !later ? "" : " disabled"}>${t("Neem over als")} ${esc(name)}${share}</button>
         </div>`;
     }).join("");
     let hint = "";
-    if (!measured.length) hint = `<p class="sub">${t("Meet eerst een stand om over te nemen.")}</p>`;
+    if (wait && measured.length > 1) hint = `<p class="sub">${t("Neem eerst Hoog over: Laag en Midden worden als percentage van Hoog bewaard.")}</p>`;
+    else if (!measured.length) hint = `<p class="sub">${t("Meet eerst een stand om over te nemen.")}</p>`;
     else if (device.kind === "stage" && !high) hint = `<p class="sub">${t("Stel eerst Vermogen op Hoog in")}</p>`;
     return `<div class="card"><h2>${t("Vermogensinstellingen")}</h2>${rows.join("")}${takes ? `<p class="sub">${t("De gemeten waarde staat ingevuld; stel hem nog bij als je het beter weet en neem hem dan over.")}</p>${takes}` : ""}${hint}</div>`;
   }
@@ -373,7 +409,7 @@ class VccPowerTest extends HTMLElement {
 
   // Grafiek: het huisverbruik (P1) door de tijd. Oranje: het apparaat aan, verschoven met de vertraging van
   // de meter. Per cyclus de gemeten waarde als streep, en het verwachte venster als gestippeld kader.
-  _chart(series, phases, results, cuts = [], view = null) {
+  _chart(series, phases, results, cuts = [], view = null, bases = []) {
     if (!series.length) return "";
     const measured = Object.entries(results || {}).flatMap(([key, r]) => (r.cycle_watts || []).map((w, i) => ({
       stand: key === "aan" ? null : key, lag: r.lag_s || 0, from: (r.cycle_start || [])[i], to: (r.cycle_end || [])[i],
@@ -387,8 +423,12 @@ class VccPowerTest extends HTMLElement {
     // De watt-as volgt wat in beeld is: ingezoomd op een rustig stuk zie je de kleine schommelingen.
     const shown = series.filter((p) => p[0] >= a && p[0] <= b);
     const inView = measured.filter((c) => c.to + c.lag >= a && c.from + c.lag <= b);
-    const scale = wattScale([...(shown.length ? shown : series).map((p) => p[1]),
-      ...inView.flatMap((c) => [c.base + c.watts, ...(c.window ? [c.base + c.window[0], c.base + c.window[1]] : [])])]);
+    // Ingezoomd telt alles wat in beeld is; in het hele beeld niet de piek van vóór de eerste aan-fase.
+    const firstOn = view ? undefined : phases.find((p) => p[1])?.[0];
+    const last = phases[phases.length - 1];
+    const scale = wattScale(scaleWatts(shown.length ? shown : series, firstOn, last && !last[1] ? last[0] + 2 : undefined, [
+      ...(bases.length ? [0, ...bases.map((b) => b[2])] : []),
+      ...inView.flatMap((c) => [c.base + c.watts, ...(c.window ? [c.base + c.window[0], c.base + c.window[1]] : [])])]));
     const x = (sec) => pad.l + ((sec - a) / (b - a)) * (W - pad.l - pad.r);
     const y = (w) => pad.t + (1 - (w - scale.lo) / (scale.hi - scale.lo)) * (H - pad.t - pad.b);
     const text = (tx, ty, value, anchor = "middle", color = "var(--secondary-text-color)") =>
@@ -409,25 +449,33 @@ class VccPowerTest extends HTMLElement {
     }).join("");
     const marks = measured.map((c) => {
       const left = x(c.from + c.lag), width = Math.max(2, x(c.to + c.lag) - left);
-      const band = c.window
-        ? `<rect x="${left.toFixed(1)}" y="${y(c.base + c.window[1]).toFixed(1)}" width="${width.toFixed(1)}" height="${Math.max(1, y(c.base + c.window[0]) - y(c.base + c.window[1])).toFixed(1)}" fill="none" stroke="var(--green)" stroke-dasharray="4 3"/>`
-        : "";
+      const under = `<rect x="${left.toFixed(1)}" y="${y(c.base).toFixed(1)}" width="${width.toFixed(1)}" height="${Math.max(0, H - pad.b - y(c.base)).toFixed(1)}" style="fill: var(--primary-text-color)" opacity="0.12"/>`;
+      const band = under + (c.window
+        ? `<rect x="${left.toFixed(1)}" y="${y(c.base + c.window[1]).toFixed(1)}" width="${width.toFixed(1)}" height="${Math.max(1, y(c.base + c.window[0]) - y(c.base + c.window[1])).toFixed(1)}" fill="url(#hatch)" stroke="var(--green)" stroke-dasharray="4 3"/>`
+        : "");
       const level = y(c.base + c.watts);
       return `${band}<line x1="${left.toFixed(1)}" x2="${(left + width).toFixed(1)}" y1="${level.toFixed(1)}" y2="${level.toFixed(1)}" stroke="var(--primary-text-color)" stroke-width="2"${c.kept ? "" : ' stroke-dasharray="3 3"'}/>${width > 30 ? text(left + width / 2, level - 5, `${Math.round(c.watts)} W`, "middle", "var(--primary-text-color)") : ""}`;
     }).join("");
     const line = series.map((p) => `${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`).join(" ");
     // De weggeknipte stukken: grijs over de grafiek.
     const removed = cuts.map(([from, to]) => `<rect x="${x(from).toFixed(1)}" y="${pad.t}" width="${Math.max(1, x(to) - x(from)).toFixed(1)}" height="${H - pad.t - pad.b}" style="fill: var(--primary-text-color)" opacity="0.22"/>`).join("");
+    // De aangewezen blokken basisverbruik: van 0 tot die hoogte telt niet mee.
+    const floor = bases.map(([from, to, watts]) => {
+      const left = x(from), width = Math.max(2, x(to) - left), top = y(watts);
+      return `<rect x="${left.toFixed(1)}" y="${top.toFixed(1)}" width="${width.toFixed(1)}" height="${Math.max(1, H - pad.b - top).toFixed(1)}" style="fill: var(--primary-text-color)" opacity="0.18"/><line x1="${left.toFixed(1)}" x2="${(left + width).toFixed(1)}" y1="${top.toFixed(1)}" y2="${top.toFixed(1)}" style="stroke: var(--primary-text-color)" stroke-width="1.5" stroke-dasharray="5 3"/>${width > 40 ? text(left + width / 2, top - 4, `${Math.round(watts)} W`) : ""}`;
+    }).join("");
     const lag = Math.max(0, ...Object.values(results || {}).map((r) => r.lag_s || 0));
     const legend = [`<span style="color: var(--power)">■</span> ${t("Huisverbruik (P1-meter)")}`,
       `<span style="color:#f59e0b">■</span> ${t("Apparaat aan")}`];
-    if (measured.length) legend.push(`<span>―</span> ${t("Gemeten per cyclus")}`);
-    if (measured.some((c) => c.window)) legend.push(`<span style="color: var(--green)">┅</span> ${t("Verwacht venster")}`);
+    if (measured.length) legend.push(`<span>―</span> ${t("Gemeten per cyclus")}`,
+      `<span style="opacity:.5">■</span> ${t("Basisverbruik (telt niet mee)")}`);
+    if (measured.some((c) => c.window)) legend.push(`<span style="color: var(--green)">▨</span> ${t("Verwacht venster")}`);
     const late = lag ? `<p class="sub">${T`De meter loopt ongeveer ${lag} s achter op het schakelen; daar is in de uitkomst en de grafiek rekening mee gehouden.`}</p>` : "";
-    return `<svg class="plot" data-plot data-a="${a}" data-b="${b}" data-w="${W}" data-l="${pad.l}" data-r="${W - pad.r}" data-top="${pad.t}" data-height="${H - pad.t - pad.b}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(t("Grafiek van het huisverbruik"))}">
-        <defs><clipPath id="plot"><rect x="${pad.l}" y="0" width="${W - pad.l - pad.r}" height="${H - pad.b}"/></clipPath></defs>
+    return `<svg class="plot" data-plot data-a="${a}" data-b="${b}" data-w="${W}" data-l="${pad.l}" data-r="${W - pad.r}" data-top="${pad.t}" data-height="${H - pad.t - pad.b}" data-lo="${scale.lo}" data-hi="${scale.hi}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(t("Grafiek van het huisverbruik"))}">
+        <defs><clipPath id="plot"><rect x="${pad.l}" y="0" width="${W - pad.l - pad.r}" height="${H - pad.b}"/></clipPath>
+          <pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" style="stroke: var(--green)" stroke-width="2" opacity="0.55"/></pattern></defs>
         ${grid}
-        <g clip-path="url(#plot)">${shades}<polyline points="${line}" fill="none" style="stroke: var(--power)" stroke-width="2"/>${marks}${removed}</g>
+        <g clip-path="url(#plot)">${shades}<polyline points="${line}" fill="none" style="stroke: var(--power)" stroke-width="2"/>${marks}${removed}${floor}</g>
       </svg>
       <p class="sub">${legend.join(" · ")}</p>${late}`;
   }
@@ -438,26 +486,28 @@ class VccPowerTest extends HTMLElement {
     const zoomed = !!this._s.view[id];
     const nav = (key, label, title, off = false) => `<button type="button" class="chip" data-zoom="${key}" title="${esc(title)}" aria-label="${esc(title)}"${off ? " disabled" : ""}>${label}</button>`;
     const mode = (key, label) => `<button type="button" class="chip${this._s.drag === key ? " on" : ""}" data-drag="${key}">${label}</button>`;
-    return `<div class="chips">${running ? "" : `${mode("zoom", t("Slepen: inzoomen"))}${mode("cut", t("Slepen: wegknippen"))}`}
+    return `<div class="chips">${running ? "" : `${mode("zoom", t("Slepen: inzoomen"))}${mode("cut", t("Slepen: wegknippen"))}${mode("base", t("Slepen: basisverbruik"))}`}
         ${nav("in", "+", t("Inzoomen"))}${nav("out", "−", t("Uitzoomen"), !zoomed)}${nav("left", "&lt;", t("Eerder"), !zoomed)}${nav("right", "&gt;", t("Later"), !zoomed)}${nav("all", t("Alles"), t("Alles tonen"), !zoomed)}</div>
       <p class="sub">${running ? t("Na de meting kun je stukken wegknippen.") : this._s.drag === "cut"
     ? t("Sleep over een stuk dat niet klopt (er ging bijvoorbeeld een koelkast aan); de uitkomst rekent meteen opnieuw.")
+    : this._s.drag === "base" ? t("Sleep over een blok en laat los op de hoogte van het verbruik zonder dit apparaat. Een tik geldt voor die ene cyclus.")
     : t("Sleep over de grafiek om in te zoomen")}</p>`;
   }
 
   _cutList(st) {
     const cuts = st.cuts || [];
     const choices = st.choices || [];
-    if (!cuts.length && !choices.length) return "";
+    const floor = (st.bases || []).map(([from, to, watts], i) => `<button type="button" class="chip" data-unbase="${i}">${T`Basis ${Math.round(watts)} W van ${Math.round(from)} tot ${Math.round(to)} s`} ✕</button>`).join("");
+    if (!cuts.length && !choices.length && !floor) return "";
     const items = cuts.map(([from, to], i) => `<button type="button" class="chip" data-uncut="${i}">${T`Geknipt ${Math.round(from)} tot ${Math.round(to)} s`} ✕</button>`).join("");
-    return `<div class="chips">${items}<button type="button" class="chip" data-reset="1">${t("Alles terugzetten")}</button></div>`;
+    return `<div class="chips">${items}${floor}<button type="button" class="chip" data-reset="1">${t("Alles terugzetten")}</button></div>`;
   }
 
   // Na de meting opnieuw laten rekenen (in de backend, met dezelfde regels als de meting zelf).
-  async _recalc(cuts, choices) {
+  async _recalc(cuts, choices, bases = this._s.status[this._s.pick]?.bases || []) {
     const id = this._s.pick;
     try {
-      this._s.status[id] = await this._call({ type: `${DOMAIN}/panel/power_learn/recalc`, entry_id: id, cuts, choices });
+      this._s.status[id] = await this._call({ type: `${DOMAIN}/panel/power_learn/recalc`, entry_id: id, cuts, choices, bases });
       for (const key of Object.keys(this._s.adjust)) if (key.startsWith(`${id}|`)) delete this._s.adjust[key];
       this._s.error = null;
     } catch (err) {
@@ -467,10 +517,30 @@ class VccPowerTest extends HTMLElement {
     this._render();
   }
 
+  // Basisverbruik voor een blok: het gesleepte stuk, of bij een tik de aan-fase onder (of het dichtst bij) de aanwijzer.
+  _setBase(from, to, watts) {
+    const st = this._s.status[this._s.pick] || {};
+    if (st.status === "bezig") return;
+    if (from === to) {
+      const phases = st.phases || [];
+      const blocks = phases.map(([t0, on, stand], i) => {
+        const lag = st.results?.[stand || "aan"]?.lag_s || 0;
+        const t1 = i + 1 < phases.length ? phases[i + 1][0] : t0;
+        return on ? [t0 + lag, t1 + lag] : null;
+      }).filter(Boolean);
+      const gap = ([a, b]) => Math.max(a - from, from - b, 0);
+      const hit = blocks.sort((p, q) => gap(p) - gap(q))[0];
+      if (!hit) return;
+      [from, to] = hit;
+    }
+    const round = (v) => Math.max(0, Math.round(v * 10) / 10);
+    this._recalc(st.cuts || [], st.choices || [], setBase(st.bases, [round(from), round(to), Math.max(0, Math.round(watts))]));
+  }
+
   _dragged(from, to) {
     const st = this._s.status[this._s.pick] || {};
     if (this._s.drag === "cut" && st.status !== "bezig") {
-      this._recalc([...(st.cuts || []), [Math.round(from * 10) / 10, Math.round(to * 10) / 10]], st.choices || []);
+      this._recalc(mergeCuts([...(st.cuts || []), [Math.round(from * 10) / 10, Math.round(to * 10) / 10]]), st.choices || []);
       return;
     }
     this._s.view[this._s.pick] = [from, to];
@@ -485,20 +555,32 @@ class VccPowerTest extends HTMLElement {
       const vx = ((ev.clientX - box.left) / box.width) * Number(d.w);
       const x = Math.min(Number(d.r), Math.max(Number(d.l), vx));
       const share = (x - Number(d.l)) / (Number(d.r) - Number(d.l));
-      return { x, sec: Number(d.a) + share * (Number(d.b) - Number(d.a)) };
+      // De hoogte onder de aanwijzer, voor het basisverbruik (viewBox en scherm hebben dezelfde verhouding).
+      const vy = ((ev.clientY - box.top) / box.width) * Number(d.w);
+      const y = Math.min(Number(d.top) + Number(d.height), Math.max(Number(d.top), vy));
+      const up = (Number(d.top) + Number(d.height) - y) / Number(d.height);
+      return { x, y, sec: Number(d.a) + share * (Number(d.b) - Number(d.a)), watts: Number(d.lo) + up * (Number(d.hi) - Number(d.lo)) };
     };
     let start = null, mark = null;
+    // Basisverbruik: een blok van het beginpunt tot de aanwijzer, van onderaan tot de hoogte van de aanwijzer.
+    const level = (p) => ({ x: Math.min(start.x, p.x), y: p.y, width: Math.max(2, Math.abs(p.x - start.x)),
+      height: Number(svg.dataset.top) + Number(svg.dataset.height) - p.y });
     svg.addEventListener("pointerdown", (ev) => {
       if (ev.button > 0) return;
       start = at(ev);
       svg.setPointerCapture?.(ev.pointerId);
       mark = document.createElementNS("http://www.w3.org/2000/svg", "rect");
-      for (const [key, value] of Object.entries({ x: start.x, y: svg.dataset.top, width: 0, height: svg.dataset.height, class: "drag" })) mark.setAttribute(key, value);
+      const area = this._s.drag === "base" ? level(start) : { x: start.x, y: svg.dataset.top, width: 0, height: svg.dataset.height };
+      for (const [key, value] of Object.entries({ ...area, class: "drag" })) mark.setAttribute(key, value);
       svg.appendChild(mark);
     });
     svg.addEventListener("pointermove", (ev) => {
       if (!start) return;
       const now = at(ev);
+      if (this._s.drag === "base") {
+        for (const [key, value] of Object.entries(level(now))) mark.setAttribute(key, value);
+        return;
+      }
       mark.setAttribute("x", Math.min(start.x, now.x));
       mark.setAttribute("width", Math.abs(now.x - start.x));
     });
@@ -507,7 +589,13 @@ class VccPowerTest extends HTMLElement {
       const from = start, to = at(ev);
       start = null;
       mark.remove();
-      if (ev.type === "pointercancel" || Math.abs(to.x - from.x) < 6) return;
+      if (ev.type === "pointercancel") return;
+      if (this._s.drag === "base") {
+        const tap = Math.abs(to.x - from.x) < 6;
+        this._setBase(tap ? to.sec : Math.min(from.sec, to.sec), tap ? to.sec : Math.max(from.sec, to.sec), to.watts);
+        return;
+      }
+      if (Math.abs(to.x - from.x) < 6) return;
       this._dragged(Math.min(from.sec, to.sec), Math.max(from.sec, to.sec));
     };
     svg.addEventListener("pointerup", done);
@@ -686,7 +774,7 @@ class VccPowerTest extends HTMLElement {
         .fields label { display: flex; flex-direction: column; gap: 4px; font-size: 0.9em; min-width: 130px; }
         .fields input { width: 100%; }
         .error { color: var(--error-color, #db4437); background: color-mix(in srgb, var(--error-color, #db4437) 8%, transparent); box-shadow: inset 4px 0 0 var(--error-color, #db4437); border-radius: 6px; padding: 8px 12px; margin-bottom: 12px; }
-        .tl { margin: 6px 0; padding-left: 20px; }
+        .tl { margin: 6px 0; padding-left: 2.6em; }
         svg { display: block; max-width: 100%; height: auto; }
         .take-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin: 8px 0; }
         .take-row label { display: flex; flex-direction: column; gap: 4px; font-size: 0.9em; }
@@ -706,10 +794,10 @@ class VccPowerTest extends HTMLElement {
         ${this._options(device)}
         ${controls}
       </div>
-      ${series.length ? `<div class="card"><h2>${t("Huisverbruik tijdens de meting")}</h2>${this._chartTools(st, id)}${this._chart(series, st.phases || [], st.results, st.cuts || [], s.view[id])}${this._cutList(st)}</div>` : ""}
+      ${series.length ? `<div class="card"><h2>${t("Huisverbruik tijdens de meting")}</h2>${this._chartTools(st, id)}${this._chart(series, st.phases || [], st.results, st.cuts || [], s.view[id], st.bases || [])}${this._cutList(st)}</div>` : ""}
       ${(st.phases || []).length ? `<div class="card"><h2>${t("Wat het apparaat deed")}</h2>${this._timeline(st.phases || [])}</div>` : ""}
       <div class="card"><h2>${t("Uitkomst")}</h2>${outcome}</div>
-      ${this._settingsCard(device, id)}` : ""}`;
+      ${this._settingsCard(device, id, running)}` : ""}`;
 
     const root = this.shadowRoot;
     root.querySelectorAll("[data-pick-select]").forEach((sel) => sel.addEventListener("change", () => this._pick(sel.value)));
@@ -748,7 +836,9 @@ class VccPowerTest extends HTMLElement {
     }));
     root.querySelectorAll("[data-uncut]").forEach((b) => b.addEventListener("click", () => this._recalc(
       (st.cuts || []).filter((_, i) => i !== Number(b.dataset.uncut)), st.choices || [])));
-    root.querySelectorAll("[data-reset]").forEach((b) => b.addEventListener("click", () => this._recalc([], [])));
+    root.querySelectorAll("[data-reset]").forEach((b) => b.addEventListener("click", () => this._recalc([], [], [])));
+    root.querySelectorAll("[data-unbase]").forEach((b) => b.addEventListener("click", () => this._recalc(
+      st.cuts || [], st.choices || [], (st.bases || []).filter((_, i) => i !== Number(b.dataset.unbase)))));
     root.querySelectorAll("[data-cycle]").forEach((c) => c.addEventListener("change", () => {
       const moment = Number(c.dataset.cycle);
       this._recalc(st.cuts || [], [...(st.choices || []).filter(([m]) => m !== moment), [moment, c.checked]]);

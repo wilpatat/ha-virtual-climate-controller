@@ -26,7 +26,7 @@ A short overview of gas, electric heating and anything that needs attention, wit
 
 | Button | What you see |
 |---|---|
-| **Netwerk** (Network) | The gas connection, the boiler and hot water, the supply and return pipes to every room per floor, and the electric heaters on the electricity connection. Click a block or a room for its detail. |
+| **Netwerk** (Network) | The gas connection, the boiler and hot water, the supply and return pipes to every room per floor, and the electric heaters on the electricity connection. The pipes turn grey while the boiler is off, and a radiator without a valve heats along with the boiler. Click a block or a room for its detail. |
 | **Grafieken** (Charts) | Outside temperature with every room's heat demand, house electricity and gas use, boiler temperatures and modulation, and hot water. Each chart zooms and its lines switch on and off. |
 | **CV** (Boiler) | Temperatures, flame, modulation, pressure, burner hours and the SAT control loop, with a 24-hour trend and buttons to the raw sensors. |
 | **Tapwater** (Hot water) | Flow and today's use, with a trend. |

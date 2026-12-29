@@ -105,7 +105,26 @@ async def test_panel_registered_once_and_removed_with_last_heater(hass: HomeAssi
         assert kwargs["require_admin"] is False
         # De versie zit in het pad, zodat ook de relatief geimporteerde modules na een update vers zijn.
         assert kwargs["module_url"] == f"{panel.STATIC_URL}-{panel._panel_version()}/vcc-panel-dev.js"
-        await hass.config_entries.async_unload(controller.entry.entry_id)
+        # A reload of the only heater keeps the page: a browser on it would jump away.
+        await hass.config_entries.async_reload(controller.entry.entry_id)
+        await hass.async_block_till_done()
+        remove.assert_not_called()
+        assert len(_calls_for(register, "vcc")) == 1
+        await hass.config_entries.async_remove(controller.entry.entry_id)
+        await hass.async_block_till_done()
+        remove.assert_any_call(hass, "vcc", warn_if_unknown=False)
+
+
+async def test_panel_goes_when_the_only_heater_is_disabled(hass: HomeAssistant, controller):
+    from homeassistant.config_entries import ConfigEntryDisabler
+
+    hass.data.pop(panel._PANEL_DONE, None)
+    hass.config.components.add("frontend")
+    with patch.object(panel.panel_custom, "async_register_panel", AsyncMock()), \
+            patch.object(panel.frontend, "async_remove_panel") as remove:
+        await panel.async_setup_panel(hass)
+        await hass.config_entries.async_set_disabled_by(controller.entry.entry_id, ConfigEntryDisabler.USER)
+        await hass.async_block_till_done()
         remove.assert_any_call(hass, "vcc", warn_if_unknown=False)
 
 

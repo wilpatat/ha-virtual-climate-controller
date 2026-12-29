@@ -4,6 +4,34 @@ Experimental development history. No stable release has been declared. Entries d
 
 Each `## <version>` section becomes the release notes of the GitHub release `v<version>`. Home Assistant and HACS show those notes under "Read release announcement".
 
+## 0.11.0b5 - Found on a real installation (beta)
+
+### Added
+
+- The house card shows the VCC version with a dot, and the new version or beta when HACS offers one (betas need the *Pre-release* switch of the repository in HACS). The *i* next to it opens VCC in HACS, or the release notes where there is no HACS.
+- Power test: besides cutting out a piece of time you can set the base consumption per block in the chart; everything below it is left out of the result. The expected window is hatched, and a start-up peak no longer flattens the chart.
+- Power test: overlapping cuts are merged, and Low and Medium can only be taken over after a measured High, since they are stored as a percentage of High.
+
+### Fixed
+
+- The Dutch panel says Laag, Midden and Hoog everywhere, writes numbers with a comma, and no longer shows raw codes such as valves_closed or cloudy.
+- Charts put round numbers on their value axis.
+- A room sensor that does not change during an hour and a half on Medium or High, while the heater itself reads warmer and the room is short of its target, is left out: a copy of VCC's own value kept a heater on High.
+- A house with a boiler but no valves or CV thermostat in VCC now shows the boiler's demand: in the house chart, the header and the radiators without valve.
+- Health check: a room without a room sensor is orange, not red, when an electric heater (or a radiator valve) reports a temperature there.
+- The boiler card shows no flow target while SAT does not drive the boiler (it showed SAT's minimum).
+- The names of VCC's entities (and the options of *Logging level*) follow the Home Assistant language, Dutch or English; before, most were English and the hot water sensor Dutch. Entity ids do not change, and new installs get the same ids in every language.
+- The state of *Control status* is Dutch on a Dutch Home Assistant ("Lerende regeling: Hoog"). An automation that compares that state can use the new attribute `status_en`, which stays English.
+- Power test: a measurement during which the device also reported another stage counts as low reliability, and the wording no longer uses "hoog" for two things at once.
+- Room sensors: the text says that changes are kept after *Save*; "1 periode" instead of "1 periodes".
+- *Last updated* under the house drawing follows new data instead of showing when the page was opened.
+- A radiator without a valve now follows the boiler, and an electric heater no longer colours the boiler drawing, the room's radiator or its share of the boiler demand.
+- The supply pipes are grey while the boiler is off, and no longer run through the room cards on a second row.
+- The thermostat says Heating again while a fan stage runs, also when the heater's own setpoint is low: in a fixed stage a Eurom ignores it. The guard for a heater reading that does not move works in that situation too (it was switched off there since 0.11.0b4).
+- With only one device, saving a boiler sensor (or anything else that reloads it) no longer throws you out of the VCC page to your default dashboard.
+- A sensor field no longer shows *Not saved* when nothing changed, and after adding a radiator without a valve the wizard no longer says your schedule should control it.
+- Settings suggestions: the boiler's real modulation is offered above its maximum setting, a sensor that reports nothing is not suggested, and total burner hours without a class or unit are in the short list.
+
 ## 0.11.0b4 - Sensor guards, power limit and power test (beta)
 
 ### Added

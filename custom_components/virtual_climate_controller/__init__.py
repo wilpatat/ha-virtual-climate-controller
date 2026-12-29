@@ -17,7 +17,7 @@ from .panel_data import notify_rooms, room_area
 from .room import Room
 from .sensor_check import clear_issues
 from . import dashboard
-from .panel import async_setup_panel, async_start_heater, async_unload_heater
+from .panel import async_remove_panel_if_unused, async_setup_panel, async_start_heater, async_unload_heater
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
@@ -196,6 +196,7 @@ async def async_remove_entry(hass, entry):
     after a removal - the decision log alone can be several MB."""
     from homeassistant.helpers.storage import Store
 
+    async_remove_panel_if_unused(hass, leaving=entry.entry_id)
     clear_issues(hass, entry)
     for suffix in ENTRY_STORE_SUFFIXES:
         await Store(hass, 1, f"{DOMAIN}_{entry.entry_id}{suffix}").async_remove()

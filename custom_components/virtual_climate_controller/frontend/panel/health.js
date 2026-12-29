@@ -32,8 +32,8 @@ const TEXT = {
   house_overload: { heading: "Huisgrens overschreden", text: "", where: "Waar: Elektrische verwarming." },
   room_temperature_unknown: { heading: "Temperatuur onbekend", text: "Geen enkele sensor of apparaat in deze ruimte geeft nu een temperatuur.", where: "Waar: de ruimte, blok Sensoren." },
   room_priority_equal: { heading: "Kachels in de ruimte even belangrijk", text: "", where: "Waar: Elektrische verwarming → Prioriteiten per ruimte en apparaat." },
-  room_sensor_missing: { heading: "Ruimte zonder kamersensor", text: "Geen werkende kamersensor of kraanmeting, dus VCC weet de temperatuur hier niet goed.", where: "Waar: Sensoren van deze ruimte." },
-  room_sensor_device_only: { heading: "Kamertemperatuur van de kraan", text: "VCC gebruikt nu de meting van de kraan. Een eigen kamersensor meet nauwkeuriger.", where: "Waar: Sensoren van deze ruimte." },
+  room_sensor_missing: { heading: "Ruimte zonder kamersensor", text: "Geen werkende kamersensor, kraan- of kachelmeting, dus VCC weet de temperatuur hier niet goed.", where: "Waar: Sensoren van deze ruimte." },
+  room_sensor_device_only: { heading: "Kamertemperatuur van de kraan of kachel", text: "VCC gebruikt nu de meting van de kraan of kachel. Een eigen kamersensor meet nauwkeuriger.", where: "Waar: Sensoren van deze ruimte." },
   room_sensor_gone: { heading: "Kamersensor niet beschikbaar", text: "Een kamersensor geeft niets. De andere werkt nog, maar de meting is minder goed.", where: "Waar: Sensoren van deze ruimte." },
   room_max_missing: { heading: "Ruimtemaximum ontbreekt", text: "Deze ruimte heeft meerdere kachels maar geen maximum. Zonder maximum kan één ruimte alle stroom opeisen.", where: "Waar: Instellingen van de ruimte → Ruimtemaximum (watt)." },
   device_unavailable: { heading: "Apparaat niet bereikbaar", text: "VCC kan dit apparaat nu niet sturen of uitlezen.", where: "Waar: controleer het apparaat in Home Assistant." },
@@ -317,7 +317,8 @@ export const healthMethods = {
     const stage = devices.filter((d) => d.backend_kind === "stage");
     const value = (id) => {
       const s = this._hass?.states?.[id];
-      return s ? `${s.state} ${s.attributes.unit_of_measurement || ""}`.trim() : "–";
+      // Home Assistant's eigen woorden voor de toestand, in de taal van de gebruiker (geen "cloudy").
+      return s ? this._hass.formatEntityState?.(s) ?? `${s.state} ${s.attributes.unit_of_measurement || ""}`.trim() : "–";
     };
     const off = t("niet gekoppeld");
     const list = (ids) => (ids?.length ? ids.map((id) => `${this._healthName(id)}: ${value(id)}`).join(", ") : off);

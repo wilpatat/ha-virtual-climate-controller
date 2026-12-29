@@ -1,10 +1,10 @@
 import { TILE_BG, electricGlyph, euromSymbol, radiatorGlyph, tile } from "../vcc-icons.js";
 // Stap 6 (opsplitsing van vcc-panel-dev.js): de methoden van het onderwerp 'network'.
 // Geen logica-wijziging: ze worden in vcc-panel-dev.js op VccPanelDev.prototype gezet.
-import { DOMAIN, ICONS_SM, MANUAL_POWER_LABEL, STAGE_PCT, T, esc, fmt, houseLimit, isElectric, t } from "./common.js";
+import { DOMAIN, ICONS_SM, MANUAL_POWER_LABEL, STAGE_PCT, T, dec, esc, fmt, houseLimit, isElectric, t } from "./common.js";
 import { colorVar, heatColor, roomStatus } from "../vcc-colors.js";
 import { electricSummary, meterFraction } from "../vcc-electric.js";
-import { boilerSummary, cvRooms, houseHeatKinds, boilerModulation } from "../vcc-house-charts.js";
+import { boilerSummary, cvDemand, cvRooms, houseHeatKinds, boilerModulation, noValveWarmth } from "../vcc-house-charts.js";
 import { buildRiserSegments } from "../vcc-pipes.js";
 import { noValveRadiators } from "../vcc-regelpad.js";
 import { loadMuted, pruneMuted, saveMuted, splitMuted } from "../vcc-mute.js";
@@ -168,7 +168,7 @@ export const networkMethods = {
   // geen kraan"): één radiator per kraan en per radiator zonder kraan, twee naast elkaar op het
   // gewone formaat; de derde gaat op een tweede rij binnen dezelfde kaart. De radiatoren zonder kraan krijgen de vraagkleur
   // van de ruimte, en hun formaat is dat van de kraan-radiatoren.
-  _roomRadiators(room, x, cardY, demand, on, cardW) {
+  _roomRadiators(room, x, cardY, demand, on, cardW, warmth = { on, fraction: demand }) {
     const names = noValveRadiators(room, this._house?.radiators_no_valve);
     const found = (room?.devices || []).filter((d) => d.backend_kind === "cv_zone" || d.backend_kind === "setpoint").length;
     const valves = found || (names.length ? 0 : 1);
@@ -204,8 +204,8 @@ export const networkMethods = {
     if (names.length) {
       const grey = names.map((name, j) => {
         const s = slots[valves + j];
-        // Zelfde kleur als de kranen van deze ruimte (buffer, 24-12); alleen de kop van de kraan ontbreekt.
-        return this._radiatorIcon(s.x, s.y, s.w, s.h, demand, room.target_temperature, on, "mechanical") + label(s, name);
+        // Zonder kraan volgt hij de ketel; alleen de kop van de kraan ontbreekt.
+        return this._radiatorIcon(s.x, s.y, s.w, s.h, warmth.fraction, room.target_temperature, warmth.on, "mechanical") + label(s, name);
       }).join("");
       out += `<g data-no-valve-radiators="${names.length}"><title>${esc(names.join(", "))}</title>${grey}</g>`;
     }
@@ -362,7 +362,7 @@ export const networkMethods = {
     const riserX = 14;
     const cardsX = riserX + riserGap + 36;
     const branchY = 20;
-    const subRowH = 160;
+    const subRowH = cardH + 28; // kaart 14 onder de aftakking, en ruimte tot de volgende
     const headerH = 40;
     const connectorH = 22;
     // 2026-12-21, op verzoek van de eigenaar: de CV-leidingen kleuren op de echte
@@ -399,12 +399,14 @@ export const networkMethods = {
       .filter((g) => g.rooms.length > 0);
 
     const flatRooms = groups.flatMap((g) => g.rooms);
-    const totalDemand = flatRooms.reduce((s, r) => s + (Number(r.demand_percent) || 0), 0);
+    const totalDemand = flatRooms.reduce((s, r) => s + (cvDemand(r) || 0), 0);
+    // Staat de ketel uit, dan is de aanvoer koud: grijs.
+    const flow = (fraction) => (boiler.present && boiler.heating === false ? greyPipe : this._flowColor(fraction));
     let cumulative = 0;
     const fractionBefore = new Map();
     for (const r of flatRooms) {
       fractionBefore.set(r.key, totalDemand > 0 ? cumulative / totalDemand : 0);
-      cumulative += Number(r.demand_percent) || 0;
+      cumulative += cvDemand(r) || 0;
     }
     // De ketel is zelf het beginpunt (fractie 0, het felste/heetste rood); elke verdieping
     // komt binnen op de fractie van zijn eerste ruimte (of 0 voor de allereerste).
@@ -500,7 +502,7 @@ export const networkMethods = {
       rows.push(`
         <svg viewBox="0 0 ${width} ${ketelH}" width="100%" style="max-width:${displayWidth}px;min-width:${minWidthPx}px;display:block" class="ketel-row">
           <path d="M ${kx} ${cardH} L ${kx} ${elbowY} L ${riserX} ${elbowY} L ${riserX} ${ketelH}"
-                fill="none" stroke="${this._flowColor(0)}" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+                fill="none" stroke="${flow(0)}" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
           <path d="M ${kx + branchGap} ${cardH} L ${kx + branchGap} ${retourElbowY} L ${riserX + riserGap} ${retourElbowY} L ${riserX + riserGap} ${ketelH}"
                 fill="none" stroke="${returnColor}" stroke-width="3" opacity="0.8" stroke-linejoin="round" stroke-linecap="round"/>
           <rect x="${kx - 6}" y="0" width="190" height="${cardH}" rx="10" style="cursor:pointer"
@@ -514,13 +516,13 @@ export const networkMethods = {
             const v = boilerModulation(this._house?.boiler?.modulation, this._hass?.states, this._house?.sat_climate).actual;
             return v == null ? "–" : `${Math.round(v)}%`;
           })())}
-          ${stat(kx + 6, 118, t("Aanvoer"), snapshot?.supply_temp == null ? "–" : `${snapshot.supply_temp.toFixed(1)}°`)}
-          ${stat(kx + 56, 118, t("Retour"), snapshot?.return_temp == null ? "–" : `${snapshot.return_temp.toFixed(1)}°`)}
-          ${stat(kx + 106, 118, t("Gas (verwarmen)"), snapshot?.gas_split?.gas_for_heating == null ? "–" : `${snapshot.gas_split.gas_for_heating.toFixed(2)} m³/h`)}
+          ${stat(kx + 6, 118, t("Aanvoer"), snapshot?.supply_temp == null ? "–" : `${dec(snapshot.supply_temp, 1)}°`)}
+          ${stat(kx + 56, 118, t("Retour"), snapshot?.return_temp == null ? "–" : `${dec(snapshot.return_temp, 1)}°`)}
+          ${stat(kx + 106, 118, t("Gas (verwarmen)"), snapshot?.gas_split?.gas_for_heating == null ? "–" : `${dec(snapshot.gas_split.gas_for_heating, 2)} m³/h`)}
           <rect x="8" y="0" width="128" height="${cardH}" rx="10" style="cursor:pointer"
                 data-house-open="gas" fill="var(--card-background-color, #fff)" stroke="${gasColor}" stroke-width="2"><title>${esc(t("Details"))}</title></rect>
           <text x="18" y="15" fill="${gasColor}" font-size="9" font-weight="700" letter-spacing="0.03em">${esc(t("GAS-AANSLUITING"))}</text>
-          <text x="18" y="29" fill="var(--secondary-text-color)" font-size="10">${snapshot?.gas_rate == null ? esc(this._house?.gas_sensor ? "–" : t("Niet gekoppeld")) : `${esc(snapshot.gas_rate.toFixed(2))} m³/h`}</text>
+          <text x="18" y="29" fill="var(--secondary-text-color)" font-size="10">${snapshot?.gas_rate == null ? esc(this._house?.gas_sensor ? "–" : t("Niet gekoppeld")) : `${esc(dec(snapshot.gas_rate, 2))} m³/h`}</text>
           ${this._meterIcon(18, 38, 36, gasColor, meterFraction(snapshot?.gas_rate, this._house?.gas_max_m3h))}
           <path d="M 136 60 L ${kx - 6} 60"
                 fill="none" stroke="${gasColor}" stroke-width="4" stroke-linecap="round"/>
@@ -529,21 +531,21 @@ export const networkMethods = {
           <rect x="${tapCardX}" y="0" width="${tapCardW}" height="${cardH}" rx="10" style="cursor:pointer"
                 data-house-open="tapwater" fill="var(--card-background-color, #fff)" stroke="${tapColor}" stroke-width="2"><title>${esc(t("Details"))}</title></rect>
           <text x="${tapCardX + 10}" y="15" fill="${tapColor}" font-size="9" font-weight="700" letter-spacing="0.03em">${esc(t("TAPWATER"))}</text>
-          <text x="${tapCardX + 10}" y="29" fill="var(--secondary-text-color)" font-size="10">${snapshot?.hot_water_flow == null ? esc(this._house?.hot_water_flow_sensor ? "–" : t("Niet gekoppeld")) : `${esc(snapshot.hot_water_flow.toFixed(1))} l/min`}</text>
+          <text x="${tapCardX + 10}" y="29" fill="var(--secondary-text-color)" font-size="10">${snapshot?.hot_water_flow == null ? esc(this._house?.hot_water_flow_sensor ? "–" : t("Niet gekoppeld")) : `${esc(dec(snapshot.hot_water_flow, 1))} l/min`}</text>
           ${this._tapIcon(tapCardX + 10, 38, 36, tapColor)}
-          ${stat(tapCardX + 10, 92, t("Gas (tapwater)"), snapshot?.gas_split?.gas_for_hot_water == null ? "–" : `${snapshot.gas_split.gas_for_hot_water.toFixed(2)} m³/h`)}
+          ${stat(tapCardX + 10, 92, t("Gas (tapwater)"), snapshot?.gas_split?.gas_for_hot_water == null ? "–" : `${dec(snapshot.gas_split.gas_for_hot_water, 2)} m³/h`)}
         </svg>`);
-      if (sections.length) rows.push(pipeRow(connectorH, this._flowColor(floorFraction(groups[0]))));
+      if (sections.length) rows.push(pipeRow(connectorH, flow(floorFraction(groups[0]))));
     }
     if (!groups.length) {
       // Alleen de ketel gekoppeld (OpenTherm/SAT op huisniveau), nog geen CV-ruimte in VCC.
-      rows.push(`<p class="sub">${t("Nog geen CV-ruimtes: voeg een CV-kraan of CV-thermostaat toe met Apparaat toevoegen.")}</p>`);
+      rows.push(`<p class="sub">${t("Nog geen ruimtes aan de CV. Voeg met Apparaat toevoegen een radiator zonder kraan, een CV-kraan of een CV-thermostaat toe; de ketel zelf werkt al zonder.")}</p>`);
     }
 
     for (const seg of segments) {
       const section = sections[seg.section];
       const group = section.group;
-      const floorColor = this._flowColor(floorFraction(group));
+      const floorColor = flow(floorFraction(group));
 
       if (seg.part === "header") {
         const collapsed = !section.open;
@@ -570,11 +572,12 @@ export const networkMethods = {
           const cardY = rowBranchY + 14;
           const colsInRow = Math.min(n - subRow * maxCols, maxCols);
 
-          const demand = Math.max(0, Math.min(100, Number(r.demand_percent) || 0));
-          const expected = Number(r.expected_demand_percent) || 0;
+          const demand = cvDemand(r) || 0;
+          const hasCv = (r.devices || []).some((d) => d.backend_kind === "cv_zone" || d.backend_kind === "setpoint");
+          const expected = hasCv ? Number(r.expected_demand_percent) || 0 : 0;
           const waiting = demand === 0 && expected > 0;
           const on = demand > 0;
-          const incoming = this._flowColor(fractionBefore.get(r.key) ?? floorColor);
+          const incoming = flow(fractionBefore.get(r.key) ?? floorColor);
           const dash = waiting ? `stroke-dasharray="4 4"` : "";
 
           if (col === 0) {
@@ -612,7 +615,7 @@ export const networkMethods = {
                     fill="var(--card-background-color, #fff)" stroke="var(--divider-color, #ccc)"/>
               <text x="${x + cardW / 2}" y="${cardY + 18}" text-anchor="middle" fill="var(--primary-text-color)" font-size="12" font-weight="600">${esc(r.name ?? r.key ?? "–")}</text>
               <text x="${x + cardW / 2}" y="${cardY + 33}" text-anchor="middle" fill="var(--secondary-text-color)" font-size="11">${esc(statusText)}</text>
-              ${this._roomRadiators(r, x, cardY, demand, on, cardW)}
+              ${this._roomRadiators(r, x, cardY, demand, on, cardW, noValveWarmth(r, boiler))}
               <text x="${x + 8}" y="${cardY + roomH - 22}" fill="${waiting ? "var(--secondary-text-color)" : supplyBase}" font-size="11" font-weight="600">${fmt(demand, 0, "%")}</text>
               <rect x="${barX}" y="${barY}" width="${barW}" height="${barH}" rx="3" fill="var(--divider-color, #ddd)"/>
               <rect x="${barX}" y="${barY}" width="${barW * demand / 100}" height="${barH}" rx="3" fill="${supplyBase}"/>
@@ -632,7 +635,7 @@ export const networkMethods = {
             ${cardsSvg}
           </svg>`);
       } else if (seg.part === "connector") {
-        const nextColor = this._flowColor(floorFraction(sections[seg.section + 1].group));
+        const nextColor = flow(floorFraction(sections[seg.section + 1].group));
         rows.push(pipeRow(seg.height, nextColor));
       }
     }
@@ -658,7 +661,7 @@ export const networkMethods = {
     const riserX = 14;
     const cardsX = riserX + 36;
     const branchY = 20;
-    const subRowH = 160;
+    const subRowH = cardH + 28; // zelfde als het cv-schema
     const headerH = 40;
     const connectorH = 22;
     // Paars i.p.v. geel (bevestigd door de eigenaar 2026-12-21): onderscheidt zich van
@@ -887,11 +890,15 @@ export const networkMethods = {
     const stageAvgPct = electricDevices.length ? electricDevices.reduce((s, d) => s + stagePct(d), 0) / electricDevices.length : null;
 
     const kinds = houseHeatKinds(this._house, rooms);
+    // De ketel vraagt warmte als hij de radiatoren stookt, ook zonder kraan of CV-thermostaat in VCC.
+    const cvAsks = boiler.heating === true || boiler.demand > 0;
+    const cvValue = boiler.demand > 0 ? fmt(boiler.demand, 0, "%")
+      : boiler.heating != null ? (boiler.heating ? t("Aan") : t("Uit")) : boiler.demand != null ? fmt(0, 0, "%") : "–";
     const segments = [
       kinds.cv && this._houseSegment(ICONS_SM.ketel, t("CV"),
-        boiler.demand != null ? fmt(boiler.demand, 0, "%") : boiler.on == null ? "–" : boiler.on ? t("Aan") : t("Uit"),
+        cvValue,
         !boiler.present ? t("geen ketel/regelaar gevonden")
-          : (boiler.demand != null ? boiler.demand > 0 : boiler.on) ? t("vraagt warmte") : t("geen vraag"), "", "cv"),
+          : cvAsks ? t("vraagt warmte") : boiler.on ? t("maakt tapwater") : t("geen vraag"), "", "cv"),
       kinds.electric && this._houseSegment(ICONS_SM.eurom, t("Elektrische verwarming"),
         electricDevices.length ? `${stageOn.length}/${electricDevices.length}` : "–",
         electricDevices.length ? T`${fmt(stageAvgPct, 0, "%")} gemiddeld vermogen` : t("geen elektrische kachels"), "", electricDevices.length ? "elektrisch" : ""),
@@ -905,7 +912,7 @@ export const networkMethods = {
         heatingNow.length || t("Geen"), heatingNow.length ? esc(heatingNow.map((r) => r.name).join(", ")) : t("nergens"),
         heatingNow.length ? "hot" : "", "verwarmt"),
     ].filter(Boolean).join("");
-    const heating = normal.some((r) => this._roomCvOn(r));
+    const heating = boiler.heating === true || normal.some((r) => this._roomCvOn(r));
     // Op verzoek van de eigenaar (2026-12-16, derde ronde) is het tekstbadge (Rustig/
     // Verwarmt) weg -- het ronde vlam-icoon zegt dat al. Erbij: een los elektrisch-icoon
     // dat verschijnt zodra minstens één Eurom aan staat, naast het vlam-icoon (niet erin
@@ -914,6 +921,7 @@ export const networkMethods = {
       <div class="hb-head">
         <span class="hb-head-icon">${ICONS_SM.house}</span>
         <h2>${t("Woning")}</h2>
+        ${this._versionBadge()}
         <span class="hb-status-group">
           ${stageOn.length ? `<span class="hb-status-dot hb-status-dot-elec" title="${t("Elektrische verwarming staat aan")}">${ICONS_SM.elecHeat}</span>` : ""}
           ${kinds.cv ? `<span class="hb-status-dot${heating ? " hot" : ""}" title="${heating ? t("Verwarmt") : t("Rustig")}">${ICONS_SM.flame}</span>` : ""}
@@ -1066,12 +1074,12 @@ export const networkMethods = {
     const base = this._gasDayBase;
     const gasToday = base && base.id === this._house?.gas_sensor && base.value != null && Number.isFinite(gasNow) && gasNow >= base.value
       ? gasNow - base.value : null;
-    const m3h = (v) => (v == null || Number.isNaN(Number(v)) ? "–" : `${esc(Number(v).toFixed(2))} m³/h`);
+    const m3h = (v) => (v == null || Number.isNaN(Number(v)) ? "–" : `${esc(dec(v, 2))} m³/h`);
     const split = snap.gas_split;
     const gasRows = !this._house?.gas_sensor
       ? `<p class="sub">${t("Geen gasmeter gekoppeld - koppel die bij Instellingen.")}</p>`
       : `<div class="detail-row"><span>${t("Nu")}</span><b>${m3h(snap.gas_rate)}</b></div>
-         <div class="detail-row"><span>${t("Vandaag")}</span><b>${gasToday == null ? "–" : `${esc(gasToday.toFixed(2))} m³`}</b></div>
+         <div class="detail-row"><span>${t("Vandaag")}</span><b>${gasToday == null ? "–" : `${esc(dec(gasToday, 2))} m³`}</b></div>
          ${split ? `<div class="detail-row"><span>${t("Voor CV / tapwater")}</span><b>${m3h(split.gas_for_heating)} / ${m3h(split.gas_for_hot_water)}</b></div>` : ""}`;
     // Aandacht: ruimtes zonder temperatuur en apparaten die Home Assistant niet bereikt.
     // Tekst -> soort: "fault" (rood: een apparaat dat niet bereikbaar is) of "limit" (oranje: een

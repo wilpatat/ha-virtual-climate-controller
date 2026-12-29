@@ -13,7 +13,7 @@ The house power limit works with the watts you filled in per heater. The power t
 3. Leave **Andere kachels uit tijdens de meting** (*Other heaters off during the measurement*) on. Without it, another heater switching would be counted too.
 4. Choose a stage and **Automatisch meten** (*Measure automatically*), or measure all stages in a row. **Handmatig meten** (*Measure by hand*) lets you switch the device yourself.
 5. VCC switches the device on and off a few times and compares the house consumption. The outcome shows the watts per stage with how reliable it is.
-6. Check the graph before you take it over: zoom in, cut off the parts that do not belong, switch single cycles on or off and, if needed, adjust the value by hand. **Neem over als** (*Take over as*) puts it in the heater's settings.
+6. Check the graph before you take it over: zoom in, cut off the parts that do not belong, set the base consumption per block (**Slepen: basisverbruik**, *Drag: base load*: drag across a part of the graph and let go at the level of the house without this device, or tap a single cycle; in that block the level replaces the off phases around the cycle), switch single cycles on or off and, if needed, adjust the value by hand. **Neem over als** (*Take over as*) puts it in the heater's settings.
 
 By default VCC measures 3 cycles; high reliability needs at least 3. You can fill in the power on the rating plate and the allowed deviation: only cycles that fit then count. To take over Low or Medium, Power on High must be set first.
 

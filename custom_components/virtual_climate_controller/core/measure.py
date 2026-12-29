@@ -432,6 +432,8 @@ FROZEN_SHORTFALL = 1.0     # and the sensor says the room is this far below the 
 ECHO_MARGIN = 0.25         # a left-out sensor this close to VCC's own estimate is still an echo (C)
 ECHO_MEMORY = 10           # ... one of the estimates of this many ticks: what passes it on can lag
 FROZEN_LONG_SECONDS = 5 * 3600  # heating this long without a change is enough on its own
+FROZEN_STRONG_SECONDS = 5400    # this long on Medium or High without a change is enough ...
+FROZEN_STRONG_GAP = 1.0         # ... while the heater itself reads this much warmer than the sensor (C)
 HEAT_GAP_SECONDS = 900     # a short stop (cycling) does not start the count again
 MEMBER_DRIFT = 3.0         # in a group: the others warmed this much while one stood still (C)
 IDLE_STILL_SECONDS = 6 * 3600  # not heating: a sensor unchanged this long ...
@@ -453,11 +455,12 @@ class FrozenSensorWatch:
     frozen: bool = False
     off_seconds: float = 0.0     # how long the heater has been off within this stretch
     still: float = 0.0           # how long the sensor has shown this value
+    strong_seconds: float = 0.0  # ... of which on Medium or High
     estimates: deque = field(default_factory=lambda: deque(maxlen=ECHO_MEMORY))  # VCC's own, newest last
 
     def reset(self) -> None:
         self.value = self.lowest = None
-        self.seconds = self.off_seconds = self.still = 0.0
+        self.seconds = self.off_seconds = self.still = self.strong_seconds = 0.0
         self.frozen = False
 
     def state(self):
@@ -476,7 +479,7 @@ class FrozenSensorWatch:
         own = [*self.estimates, *([] if estimate is None else [estimate])]
         return room == self.value or any(abs(room - e) <= ECHO_MARGIN for e in own)
 
-    def advance(self, seconds, heating, room, reading, target, estimate=None) -> bool:
+    def advance(self, seconds, heating, room, reading, target, estimate=None, strong=False) -> bool:
         """One tick. room is the sensors' own value; returns True the moment it is found frozen."""
         if estimate is not None:
             self.estimates.append(estimate)
@@ -498,6 +501,7 @@ class FrozenSensorWatch:
             self.off_seconds += seconds
             if self.off_seconds > HEAT_GAP_SECONDS:
                 self.seconds, self.lowest = 0.0, None
+                self.strong_seconds = 0.0
             # Stuck on a value that keeps the heater off: the room cools unnoticed.
             self.frozen = (self.still >= IDLE_STILL_SECONDS and self.off_seconds >= IDLE_OFF_SECONDS
                            and room - reading >= IDLE_GAP and target - reading >= FROZEN_SHORTFALL)
@@ -505,9 +509,14 @@ class FrozenSensorWatch:
         self.off_seconds = 0.0
         self.lowest = reading if self.lowest is None else min(self.lowest, reading)
         self.seconds += seconds
+        if strong:
+            self.strong_seconds += seconds
         # A warm heater (after a restart) has nothing left to rise: hours without a change count too.
         proof = reading - self.lowest >= FROZEN_READING_RISE or self.seconds >= FROZEN_LONG_SECONDS
-        self.frozen = self.seconds >= FROZEN_SECONDS and proof and target - room >= FROZEN_SHORTFALL
+        # Real heat moves a real sensor within that time; a copy of VCC's own value never does (29 Dec:
+        # the heater stayed on High, its own reading only 1.5 C above the copy, far from the 3 C rise).
+        pushed = self.strong_seconds >= FROZEN_STRONG_SECONDS and reading - room >= FROZEN_STRONG_GAP
+        self.frozen = target - room >= FROZEN_SHORTFALL and (pushed or (self.seconds >= FROZEN_SECONDS and proof))
         return self.frozen
 
 
@@ -544,14 +553,13 @@ class HeaterStuckWatch:
             self.reset()
             self.value, self.stuck = float(state["value"]), True
 
-    def advance(self, seconds, stage, reading, room, idle=False) -> bool:
-        """One tick; returns True the moment it is found. idle: the device's own setpoint is
-        far below its reading, so it is not warming whatever its stage says."""
+    def advance(self, seconds, stage, reading, room) -> bool:
+        """One tick; returns True the moment it is found."""
         if reading is None:
             return False
         if reading != self.value:
             self.value, self.seconds, self.stuck, self.cold = reading, 0.0, False, False
-        if stage == "off" or idle:
+        if stage == "off":
             self.off_seconds += seconds
             if self.off_seconds > HEAT_GAP_SECONDS:
                 self.seconds, self.cold = 0.0, False

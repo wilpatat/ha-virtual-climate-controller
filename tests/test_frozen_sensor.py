@@ -141,6 +141,25 @@ def test_a_warm_heater_is_caught_after_hours_without_a_change():
     assert found.index(True) == 5 * 60 - 1  # the 300th minute
 
 
+def test_an_hour_and_a_half_on_high_without_any_change_is_enough():
+    """29 Dec: a copied value held 15.5 C while the heater read 17 C on High; no 3 C rise ever came."""
+    def run(minutes, *, reading=17.0, room=15.5, strong=True):
+        watch = FrozenSensorWatch()
+        for _ in range(minutes):
+            watch.advance(60, True, room, reading, 19.0, strong=strong)
+        return watch.frozen
+
+    assert run(89) is False
+    assert run(91) is True
+    assert run(240, strong=False) is False  # on Low the older limits count
+    assert run(240, reading=16.0) is False  # the heater itself does not read clearly warmer
+    assert run(240, room=18.5, reading=21.0) is False  # close to the target
+    moving = FrozenSensorWatch()
+    for minute in range(240):
+        moving.advance(60, True, 15.0 + (minute // 45) / 10, 19.0, 19.0, strong=True)
+    assert moving.frozen is False
+
+
 def test_a_short_stop_does_not_start_the_count_again():
     watch = FrozenSensorWatch()
     found = False

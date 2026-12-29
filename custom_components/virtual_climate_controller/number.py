@@ -2,6 +2,7 @@ from homeassistant.components.number import NumberEntity
 from homeassistant.helpers import entity_registry as er
 from .const import BACKEND_STAGE, DOMAIN, TUNING
 from .room_settings import ROOM_NUMBERS
+from .names import TranslatedName
 from .on_change import WriteOnChange
 
 SPECS = {
@@ -91,12 +92,13 @@ async def async_setup_entry(hass, entry, async_add_entities):
             registry.async_remove(entity_id)
     async_add_entities([Setting(ctrl, key) for key in keys])
 
-class Setting(WriteOnChange, NumberEntity):
+class Setting(TranslatedName, WriteOnChange, NumberEntity):
     _attr_should_poll = False
     def __init__(self, ctrl, key):
         self.ctrl, self.key = ctrl, key
         name, low, high, step, unit = SPECS[key]
-        self._attr_name = name
+        self._id_name = name
+        self._attr_translation_key = key
         self._attr_extra_state_attributes = {"description": DESCRIPTIONS[key]}
         self._attr_unique_id = f"{DOMAIN}_{ctrl.source}_{key}"
         self._attr_native_min_value = low

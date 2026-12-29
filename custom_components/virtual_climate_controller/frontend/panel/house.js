@@ -1,6 +1,6 @@
 // Stap 6 (opsplitsing van vcc-panel-dev.js): de methoden van het onderwerp 'house'.
 // Geen logica-wijziging: ze worden in vcc-panel-dev.js op VccPanelDev.prototype gezet.
-import { DOMAIN, houseLimit, ICONS_SM, LOC, MANUAL_POWER_LABEL, T, esc, fmt, num, powerLimitText, t, isElectric } from "./common.js";
+import { DOMAIN, SAT_BLOCK, dec, houseLimit, ICONS_SM, LOC, MANUAL_POWER_LABEL, T, esc, fmt, num, powerLimitText, t, isElectric } from "./common.js";
 import { houseHeatKinds, boilerModulation } from "../vcc-house-charts.js";
 import { powerBalance, heaterTrack, setupGaps, barShade } from "../vcc-power-balance.js";
 
@@ -282,7 +282,7 @@ export const houseMethods = {
       const standLabel = t(r.stand === "on" ? "Aan" : MANUAL_POWER_LABEL[r.stand] ?? r.stand ?? "–");
       const limitBy = r.limit ? (r.limit.by === "house" ? "house" : "room") : null;
       const again = limitBy === "house" && b.free > 3000 && r.limit.stage === "off"; // zelfde moment als "Wacht op beurt"
-      const reason = !r.limit ? "" : again ? T`Er is weer ruimte; de kachel schakelt zo bij (wil ${MANUAL_POWER_LABEL[r.limit.desired] ?? r.limit.desired}).` : powerLimitText(r.limit, MANUAL_POWER_LABEL);
+      const reason = !r.limit ? "" : again ? T`Er is weer ruimte; de kachel schakelt zo bij (wil ${t(MANUAL_POWER_LABEL[r.limit.desired] ?? r.limit.desired)}).` : powerLimitText(r.limit, MANUAL_POWER_LABEL);
       const allowText = r.allowanceWatts == null ? `${t("Mag nu max")}: –` : `${t("Mag nu max")}: ${Math.round(r.allowanceWatts)} W`;
       const tip = `${esc(r.name)} · ${esc(standLabel)} · ${esc(t("Nu"))}: ${Math.round(r.nowWatts)} W · ${esc(allowText)}${reason ? ` · ${esc(reason)}` : ""}`;
       const details = `${t("Op Hoog")}: ${r.highWatts ? w(r.highWatts) : "–"} · ${t("Ruimte-max.")}: ${r.roomMax ? w(r.roomMax) : "–"} · ${t("Prio")}: ${esc(r.prio)}${r.reachable ? "" : ` · ${t("onbereikbaar")}`}`;
@@ -375,7 +375,7 @@ export const houseMethods = {
             <div class="detail-section">
               <div class="detail-heading"><span class="detail-icon">${ICONS_SM.flame}</span><h4>${t("Nu")}</h4></div>
               ${row(t("Tapt nu"), flow == null ? "–" : flow > 0 ? t("ja") : t("nee"))}
-              ${row(t("Debiet"), flow == null ? "–" : `${esc(Number(flow).toFixed(1))} ${esc(flowUnit)}`)}
+              ${row(t("Debiet"), flow == null ? "–" : `${esc(dec(flow, 1))} ${esc(flowUnit)}`)}
               ${row(t("Ketel maakt tapwater"), dhw == null ? "–" : dhw ? t("ja") : t("nee"))}
             </div>
           </div>
@@ -398,7 +398,7 @@ export const houseMethods = {
     const st = this._satState();
     if (!st) return `<p class="sub">${t("SAT is nu niet bereikbaar.")}</p>`;
     const a = st.attributes || {};
-    const deg = (v) => (v == null || Number.isNaN(Number(v)) ? "–" : `${esc(Number(v).toFixed(1))} °C`);
+    const deg = (v) => (v == null || Number.isNaN(Number(v)) ? "–" : `${esc(dec(v, 1))} °C`);
     const num = (v, unit = "") => (v == null || Number.isNaN(Number(v)) ? "–" : `${esc(Math.round(Number(v)))}${unit}`);
     const yesNo = (v) => (v == null ? "–" : v ? t("ja") : t("nee"));
     const action = { heating: t("Verwarmt"), idle: t("Rust"), off: t("Uit") }[a.hvac_action] || (a.hvac_action ? esc(a.hvac_action) : "–");
@@ -417,7 +417,7 @@ export const houseMethods = {
                 [t("Status"), action],
                 [t("Gevraagd ketel-setpoint"), deg(a.requested_setpoint)],
                 [t("Ketel-setpoint"), deg(a.setpoint)],
-                [t("Stooklijn"), a.heating_curve == null ? "–" : esc(Number(a.heating_curve).toFixed(1))],
+                [t("Stooklijn"), a.heating_curve == null ? "–" : esc(dec(a.heating_curve, 1))],
                 [t("Buiten (volgens SAT)"), deg(a.outside_temperature)],
                 [t("Modulatie"), num(a.relative_modulation_value, " %")],
               ])}
@@ -431,7 +431,7 @@ export const houseMethods = {
                 [t("Kranen open"), yesNo(a.valves_open)],
                 [t("Aan/uit-regeling (PWM)"), pwm],
                 [t("Vorstbeveiliging"), yesNo(a.frost_protection_active)],
-                [t("Geblokkeerd door"), a.heating_blocked_by ? esc(a.heating_blocked_by) : t("niets")],
+                [t("Geblokkeerd door"), a.heating_blocked_by ? esc(t(SAT_BLOCK[a.heating_blocked_by] ?? a.heating_blocked_by)) : t("niets")],
               ])}
             </div>
           </div>
@@ -459,14 +459,14 @@ export const houseMethods = {
       byZone.set(d.climate_entity_id, z);
     }
     const zones = [...byZone.values()].map((z) => ({ ...z, name: z.names.join(" + ") }));
-    const deg = (v) => (v == null || Number.isNaN(Number(v)) ? "–" : `${esc(Number(v).toFixed(1))} °C`);
+    const deg = (v) => (v == null || Number.isNaN(Number(v)) ? "–" : `${esc(dec(v, 1))} °C`);
     const zoneRows = !zones.length
       ? `<div class="detail-section"><div class="detail-heading"><span class="detail-icon">${ICONS_SM.flame}</span><h4>${t("Deze ruimte")}</h4></div>
           <p class="sub">${t("Geen CV-kraan in deze ruimte: SAT regelt hier niets.")}</p></div>`
       : zones.map((d) => {
       const err = errors[d.climate_entity_id];
       const known = err !== undefined;
-      const ask = !known ? "–" : Number(err) > 0 ? T`ja, ${esc(Number(err).toFixed(1))} °C te koud` : t("nee");
+      const ask = !known ? "–" : Number(err) > 0 ? T`ja, ${esc(dec(err, 1))} °C te koud` : t("nee");
       return `<div class="detail-section">
           <div class="detail-heading"><span class="detail-icon">${ICONS_SM.flame}</span><h4>${esc(d.name)}</h4></div>
           ${known ? this._satRows([
@@ -484,7 +484,7 @@ export const houseMethods = {
               ${this._satRows([
                 [t("Ketel-setpoint"), deg(a.setpoint)],
                 [t("Kranen open"), a.valves_open == null ? "–" : a.valves_open ? t("ja") : t("nee")],
-                [t("Geblokkeerd door"), a.heating_blocked_by ? esc(a.heating_blocked_by) : t("niets")],
+                [t("Geblokkeerd door"), a.heating_blocked_by ? esc(t(SAT_BLOCK[a.heating_blocked_by] ?? a.heating_blocked_by)) : t("niets")],
               ])}
             </div>
           </div>
@@ -509,12 +509,12 @@ export const houseMethods = {
       const n = s ? Number(s.state) : NaN;
       if (Number.isNaN(n)) return "–";
       const unit = s.attributes?.unit_of_measurement;
-      return `${esc(n.toFixed(digits))}${unit ? ` ${esc(unit)}` : ""}`;
+      return `${esc(dec(n, unit === "W" ? 0 : digits))}${unit ? ` ${esc(unit)}` : ""}`;
     };
     const yesNo = (v, yes, no) => (v == null ? "–" : v ? t(yes) : t(no));
     const snap = this._house?.energy_snapshot || {};
-    const deg = (v) => (v == null ? "–" : `${esc(Number(v).toFixed(1))} °C`);
-    const delta = snap.supply_temp != null && snap.return_temp != null ? `${esc((snap.supply_temp - snap.return_temp).toFixed(1))} °C` : "–";
+    const deg = (v) => (v == null ? "–" : `${esc(dec(v, 1))} °C`);
+    const delta = snap.supply_temp != null && snap.return_temp != null ? `${esc(dec(snap.supply_temp - snap.return_temp, 1))} °C` : "–";
     const modulation = boilerModulation(boiler.modulation, states, this._house?.sat_climate);
     const actualMod = modulation.actual == null ? "–" : `${esc(modulation.actual.toFixed(0))} %`;
     const anyCoupled = Object.keys(boiler).length || this._house?.supply_temp_sensor || this._house?.return_temp_sensor;

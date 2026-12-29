@@ -102,18 +102,18 @@ def test_room_without_sensor_is_a_fault_on_that_room():
 @pytest.mark.parametrize(
     ("kind", "temperature", "expected"),
     [
-        # Alleen een kraan met een eigen temperatuur telt als kamermeting: oranje.
+        # Een kraan of elektrische kachel met een eigen temperatuur telt als kamermeting: oranje.
         (BACKEND_CV_ZONE, 18.0, {"room_sensor_device_only": LIMIT}),
         # Een kraan zonder temperatuur: rood, er is niets.
         (BACKEND_CV_ZONE, None, {"room_sensor_missing": FAULT}),
-        # Een thermostaat of kachel met een temperatuur telt niet: blijft rood.
+        (BACKEND_STAGE, 18.0, {"room_sensor_device_only": LIMIT}),
+        # Een thermostaat met een temperatuur telt niet: blijft rood.
         (BACKEND_SETPOINT, 18.0, {"room_sensor_missing": FAULT}),
-        (BACKEND_STAGE, 18.0, {"room_sensor_missing": FAULT}),
         (BACKEND_STAGE, None, {"room_sensor_missing": FAULT}),
     ],
 )
 def test_room_without_sensor_depends_on_the_kind_of_device(kind, temperature, expected):
-    """De eigenaar, 2026-12-24: alleen een kraan telt als kamermeting. Een thermostaat of kachel niet."""
+    """De eigenaar, 2026-12-29: een kraan of elektrische kachel telt als kamermeting. Een thermostaat niet."""
     device = _device(backend_kind=kind, temperature=temperature, power_high_watts=None)
     items = findings(_house(), [_room(sensors=[], devices=[device])])
     by = {f["code"]: f["kind"] for f in items if f["scope"] == "room"}

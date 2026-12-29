@@ -504,7 +504,7 @@ export const wizardMethods = {
         // Meteen de ruimtelijst verversen: een ruimte met alleen deze radiator staat er anders nog niet in.
         await this._refetchRooms();
         w.busy = null;
-        w.done = { name, area: this._wizardAreaName({ ...w, areaId }), areaId };
+        w.done = { name, area: this._wizardAreaName({ ...w, areaId }), areaId, noValve: true };
         this._render();
         return;
       }
@@ -619,7 +619,7 @@ export const wizardMethods = {
         : w.done.edited ? T`Opgeslagen: ${esc(w.done.name)}${area}.` : T`Toegevoegd: ${esc(w.done.name)}${area}.`;
       return `<div class="card detail-frame"><div class="card">${head}
         <p>${message}</p>
-        ${w.done.removed || w.done.edited || w.done.radiator ? "" : `<p class="sub">${t("Laat je schema of Smart Heating Control voortaan de VCC-thermostaat sturen, niet het apparaat zelf.")}</p>`}
+        ${w.done.removed || w.done.edited || w.done.radiator || w.done.noValve ? "" : `<p class="sub">${t("Laat je schema of Smart Heating Control voortaan de VCC-thermostaat sturen, niet het apparaat zelf.")}</p>`}
         <div class="wiz-buttons">
           ${w.done.removed ? "" : `<button type="button" class="btn-pill" data-wiz="cancel">${t("Sluiten")}</button>`}
           <button type="button" class="btn-pill" data-wiz="${w.done.removed ? "cancel" : "again"}">${w.done.removed ? t("Sluiten") : edit ? t("Nog een wijzigen") : t("Nog een toevoegen")}</button>

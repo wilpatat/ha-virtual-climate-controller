@@ -211,9 +211,9 @@ def _expected(ctrl, entry: dict) -> float | None:
     return float(plate)
 
 
-def _analyze(ctrl, entry: dict, samples: list, cuts=(), choices=()) -> pl.Result:
+def _analyze(ctrl, entry: dict, samples: list, cuts=(), choices=(), bases=()) -> pl.Result:
     return pl.analyze(samples, _expected(ctrl, entry), entry.get("margin_pct", pl.DEFAULT_MARGIN_PCT),
-                      cuts, choices)
+                      cuts, choices, bases)
 
 
 def _stand_check(entry: dict, stand: str | None) -> dict:
@@ -221,8 +221,10 @@ def _stand_check(entry: dict, stand: str | None) -> dict:
     seen = [actual for wanted, actual in entry.get("seen", []) if wanted == stand]
     if not seen:
         return {}
-    return {"stand_ok_pct": round(sum(a == stand for a in seen) / len(seen) * 100),
-            "stand_other": sorted({str(a) for a in seen if a != stand})}
+    other = sorted({str(a) for a in seen if a != stand})
+    # A measurement during which the device also ran something else is not to be relied on.
+    return {"stand_ok_pct": round(sum(a == stand for a in seen) / len(seen) * 100), "stand_other": other,
+            **({"reliability": "laag"} if other else {})}
 
 
 # Zo ver boven de eigen meting van het apparaat gaat zijn doel tijdens de meting.
@@ -733,6 +735,8 @@ _SECONDS = vol.All(vol.Coerce(float), vol.Range(min=0, max=100000))
     # Stukken van de grafiek die niet meetellen, en per cyclus een eigen keuze (tijdstip, meetellen).
     vol.Optional("cuts", default=[]): vol.All([vol.ExactSequence([_SECONDS, _SECONDS])], vol.Length(max=50)),
     vol.Optional("choices", default=[]): vol.All([vol.ExactSequence([_SECONDS, bool])], vol.Length(max=100)),
+    # Blokken [van, tot, watt] met het basisverbruik dat de gebruiker aanwijst; elders uit de uit-fases.
+    vol.Optional("bases", default=[]): vol.All([vol.ExactSequence([_SECONDS, _SECONDS, _SECONDS])], vol.Length(max=100)),
 })
 def ws_recalc(hass, connection, msg):
     """Na de meting opnieuw rekenen met wat de gebruiker wegknipt of aan- en uitvinkt. Er schakelt niets."""
@@ -747,9 +751,10 @@ def ws_recalc(hass, connection, msg):
         stand = None if key == "aan" else key
         result = _analyze(ctrl, {**entry, "stand": stand}, samples,
                           [(a - offset, b - offset) for a, b in cuts],
-                          [(moment - offset, keep) for moment, keep in msg["choices"]])
+                          [(moment - offset, keep) for moment, keep in msg["choices"]],
+                          [(a - offset, b - offset, watts) for a, b, watts in msg["bases"]])
         entry["results"][key] = {**_shifted(result, offset), **_stand_check(entry, stand)}
-    entry.update(cuts=cuts, choices=[list(c) for c in msg["choices"]], result=entry["results"].get(
+    entry.update(cuts=cuts, bases=[list(b) for b in msg["bases"]], choices=[list(c) for c in msg["choices"]], result=entry["results"].get(
         entry.get("stand") or "aan", entry.get("result")))
     connection.send_result(msg["id"], _public(entry))
 

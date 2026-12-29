@@ -69,9 +69,17 @@
         "state": {
           "auto": "Automatisch",
           "off": "Uit",
-          "low": "Low",
-          "medium": "Medium",
-          "high": "High"
+          "low": "Laag",
+          "medium": "Midden",
+          "high": "Hoog"
+        }
+      },
+      "logging_level": {
+        "name": "Logniveau",
+        "state": {
+          "basis": "Basis",
+          "detail": "Uitgebreid",
+          "debug": "Debug"
         }
       }
     },
@@ -81,6 +89,30 @@
       }
     },
     "sensor": {
+      "room": {
+        "name": "Kamertemperatuur"
+      },
+      "outdoor": {
+        "name": "Buitentemperatuur"
+      },
+      "status": {
+        "name": "Status van de regeling"
+      },
+      "requested_percent": {
+        "name": "Gevraagd vermogen"
+      },
+      "lead": {
+        "name": "Te warm gemeten"
+      },
+      "band_advice": {
+        "name": "Advies van de bandregeling"
+      },
+      "learned_advice": {
+        "name": "Geleerd advies"
+      },
+      "hot_water_today": {
+        "name": "Tapwater vandaag"
+      },
       "situation": {
         "name": "Situatie",
         "state": {
@@ -96,6 +128,85 @@
           "starting": "Opstarten",
           "unavailable": "Kachel onbereikbaar"
         }
+      }
+    },
+    "number": {
+      "medium": {
+        "name": "Grens voor Midden"
+      },
+      "high": {
+        "name": "Grens voor Hoog"
+      },
+      "hysteresis": {
+        "name": "Kleinste temperatuurverschil"
+      },
+      "delay": {
+        "name": "Wachttijd voor een andere stand"
+      },
+      "max_overshoot": {
+        "name": "Maximaal te warm"
+      },
+      "feedback_delay": {
+        "name": "Wachttijd op bevestiging"
+      },
+      "manual_expiry": {
+        "name": "Duur handmatige stand en handbediening"
+      },
+      "intervention": {
+        "name": "Ingrijpfactor"
+      },
+      "heater_limit": {
+        "name": "Maximale kachelmeting"
+      },
+      "kp": {
+        "name": "Reactie van het leren op tekort"
+      },
+      "ki": {
+        "name": "Langzame bijsturing van het leren"
+      },
+      "lead_low": {
+        "name": "Te warm gemeten op Laag"
+      },
+      "lead_medium": {
+        "name": "Te warm gemeten op Midden"
+      },
+      "lead_high": {
+        "name": "Te warm gemeten op Hoog"
+      },
+      "lag_minutes": {
+        "name": "Traagheid van te warm gemeten"
+      },
+      "power_low": {
+        "name": "Vermogen op Laag"
+      },
+      "power_medium": {
+        "name": "Vermogen op Midden"
+      },
+      "lead_cap": {
+        "name": "Maximaal te warm gemeten"
+      },
+      "lead_fade_after": {
+        "name": "Vangnet: te warm gemeten uitfaseren na"
+      },
+      "anticipation_max": {
+        "name": "Maximale verhoging van het instelpunt"
+      },
+      "room_priority": {
+        "name": "Prioriteit in de ruimte"
+      },
+      "house_priority": {
+        "name": "Huisprioriteit"
+      },
+      "power_high_watts": {
+        "name": "Vermogen op Hoog"
+      },
+      "room_max_power_watts": {
+        "name": "Ruimtemaximum"
+      }
+    },
+    "switch": {
+      "physical_override": {
+        "name": "Instelling overnemen van de kachel"
       }
     }
   },
@@ -120,7 +231,7 @@
   "issues": {
     "heater_reading_stuck": {
       "title": "Kachelmeting beweegt niet bij {name}",
-      "description": "De eigen meting van de kachel bleef op {value} °C terwijl hij lang op Medium of High stond. Zo kan VCC hem niet bewaken; VCC heeft hem daarom gestopt. Controleer de kachel (stroom, sensor, verbinding). VCC begint weer als de meting verandert, of als je de VCC-thermostaat uit en weer aan zet."
+      "description": "De eigen meting van de kachel bleef op {value} °C terwijl hij lang op Midden of Hoog stond. Zo kan VCC hem niet bewaken; VCC heeft hem daarom gestopt. Controleer de kachel (stroom, sensor, verbinding). VCC begint weer als de meting verandert, of als je de VCC-thermostaat uit en weer aan zet."
     },
     "room_sensor_frozen": {
       "title": "Kamersensor beweegt niet bij {name}",
