@@ -1,0 +1,121 @@
+{
+ "format": "derived_samples_v1",
+ "scenario": "frozen_room_sensor",
+ "description": "Room sensor that stood still at 15 C while the heater ran on High for five hours (it passed VCC's own estimate back after a restart); pins FrozenSensorWatch.",
+ "anomalies": [
+  {
+   "sample_index": [
+    0,
+    12
+   ],
+   "label": "sensor_fault_frozen",
+   "reason": "The room sensor shows exactly 15 C in every sample while the heater reading rises from 15 to 21 C."
+  }
+ ],
+ "samples": [
+  {
+   "time": "2026-12-28T17:22:56.866422+00:00",
+   "eurom_reading": 15,
+   "room_temperature": 15,
+   "room_source": "sensor_group",
+   "target": 19,
+   "stage": "off"
+  },
+  {
+   "time": "2026-12-28T17:22:56.869276+00:00",
+   "eurom_reading": 15,
+   "room_temperature": 15,
+   "room_source": "sensor_group",
+   "target": 19,
+   "stage": "off"
+  },
+  {
+   "time": "2026-12-28T17:22:56.885492+00:00",
+   "eurom_reading": 15,
+   "room_temperature": 15,
+   "room_source": "sensor_group",
+   "target": 19,
+   "stage": "off"
+  },
+  {
+   "time": "2026-12-28T17:22:56.886289+00:00",
+   "eurom_reading": 15,
+   "room_temperature": 15,
+   "room_source": "sensor_group",
+   "target": 19,
+   "stage": "off"
+  },
+  {
+   "time": "2026-12-28T17:22:57.159699+00:00",
+   "eurom_reading": 15,
+   "room_temperature": 15,
+   "room_source": "sensor_group",
+   "target": 19,
+   "stage": "off"
+  },
+  {
+   "time": "2026-12-28T17:22:57.160486+00:00",
+   "eurom_reading": 15,
+   "room_temperature": 15,
+   "room_source": "sensor_group",
+   "target": 19,
+   "stage": "off"
+  },
+  {
+   "time": "2026-12-28T17:22:57.447370+00:00",
+   "eurom_reading": 15,
+   "room_temperature": 15,
+   "room_source": "sensor_group",
+   "target": 19,
+   "stage": "high"
+  },
+  {
+   "time": "2026-12-28T17:37:25.561468+00:00",
+   "eurom_reading": 16,
+   "room_temperature": 15,
+   "room_source": "sensor_group",
+   "target": 19,
+   "stage": "high"
+  },
+  {
+   "time": "2026-12-28T17:59:21.432307+00:00",
+   "eurom_reading": 17,
+   "room_temperature": 15,
+   "room_source": "sensor_group",
+   "target": 19,
+   "stage": "high"
+  },
+  {
+   "time": "2026-12-28T18:47:03.670241+00:00",
+   "eurom_reading": 18,
+   "room_temperature": 15,
+   "room_source": "sensor_group",
+   "target": 19,
+   "stage": "high"
+  },
+  {
+   "time": "2026-12-28T20:11:06.130101+00:00",
+   "eurom_reading": 19,
+   "room_temperature": 15,
+   "room_source": "sensor_group",
+   "target": 19,
+   "stage": "high"
+  },
+  {
+   "time": "2026-12-28T21:33:56.119158+00:00",
+   "eurom_reading": 20,
+   "room_temperature": 15,
+   "room_source": "sensor_group",
+   "target": 19,
+   "stage": "high"
+  },
+  {
+   "time": "2026-12-28T22:16:57.495498+00:00",
+   "eurom_reading": 21,
+   "room_temperature": 15,
+   "room_source": "sensor_group",
+   "target": 19,
+   "stage": "high"
+  }
+ ]
+}

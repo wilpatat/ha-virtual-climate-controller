@@ -20,8 +20,9 @@ from homeassistant.components.climate import (
 )
 from homeassistant.const import PRECISION_TENTHS, UnitOfTemperature
 from homeassistant.core import callback
+from homeassistant.util import slugify
 
-from .const import BACKEND_STAGE, DOMAIN
+from .const import BACKEND_STAGE, DOMAIN, IDLE_SETPOINT_GAP
 from .ha_compat import CLIMATE_NATIVE_TEMPERATURES
 from .controller import MANUAL_POWERS
 
@@ -46,7 +47,10 @@ class VirtualClimate(ClimateEntity):
         self._attr_name = ctrl.name
         # De entity_id krijgt het voorvoegsel "virtual_" (zoals de bestaande VCC-entiteiten), zodat hij nooit
         # botst met de bron-kachel die dezelfde naam heeft; de naam zelf (wat de app toont) blijft gelijk.
-        self._attr_suggested_object_id = ctrl.name if ctrl.name.lower().startswith("virtual") else f"virtual {ctrl.name}"
+        # Setting entity_id is what Home Assistant uses for a new entity; one that is registered
+        # already keeps its own id.
+        plain = ctrl.name[4:] if ctrl.name.lower().startswith("vcc ") else ctrl.name
+        self.entity_id = f"climate.{slugify(plain if plain.lower().startswith('virtual') else f'virtual {plain}')}"
         self._attr_unique_id = f"{DOMAIN}_{ctrl.source}"
         self._attr_device_info = {
             "identifiers": {(DOMAIN, ctrl.entry.entry_id)},
@@ -98,7 +102,8 @@ class VirtualClimate(ClimateEntity):
         if self.ctrl.mode == "off":
             return HVACAction.OFF
         physical = self.ctrl.physical
-        if not self.ctrl.available or physical is None or physical.state == "off":
+        zone = getattr(self.ctrl, "zone_entities", None)
+        if not self.ctrl.available or physical is None or (physical.state == "off" and not zone):
             return HVACAction.IDLE
         if not self._is_stage:
             # Setpoint/cv_zone devices (a plain CV thermostat or a radiator
@@ -106,13 +111,26 @@ class VirtualClimate(ClimateEntity):
             # there is no physical feedback to read here: derive it directly
             # from what _evaluate_setpoint/_evaluate_cv_zone just decided
             # (see controller.py), not from the stage-only fallback below.
+            zones = getattr(self.ctrl, "zone_entities", None) or [self.ctrl.source]
+            states = [self.hass.states.get(entity_id) for entity_id in zones]
             d = self.ctrl.delta
-            heating = self.ctrl.heating_permitted and d is not None and d > 0
+            wanted = self.ctrl.heating_permitted and d is not None and d > 0
+            # Each valve by what it says itself; one that reports nothing by what VCC asks of it.
+            heating = any(
+                s.attributes["hvac_action"] in ("heating", "preheating") if s.attributes.get("hvac_action") else wanted
+                for s in states if s is not None and s.state not in ("off", "unavailable", "unknown"))
             return HVACAction.HEATING if heating else HVACAction.IDLE
         reported = physical.attributes.get("hvac_action")
         if reported in ("heating", "idle", "off"):
             return HVACAction.HEATING if reported == "heating" else HVACAction.IDLE
-        return HVACAction.HEATING if self.ctrl.actual_power in HEATING_STAGES else HVACAction.IDLE
+        if self.ctrl.actual_power not in HEATING_STAGES:
+            return HVACAction.IDLE
+        setpoint = physical.attributes.get("temperature")
+        measured = physical.attributes.get("current_temperature")
+        gap = IDLE_SETPOINT_GAP.get(self.hass.config.units.temperature_unit, 5.0)
+        if isinstance(setpoint, (int, float)) and isinstance(measured, (int, float)) and measured - setpoint >= gap:
+            return HVACAction.IDLE
+        return HVACAction.HEATING
 
     @property
     def extra_state_attributes(self):

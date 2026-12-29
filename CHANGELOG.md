@@ -4,6 +4,75 @@ Experimental development history. No stable release has been declared. Entries d
 
 Each `## <version>` section becomes the release notes of the GitHub release `v<version>`. Home Assistant and HACS show those notes under "Read release announcement".
 
+## 0.11.0b4 - Sensor guards, power limit and power test (beta)
+
+### Added
+
+- House reserve (W): VCC keeps the house this far under the house maximum, for peaks from a kettle or washing machine. Default 0, so nothing changes after an upgrade.
+- Health check: a second tab lists every check with what VCC measures now, how long it watches and what you can do, including gas, hot water and boiler sensors.
+- A room with only radiators without a valve can have a room sensor: it shows the temperature and the last 24 hours.
+- Power test: fill in the power on the type plate, fine-tune a measured value, zoom the chart, cut out a disturbed piece or switch single cycles off.
+
+### Changed
+
+- After a peak in the rest of the house, power comes free gradually: held for 2 minutes, then evenly until all of it is back after 5 minutes (before: all at once after 5 minutes). Stepping down is still immediate. A peak that keeps coming back (two rises of 500 W or more within 20 minutes) is held for the full 5 minutes.
+- The house card and the electric page show the same power bar, with the reserve and the power held after a peak as separate parts, one plain sentence on what the limit is doing, and the load per phase when the P1 meter reports it.
+- Attention and the health check now come from one source that updates at once; messages are one line each, worst first, and the same message for several rooms is shown once.
+- A room page groups its devices under *Boiler heating* and *Electric heating*, and shows per device what that device is asked for.
+- Settings and the health check only show what fits the home (no boiler blocks without a boiler, no electric blocks without electric heating).
+- *Room-prioriteit* is now *Ruimteprioriteit*. Input fields and dropdowns share one style.
+- The panel is much faster and lighter, especially with many heaters; it no longer flickers or loses its browser connection.
+
+### Fixed
+
+**Radiator valves and thermostats**
+- Manual Off now works: the panel buttons gave an error and the *Manual power* select had no effect. An Off stored by an earlier version is reset to Automatic once. Not available in 1:1 passthrough.
+- A zone keeps working when one valve is unreachable, also when the first one is; the valve is named in the notification and the health check.
+- In 1:1 passthrough a target set on any valve of a zone is taken over.
+- "On" and "Heating" follow what the valve or thermostat itself reports; an electric thermostat shows On only while its relay is on.
+- A switched-off thermostat or valve no longer counts as delivering heat (it could keep a heater with a lower priority off), and no longer makes its room show 0 % demand.
+- The setpoint is sent in the device's own step; before, VCC sent it again every 10 seconds.
+
+**Power limit**
+- Control decides again as soon as a guard changes what VCC takes as the room temperature (a sensor left out, a stuck reading over, the estimate): a cold room could stay unheated for hours.
+- Power test: a device reloaded or removed during a measurement is no longer switched back on by the old controller; one heater that cannot be put back no longer keeps the others off (a notification names it; VCC does not switch it later behind your back); two starts at once are refused; a manual measurement stops by itself (page gone for 3 minutes, or after 15 minutes); a P1 meter in kW is read right; a device that drops out or does not switch stops the measurement; the page opens on the device being measured.
+- A heater switched or operated by hand, or left in 1:1, that takes more makes the others check the limit at once, also without a P1 meter.
+- After a restart during a power test the other heaters come back at once, also when the measured one cannot be reached (with a notification; that one is not restored later, switch it on again yourself).
+- A heater operated by hand or left in 1:1 counts in full before the others share what is left.
+- After a restart, heaters running above the limit step down at once, and heaters still loading no longer count as the rest of the house.
+- A heater that is off because of the limit says so; one whose room had warmed up no longer stays marked as waiting.
+- Power that a room maximum keeps a heater from using goes to other rooms.
+- With a P1 meter in kW the bar and the warning are right; the status says so when the meter stops reporting.
+
+**Learning and safety**
+- A room with a heater and another device now learns (before, they erased each other's measurements).
+- Learning control no longer switches the heater every few seconds around the target.
+- A room sensor that stops moving is left out: on a heater with stages after two to five hours of heating (one sensor of a group when the others warm up), on any device after six hours.
+- A heater with stages whose own reading does not move is stopped with a warning.
+- A left-out sensor and a stopped heater stay so after a restart of Home Assistant.
+- A heater that was unreachable is taken over again when it returns, instead of being seen as operated by hand.
+- Impossible sensor values are ignored; "reads too warm" is at most 6, 8 and 10 °C (Low, Medium, High), with a warning when more was learned.
+
+**Backup**
+- Restoring everything keeps the room settings and learned values of the room a device is in now when it was moved or the room renamed (and says so), takes the room target from the file, keeps a hand-set target of one device, and follows a changed water sensor at once.
+- A backup carries every valve of a zone, the floor heating icon and the learned power of an electric thermostat.
+- Restoring an older backup keeps the settings it does not have; restoring one heater can no longer leave the house without outdoor temperature.
+
+**Panel, meters and power test**
+- Electric thermostats now show on the electric heating page, in the network and in the priority lists.
+- Reasons, history and statuses say what really happens, and are translated.
+- On a phone the network drawing is readable: two rooms side by side, scrolling sideways.
+- Radiators without a valve: one plain room page, shown in the boiler network, not counted in *Rooms on target*.
+- Unreachable devices get a red card; a new room or a room without a sensor value says so instead of 0 %.
+- Saving priorities or room maximums no longer leaves empty or old values on screen; a target that a child lock puts back is reported.
+- Gas: flow from a meter stand is right, no false leak warning, hot water in L/h or m3/h counts, another meter starts afresh.
+- Power test: measures three cycles by default, allows for a slow P1 meter, judges reliability better, warns about an unexpected level, and speaks your language.
+- Wizard: changing a device saves only what you change (not the state from when it was opened), moving it shows the new room's settings, a copy starts without the source's manual stage, and the typed target counts for the whole room.
+- Wizard: moving a device to a room applies the target shown there, the target stays within what the device can take, and a sensor another room uses is not taken from a backup file.
+- The power sentences, heater cards and health check say what really happens: stepped down or off, manual Off, more than the fuse, and the power test messages are also in English.
+- The thermostat no longer says Heating while the heater's own setpoint is far below its reading.
+- New thermostats get the `virtual_` prefix; VCC's own thermostats can no longer be picked as heater; the wizard no longer gets stuck on an electric thermostat without a house maximum.
+
 ## 0.11.0b3 - Calculation layers, room limits and panel design (beta)
 
 ### Added
@@ -67,7 +136,7 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
 
 ### Breaking change
 
-- VCC entities get the `virtual_` prefix in their entity ID (for example `climate.virtual_…`). Dashboards, automations and scripts that use the old IDs must be updated; the entity names stay the same. Check your dashboards after the update.
+- VCC thermostats were meant to get the `virtual_` prefix in their entity ID. This did not work until 0.11.0b4 (new thermostats only), so no IDs changed in this version.
 
 ### Added
 
@@ -93,7 +162,7 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
 
 ### Breaking change
 
-- VCC entities get the `virtual_` prefix in their entity ID (for example `climate.virtual_…`). Dashboards, automations and scripts that use the old IDs must be updated; the entity names stay the same. Check your dashboards after the update.
+- VCC thermostats were meant to get the `virtual_` prefix in their entity ID. This did not work until 0.11.0b4 (new thermostats only), so no IDs changed in this version.
 
 ### Added
 

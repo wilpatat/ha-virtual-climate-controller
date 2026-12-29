@@ -106,7 +106,12 @@ class StageBackend:
         self.commanded = power
         self._force_apply = False
         self.status = f"Heating requested: {power}"
-        self.reason = f"Stable demand; delta {self.delta:+.2f} C"
+        if self.fan != "auto":
+            self.reason = f"Manual stage {power}"
+        elif getattr(self, "power_limit", None):
+            self.reason = f"Held at {power} for the power limit"
+        else:
+            self.reason = f"Stable demand; delta {self.delta:+.2f} C"
 
     async def retry_command(self, field, value):
         if not self.available or not self.power_control_enabled:

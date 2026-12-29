@@ -6,13 +6,15 @@ admin only (websocket_api.require_admin).
 from __future__ import annotations
 
 import voluptuous as vol
+from homeassistant.auth.permissions.const import POLICY_CONTROL
 from homeassistant.components import websocket_api
 from homeassistant.core import callback
+from homeassistant.exceptions import Unauthorized
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
 from .core.anonymize import anonymize
-from .panel_data import area_list, heater_list, panel_state, rooms_payload
+from .panel_data import paced, area_list, heater_list, panel_state, rooms_payload, virtual_entity_id
 from .panel_log import DecisionLog
 
 LOGS = f"{DOMAIN}_panel_logs"
@@ -48,6 +50,7 @@ def async_register(hass):
     websocket_api.async_register_command(hass, ws_rooms)
     websocket_api.async_register_command(hass, ws_rooms_subscribe)
     websocket_api.async_register_command(hass, ws_dismiss_fault)
+    websocket_api.async_register_command(hass, ws_set_manual)
 
 
 def _controller(hass, connection, msg):
@@ -56,6 +59,27 @@ def _controller(hass, connection, msg):
         connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Heater not found")
         return None
     return ctrl
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/panel/set_manual", vol.Required("entry_id"): str,
+                                  vol.Required("manual_power"): vol.In(("auto", "off"))})
+@websocket_api.async_response
+async def ws_set_manual(hass, connection, msg):
+    """Temporary manual Off (or back to automatic) for a thermostat or valve. A heater with stages
+    has this as its fan mode; these devices' VCC thermostats have no fan modes. Needs the right to
+    control the VCC thermostat, like that climate service."""
+    ctrl = _controller(hass, connection, msg)
+    if ctrl is None:
+        return
+    entity_id = virtual_entity_id(hass, ctrl)
+    if not connection.user.permissions.check_entity(entity_id, POLICY_CONTROL):
+        raise Unauthorized(entity_id=entity_id, permission=POLICY_CONTROL)
+    if msg["manual_power"] == "off" and not ctrl.power_control_enabled:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_ALLOWED,
+                              "The device decides for itself (1:1 passthrough)")
+        return
+    await ctrl.set_fan(msg["manual_power"])
+    connection.send_result(msg["id"], {"manual_power": ctrl.fan})
 
 
 @websocket_api.websocket_command({vol.Required("type"): WS_LIST})
@@ -80,8 +104,10 @@ def ws_rooms_subscribe(hass, connection, msg):
     attached = {}  # entry_id -> (controller, unsubscribe)
 
     @callback
-    def _send():
+    def _send_now():
         connection.send_message(websocket_api.event_message(msg["id"], rooms_payload(hass)))
+
+    _send, _stop = paced(hass, _send_now)
 
     @callback
     def _changed():
@@ -103,6 +129,7 @@ def ws_rooms_subscribe(hass, connection, msg):
 
     @callback
     def _unsubscribe():
+        _stop()
         if _changed in listeners:
             listeners.remove(_changed)
         for _ctrl, unsub in attached.values():

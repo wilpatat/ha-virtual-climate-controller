@@ -1,8 +1,8 @@
 from homeassistant.components.number import NumberEntity
-from homeassistant.core import callback
 from homeassistant.helpers import entity_registry as er
 from .const import BACKEND_STAGE, DOMAIN, TUNING
 from .room_settings import ROOM_NUMBERS
+from .on_change import WriteOnChange
 
 SPECS = {
     "medium": ("Medium threshold", 0.5, 10, 0.5, "°C"),
@@ -91,7 +91,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
             registry.async_remove(entity_id)
     async_add_entities([Setting(ctrl, key) for key in keys])
 
-class Setting(NumberEntity):
+class Setting(WriteOnChange, NumberEntity):
     _attr_should_poll = False
     def __init__(self, ctrl, key):
         self.ctrl, self.key = ctrl, key
@@ -108,6 +108,5 @@ class Setting(NumberEntity):
     @property
     def native_value(self): return self.ctrl.values[self.key]
     async def async_added_to_hass(self): self.async_on_remove(self.ctrl.subscribe(self._changed))
-    @callback
-    def _changed(self): self.async_write_ha_state()
+
     async def async_set_native_value(self, value): await self.ctrl.set_value(self.key, value)

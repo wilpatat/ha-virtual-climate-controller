@@ -30,6 +30,9 @@ CONF_ROOM_SENSORS = "room_sensors"
 CONF_OUTDOOR_WEATHER = "outdoor_weather"
 CONF_OUTDOOR_SENSOR = "outdoor_sensor"
 MEASURE_INTERVAL = 30  # seconds between lead updates
+# A heater with its own setpoint this far below its own reading is not warming, whatever
+# its fan stage says (seen 29 Dec: fan on Medium, set to 7 °C at 17 °C measured).
+IDLE_SETPOINT_GAP = {"°C": 5.0, "°F": 9.0}
 FLICKER_SECONDS = 60  # a step of the Eurom reading must hold this long for the room estimate
 SENSOR_GRACE_SECONDS = 300  # room sensors may be unavailable this long before a warning
 

@@ -12,7 +12,7 @@ from __future__ import annotations
 import asyncio
 from datetime import timedelta
 
-from homeassistant.core import callback
+from homeassistant.core import CoreState, callback
 from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
@@ -43,6 +43,10 @@ BOILER_FIELDS = (
 # heeft aangegeven dat de gasmeter ook andere toestellen voedt.
 GAS_MISMATCH_M3H = 0.05
 GAS_MISMATCH_MINUTES = 30
+GAS_STUCK_AFTER = timedelta(minutes=90)  # longer than an hourly meter needs to report
+GAS_STUCK_M3 = 0.3                       # and the boiler used clearly more than a meter's step
+GAS_COMPARE_HOURS = 2                    # a meter's delay averages out over this much time
+METER_AWAY = timedelta(minutes=15)       # a water meter away this long hands over to the flow sensor
 
 
 # A change in the other load smaller than this is meter noise, not a reason to decide again.
@@ -76,6 +80,7 @@ class House:
         # watermeter als die gekoppeld is, anders uit hot_water_flow_sensor.
         self.hot_water = DailyHotWater()
         self._hw_unsubs = []
+        self._hw_watched = []
         self._hw_listeners = []
         self._house_listeners = []  # panel/house/subscribe (stap 3)
         self._house_unsub = None
@@ -90,10 +95,16 @@ class House:
         # begrenzing - een geraden ampèragewaarde is hier riskanter dan gewoon niets
         # doen totdat de eigenaar het echte getal instelt.
         self.max_power_watts = None
+        # Vrij te houden onder dat maximum, voor pieken (waterkoker, wasmachine). None = 0.
+        self.reserve_watts = None
+        # De fasen (1, 2, 3) waarvan de gebruiker het balkje uitzette, in de gezondheidscheck.
+        self.hidden_phases = []
         # V35: de gasmeter voedt ook andere toestellen (fornuis): dan geen verschil-waarschuwing.
         self.gas_other_appliances = False
         # Radiatoren zonder kraan per HA-ruimte (area_id -> namen): één plek, ook voor ruimtes zonder VCC-apparaat.
         self.radiators_no_valve = {}
+        # Kamersensor per HA-ruimte zonder VCC-apparaat (area_id -> sensor): alleen tonen, niet regelen.
+        self.radiator_sensors = {}
         self._gas_rate_now = None
         self._gas_diff_now = None
         self._gas_mismatch_since = None
@@ -115,6 +126,16 @@ class House:
         # gewoon weer een eerste, nog onbekende meting op, geen verzonnen rate.
         self._gas_prev_reading = None
         self._gas_prev_time = None
+        self._gas_held = None
+        self._boiler_m3 = None         # m3 the boiler used since the meter's last change
+        self._boiler_time = None       # when that was last added up
+        self._burning_since = None     # first time the boiler burned since that change
+        self._mark_is_change = False   # the mark is a real change, not the first reading
+        self._gas_compared = None      # meter minus boiler over the last intervals, m3/h
+        self._gas_intervals = []       # (hours, meter m3, boiler m3) between meter changes
+        self._boiler_gap = False       # a boiler sensor was away since the last change
+        self._meter_gone = None        # since when the water meter gives nothing
+        self._meters = None            # which gas and water meter the counting is for
 
     async def ensure_loaded(self, hass):
         # Every device sets up at the same time after a restart. Without the lock a second
@@ -141,9 +162,12 @@ class House:
                 self.return_temp_sensor = data.get("return_temp_sensor")
                 self.gas_per_liter_hot_water = data.get("gas_per_liter_hot_water")
                 self.max_power_watts = data.get("max_power_watts")
+                self.reserve_watts = data.get("reserve_watts")
+                self.hidden_phases = [n for n in data.get("hidden_phases") or [] if n in (1, 2, 3)]
                 self.gas_max_m3h = data.get("gas_max_m3h")
                 self.gas_other_appliances = bool(data.get("gas_other_appliances", False))
                 self.radiators_no_valve = {k: list(v) for k, v in (data.get("radiators_no_valve") or {}).items() if isinstance(v, list)}
+                self.radiator_sensors = {k: v for k, v in (data.get("radiator_sensors") or {}).items() if isinstance(v, str) and v}
 
     async def save(self, hass):
         if self._store is None:
@@ -164,9 +188,12 @@ class House:
             "return_temp_sensor": self.return_temp_sensor,
             "gas_per_liter_hot_water": self.gas_per_liter_hot_water,
             "max_power_watts": self.max_power_watts,
+            "reserve_watts": self.reserve_watts,
+            "hidden_phases": list(self.hidden_phases),
             "gas_max_m3h": self.gas_max_m3h,
             "gas_other_appliances": self.gas_other_appliances,
             "radiators_no_valve": {k: list(v) for k, v in self.radiators_no_valve.items()},
+            "radiator_sensors": dict(self.radiator_sensors),
             "hot_water": self.hot_water.to_dict(),
         }
 
@@ -176,8 +203,15 @@ class House:
         sensor or water meter (a short tap would otherwise fall between two minutes).
         Idempotent; the sensors are read again on each start, so a changed coupling (which
         reloads every entry, see panel_settings.ws_set_house) is picked up."""
+        watched = [e for e in (self.water_meter_sensor, self.hot_water_flow_sensor) if e]
         if self._hw_unsubs:
-            return
+            if watched == self._hw_watched:
+                return
+            for unsub in self._hw_unsubs:
+                unsub()
+            self._hw_unsubs = []
+        self._hw_watched = watched
+        self._new_meters()
         # Named @callback functions, not lambdas: Home Assistant runs a plain lambda in a
         # worker thread, and the counter must run in the event loop.
         @callback
@@ -191,7 +225,6 @@ class House:
             self.hot_water_tick(hass)
 
         self._hw_unsubs.append(async_track_time_interval(hass, _on_interval, timedelta(minutes=1), cancel_on_shutdown=True))
-        watched = [e for e in (self.water_meter_sensor, self.hot_water_flow_sensor) if e]
         if watched:
             self._hw_unsubs.append(async_track_state_change_event(hass, watched, _on_change))
         self.hot_water_tick(hass)
@@ -219,8 +252,22 @@ class House:
                 self._house_unsub = None
         return _unsub
 
+    def _new_meters(self):
+        """Another gas or water meter has its own stand: start from there, not from the old one."""
+        meters = (self.gas_sensor, self.water_meter_sensor)
+        if self._meters is not None and meters != self._meters:
+            if meters[0] != self._meters[0]:
+                self._gas_prev_reading = self._gas_prev_time = self._gas_held = self._gas_rate_now = None
+                self._boiler_m3 = self._burning_since = self._gas_compared = None
+                self._gas_intervals.clear()
+                self._mark_is_change = False
+            if meters[1] != self._meters[1]:
+                self.hot_water.meter_base = None  # today's litres stay, the new meter continues them
+        self._meters = meters
+
     def rewatch_house(self, hass):
         """The coupled sensors may have changed (set_house): watch the current ones."""
+        self._new_meters()
         if self._house_unsub is not None:
             self._house_unsub()
         self._house_unsub = self._watch_house(hass) if self._house_listeners else None
@@ -250,15 +297,22 @@ class House:
 
     @callback
     def hot_water_tick(self, hass, now=None):
+        self._new_meters()
         def reading(entity_id, convert):
             state = hass.states.get(entity_id) if entity_id else None
             value = self._read(hass, entity_id)
             return convert(value, state.attributes.get("unit_of_measurement")) if state is not None else None
         meter = reading(self.water_meter_sensor, liters)
-        flow = None if meter is not None else reading(self.hot_water_flow_sensor, liters_per_minute)
+        now = now or dt_util.now()
+        if meter is None and self.water_meter_sensor:
+            self._meter_gone = self._meter_gone or now
+        else:
+            self._meter_gone = None
+        use_flow = meter is None and (self._meter_gone is None or now - self._meter_gone >= METER_AWAY)
+        flow = reading(self.hot_water_flow_sensor, liters_per_minute) if use_flow else None
         if meter is None and flow is None and self.hot_water.source is None:
             return  # nothing coupled (yet): no counter, no "0 liters" pretending to be a reading
-        self.hot_water.tick(now or dt_util.now(), flow_l_min=flow, meter_l=meter)
+        self.hot_water.tick(now, flow_l_min=flow, meter_l=meter)
         if self._store is not None:
             self._store.async_delay_save(self._data, 60)
         for listener in list(self._hw_listeners):
@@ -286,6 +340,41 @@ class House:
         except (TypeError, ValueError):
             return None
 
+    def _phase_states(self, hass):
+        """The meter's own three phase sensors beside the P1 sensor, or None (also for a
+        one-phase connection, which has at most L1)."""
+        if not self.p1_power_sensor:
+            return None
+        for pattern in ("{}_phase_{}", "{}_phase_l{}", "{}_l{}"):
+            states = [hass.states.get(pattern.format(self.p1_power_sensor, n)) for n in (1, 2, 3)]
+            if all(states):
+                return states
+        return None
+
+    def silent_phases(self, hass):
+        """The shown phases (1, 2, 3) without a value for a day or longer."""
+        day_ago = dt_util.utcnow() - timedelta(days=1)
+        return [
+            n for n, s in enumerate(self._phase_states(hass) or [], start=1)
+            if n not in self.hidden_phases and s.state in ("unknown", "unavailable") and s.last_changed < day_ago
+        ]
+
+    def phase_quiet_hours(self, hass):
+        """Per phase how many hours it has been without a value, None while it gives one."""
+        now = dt_util.utcnow()
+        return [
+            round((now - s.last_changed).total_seconds() / 3600, 1) if s.state in ("unknown", "unavailable") else None
+            for s in self._phase_states(hass) or []
+        ]
+
+    def _p1_phases(self, hass):
+        """Power per phase (L1, L2, L3) in W; None without three phase sensors. Only shown
+        (the panel leaves out the phases the user hid), the power limit uses the total."""
+        states = self._phase_states(hass)
+        if states is None:
+            return None
+        return [watts_from(self._read(hass, s.entity_id), s.attributes.get("unit_of_measurement")) for s in states]
+
     def energy_snapshot(self, hass):
         """Current P1/gas/tapwater readings plus the gas split, if calibrated - pure
         reading and calculation, no control (see core/gas_split.py). Any field whose
@@ -293,13 +382,15 @@ class House:
         """
         from .core.gas_split import split_gas_for_hot_water
 
-        p1_power = self._read(hass, self.p1_power_sensor)
+        p1_power = self.p1_watts(hass)
         # Een cumulatieve gasmeter krijgt zijn debiet van de minuut-tick (gas_check). Hier niet
         # opnieuw afleiden: _gas_rate schrijft het vorige meetpunt weg, en elke paneel-update zou dat
         # dan steeds verversen, waardoor de tick nooit meer een interval van minstens 30 s ziet (de
         # gaskaart bleef "–"). Een sensor die al een debiet geeft, wordt gewoon direct gelezen.
         gas_rate = self._gas_rate_now if self._cumulative_gas(hass) else self._read(hass, self.gas_sensor)
-        hot_water_flow = self._read(hass, self.hot_water_flow_sensor)
+        flow_state = hass.states.get(self.hot_water_flow_sensor) if self.hot_water_flow_sensor else None
+        hot_water_flow = None if flow_state is None else liters_per_minute(
+            self._read(hass, self.hot_water_flow_sensor), flow_state.attributes.get("unit_of_measurement"))
         supply_temp = self._read(hass, self.supply_temp_sensor)
         return_temp = self._read(hass, self.return_temp_sensor)
         return {
@@ -314,6 +405,9 @@ class House:
             # peak), as the power limit plans with it; None without a house maximum or a
             # fresh P1 reading.
             "other_load": self.other_load_watts(hass),
+            "other_load_release": (self.other_load.release(dt_util.utcnow().timestamp())
+                                   if self.other_load_watts(hass) is not None else []),
+            "p1_phases": self._p1_phases(hass),
             "gas_leak_warning": self._gas_warning(),
             "gas_diff": self._gas_diff_now,
         }
@@ -322,21 +416,67 @@ class House:
         """V35: gasmeter against the boiler, once a minute. The difference must stay above
         GAS_MISMATCH_M3H for GAS_MISMATCH_MINUTES before it is a warning. Only when both the
         boiler CH and tap-water gas sensors are coupled and the meter reads a rate."""
+        self._new_meters()
+        previous = self._gas_prev_time
         rate = self._gas_rate(hass)
         self._gas_rate_now = rate
         ch = self._read(hass, self.boiler.get("gas_ch"))
         dhw = self._read(hass, self.boiler.get("gas_dhw"))
-        if rate is None or ch is None or dhw is None:
+        boiler = None if ch is None or dhw is None else ch + dhw
+        diff = self._meter_against_boiler(hass, now, boiler, self._gas_prev_time != previous)
+        if diff is None:
             self._gas_diff_now = None
             self._gas_mismatch_since = None
             return
-        diff = rate - (ch + dhw)
         self._gas_diff_now = round(diff, 3)
         if abs(diff) > GAS_MISMATCH_M3H and not self.gas_other_appliances:
             if self._gas_mismatch_since is None:
                 self._gas_mismatch_since = now
         else:
             self._gas_mismatch_since = None
+
+    def _meter_against_boiler(self, hass, now, boiler, moved):
+        """Meter minus boiler in m3/h over the same time, or None when unknown. A flow sensor is
+        compared with what the boiler uses now. A meter stand is compared by amounts: what it
+        counted between its last two changes against what the boiler used in that time, and while
+        it stands still only once the boiler has burned longer than an hourly meter needs."""
+        last, self._boiler_time = self._boiler_time, now
+        if not self._cumulative_gas(hass):
+            return None if boiler is None or self._gas_rate_now is None else self._gas_rate_now - boiler
+        if boiler is None:
+            self._boiler_gap = True  # this interval cannot be compared; the stuck check goes on
+        elif self._boiler_m3 is not None:
+            self._boiler_m3 += boiler * (min((now - last).total_seconds(), 120) / 3600 if last else 0)
+        if boiler and self._burning_since is None:
+            self._burning_since = now
+        if moved:
+            if self._gas_held is not None and self._mark_is_change and not self._boiler_gap:
+                rate, seconds = self._gas_held
+                self._gas_intervals.append((seconds / 3600, rate * seconds / 3600, self._boiler_m3))
+            self._gas_compared = self._meter_minus_boiler()
+            self._mark_is_change = self._gas_held is not None
+            self._boiler_m3 = 0.0
+            self._boiler_gap = False
+            self._burning_since = None
+        if boiler is None:
+            return None
+        if (self._burning_since is not None and now - self._burning_since > GAS_STUCK_AFTER
+                and (self._boiler_m3 or 0) > GAS_STUCK_M3):
+            return -self._boiler_m3 / ((now - self._gas_prev_time).total_seconds() / 3600)
+        if self._gas_held is not None and self._gas_held[0] and self._gas_rate_now == self._gas_held[0]:
+            return self._gas_compared
+        return None
+
+    def _meter_minus_boiler(self):
+        """Meter minus boiler in m3/h over the last intervals together (at least an hour), so a
+        meter that reports late or a boiler that cycles is not read as a difference."""
+        kept = self._gas_intervals
+        while len(kept) > 1 and sum(x[0] for x in kept[1:]) >= GAS_COMPARE_HOURS:
+            kept.pop(0)
+        hours = sum(x[0] for x in kept)
+        if hours < 0.99:
+            return None
+        return (sum(x[1] for x in kept) - sum(x[2] for x in kept)) / hours
 
     def _gas_warning(self):
         """The warning dict once the difference has lasted long enough, else None."""
@@ -349,7 +489,10 @@ class House:
         """True when the gas sensor reports a cumulative meter stand (state_class total or
         total_increasing), so its flow rate has to be derived from two readings."""
         state = hass.states.get(self.gas_sensor) if self.gas_sensor else None
-        return state is not None and state.attributes.get("state_class") in ("total", "total_increasing")
+        if state is None:
+            return False
+        unit = (state.attributes.get("unit_of_measurement") or "").replace("³", "3").lower()
+        return state.attributes.get("state_class") in ("total", "total_increasing") or unit == "m3"
 
     def _gas_rate(self, hass):
         """gas_sensor's own reading, read like any other sensor here, unless its own
@@ -362,15 +505,24 @@ class House:
         reading = self._read(hass, self.gas_sensor)
         if reading is None:
             return None
-        state = hass.states.get(self.gas_sensor)
-        state_class = state.attributes.get("state_class") if state else None
-        if state_class not in ("total", "total_increasing"):
+        if not self._cumulative_gas(hass):
             return reading
-        from .core.gas_rate import derive_gas_rate_m3_per_hour
+        if reading <= 0 and self._gas_prev_reading:  # a meter that reports 0 for a moment
+            return self._gas_held[0] if self._gas_held else None
+        from .core.gas_rate import derive_gas_rate_m3_per_hour, rate_without_change
 
         now = dt_util.utcnow()
-        rate = derive_gas_rate_m3_per_hour(self._gas_prev_reading, self._gas_prev_time, reading, now)
-        self._gas_prev_reading, self._gas_prev_time = reading, now
+        previous, since = self._gas_prev_reading, self._gas_prev_time
+        if previous is None or since is None or reading < previous:  # first reading, or a new meter
+            self._gas_prev_reading, self._gas_prev_time, self._gas_held = reading, now, None
+            return None
+        elapsed = (now - since).total_seconds()
+        if reading == previous:
+            return rate_without_change(self._gas_held, elapsed)
+        rate = derive_gas_rate_m3_per_hour(previous, since, reading, now)
+        if rate is None:  # too soon after the last change: keep the window open
+            return self._gas_held[0] if self._gas_held else None
+        self._gas_prev_reading, self._gas_prev_time, self._gas_held = reading, now, (rate, elapsed)
         return rate
 
     # --- Power limit with the P1 meter (bouwplan stap 6b) -----------------
@@ -408,6 +560,10 @@ class House:
     def sample_p1(self, hass):
         """Take the P1 meter's current reading into the other load, at the time HA last
         heard from the meter (so a meter that stopped reporting goes stale)."""
+        if hass.state is not CoreState.running:
+            # While Home Assistant starts, heaters that are not loaded yet would count as the
+            # rest of the house, and that false peak would hold the others down for minutes.
+            return
         watts = self.p1_watts(hass)
         if watts is None:
             return
@@ -455,6 +611,14 @@ class House:
         self.held_draw.clear()
         self._p1_acted_on = None
 
+    @property
+    def limit_watts(self):
+        """What VCC keeps the house under: the house maximum (the connection) minus the
+        reserve the user keeps free. None without a house maximum."""
+        if self.max_power_watts is None:
+            return None
+        return max(0.0, self.max_power_watts - (self.reserve_watts or 0.0))
+
     @callback
     def power_check(self, hass):
         self.sample_p1(hass)
@@ -473,7 +637,7 @@ class House:
             if not ((getattr(device, "values", None) or {}).get("power_high_watts") or None):
                 continue
             if callable(getattr(device, "evaluate", None)):
-                hass.async_create_task(device.evaluate())
+                hass.async_create_task(device.evaluate(), eager_start=False)
 
     def allocate_power(self, requests):
         """Stap 3: wraps core/power_allocation.py's pure allocate_house_power()
@@ -482,7 +646,7 @@ class House:
         """
         from .core.power_allocation import allocate_house_power
 
-        return allocate_house_power(requests, self.max_power_watts)
+        return allocate_house_power(requests, self.limit_watts)
 
     def allocate(self, hass, controller, demand):
         """No longer reduces anything (2026-12-22, per Beslissing 10 in

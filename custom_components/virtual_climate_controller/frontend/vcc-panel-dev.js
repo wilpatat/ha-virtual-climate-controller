@@ -1,8 +1,8 @@
 import { fitsField, SENSOR_FIELDS } from "./vcc-sensors.js";
 import { colorVars, ringSvg } from "./vcc-colors.js";
 import { encodeAddress, decodeAddress } from "./vcc-address.js";
-import { houseChartSources, sourceIds, gasIsMeter, numericPoints, houseHeatKinds, boilerSummary } from "./vcc-house-charts.js";
-import { DOMAIN, ICONS_SM, PREFS_KEY, T, btnIcon, esc, fmt, loadPrefs, MANUAL_POWERS, MANUAL_POWER_LABEL, noticeBox, num, setLang, stateSig, t } from "./panel/common.js";
+import { houseChartSources, sourceIds, gasIsMeter, numericPoints, houseHeatKinds, boilerSummary, boilerModulation } from "./vcc-house-charts.js";
+import { DOMAIN, ICONS_SM, PREFS_KEY, T, btnIcon, esc, fmt, loadPrefs, MANUAL_POWERS, MANUAL_POWER_LABEL, noticeBox, num, setLang, stateSig, t, controlState, syncFormControl } from "./panel/common.js";
 import { wizardMethods } from "./panel/wizard.js";
 import { settingsMethods } from "./panel/settings.js";
 import { healthMethods } from "./panel/health.js";
@@ -11,8 +11,10 @@ import { networkMethods } from "./panel/network.js";
 import "./vcc-power-test.js"; // de vermogentest (alleen voor de beheerder), onder de VCC-pagina
 import { roomsMethods } from "./panel/rooms.js";
 import { houseMethods } from "./panel/house.js";
+import { matchChildren, nodeKey } from "./vcc-morph.js";
+import { FIELD_CSS } from "./vcc-fields.js";
 
-const VCC_VERSION = "0.11.0b3";
+const VCC_VERSION = "0.11.0b4";
 
 class VccPanelDev extends HTMLElement {
   constructor() {
@@ -76,6 +78,7 @@ class VccPanelDev extends HTMLElement {
         this._askLeave(() => { this._applyAddress(target); this._syncAddress(); });
         return;
       }
+      this._healthView = null; // de check zit niet in het adres: terug sluit hem
       this._applyAddress(target);
       this._render();
     });
@@ -128,6 +131,7 @@ class VccPanelDev extends HTMLElement {
     this._devicePath = {};
     // De bedienkaart op de vermogentest staat dicht tot je hem opent.
     this._powerControlOpen = false;
+    this._calOpen = new Set(); // opengeklapte kalibratie-uitleg per apparaat
     // Een ander apparaat gekozen op de testpagina: de ruimte ervan wordt de gekozen ruimte, zodat de
     // bedienkaart dezelfde knoppen en dezelfde gegevens gebruikt als de ruimtepagina.
     this.shadowRoot.addEventListener("vcc-power-pick", () => {
@@ -140,6 +144,9 @@ class VccPanelDev extends HTMLElement {
     this.shadowRoot.addEventListener("toggle", (e) => {
       if (e.target instanceof HTMLDetailsElement && e.target.classList.contains("prio-details")) this._prioOpen = e.target.open;
       if (e.target instanceof HTMLDetailsElement && e.target.classList.contains("power-control")) this._powerControlOpen = e.target.open;
+      if (e.target instanceof HTMLDetailsElement && e.target.classList.contains("cal-help")) {
+        if (e.target.open) this._calOpen.add(e.target.dataset.fold); else this._calOpen.delete(e.target.dataset.fold);
+      }
     }, true);
     this.shadowRoot.addEventListener("click", (e) => {
       if (e.target.closest("[data-nav-toggle]")) {
@@ -206,8 +213,6 @@ class VccPanelDev extends HTMLElement {
       }
       const linkBtn = e.target.closest("[data-radiator-link]");
       if (linkBtn) { this._linkRadiator(linkBtn.dataset.radiatorLink, linkBtn.dataset.roomKey); return; }
-      const convertBtn = e.target.closest("[data-radiator-convert]");
-      if (convertBtn) { this._wizardOpenConvert(convertBtn.dataset.radiatorConvert, convertBtn.dataset.roomKey); return; }
       const healthEl = e.target.closest("[data-health]");
       if (healthEl) { this._healthAction(healthEl.dataset.health, healthEl); return; }
       const wiz = e.target.closest("[data-wiz]");
@@ -482,6 +487,8 @@ class VccPanelDev extends HTMLElement {
     this.shadowRoot.addEventListener("change", (e) => {
       const wizField = e.target.closest("[data-wiz-field]");
       if (wizField) { this._wizardField(wizField); return; }
+      const radiatorSensor = e.target.closest("[data-radiator-sensor]");
+      if (radiatorSensor) { this._setRadiatorSensor(radiatorSensor.dataset.radiatorSensor, radiatorSensor.value); return; }
       const input = e.target.closest("[data-setting]");
       if (input) {
         const [entryId, key] = input.dataset.setting.split("|");
@@ -524,6 +531,18 @@ class VccPanelDev extends HTMLElement {
       if (housePower) {
         const raw = housePower.value;
         this._stage(housePower, "data-house-power", "", () => this._setHouse("max_power_watts", raw.trim() === "" ? null : Number(raw)));
+      }
+      const houseReserve = e.target.closest("[data-house-reserve]");
+      if (houseReserve) {
+        const raw = houseReserve.value;
+        this._stage(houseReserve, "data-house-reserve", "", () => this._setHouse("reserve_watts", raw.trim() === "" ? null : Number(raw)));
+      }
+      const phase = e.target.closest("[data-house-phase]");
+      if (phase) {
+        const n = Number(phase.dataset.housePhase);
+        const hidden = (this._house?.hidden_phases || this._health?.house?.hidden_phases || []).filter((x) => x !== n);
+        this._setHouse("hidden_phases", phase.checked ? hidden : [...hidden, n]).then(() => this._healthLoad(true));
+        return;
       }
       const general = e.target.closest("[data-general-setting]");
       if (general) {
@@ -583,11 +602,23 @@ class VccPanelDev extends HTMLElement {
   // niet van panel/rooms - dat geeft alleen de samenvatting. Eén keer per apparaat per sessie
   // ophalen (meerdere apparaatkaarten van één cv_zone-controller delen hun entry_id, dus dat
   // haalt niet dubbel op). Daarna blijft de stand actueel via het abonnement van _syncStateSubs.
+  // Wat al onderweg is niet nog eens vragen: elke tekening roept de laders opnieuw aan. Zonder dit gingen bij
+  // een ruimte met 17 apparaten honderden keren dezelfde vragen de deur uit en duurde de pagina 15 seconden.
+  // _claim geeft alleen wat nog niemand haalt; _release geeft het na afloop weer vrij.
+  _claim(kind, ids) {
+    this._busy ||= new Set();
+    const free = ids.filter((id) => !this._busy.has(`${kind}:${id}`));
+    free.forEach((id) => this._busy.add(`${kind}:${id}`));
+    return free;
+  }
+  _release(kind, ids) {
+    ids.forEach((id) => this._busy?.delete(`${kind}:${id}`));
+  }
   async _ensureDeviceStates() {
     this._syncStateSubs();
     const room = (this._rooms || []).find((r) => r.key === this._selected);
     const entryIds = [...new Set((room?.devices || []).map((d) => d.entry_id).filter(Boolean))];
-    const missing = entryIds.filter((id) => !this._deviceStates[id]);
+    const missing = this._claim("state", entryIds.filter((id) => !this._deviceStates[id]));
     if (!missing.length) return;
     await Promise.all(missing.map(async (entryId) => {
       try {
@@ -596,6 +627,7 @@ class VccPanelDev extends HTMLElement {
         this._deviceStates[entryId] = { error: err?.message || String(err) };
       }
     }));
+    this._release("state", missing);
     this._render();
   }
 
@@ -607,7 +639,8 @@ class VccPanelDev extends HTMLElement {
   async _ensureDeviceHistories() {
     const room = (this._rooms || []).find((r) => r.key === this._selected);
     const devices = (room?.devices || []).filter((d) => d.source || d.climate_entity_id);
-    const missing = devices.filter((d) => !this._deviceHistory[d.key]);
+    const claimed = new Set(this._claim("history", devices.filter((d) => !this._deviceHistory[d.key]).map((d) => d.key)));
+    const missing = devices.filter((d) => claimed.has(d.key));
     if (!missing.length) return;
     const t1 = Date.now();
     const t0 = t1 - 24 * 3600 * 1000;
@@ -624,6 +657,7 @@ class VccPanelDev extends HTMLElement {
         this._deviceHistory[d.key] = { error: err?.message || String(err) };
       }
     }));
+    this._release("history", claimed);
     this._render();
   }
   // Verwacht-en-gedaan (deel 2): panel/forecasts (7-dagen-voorspellingengeschiedenis) en
@@ -633,7 +667,7 @@ class VccPanelDev extends HTMLElement {
     this._syncHeavySubs();
     const room = (this._rooms || []).find((r) => r.key === this._selected);
     const entryIds = [...new Set((room?.devices || []).map((d) => d.entry_id).filter(Boolean))];
-    const missing = entryIds.filter((id) => !this._deviceForecasts[id]);
+    const missing = this._claim("forecasts", entryIds.filter((id) => !this._deviceForecasts[id]));
     if (!missing.length) return;
     await Promise.all(missing.map(async (entryId) => {
       try {
@@ -648,6 +682,7 @@ class VccPanelDev extends HTMLElement {
         this._devicePath[entryId] = [];
       }
     }));
+    this._release("forecasts", missing);
     this._render();
   }
   set hass(hass) {
@@ -799,7 +834,7 @@ class VccPanelDev extends HTMLElement {
     this._backendVersion = res.version || null;
     const active = this.shadowRoot?.activeElement;
     if (this._wizard || (active && /^(INPUT|SELECT|TEXTAREA)$/.test(active.tagName))) { this._stalePush = true; return; }
-    this._render();
+    this._renderPushed();
   }
   // Stap 5: de zware data van de gekozen ruimte via de abonnementen (panel/path/subscribe en
   // panel/forecasts/subscribe). Het abonnement stuurt alleen nieuwe records; de eerste lijst haalt het
@@ -848,13 +883,6 @@ class VccPanelDev extends HTMLElement {
     this._deviceForecasts[entryId] = [...list, rec];
     this._renderPushed();
   }
-  // Tekenen na een push, met dezelfde bescherming als de live-ronde: niet tijdens de wizard of een
-  // actief invoerveld; dan wordt het bij de volgende ronde getekend.
-  _renderPushed() {
-    const active = this.shadowRoot?.activeElement;
-    if (this._wizard || (active && /^(INPUT|SELECT|TEXTAREA)$/.test(active.tagName))) { this._stalePush = true; return; }
-    this._render();
-  }
   // Het huisoverzicht via een abonnement (panel/house/subscribe): de backend stuurt het meteen, en daarna
   // bij elke wijziging van de huis-sensoren of de instellingen. Geen periodieke opvraging meer.
   _subscribeHouse() {
@@ -871,10 +899,11 @@ class VccPanelDev extends HTMLElement {
   _onPushedHouse(house) {
     const before = JSON.stringify(this._house ?? null);
     this._house = house;
+    this._houseAt = Date.now();
     if (JSON.stringify(house) === before) return;
     const active = this.shadowRoot?.activeElement;
     if (this._wizard || (active && /^(INPUT|SELECT|TEXTAREA)$/.test(active.tagName))) { this._stalePush = true; return; }
-    this._render();
+    this._renderPushed();
   }
   // Stand van de apparaten van de gekozen ruimte via een abonnement (panel/subscribe, zoals
   // vcc-panel.js). De backend stuurt de stand meteen en daarna bij elke wijziging, dus geen polling.
@@ -909,7 +938,7 @@ class VccPanelDev extends HTMLElement {
     if (stateSig(state) === before) return;
     const active = this.shadowRoot?.activeElement;
     if (this._wizard || (active && /^(INPUT|SELECT|TEXTAREA)$/.test(active.tagName))) { this._stalePush = true; return; }
-    this._render();
+    this._renderPushed();
   }
   // Alle data die de open panelen nodig hebben, voor het eerst of opnieuw. Bij openen (init) en bij de
   // live-verversing, zodat beide dezelfde regels volgen.
@@ -929,6 +958,7 @@ class VccPanelDev extends HTMLElement {
   _startLive() {
     this._subscribeHouse();
     this._subscribeRooms();
+    this._healthSubscribe();
     if (this._liveTimer) return;
     this._liveTimer = setInterval(() => this._liveTick(), 15000);
   }
@@ -956,13 +986,33 @@ class VccPanelDev extends HTMLElement {
       this._liveBusy = false;
     }
   }
+  // Met tientallen kachels komen er een paar wijzigingen per seconde binnen. Alles opnieuw tekenen kost de
+  // browser dan merkbaar rekenkracht, dus hooguit eens per 1,5 seconde, en niet als de pagina verborgen is.
+  // Eigen klikken tekenen wel meteen.
+  _renderPushed() {
+    // Niet tijdens de wizard of in een invoerveld; dan tekent de volgende ronde.
+    const busy = this.shadowRoot?.activeElement;
+    if (document.hidden || this._wizard || (busy && /^(INPUT|SELECT|TEXTAREA)$/.test(busy.tagName))) { this._stalePush = true; return; }
+    if (this._pushTimer) { this._pushAgain = true; return; }
+    this._render();
+    this._pushTimer = setTimeout(() => {
+      this._pushTimer = null;
+      if (!this._pushAgain || !this.isConnected) return;
+      this._pushAgain = false;
+      this._renderPushed();
+    }, 1500);
+  }
   disconnectedCallback() {
+    if (this._pushTimer) { clearTimeout(this._pushTimer); this._pushTimer = null; }
+    if (this._releaseTick) { clearTimeout(this._releaseTick); this._releaseTick = null; }
     if (this._liveTimer) { clearInterval(this._liveTimer); this._liveTimer = null; }
     for (const id of Object.keys(this._stateSubs || {})) this._dropStateSub(id);
     if (typeof this._houseSub === "function") this._houseSub();
     this._houseSub = undefined;
     if (typeof this._roomsSub === "function") this._roomsSub();
     this._roomsSub = undefined;
+    if (typeof this._healthSub === "function") this._healthSub();
+    this._healthSub = undefined;
     for (const store of [this._pathSubs, this._fcSubs]) {
       for (const id of Object.keys(store || {})) if (typeof store[id] === "function") store[id]();
       if (store) for (const id of Object.keys(store)) delete store[id];
@@ -1009,12 +1059,15 @@ class VccPanelDev extends HTMLElement {
       case "room_sensor_unavailable": return ent
         ? T`De kamersensor "${ent}" is onbeschikbaar of weg. VCC rekent nu met de kachelmeting min te warm gemeten, tot de sensor terug is.`
         : t("Een kamersensor is onbeschikbaar of weg. VCC rekent nu met de kachelmeting min te warm gemeten, tot de sensor terug is.");
+      case "room_sensor_frozen": if (w.group) return T`De kamersensor "${ent}" beweegt niet terwijl de andere sensoren van deze ruimte warmer worden. VCC gebruikt hem niet tot hij weer beweegt.`;
+        return T`De kamersensor "${ent}" staat al uren op ${fmt(w.value, 1, " °C")} terwijl hij had moeten veranderen. Hij is waarschijnlijk kapot, of geeft de waarde van VCC zelf door. VCC gebruikt hem niet tot hij weer beweegt.`;
+      case "heater_reading_stuck": return T`De eigen meting van de kachel bleef op ${fmt(w.value, 1, " °C")} terwijl hij lang op Medium of High stond. VCC heeft hem gestopt, omdat het hem zo niet kan bewaken. Zet de VCC-thermostaat uit en aan om het opnieuw te proberen.`;
       case "sensor_shared": return ent
         ? T`De kamersensor "${ent}" zit ook bij een andere kachel in een andere ruimte. Een sensor hoort bij één ruimte; haal hem bij een van beide weg.`
         : t("Een kamersensor zit ook bij een andere kachel in een andere ruimte. Een sensor hoort bij één ruimte; haal hem bij een van beide weg.");
       case "room_sensor_missing": return T`De kamersensor "${ent}" geeft nu geen waarde. VCC rekent met de andere sensoren, of met de kachelmeting als er geen andere is.`;
       case "reads_too_warm_often": return t("De kachel meet vaak veel te warm: het vangnet greep in of de correctie zat aan de grens.");
-      case "learned_reads_too_warm": return T`VCC heeft geleerd dat de kachel op ${w.stage} ${fmt(w.learned, 1, " °C")} te warm meet, meer dan het maximum van ${fmt(w.maximum, 1, " °C")}. VCC trekt hooguit het maximum af, dus de kamer kan kouder blijven dan het doel. Een vaste tweede sensor lost dat op.`;
+      case "learned_reads_too_warm": return T`VCC heeft geleerd dat de kachel op ${w.stage} ${fmt(w.learned, 1, " °C")} te warm meet. Meer dan ${fmt(w.maximum, 1, " °C")} rekent VCC niet, dus de kamer kan kouder blijven dan het doel. Een vaste tweede sensor lost dat op.`;
       case "safety_net_active": return t("Het vangnet is nu actief: de kachelmeting zit al op het doel.");
       default: return T`Melding: ${w.code}`;
     }
@@ -1026,6 +1079,8 @@ class VccPanelDev extends HTMLElement {
     return list.map((w) => {
       const spec = {
         room_sensor_unavailable: { heading: t("Kamersensor onbeschikbaar"), where: t("Waar: Sensoren van deze ruimte. Zet de sensor terug in Home Assistant, of haal hem weg.") },
+        room_sensor_frozen: { heading: t("Kamersensor beweegt niet"), where: t("Waar: Sensoren van deze ruimte. Controleer de sensor in Home Assistant, of kies een andere.") },
+        heater_reading_stuck: { heading: t("Kachelmeting beweegt niet"), where: t("Waar: de kachel zelf. Controleer stroom, sensor en verbinding."), kind: "fault" },
         sensor_shared: { heading: t("Kamersensor bij twee ruimtes"), where: t("Waar: Sensoren van de ruimte. Haal hem bij één van de twee ruimtes weg."), kind: "fault" },
         room_sensor_missing: { heading: t("Kamersensor geeft geen waarde"), where: t("Waar: Sensoren van deze ruimte. Controleer de sensor in Home Assistant.") },
         reads_too_warm_often: { heading: t("Kachel meet vaak te warm"), where: t("Niet instelbaar: het vangnet regelt dit zelf.") },
@@ -1045,14 +1100,17 @@ class VccPanelDev extends HTMLElement {
     const morphChildren = (oldParent, newParent) => {
       const oldNodes = [...oldParent.childNodes];
       const newNodes = [...newParent.childNodes];
-      const n = Math.max(oldNodes.length, newNodes.length);
-      for (let i = 0; i < n; i++) {
-        const o = oldNodes[i];
-        const w = newNodes[i];
-        if (!w) { oldParent.removeChild(o); continue; }
-        if (!o) { oldParent.appendChild(document.importNode(w, true)); continue; }
+      const match = matchChildren(oldNodes.map(nodeKey), newNodes.map(nodeKey));
+      const kept = new Set(match);
+      oldNodes.forEach((o, i) => { if (!kept.has(i)) oldParent.removeChild(o); });
+      let cursor = oldParent.firstChild;
+      newNodes.forEach((w, i) => {
+        const o = match[i] >= 0 ? oldNodes[match[i]] : null;
+        if (!o) { oldParent.insertBefore(document.importNode(w, true), cursor); return; }
+        if (o === cursor) cursor = cursor.nextSibling;
+        else oldParent.insertBefore(o, cursor);
         morphNode(oldParent, o, w);
-      }
+      });
     };
     const morphNode = (parent, o, w) => {
       if (o.nodeType !== w.nodeType || (o.nodeType === 1 && o.tagName !== w.tagName)) {
@@ -1063,6 +1121,7 @@ class VccPanelDev extends HTMLElement {
         if (o.nodeValue !== w.nodeValue) o.nodeValue = w.nodeValue;
         return;
       }
+      const before = controlState(o);
       // data-mounted zet het paneel zelf (de houder van een vermogentest), dus die blijft staan.
       for (const a of [...o.attributes]) if (!w.hasAttribute(a.name) && a.name !== "data-mounted") o.removeAttribute(a.name);
       for (const a of [...w.attributes]) if (o.getAttribute(a.name) !== a.value) o.setAttribute(a.name, a.value);
@@ -1070,6 +1129,7 @@ class VccPanelDev extends HTMLElement {
       // (anders verliest een invoerveld de focus).
       if (w.hasAttribute("data-power-test-host") && o.dataset.mounted !== undefined) return;
       morphChildren(o, w);
+      syncFormControl(o, w, before, this.shadowRoot.activeElement);
     };
     morphChildren(this.shadowRoot, tpl.content);
   }
@@ -1102,6 +1162,7 @@ class VccPanelDev extends HTMLElement {
         <fieldset class="plain-set"${busy ? " disabled inert" : ""}>
           <div class="ctl-row"><span>${esc(room.name ?? "")}: ${fmt(room.current_temperature, 1, "°")}</span>
             <div class="seg">${this._roomTargetStepper(room)}${open}</div></div>
+          ${this._targetHeldNotice(room)}
           ${rows}
         </fieldset>
       </details>`;
@@ -1138,6 +1199,7 @@ class VccPanelDev extends HTMLElement {
           <div class="room-card-info">
             <div class="room-card-name">${t("Huis")}</div>
             <div class="room-card-sub">${t("Overzicht en instellingen")}</div>
+            <div class="room-card-marks">${heatingAnywhere ? `<span class="room-card-flame" title="${esc(t("CV verwarmt"))}">${ICONS_SM.flame}</span>` : ""}${elecAnywhere ? `<span class="room-card-elec" title="${esc(t("Elektrische kachel verwarmt"))}">${ICONS_SM.elecHeat}</span>` : ""}</div>
           </div>
           ${heatingAnywhere ? `<span class="room-card-flame" title="${esc(t("CV verwarmt"))}">${ICONS_SM.flame}</span>` : ""}
           ${elecAnywhere ? `<span class="room-card-elec" title="${esc(t("Elektrische kachel verwarmt"))}">${ICONS_SM.elecHeat}</span>` : ""}
@@ -1160,7 +1222,8 @@ class VccPanelDev extends HTMLElement {
           <span class="room-dial ring-dial">${ringSvg({ size: 40, current: r.current_temperature, target: r.target_temperature, rings: this._roomRings(r) })}<span>${fmt(r.current_temperature, 0, "°")}</span></span>
           <div class="room-card-info">
             <div class="room-card-name">${esc(r.name ?? r.key ?? "–")}</div>
-            <div class="room-card-sub">${this._roomStatusDot(r)}${T`Doel ${fmt(r.target_temperature, 1, "°")} · ${fmt(r.demand_percent, 0, "%")} vraag`}</div>
+            <div class="room-card-sub">${this._radiatorOnly(r) ? t("Radiator zonder kraan") : `${this._roomStatusDot(r)}${T`Doel ${fmt(r.target_temperature, 1, "°")} · ${fmt(r.demand_percent, 0, "%")} vraag`}`}</div>
+            <div class="room-card-marks">${devs.length ? this._roomStatusDot(r) : ""}${on ? `<span class="room-card-flame" title="${esc(t("CV verwarmt"))}">${ICONS_SM.flame}</span>` : ""}${elecOn ? `<span class="room-card-elec" title="${esc(t("Elektrische kachel verwarmt"))}">${ICONS_SM.elecHeat}</span>` : ""}</div>
           </div>
           ${on ? `<span class="room-card-flame" title="${esc(t("CV verwarmt"))}">${ICONS_SM.flame}</span>` : ""}
           ${elecOn ? `<span class="room-card-elec" title="${esc(t("Elektrische kachel verwarmt"))}">${ICONS_SM.elecHeat}</span>` : ""}
@@ -1175,7 +1238,9 @@ class VccPanelDev extends HTMLElement {
     // platte rijen zonder eigen rand, met een duidelijke hover/geselecteerd-achtergrond.
     // De vermogentest staat onder de VCC-pagina zelf (alleen voor de beheerder), direct onder Huis.
     const isAdmin = !!this._hass?.user?.is_admin;
-    const testCard = isAdmin ? `<div class="room-card house-card${this._view === "test" ? " selected" : ""}" data-view="test" role="button" tabindex="0"
+    // Zonder elektrische kachels valt er niets te meten.
+    const hasElectric = rooms.some((r) => (r.devices || []).some((d) => d.backend_kind === "stage" || d.backend_kind === "electric_setpoint"));
+    const testCard = isAdmin && (hasElectric || this._view === "test") ? `<div class="room-card house-card${this._view === "test" ? " selected" : ""}" data-view="test" role="button" tabindex="0"
           aria-label="${esc(`${t("Vermogentest")}: ${t("Vermogen van elektrische apparaten en Euroms meten")}`)}"${this._view === "test" ? ' aria-current="page"' : ""}>
         <div class="room-dial house-dial">${ICONS_SM.elecHeat}</div>
         <div class="room-card-info">
@@ -1208,10 +1273,11 @@ class VccPanelDev extends HTMLElement {
       : selected
         ? `<div class="card detail-frame">
              ${this._roomHoofdkaart(selected)}
-             ${this._roomDetailkaart(selected)}
-             ${this._deviceCards(selected)}${this._roomDetailBlocks(selected)}
+             ${this._radiatorSensorCard(selected)}
+             ${this._radiatorOnly(selected) ? "" : this._roomDetailkaart(selected)}
+             ${this._deviceCards(selected)}${this._radiatorOnly(selected) ? "" : this._roomDetailBlocks(selected)}
            </div>`
-        : `<p class="sub">${this._rooms ? "Geen ruimte geselecteerd." : "Laden…"}</p>`;
+        : `<p class="sub">${this._rooms ? t("Geen ruimte geselecteerd.") : t("Laden…")}</p>`;
 
     // Toegankelijkheid (stap 6c): het paneel tekent zichzelf helemaal opnieuw, ook als er alleen
     // data binnenkomt. Wie met het toetsenbord werkt, zou dan steeds de focus kwijtraken: bewaar
@@ -1219,7 +1285,7 @@ class VccPanelDev extends HTMLElement {
     const focusSel = this._focusAfter || this._focusSelector(this.shadowRoot.activeElement);
     this._focusAfter = null;
     const __html = `
-      <style>
+      <style>${FIELD_CSS}
         /* Tot de elfde ronde (2026-12-16) waren dit dezelfde kleuren als vcc-panel.js's eigen
            STYLE (richtlijn 6). Op uitdrukkelijk verzoek nu een levendiger eigen palet voor dit
            nieuwe ontwerp (zie de toelichting direct hieronder) - vcc-panel.js blijft ongemoeid
@@ -1426,6 +1492,12 @@ class VccPanelDev extends HTMLElement {
         .elec-table .num { text-align: right; }
         .detail-section { margin: 0 0 16px; }
         .detail-section:last-child { margin-bottom: 0; }
+        /* Aandacht: één regel per melding, tekst links en de knoppen naast elkaar rechts. */
+        .attn-strip:last-child, .attn-strip { margin-bottom: 14px; }
+        .detail-row.attn-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+          gap: 4px 12px; padding-top: 5px; padding-bottom: 5px; padding-right: 6px; margin: 4px 0; }
+        .attn-row > span:first-child { flex: 1 1 14em; min-width: 0; }
+        .attn-row .attention-actions { display: inline-flex; flex: none; gap: 6px; margin-left: auto; }
         .detail-heading { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; padding-bottom: 6px;
           border-bottom: 1px solid var(--divider-color, #444); }
         .detail-heading h4 { margin: 0; font-size: 0.95em; font-weight: 600; color: var(--primary-text-color); }
@@ -1524,10 +1596,15 @@ class VccPanelDev extends HTMLElement {
         .health-row > span:last-child { text-align: right; overflow-wrap: anywhere; }
         .health-kind { display: block; font-size: 0.92em; }
         /* Stap Klaar: punten met aandacht krijgen een rand in hun kleur, de rest geen rand (ontwerpregel 14). */
+        .health-step.info { box-shadow: inset 4px 0 0 var(--secondary-text-color); padding-left: 8px; border-radius: 6px; }
         .health-step.fault { box-shadow: inset 4px 0 0 var(--error-color, #db4437); padding-left: 8px; border-radius: 6px; background: color-mix(in srgb, var(--error-color, #db4437) 8%, transparent); }
         .health-step.limit { box-shadow: inset 4px 0 0 var(--warning-color, #ffa726); padding-left: 8px; border-radius: 6px; background: color-mix(in srgb, var(--warning-color, #ffa726) 8%, transparent); }
         .health-frame { min-width: 0; max-width: 100%; box-sizing: border-box; }
         .health-frame .wiz-foot { flex-wrap: wrap; }
+        /* De knoppen blijven onderin beeld staan bij een lange pagina. */
+        .health-frame .wiz-foot, .wiz-buttons { position: sticky; bottom: 0; z-index: 3; padding: 8px 0; }
+        .health-frame .wiz-foot { background: inherit; border-top: 1px solid var(--divider-color, #444); }
+        .wiz-buttons { background: var(--card-background-color); }
         .health-where { margin: 4px 0 0; }
         .health-go { margin-top: 4px; }
         /* Eén balk per melding: de rand in de kleur van de ernst, zodat elk probleem los te zien is. */
@@ -1572,7 +1649,9 @@ class VccPanelDev extends HTMLElement {
         @media (max-width: 640px) { .health-body { grid-template-columns: minmax(0, 1fr); } }
         .health-item .warnbox { padding: 0; }
         .health-item .warnbox.state-limit, .health-item .warnbox.state-fault { box-shadow: none; background: none; border-radius: 0; }
-        .health-item .warnbox p { box-shadow: none; padding-left: 0; }
+        .health-item .warnbox p { box-shadow: none; padding-left: 0; color: var(--primary-text-color); }
+        .health-item .warnbox p:first-child { color: var(--vcc-edge); font-size: 0.95em; }
+        .health-item .warnbox p:last-child { color: var(--secondary-text-color); }
         /* Prioriteiten op het Vermogen-blok: één kader per ruimte; de rand is paars (elektrische kachel, ontwerpregel 10). */
         .prio-rooms { display: grid; gap: 8px; margin-top: 8px; min-width: 0; }
         .prio-room { border-left: 5px solid var(--vcc-power, #9c6ade); border-radius: 6px; padding: 6px 10px 8px; min-width: 0;
@@ -1599,6 +1678,7 @@ class VccPanelDev extends HTMLElement {
         /* Compacte, vierkante kaarten naast elkaar, ±4 per rij (bijgesteld 2026-12-15 op
            verzoek van de eigenaar -- was vollebreedte, één onder de ander). */
         .device-cards { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
+        .device-group h4 { margin: 0 0 8px; padding-bottom: 4px; border-bottom: 1px solid var(--divider-color, rgba(127,127,127,.3)); }
         .device-card { width: 128px; background: var(--card-background-color); border: 1px solid var(--divider-color, #444); border-radius: 8px; padding: 8px; display: flex; flex-direction: column; align-items: center; text-align: center; }
         .power-control > summary { cursor: pointer; font-weight: 600; }
         .power-control[open] > summary { margin-bottom: 10px; }
@@ -1667,7 +1747,8 @@ class VccPanelDev extends HTMLElement {
         .cv-title h1 { margin: 0; }
         .cv-outdoor { color: var(--secondary-text-color); font-size: 1em; white-space: nowrap; }
         .cv-footer { color: var(--secondary-text-color); font-size: 0.8em; margin-top: 14px; }
-        .network { display: flex; flex-direction: column; }
+        .network { display: flex; flex-direction: column; overflow-x: auto; }
+        .network > svg { flex-shrink: 0; }
         .floor-head { cursor: pointer; }
         .card { background: var(--card-background-color); border-radius: 12px; padding: 14px 16px;
           border: 1px solid var(--divider-color, #444); }
@@ -1731,11 +1812,12 @@ class VccPanelDev extends HTMLElement {
         .wiz-choice { display: flex; align-items: center; gap: 8px; padding: 5px 0; }
         .wiz-choice input[type] { width: auto; flex: none; margin: 0; }
         .wiz-choice .muted { font-size: 0.85em; }
+        .wiz-choice-text { display: flex; flex-direction: column; min-width: 0; }
         .wiz-list { max-height: 240px; overflow: auto; padding-right: 6px; }
         .wiz-body select, .wiz-body input[type=text] { max-width: 360px; width: 100%; }
         .wiz-body input[type=number] { width: 120px; }
         .wiz-buttons { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; margin-top: 14px; }
-        .wiz-buttons .primary { background: var(--primary-color); color: var(--text-primary-color, #fff); border-color: var(--primary-color); }
+        .wiz-buttons .primary { background: var(--card-background-color, transparent); color: var(--primary-text-color, #fff); border-color: var(--primary-color); }
         .wiz-error { color: var(--error-color, #db4437); }
         .wiz-why { text-align: right; margin: 10px 0 0; }
         .wiz-other { margin-top: 10px; }
@@ -1756,9 +1838,11 @@ class VccPanelDev extends HTMLElement {
         g.svg-room:focus-visible > rect{stroke:var(--primary-color,#03a9f4);stroke-width:2.5}
         .btn-pill { display: inline-flex; align-items: center; gap: 6px;
           border-color: color-mix(in srgb, var(--primary-color, #03a9f4) 55%, var(--divider-color, #555)); }
-        .btn-pill.primary { background: var(--primary-color, #03a9f4); border-color: var(--primary-color, #03a9f4);
-          color: var(--text-primary-color, #fff); }
-        .btn-pill.primary:hover { background: color-mix(in srgb, var(--primary-color, #03a9f4) 85%, #000); }
+        /* Richtlijn 12.4: geen volle kleurvulling in rust. De primaire knop is vlak als de andere
+           knoppen, met een blauwe rand en witte tekst; de kleurtint komt pas bij hover. */
+        .btn-pill.primary { background: var(--card-background-color, transparent); border-color: var(--primary-color, #03a9f4);
+          color: var(--primary-text-color, #fff); }
+        .btn-pill.primary:hover { background: color-mix(in srgb, var(--primary-color, #03a9f4) 15%, transparent); }
         .btn-icon { flex: none; }
         .ring-dial { position: relative; border: 0 !important; }
         .ring-dial > svg.ring { position: absolute; inset: 0; margin: auto; pointer-events: none; }
@@ -1771,6 +1855,37 @@ class VccPanelDev extends HTMLElement {
         .room-dial-wrap > .room-dial-big-target { display: flex; justify-content: center; margin-top: 4px; }
         @media (max-width: 480px) { .room-dial-wrap { margin-inline: auto; } }
         .detail-progress.elec span { background: var(--vcc-power); }
+        .power-bar { position: relative; display: flex; height: 12px; margin: 4px 0 8px; border-radius: 4px; overflow: hidden; background: color-mix(in srgb, var(--primary-text-color) 10%, transparent); }
+        .power-bar.big { height: 22px; margin: 10px 0 2px; border-radius: 6px; }
+        .power-bar.release { height: 6px; margin: 2px 0 8px; } .release-line { margin: 8px 0 0; }
+        .power-state { display: flex; align-items: center; gap: 8px; margin: 8px 0 0; font-weight: 600; }
+        .power-state span { width: 10px; height: 10px; border-radius: 50%; background: var(--secondary-text-color, #9e9e9e); }
+        .power-state.ok span { background: var(--success-color, #4caf50); }
+        .power-state.held span, .power-state.full span, .power-state.reserve span { background: var(--warning-color, #ffa726); }
+        .power-state.over:not(.reserve) span { background: var(--error-color, #c62828); }
+        /* Veranderingen lopen over 1 seconde in plaats van te verspringen (eigenaar 28-12): balken, ringen
+           van de ruimtekaarten en de meters in het netwerk. */
+        .power-bar > div, .detail-progress > span, .reserve-mark { transition: width 1s ease, left 1s ease; }
+        svg rect.level { transition: y 1s ease, height 1s ease; }
+        svg.ring path, svg.ring circle { transition: d 1s ease, cx 1s ease, cy 1s ease, opacity 1s, stroke 1s; }
+        @media (prefers-reduced-motion: reduce) {
+          .power-bar > div, .detail-progress > span, .reserve-mark, svg rect.level, svg.ring path, svg.ring circle { transition: none; } }
+        .reserve-mark { border-left: 2px solid var(--primary-text-color); background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--primary-text-color) 45%, transparent) 0 2px, transparent 2px 5px); }
+        .reserve-mark { position: absolute; top: 0; bottom: 0; right: 0; }
+        .max-mark { position: absolute; top: 0; bottom: 0; width: 0; margin-left: -3px; border-left: 3px solid var(--error-color, #db4437); }
+        .health-tabs { display: flex; gap: 8px; margin: 0 0 10px; }
+        .health-tabs [aria-pressed="true"] { border-color: var(--primary-color); color: var(--primary-text-color); background: color-mix(in srgb, var(--primary-color, #03a9f4) 20%, transparent); }
+        .health-toggle { display: flex; align-items: center; gap: 6px; }
+        .health-phases { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 6px; }
+        .health-row .health-kind { display: block; }
+        .detail-progress.health-run { max-width: 260px; display: block; }
+        .health-toggle .health-run { width: 60px; margin: 0; }
+        .power-sentence { margin: 2px 0 6px; font-weight: 600; font-size: 13px; }
+        .phase-rows { margin: 0 0 6px; }
+        .phase-row { display: grid; grid-template-columns: 22px minmax(0,1fr) 56px; gap: 8px; align-items: center; font-size: 12px; color: var(--secondary-text-color); }
+        .phase-row b { text-align: right; color: var(--primary-text-color); }
+        .phase-row .detail-progress { margin: 2px 0; }
+        .phase-row.over .detail-progress span { background: var(--warning-color, #ffa726); }
         @media (max-width: 720px) { .list { flex: 1 1 100%; } }
         /* Ruimtelijst klein: alleen de ring en de naam. De ring toont al rood (CV) en paars
            (elektrisch), dus de losse vlammetjes vervallen hier. */
@@ -1789,7 +1904,11 @@ class VccPanelDev extends HTMLElement {
         .nav-frame.compact .floor { display: contents; }
         .nav-frame.compact .nav-toggle, .nav-frame.compact .room-total { grid-column: 1 / -1; margin: 0; }
         .nav-frame.compact .floor-name, .nav-frame.compact .room-card-sub, .nav-frame.compact .room-card-chevron,
-        .nav-frame.compact .room-card-flame, .nav-frame.compact .room-card-elec { display: none; }
+        .nav-frame.compact .room-card > .room-card-flame, .nav-frame.compact .room-card > .room-card-elec { display: none; }
+        .room-card-marks { display: none; }
+        .nav-frame.compact .room-card-marks { display: flex; justify-content: center; align-items: center; gap: 4px; min-height: 14px; }
+        .nav-frame.compact .room-card-marks svg { width: 13px; height: 13px; }
+        .nav-frame.compact .room-card-marks .status-dot { margin: 0; }
         .nav-frame.compact .room-card { flex-direction: column; gap: 4px; padding: 6px 2px; margin: 0; min-width: 0; }
         .nav-frame.compact .room-card-info { flex: none; width: 100%; text-align: center; }
         .nav-frame.compact .room-card-name { font-size: 0.7em; }
@@ -1993,10 +2112,11 @@ class VccPanelDev extends HTMLElement {
     const row = (label, value) => `<div class="detail-row"><span>${esc(label)}</span><b>${value}</b></div>`;
     const stateNum = (id) => (id && states[id] ? Number(states[id].state) : null);
     const roomRow = (r, value) => `<div class="detail-row dlg-room" data-room="${esc(r.key)}" role="button" tabindex="0"><span>${esc(r.name)}</span><b>${value}</b></div>`;
-    const normal = rooms;
+    const normal = rooms.filter((r) => (r.devices || []).length); // alleen een radiator zonder kraan: niets te regelen
     const temps = (r) => `${num(r.current_temperature, 1, "°")} → ${num(r.target_temperature, 1, "°")}`;
-    const stage = rooms.flatMap((r) => (r.devices || []).map((d) => ({ ...d, roomName: r.name }))).filter((d) => d.backend_kind === "stage");
-    const STAND = { off: "Uit", low: "Low", medium: "Medium", high: "High" };
+    const stage = rooms.flatMap((r) => (r.devices || []).map((d) => ({ ...d, roomName: r.name }))).filter((d) => d.backend_kind === "stage" || d.backend_kind === "electric_setpoint")
+      .map((d) => d.backend_kind === "electric_setpoint" ? { ...d, actual_power: d.heating_on ? "on" : "off" } : d);
+    const STAND = { off: "Uit", on: "Aan", low: "Low", medium: "Medium", high: "High" };
     if (target === "cv") {
       const boiler = boilerSummary(h, states, rooms);
       const climates = boiler.thermostats;
@@ -2013,14 +2133,14 @@ class VccPanelDev extends HTMLElement {
           row(t("Gas (verwarmen)"), num(snap.gas_split?.gas_for_heating, 2, " m³/h")),
         ].join(""),
         info: [["SAT", h.sat_climate], ...climates.map((id) => [t("Thermostaat"), id]),
-          [t("Max. modulatie (instelling)"), h.boiler?.modulation], [t("Aanvoer"), h.supply_temp_sensor], [t("Retour"), h.return_temp_sensor]],
+          [boilerModulation(h.boiler?.modulation, this._hass?.states, h.sat_climate).isMax ? t("Max. modulatie (instelling)") : t("Modulatie"), h.boiler?.modulation], [t("Aanvoer"), h.supply_temp_sensor], [t("Retour"), h.return_temp_sensor]],
       };
     }
     if (target === "gas") {
       return {
         title: t("Gasaansluiting"), more: "gas", moreLabel: t("Naar de gasgrafiek"),
         rows: h.gas_sensor ? [
-          row(t("Gas nu"), num(snap.gas_rate, 2, ` ${unit(h.gas_sensor, "")}`)),
+          row(t("Gas nu"), num(snap.gas_rate, 2, " m³/h")),
           row(t("Gas (verwarmen)"), num(snap.gas_split?.gas_for_heating, 2, " m³/h")),
           row(t("Gas (tapwater)"), num(snap.gas_split?.gas_for_hot_water, 2, " m³/h")),
           snap.gas_leak_warning ? noticeBox(t("Gasmeter en ketel lopen uiteen"), [T`Gasmeter en ketel lopen al een tijd uiteen (verschil ${num(snap.gas_leak_warning.diff, 2, " m³/h")}): mogelijk een lek, of een ander toestel op de gasmeter.`], t("Klopt dat laatste, zet dan \"Gasmeter voedt ook andere toestellen aan\" bij Huis.")) : "",
@@ -2032,7 +2152,7 @@ class VccPanelDev extends HTMLElement {
       return {
         title: t("Tapwater"), more: "tapwater",
         rows: h.hot_water_flow_sensor ? [
-          row(t("Debiet nu"), num(snap.hot_water_flow, 1, ` ${unit(h.hot_water_flow_sensor, "l/min")}`)),
+          row(t("Debiet nu"), num(snap.hot_water_flow, 1, " l/min")),
           row(t("Gas (tapwater)"), num(snap.gas_split?.gas_for_hot_water, 2, " m³/h")),
         ].join("") : `<p class="sub">${t("Nog geen tapwaterdebiet gekoppeld - kies dat bij Huis > Instellingen.")}</p>`,
         info: [[t("Tapwaterdebiet"), h.hot_water_flow_sensor], [t("Watermeter"), h.water_meter_sensor]],
@@ -2044,8 +2164,9 @@ class VccPanelDev extends HTMLElement {
       return {
         title: target === "p1" ? t("Elektra-aansluiting") : t("Elektrische verwarming"), more: "elektrisch",
         rows: [
-          row(t("Hele huis (P1)"), h.p1_power_sensor ? num(snap.p1_power, 0, ` ${unit(h.p1_power_sensor, "W")}`) : t("geen P1-meter")),
+          row(t("Hele huis (P1)"), h.p1_power_sensor ? num(snap.p1_power, 0, " W") : t("geen P1-meter")),
           row(t("Huismaximum"), max > 0 ? `${esc(Math.round(max))} W` : t("geen grens")),
+          ...(Number(h.reserve_watts) > 0 ? [row(t("Reserve"), `${esc(Math.round(h.reserve_watts))} W`)] : []),
           row(t("Kachels aan"), stage.length ? `${on.length}/${stage.length}` : "–"),
           ...stage.map((d) => row(`${d.name ?? "–"} · ${d.roomName ?? ""}`, esc(t(STAND[d.actual_power] ?? d.actual_power ?? "–")))),
         ].join(""),

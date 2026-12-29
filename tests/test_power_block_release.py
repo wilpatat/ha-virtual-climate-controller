@@ -73,8 +73,11 @@ async def test_a_full_connection_teaches_nothing_and_releases_cleanly(hass: Home
     assert at_release["samples"] == samples_before  # nothing learned from the blocked hour
     assert max(totals) <= LIMIT, max(totals)
     after = trace[blocked:]
-    changes = [sum(1 for a, b in zip(after, after[1:], strict=False) if a[k][0] != b[k][0]) for k in range(3)]
-    assert max(changes) <= 1, changes  # each heater steps up once and stays there
+    # The held power comes free gradually, so a heater may climb stand by stand - but only up.
+    order = ("off", "low", "medium", "high")
+    for k in range(3):
+        stands = [order.index(row[k][0]) for row in after]
+        assert stands == sorted(stands), (k, stands)
     assert after[-1][0][0] == "high"  # the first in the order gets the most
 
 
@@ -87,3 +90,30 @@ async def test_a_partial_block_near_the_target_winds_nothing_up(hass: HomeAssist
     assert max(at_release["slow"]) < 2.0, at_release["slow"]  # was 8 to 13 before the fix
     assert max(totals[blocked:]) <= LIMIT, max(totals[blocked:])
     assert ctrls[0].advisor.slow < 2.0, ctrls[0].advisor.slow  # and no 20 % stuck on once free
+
+
+async def test_a_cycling_appliance_does_not_make_the_heater_switch_along(hass: HomeAssistant, hass_ws_client, freezer):
+    """Review 28 Dec: 2.5 kW for 60 s, then off for 210 s, under a 4600 W house limit. With the
+    peak coming free after 2 minutes the heater switched 27 times in an hour."""
+    house = await async_get_house(hass)
+    house.max_power_watts = 4600.0
+    house.p1_power_sensor = P1
+    sims = await build_house(hass, hass_ws_client, HOUSES["house_b"][:1], start=16.0, outdoor=0.0,
+                             power_high=HIGH, priorities=[0])
+    ctrl = controller_of(hass, sims[0])
+    await ctrl.set_climate_request(hvac_mode="heat", temperature=22)
+    house.start_power_tracking(hass)
+    stands, totals = [], []
+    for step in range(360):  # an hour in steps of 10 s
+        second = step * 10
+        rest = 300.0 + (2500.0 if second % 270 < 60 else 0.0)
+        watts = rest + FRACTION[stage_of(sims[0]["eurom"])] * HIGH
+        hass.states.async_set(P1, str(watts), {"device_class": "power", "unit_of_measurement": "W"}, force_update=True)
+        await run(hass, freezer, sims, 10, [])
+        stands.append(stage_of(sims[0]["eurom"]))
+        totals.append(rest + FRACTION[stands[-1]] * HIGH)
+    house.stop_power_tracking()
+    changes = sum(1 for a, b in zip(stands, stands[1:], strict=False) if a != b)
+    print("CHANGES", changes, "over", sum(1 for w in totals if w > 4600) * 10, "s")
+    assert changes <= 4, (changes, stands)
+

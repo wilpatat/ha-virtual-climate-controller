@@ -42,6 +42,10 @@ DISTURBANCE_HOLD = 3600   # seconds a disturbance keeps learning paused
 AFTER_OFF_GRACE = 3600    # seconds after switching off in which a rise is not a disturbance
 NO_OUTDOOR = "none"
 OVER_TARGET_MARGIN = 0.3  # °C above target where the learned share stops
+# Once stopped, it resumes only below target + this. Without the gap a room at the margin
+# switched the heater every few seconds: 0.01 °C took the request from 0 to above Low and
+# back, and each jump to another pair of stands starts a new block, without its minimum time.
+OVER_TARGET_RELEASE = 0.1
 # A steady window with the room this far above its target says nothing about the heat
 # needed to *hold* that target: the heater is off and the room sits warm on heat from
 # elsewhere (neighbours, other rooms). Real exports from 2026-12 showed every such window
@@ -77,6 +81,7 @@ class Learner:
     _last_room: float | None = None
     _since: dict = field(default_factory=dict)      # band -> seconds since its own last sample
     last_reason: str = "starting"
+    taken_back: int = 0                             # times what a bad sensor taught was undone
 
     # -- persistence ----------------------------------------------------
     def to_dict(self):
@@ -254,7 +259,16 @@ def forecast_room(room, outdoor, target, base, power, minutes=FORECAST_MINUTES,
     return points
 
 
-def mix(band_percent, learned_percent, factor, shortfall):
+def over_target(held, shortfall):
+    """Whether the room counts as above target, with a gap between stopping and resuming."""
+    if shortfall <= -OVER_TARGET_MARGIN:
+        return True
+    if shortfall > -OVER_TARGET_RELEASE:
+        return False
+    return held
+
+
+def mix(band_percent, learned_percent, factor, shortfall, held=False):
     """Requested percent and the reason, from band and learned advice.
 
     Band control decides on the Eurom reading, which runs ahead of the room,
@@ -266,7 +280,7 @@ def mix(band_percent, learned_percent, factor, shortfall):
     """
     factor = max(0.0, min(1.0, factor))
     if band_percent <= 0:
-        if factor >= 0.5 and shortfall > -OVER_TARGET_MARGIN:
+        if factor >= 0.5 and shortfall > -OVER_TARGET_MARGIN and not held:
             return factor * learned_percent, "band says off; learned share continues near target"
         return 0.0, "band says off; off stays off"
     return (1 - factor) * band_percent + factor * learned_percent, "mixed"

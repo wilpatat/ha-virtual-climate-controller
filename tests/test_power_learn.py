@@ -1,5 +1,6 @@
 """Vermogen leren van een elektrische kachel (power_learn.py): de analyse en de runner, zonder HA."""
 import asyncio
+from dataclasses import replace
 
 import pytest
 
@@ -186,3 +187,74 @@ def test_the_runner_switches_off_even_when_it_is_stopped_midway():
     with pytest.raises(asyncio.CancelledError):
         asyncio.run(go())
     assert switches[-1] is False
+
+
+def lagged_meter(delay, phase=15, cycles=3, base=230.0, heater=1000.0):
+    """Elke seconde een meting van een meter die `delay` seconden achter het schakelen aan loopt."""
+    states = [False] * phase + ([True] * phase + [False] * phase) * cycles
+    return [Sample(float(t), base + (heater if t >= delay and states[t - delay] else 0.0), on)
+            for t, on in enumerate(states)]
+
+
+@pytest.mark.parametrize("delay", [0, 4, 8, 11])
+def test_a_slow_meter_does_not_lower_the_measured_power(delay):
+    # Eigenaar, 2026-12-28: bij fasen van 15 s kwam een kachel van 1000 W op 746 W uit.
+    result = analyze(lagged_meter(delay))
+    assert result.watts == pytest.approx(1000, abs=1)
+    assert result.lag_s == delay
+    assert result.cycles == 3
+    # De tijden blijven die van het schakelen.
+    assert result.cycle_start == (15.0, 45.0, 75.0)
+
+
+def test_the_nameplate_window_leaves_out_a_cycle_even_with_two_cycles():
+    result = analyze(cycles_with_extra([0.0, 800.0]), expected_watts=2000.0, margin_pct=25)
+    assert result.window == (1500, 2500)
+    assert result.cycle_kept == (True, False)
+    assert result.watts == pytest.approx(2000, abs=1)
+    assert "buiten het verwachte venster" in result.note
+
+
+def test_no_cycle_inside_the_window_still_shows_what_was_measured():
+    result = analyze(series(cycles=3, heater=2000.0), expected_watts=400.0)
+    assert result.watts == pytest.approx(2000, abs=1)
+    assert result.reliability == "laag" and result.cycles == 0
+    assert result.cycle_kept == (False, False, False)
+
+
+def _spiked(at, extra=600.0):
+    """Drie cycli van 1000 W met een ander apparaat dat tijdens één Aan-fase meeloopt."""
+    samples = lagged_meter(0)
+    return [replace(s, watts=s.watts + extra) if at[0] <= s.t <= at[1] else s for s in samples]
+
+
+def test_cutting_out_the_disturbed_piece_restores_the_value():
+    on = [s for s in lagged_meter(0) if s.on]
+    first = (on[0].t, on[0].t + 14)
+    disturbed = analyze(_spiked((first[0] + 6, first[1])))
+    assert disturbed.cycle_watts[0] > 1400
+    cut = analyze(_spiked((first[0] + 6, first[1])), cuts=[(first[0], first[1])])
+    assert cut.watts == pytest.approx(1000, abs=1)
+    assert len(cut.cycle_watts) == 2
+
+
+def test_the_user_can_switch_a_cycle_off_or_back_on():
+    on = [s for s in lagged_meter(0) if s.on]
+    moment = on[0].t + 5
+    samples = _spiked((on[0].t, on[0].t + 14))
+    automatic = analyze(samples)
+    assert automatic.cycle_kept == (False, True, True)
+    forced = analyze(samples, choices=[(moment, True)])
+    assert forced.cycle_kept == (True, True, True) and forced.cycle_chosen == (True, False, False)
+    assert "weggelaten" not in forced.note
+    nothing = analyze(samples, choices=[(s.t, False) for s in on])
+    assert nothing.watts is None and "uit" in nothing.note
+
+
+def test_an_unsteady_on_phase_lowers_the_reliability():
+    steady = analyze(lagged_meter(0))
+    assert steady.reliability == "hoog" and steady.flat_pct == 100
+    bumpy = [replace(s, watts=s.watts + (400 if s.on and int(s.t) % 2 else 0)) for s in lagged_meter(0)]
+    result = analyze(bumpy)
+    assert result.flat_pct < 70 and result.reliability == "laag"
+    assert "schommelt" in result.note

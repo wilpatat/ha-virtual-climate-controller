@@ -10,25 +10,29 @@ last good value is kept for at most 3 hours.
 Without a room sensor the Eurom reading is the truth: the lead is only a
 small correction (lead_cap), a safety net fades it out when heating relies on
 it for too long (lead_fade_after), and a flicker of the whole-degree reading
-is ignored. measurement.warnings lists what the user should know (room sensor
+is ignored. A room sensor that does not move through hours of heating is left
+out the same way as one without a value. measurement.warnings lists what the user should know (room sensor
 unavailable, a sensor shared with another VCC heater, the safety net acting
 often); they are also raised as Repairs issues.
 """
+from dataclasses import replace
+
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import callback
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import dt as dt_util
 
-from .const import (CONF_ROOM_SENSORS, DOMAIN, FLICKER_SECONDS,
+from .const import (BACKEND_STAGE, CONF_ROOM_SENSORS, DOMAIN, FLICKER_SECONDS, IDLE_SETPOINT_GAP,
                     MEASURE_INTERVAL, SENSOR_GRACE_SECONDS)
-from .core.measure import (COARSE_STEADY_LAGS, LEARNED_STAGES, STAGE_GAP_LAGS, GroupSensor, HeldValue, LeadEstimator,
-                           LeadLearner, LeadSafetyNet, group_average)
+from .core.measure import (COARSE_STEADY_LAGS, LEARNED_STAGES, LEAD_MAX, STAGE_GAP_LAGS, FrozenSensorWatch, HeaterStuckWatch, StuckMembers, GroupSensor,
+                           HeldValue, LeadEstimator, LeadLearner, LeadSafetyNet, group_average)
 from .core.weather import valid_wind_ms, wind_to_ms, wind_adjusted_outdoor
 from .sensor_check import clear_issues, sensor_used_elsewhere, sync_issues
 from .timers import call_later
 
 STAGES = ("off", "low", "medium", "high")
 SAFETY_NET_WARN_TRIPS = 3  # the safety net acting this often in 24 hours asks for a room sensor
+ROOM_RANGE, OUTDOOR_RANGE = (-30.0, 45.0), (-50.0, 60.0)  # outside these a sensor reports an error, not a temperature
 
 
 def _number(state, attribute=None):
@@ -39,6 +43,15 @@ def _number(state, attribute=None):
         return float(raw)
     except (TypeError, ValueError):
         return None
+
+
+def _temperature(state, limits, attribute=None):
+    """_number, leaving out what cannot be a temperature (85 or -127 from a broken sensor)."""
+    value = _number(state, attribute)
+    unit = None if state is None else state.attributes.get("temperature_unit" if attribute else "unit_of_measurement")
+    if value is None or unit == "°F":
+        return value
+    return value if limits[0] <= value <= limits[1] else None
 
 
 def parse_group(options) -> tuple:
@@ -66,6 +79,15 @@ class Measurement:
         self.lead_learner = LeadLearner()
         self._raw = None  # last Eurom reading as reported
         self._unavailable_for = 0.0  # how long all included room sensors had no value
+        self.frozen = FrozenSensorWatch()
+        self._sensor_value = None  # what the room sensors say, also when VCC ignores a frozen one
+        self.stuck_members = StuckMembers()
+        self.heater_stuck = HeaterStuckWatch()
+        self._seen_at_tick = (None, False)  # room and stuck reading when the tick last asked for a decision
+        self._restore = None  # sensor guards from before a restart, waiting for their sensors
+        self._saved_guards = None
+        self._lead_before = None  # what was learned before the current stretch of heating
+        self._room_before = None  # ... and by the room's learner
         self.shared = {}  # room sensors another VCC heater uses too
         self._issues = set()
         self._stage_progress = {}  # learned stage -> [accumulated steady seconds, seconds since last active]
@@ -97,9 +119,53 @@ class Measurement:
         house = self._house
         return house.outdoor_sensor if house else None
 
+    # --- what a restart must not forget ----------------------------------
+    # A heater that was stopped, or a sensor that was left out, stays so after a restart:
+    # without this it runs again for the hours it takes to notice it a second time.
+    def _sensor_ids(self):
+        return sorted(s.entity_id for s in self.group)
+
+    def guard_state(self):
+        state = {}
+        heater = self.heater_stuck.state()
+        if heater:
+            state["heater"] = heater
+        frozen, members = self.frozen.state(), self.stuck_members.state()
+        if frozen or members:
+            state.update(sensors=self._sensor_ids(), frozen=frozen, members=members)
+        elif self._restore:  # not applied yet (a device joins its room after its start)
+            state.update(self._restore)
+        return state or None
+
+    def restore_guards(self, saved):
+        if not isinstance(saved, dict):
+            return
+        self.heater_stuck.restore(saved.get("heater"))
+        if saved.get("sensors"):
+            self._restore = {key: saved.get(key) for key in ("sensors", "frozen", "members")}
+        self._saved_guards = saved
+
+    def _apply_restore(self):
+        """Only to the same sensors: after another choice of sensors everything starts afresh."""
+        pending = self._restore
+        if pending is None or not self.group:
+            return  # no sensors yet: the device has not joined its room
+        self._restore = None
+        if self._sensor_ids() != pending["sensors"]:
+            return
+        self.frozen.restore(pending["frozen"])
+        self.stuck_members.restore(pending["members"])
+
+    def _save_guards(self):
+        state = self.guard_state()
+        if state != self._saved_guards:
+            self._saved_guards = state
+            self.hass.async_create_task(self.ctrl.save())
+
     # --- lifecycle -------------------------------------------------------
     def start(self):
         self.group = parse_group(self.ctrl.room_settings)
+        self._apply_restore()
         outdoor = [e for e in (self.weather, self.outdoor_sensor) if e]
         if outdoor:
             self._unsubs.append(async_track_state_change_event(self.hass, outdoor, self._inputs_changed))
@@ -143,6 +209,9 @@ class Measurement:
         self.group = group
         self.group_result = None
         self._unavailable_for = 0.0
+        self.frozen.reset()
+        self.stuck_members.reset()
+        self._apply_restore()
         if not self._running:
             return
         self._watch_group()
@@ -158,6 +227,7 @@ class Measurement:
         self._timer = None
         now = dt_util.utcnow()
         seconds = (now - self._last_tick).total_seconds() if self._last_tick else MEASURE_INTERVAL
+        seconds = max(0.0, min(seconds, 10 * MEASURE_INTERVAL))  # a clock jump is not hours of heating
         self._last_tick = now
         self._apply_settings()
         self.estimator.advance(seconds, self.stage)
@@ -166,7 +236,16 @@ class Measurement:
         self.outdoor.tick(seconds)
         self.wind.tick(seconds)
         self._refresh_inputs()
+        self._watch_frozen(seconds)
+        self._watch_heater(seconds)
+        self._save_guards()
         self._guard(seconds)
+        # Only a change that matters: every small step of the estimate would make the heater switch more.
+        room, stuck = self.room_temperature, self.heater_stuck.stuck
+        seen, was_stuck = self._seen_at_tick
+        if stuck != was_stuck or (self.stage == "off" and room is not None and (seen is None or abs(room - seen) >= 0.3)):
+            self._seen_at_tick = (room, stuck)
+            self.ctrl.room_changed()
         self.ctrl.learn_tick(seconds)
         self.ctrl.notify()
         self._schedule()
@@ -250,7 +329,8 @@ class Measurement:
             target = self.ctrl.target if self.ctrl.heating_permitted else None
             trusted = self.lead_learner.value(self.stage) or 0.0  # a calibrated stage is trusted
             self.safety.advance(seconds, self.stage, self.estimator.reading, self.estimator.room, target, trusted)
-            if any(s.include and s.weight > 0 for s in self.group):
+            left_out = self.frozen.frozen and self._sensor_value is not None
+            if not left_out and any(s.include and s.weight > 0 for s in self.group):
                 self._unavailable_for += seconds
         self.estimator.fade = self.safety.factor
         self.estimator.limit()
@@ -265,6 +345,22 @@ class Measurement:
             sensors = [s.entity_id for s in self.group if s.include and s.weight > 0]
             out.append({"code": "room_sensor_unavailable", "entity_id": sensors[0], "sensors": sensors,
                         "minutes": round(self._unavailable_for / 60)})
+        if self.frozen.frozen and self._sensor_value is not None:
+            sensors = [s.entity_id for s in self.group if s.include and s.weight > 0]
+            out.append({"code": "room_sensor_frozen", "entity_id": sensors[0], "sensors": sensors,
+                        "value": self.frozen.value})
+        elif self.stuck_members.stuck:
+            sensors = sorted(self.stuck_members.stuck)
+            out.append({"code": "room_sensor_frozen", "entity_id": sensors[0], "sensors": sensors,
+                        "value": _number(self.hass.states.get(sensors[0])), "group": True})
+        if self.heater_stuck.stuck:
+            out.append({"code": "heater_reading_stuck", "value": self.heater_stuck.value})
+        # Above this VCC no longer counts what it learned: say so instead of cutting it off silently.
+        for stage, maximum in LEAD_MAX.items():
+            value, count = self.lead_learner.learned.get(stage, (None, 0.0))
+            if value is not None and value > maximum and self.lead_learner.value(stage) is not None:
+                out.append({"code": "learned_reads_too_warm", "stage": stage.capitalize(), "learned": value,
+                            "maximum": maximum})
         if self.shared:
             out.append({"code": "sensor_shared", "entity_id": sorted(self.shared)[0], "sensors": sorted(self.shared),
                         "heaters": sorted(set(self.shared.values()))})
@@ -346,13 +442,83 @@ class Measurement:
         if not self.group:
             self.group_result = None
         else:
-            values = {s.entity_id: _number(self.hass.states.get(s.entity_id)) for s in self.group}
+            values = self._member_values()
+            values.update(dict.fromkeys(self.stuck_members.stuck))
             self.group_result = group_average(self.group, values)
+        self._sensor_value = self.group_result.value if self.group_result else None
+        if self.frozen.ignores(self._sensor_value, self._estimate):
+            # Ignored like a sensor without a value: the heater's own reading takes over.
+            self.group_result = replace(self.group_result, value=None, used=())
+
+    def _member_values(self):
+        return {s.entity_id: _temperature(self.hass.states.get(s.entity_id), ROOM_RANGE) for s in self.group}
+
+    @property
+    def _estimate(self):
+        return self.estimator.room if self._started else None
+
+    def forget_snapshot(self, lead=False, room=False):
+        """A reset by the user must not be undone by taking learning back."""
+        if lead:
+            self._lead_before = None
+        if room:
+            self._room_before = None
+
+    def _watch_frozen(self, seconds):
+        """A sensor that stands still through hours of heating is left out, and what was learned
+        from it in those hours is taken back. So is one sensor of a group that does not move
+        while the others do."""
+        raw = self._member_values()
+        counted = {s.entity_id: None if raw.get(s.entity_id) is None else raw[s.entity_id] + s.correction
+                   for s in self.group if s.include and s.weight > 0}
+        target = self.ctrl.target if self.ctrl.heating_permitted else None
+        if len(counted) > 1 and self.stuck_members.advance(seconds, counted, self.stage != "off", target):
+            self.ctrl.log(f"Room sensor {', '.join(sorted(self.stuck_members.stuck))} does not move while the "
+                          "others do; left out", error=True)
+            self._refresh_group()
+        room_learner = self.ctrl.learner
+        if self.frozen.seconds == 0.0:
+            self._lead_before = ({k: list(v) for k, v in self.lead_learner.learned.items()},
+                                 {k: dict(v) for k, v in self.lead_learner.meta.items()})
+            self._room_before = (room_learner, {k: list(v) for k, v in room_learner.sums.items()},
+                                 room_learner.samples, dict(room_learner._since), room_learner.taken_back)
+        found = self.frozen.advance(seconds, self.stage != "off", self._sensor_value,
+                                    self.estimator.reading, target, self._estimate)
+        if not found:
+            return
+        if self._lead_before is not None:
+            self.lead_learner.learned, self.lead_learner.meta = self._lead_before
+            self.ctrl.apply_tuning()
+        # Heaters in one room share the learner: once another one took back, this one's picture
+        # is older than that and would put the bad samples back.
+        before = self._room_before
+        if before is not None and before[0] is room_learner and before[4] == room_learner.taken_back:
+            _, room_learner.sums, room_learner.samples, room_learner._since, _ = before
+            room_learner.taken_back += 1
+        self.ctrl.advisor.slow = 0.0  # wound up on a temperature that was not real
+        self.hass.async_create_task(self.ctrl.save_learning())
+        self.ctrl.log(f"Room sensor stays at {self.frozen.value} C; VCC uses the heater reading",
+                      error=True)
+        self._refresh_group()
+
+    def _watch_heater(self, seconds):
+        """Stop a heater whose own reading does not move while it runs."""
+        if self.ctrl.backend_kind != BACKEND_STAGE or not self.ctrl.power_control_enabled:
+            return
+        if not self.ctrl.heating_permitted:
+            self.heater_stuck.reset()  # switching VCC off and on starts afresh
+        physical = self.ctrl.physical
+        setpoint = None if physical is None else _number(physical, "temperature")
+        gap = IDLE_SETPOINT_GAP.get(self.hass.config.units.temperature_unit, 5.0)
+        idle = setpoint is not None and self._raw is not None and self._raw - setpoint >= gap
+        if self.heater_stuck.advance(seconds, self.stage, self._raw, self._sensor_value, idle):
+            self.ctrl.log(f"Heater reading does not move at {self._raw} C while heating; heater stopped", error=True)
+            self.ctrl.room_changed()
 
     def _refresh_inputs(self):
         self._refresh_group()
-        weather = _number(self.hass.states.get(self.weather), "temperature") if self.weather else None
-        sensor = _number(self.hass.states.get(self.outdoor_sensor)) if self.outdoor_sensor else None
+        weather = _temperature(self.hass.states.get(self.weather), OUTDOOR_RANGE, "temperature") if self.weather else None
+        sensor = _temperature(self.hass.states.get(self.outdoor_sensor), OUTDOOR_RANGE) if self.outdoor_sensor else None
         if weather is not None:
             self.outdoor.update(weather, self.weather)
         elif sensor is not None:

@@ -17,6 +17,7 @@ a setpoint device has: `hvac_mode` and `temperature`.
 """
 from dataclasses import dataclass
 import logging
+import math
 
 from homeassistant.util import dt as dt_util
 
@@ -126,7 +127,10 @@ class SetpointBackend:
 
     async def _verify(self, field, value):
         cmd = self.commands.get(field)
-        if not cmd or cmd.expected != value or not self.available:
+        if not cmd or cmd.expected != value:
+            return
+        if not self.available:
+            self.commands.pop(field, None)  # gone: send it again when it answers
             return
         if self.physical_value(field) == value:
             self.commands.pop(field, None)
@@ -164,8 +168,16 @@ class SetpointBackend:
             return
         await self._call("set_preset_mode", "preset_mode", preset, preset_mode=preset)
 
+    def device_setpoint(self, target):
+        """The target in the device's own step (0.1 when it names none). Home Assistant reports the
+        setpoint rounded, so a finer value (22.486) never read back as requested: VCC kept sending
+        it every 10 seconds and logged each time."""
+        attributes = self.physical.attributes if self.physical else {}
+        step = float(attributes.get("target_temp_step") or 0.1)
+        return round(math.floor(float(target) / step + 0.5) * step, 2)
+
     async def apply(self, heating_enabled, target):
-        """1:1: Heat/Off plus the virtual target, exactly as requested."""
+        """1:1: Heat/Off plus the virtual target, in the device's own step."""
         if not self.available:
             self.status = "Waiting for physical thermostat"
             return
@@ -176,6 +188,7 @@ class SetpointBackend:
         ):
             await self._call("set_hvac_mode", "hvac_mode", desired_mode, hvac_mode=desired_mode)
         if heating_enabled and target is not None:
+            target = self.device_setpoint(target)
             pending_temp = self.commands.get("temperature")
             if self.physical_value("temperature") != target and (
                 not pending_temp or pending_temp.expected != target
@@ -214,6 +227,8 @@ class SetpointBackend:
                 self.status = f"Echo of own {field}={value} ignored"
                 self._log(self.status)
                 continue
+            if old.get(field) in (None, "unavailable", "unknown"):
+                continue  # first report after being unreachable: not a hand change
             self.manual_override = (field, value)
             self.status = f"Physical change: {field}={value}"
             self._log(f"Physical change detected: {field}={value} (not a pending command)")

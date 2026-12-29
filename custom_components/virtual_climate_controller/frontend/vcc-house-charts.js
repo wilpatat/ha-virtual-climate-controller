@@ -7,11 +7,25 @@
 const DOMAIN = "virtual_climate_controller";
 // Zelfde ondergrens als core/gas_rate.py: een bijna-nul interval (snelle poll, een HA-herstart
 // die de laatste stand opnieuw meldt) zou een wild debiet geven - liever geen debiet dan een fout.
+import { noValveRadiators } from "./vcc-regelpad.js";
+
 export const MIN_RATE_INTERVAL_S = 30;
 
 const tsOf = (r) => ((r.lu ?? r.lc) != null ? (r.lu ?? r.lc) * 1000 : Date.parse(r.last_updated || r.last_changed));
 const attrsOf = (r) => r.a || r.attributes || {};
 const stateOf = (r) => r.s ?? r.state;
+
+// De gekoppelde modulatiesensor is ofwel wat de ketel nu doet, ofwel de max-instelling (bij de
+// OpenTherm Gateway "max_rel_modulation_level_setting"). In het laatste geval is de huidige
+// modulatie die van SAT. Zonder sensor is SAT de enige bron.
+export function boilerModulation(sensorId, states, satId) {
+  const value = (v) => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
+  const sensor = sensorId ? states?.[sensorId] : null;
+  const isMax = /(^|[_ .])max/i.test(`${sensorId || ""} ${sensor?.attributes?.friendly_name || ""}`);
+  const sat = value(states?.[satId]?.attributes?.relative_modulation_value);
+  const own = value(sensor?.state);
+  return isMax ? { actual: sat, max: own, isMax } : { actual: sensorId ? own : sat, max: null, isMax };
+}
 
 // Getallenreeks uit een lijst history-regels; pick(row) kiest de waarde (standaard de state).
 // Onbekend/unavailable/geen getal valt weg in plaats van als 0 getekend te worden.
@@ -142,8 +156,9 @@ export function houseHeatKinds(house, rooms) {
   const boiler = Boolean(h.sat_climate || h.supply_temp_sensor || h.return_temp_sensor
     || Object.values(h.boiler || {}).some(Boolean));
   const cv = boiler || (rooms || []).some((r) => r.backend_kind === "setpoint")
-    || devices.some((d) => d.backend_kind === "setpoint" || d.backend_kind === "cv_zone");
-  const electric = devices.some((d) => d.backend_kind === "stage");
+    || devices.some((d) => d.backend_kind === "setpoint" || d.backend_kind === "cv_zone")
+    || (rooms || []).some((r) => noValveRadiators(r, h.radiators_no_valve).length > 0);
+  const electric = devices.some((d) => d.backend_kind === "stage" || d.backend_kind === "electric_setpoint");
   return {
     cv,
     electric,
@@ -156,8 +171,10 @@ export function houseHeatKinds(house, rooms) {
 // een CV-kraan of CV-thermostaat horen in het CV-netwerk, niet een ruimte met alleen een
 // elektrische kachel.
 const CV_KINDS = ["cv_zone", "setpoint"];
-export function cvRooms(rooms) {
-  return (rooms || []).filter((r) => (r.devices || []).some((d) => CV_KINDS.includes(d.backend_kind)));
+// Een ruimte met alleen radiatoren zonder kraan hoort er ook in (eigenaar, 2026-12-28).
+export function cvRooms(rooms, noValveMap) {
+  return (rooms || []).filter((r) => (r.devices || []).some((d) => CV_KINDS.includes(d.backend_kind))
+    || noValveRadiators(r, noValveMap).length > 0);
 }
 
 // De ketel hoort bij het huis (OpenTherm op huisniveau), niet bij een CV-thermostaat in VCC:
@@ -185,9 +202,8 @@ export function boilerSummary(house, states, rooms) {
   const demand = demands.length ? Math.max(0, Math.min(100, Math.max(...demands))) : null;
   if (on == null && demand != null) on = demand > 0;
   const setpoint = Number(sat?.attributes?.setpoint);
-  // Werkelijke relatieve modulatie komt van SAT zelf (relative_modulation_value). De sensor
-  // "max_rel_modulation_level_setting" is het maximum dat is ingesteld, niet de huidige stand.
-  const modulationRaw = Number(sat?.attributes?.relative_modulation_value);
+  const modulationNow = boilerModulation(house?.boiler?.modulation, states, house?.sat_climate).actual ?? sat?.attributes?.relative_modulation_value;
+  const modulationRaw = Number(modulationNow);
   return {
     present: configured || thermostats.length > 0,
     name: sat?.attributes?.friendly_name || null,

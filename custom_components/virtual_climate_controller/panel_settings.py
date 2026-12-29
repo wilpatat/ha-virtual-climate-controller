@@ -8,10 +8,13 @@ place through the device. Every change is noted in the Regelpad.
 """
 from __future__ import annotations
 
+from datetime import timedelta
+
 import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import callback
 from homeassistant.helpers import area_registry as ar, device_registry as dr
+from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
 
 from . import health_check
 from . import room_settings as rs
@@ -24,7 +27,7 @@ from .controller import OPERATING_MODES
 from .core.weather import WIND_FREE_MS, WIND_K
 from .number import DESCRIPTIONS, SPECS
 from . import panel_ws
-from .panel_data import vcc_device
+from .panel_data import paced, vcc_device
 
 WS_SETTINGS = f"{DOMAIN}/panel/settings"
 WS_HOUSE = f"{DOMAIN}/panel/house"
@@ -40,6 +43,11 @@ WS_RESET_CALIBRATION = f"{DOMAIN}/panel/reset_calibration"
 WS_KEEP_LEARNING = f"{DOMAIN}/panel/set_keep_learning"
 WS_SET_AREA = f"{DOMAIN}/panel/set_area"
 WS_SET_FLOOR_HEATING = f"{DOMAIN}/panel/set_floor_heating"
+WS_HEALTH_SUB = f"{DOMAIN}/panel/health/subscribe"
+# De gezondheidscheck: bij een wijziging meteen (hooguit een keer per HEALTH_PACE seconden) en in elk geval
+# elke HEALTH_EVERY seconden, voor wat alleen met de tijd verandert (een meter die stil valt).
+HEALTH_EVERY_SECONDS = 30
+HEALTH_PACE_SECONDS = 2.0
 WS_EXPORT = f"{DOMAIN}/panel/export_settings"
 WS_IMPORT = f"{DOMAIN}/panel/import_settings"
 WS_EXPORT_SYSTEM = f"{DOMAIN}/panel/export_system"
@@ -51,21 +59,76 @@ WS_IMPORT_SYSTEM = f"{DOMAIN}/panel/import_system"
 @websocket_api.async_response
 async def ws_health(hass, connection, msg):
     """The gezondheidscheck: read-only, what the setup still needs and where to set it."""
-    data = await health_check.collect(hass)
-    connection.send_result(msg["id"], {
-        "findings": health_check.findings(data["house"], data["rooms"]),
-        # What is linked where, so the page can show each sensor and device next to its finding.
-        "house": data["house"],
-        "rooms": [{"key": r["key"], "name": r["name"], "sensors": r["sensors"],
-                   "devices": [{"entry_id": d["entry_id"], "name": d["name"], "backend_kind": d["backend_kind"]}
-                               for d in r["devices"]]} for r in data["rooms"]],
-    })
+    connection.send_result(msg["id"], health_check.payload(await health_check.collect(hass)))
+
+
+@callback
+@websocket_api.websocket_command({vol.Required("type"): WS_HEALTH_SUB})
+@websocket_api.async_response
+async def ws_health_subscribe(hass, connection, msg):
+    """The health check at once, then as soon as it changes and every HEALTH_EVERY_SECONDS."""
+    house = await async_get_house(hass)
+    state = {"signature": None, "watched": set(), "unwatch": None, "closed": False, "force": True}
+
+    async def _check():
+        force, state["force"] = state["force"], False
+        data = await health_check.collect(hass)
+        if state["closed"]:
+            return
+        watched = health_check.watched_entities(hass, data)
+        if watched != state["watched"]:
+            if state["unwatch"]:
+                state["unwatch"]()
+            state["watched"] = watched
+            state["unwatch"] = async_track_state_change_event(hass, list(watched), _on_state) if watched else None
+        out = health_check.payload(data)
+        signature = health_check.signature(out)
+        if force or signature != state["signature"]:
+            state["signature"] = signature
+            connection.send_message(websocket_api.event_message(msg["id"], out))
+
+    @callback
+    def _run():
+        hass.async_create_task(_check())
+
+    push, stop = paced(hass, _run, HEALTH_PACE_SECONDS)
+
+    @callback
+    def _on_state(event):
+        push()
+
+    @callback
+    def _on_interval(now):
+        state["force"] = True
+        push()
+
+    listeners = hass.data.setdefault(f"{DOMAIN}_rooms_listeners", [])
+    listeners.append(push)
+    remove_house = house.add_house_listener(hass, push)
+    cancel_interval = async_track_time_interval(
+        hass, _on_interval, timedelta(seconds=HEALTH_EVERY_SECONDS), cancel_on_shutdown=True)
+
+    @callback
+    def _unsubscribe():
+        state["closed"] = True
+        stop()
+        cancel_interval()
+        remove_house()
+        if push in listeners:
+            listeners.remove(push)
+        if state["unwatch"]:
+            state["unwatch"]()
+
+    connection.subscriptions[msg["id"]] = _unsubscribe
+    connection.send_result(msg["id"])
+    push()
 
 
 def async_register(hass):
     for handler in (ws_settings, ws_set_value, ws_set_mode, ws_set_options, ws_reset_learning, ws_reset_calibration,
                      ws_keep_learning, ws_set_area, ws_export_settings, ws_import_settings, ws_house, ws_house_subscribe, ws_set_house,
-                     ws_export_system, ws_import_system, ws_set_room_setting, ws_health, ws_set_floor_heating):
+                     ws_export_system, ws_import_system, ws_set_room_setting, ws_health, ws_health_subscribe,
+                    ws_set_floor_heating):
         websocket_api.async_register_command(hass, handler)
 
 
@@ -382,9 +445,12 @@ def house_payload(hass, house):
         "outdoor_weather": house.outdoor_weather, "outdoor_sensor": house.outdoor_sensor,
         "wind_k": WIND_K, "wind_free_ms": WIND_FREE_MS,
         "max_power_watts": house.max_power_watts,
+        "reserve_watts": house.reserve_watts,
+        "hidden_phases": list(house.hidden_phases),
         "gas_max_m3h": house.gas_max_m3h,
         "gas_other_appliances": house.gas_other_appliances,
         "radiators_no_valve": {k: list(v) for k, v in house.radiators_no_valve.items()},
+        "radiator_sensors": dict(house.radiator_sensors),
         "p1_power_sensor": house.p1_power_sensor, "gas_sensor": house.gas_sensor,
         "hot_water_flow_sensor": house.hot_water_flow_sensor,
         "water_meter_sensor": house.water_meter_sensor,
@@ -402,10 +468,18 @@ async def ws_house_subscribe(hass, connection, msg):
     house = await async_get_house(hass)
 
     @callback
-    def _send():
+    def _send_now():
         connection.send_message(websocket_api.event_message(msg["id"], house_payload(hass, house)))
 
-    connection.subscriptions[msg["id"]] = house.add_house_listener(hass, _send)
+    _send, _stop = paced(hass, _send_now)
+    remove = house.add_house_listener(hass, _send)
+
+    @callback
+    def _unsubscribe():
+        _stop()
+        remove()
+
+    connection.subscriptions[msg["id"]] = _unsubscribe
     connection.send_result(msg["id"])
     _send()
 
@@ -428,9 +502,11 @@ async def ws_house(hass, connection, msg):
     vol.Optional("outdoor_sensor"): vol.Any(None, vol.All(str, vol.Match(r"^(sensor\.[a-z0-9_]+)?$"))),
     # Huis-energie stap 3 (zie Beslissing 10): None (leeg) blijft "geen begrenzing" -
     # nooit een geraden ampere-/wattagewaarde, zie house.py.
-    vol.Optional("max_power_watts"): vol.Any(None, vol.All(vol.Coerce(float), vol.Range(min=0))),
+    vol.Optional("max_power_watts"): vol.Any(None, vol.All(vol.Coerce(float), vol.Range(min=0, max=100000))),
+    vol.Optional("reserve_watts"): vol.Any(None, vol.All(vol.Coerce(float), vol.Range(min=0, max=100000))),
     vol.Optional("gas_max_m3h"): vol.Any(None, vol.All(vol.Coerce(float), vol.Range(min=0, max=20))),
     vol.Optional("gas_other_appliances"): vol.Any(None, bool),
+    vol.Optional("hidden_phases"): vol.Any(None, [vol.In([1, 2, 3])]),
     vol.Optional("p1_power_sensor"): vol.Any(None, vol.All(str, vol.Match(r"^(sensor\.[a-z0-9_]+)?$"))),
     vol.Optional("gas_sensor"): vol.Any(None, vol.All(str, vol.Match(r"^(sensor\.[a-z0-9_]+)?$"))),
     vol.Optional("hot_water_flow_sensor"): vol.Any(None, vol.All(str, vol.Match(r"^(sensor\.[a-z0-9_]+)?$"))),
@@ -442,6 +518,8 @@ async def ws_house(hass, connection, msg):
     vol.Optional("return_temp_sensor"): vol.Any(None, vol.All(str, vol.Match(r"^(sensor\.[a-z0-9_]+)?$"))),
     # Radiatoren zonder kraan per HA-ruimte (area_id -> lijst van namen); lege lijst haalt de ruimte weg.
     vol.Optional("radiators_no_valve"): {str: list},
+    # Kamersensor van een ruimte met alleen radiatoren zonder kraan; leeg/None haalt hem weg.
+    vol.Optional("radiator_sensors"): {str: vol.Any(None, vol.All(str, vol.Match(r"^(sensor\.[a-z0-9_]+)?$")))},
 })
 @websocket_api.async_response
 async def ws_set_house(hass, connection, msg):
@@ -457,12 +535,21 @@ async def ws_set_house(hass, connection, msg):
                 house.radiators_no_valve[area] = names
             else:
                 house.radiators_no_valve.pop(area, None)
+    for area, entity_id in (msg.get("radiator_sensors") or {}).items():
+        if entity_id:
+            house.radiator_sensors[area] = entity_id
+        else:
+            house.radiator_sensors.pop(area, None)
     if "outdoor_weather" in msg:
         house.outdoor_weather = msg["outdoor_weather"] or None
     if "outdoor_sensor" in msg:
         house.outdoor_sensor = msg["outdoor_sensor"] or None
     if "max_power_watts" in msg:
         house.max_power_watts = msg["max_power_watts"]
+    if "reserve_watts" in msg:
+        house.reserve_watts = msg["reserve_watts"]
+    if "hidden_phases" in msg:
+        house.hidden_phases = sorted(set(msg["hidden_phases"] or []))
     if "gas_max_m3h" in msg:
         house.gas_max_m3h = msg["gas_max_m3h"]
     if "gas_other_appliances" in msg:
@@ -480,7 +567,10 @@ async def ws_set_house(hass, connection, msg):
     house.rewatch_house(hass)  # de gekoppelde sensoren kunnen veranderd zijn
     house.notify_house()
     changed = set(msg) - {"id", "type"}
-    if changed in ({"max_power_watts"}, {"gas_max_m3h"}, {"gas_other_appliances"}):
+    if changed and changed <= {"radiators_no_valve", "radiator_sensors", "hidden_phases"}:
+        pass  # alleen weergave: geen apparaat leest dit, dus niets herladen
+    elif changed in ({"max_power_watts"}, {"reserve_watts"}, {"max_power_watts", "reserve_watts"},
+                     {"gas_max_m3h"}, {"gas_other_appliances"}):
         # Only the power limit: nothing to reload, but every heater checks the
         # new limit at once (a lower limit steps down now, not after a reload
         # and the next measuring round).

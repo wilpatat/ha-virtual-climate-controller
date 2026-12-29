@@ -181,6 +181,10 @@ class FeedbackMonitor:
                 else:
                     self.ctrl.log(f"Intermediate {field}={value} while awaiting {cmd.expected}", "detail")
                 continue
+            if old.get(field) is None:
+                # First report of this value, after being unreachable (also when a device comes
+                # back in steps): nobody changed anything, VCC resynchronizes.
+                continue
             # Firmware mode changes accompanying a physical setpoint or fan change
             # are not equivalent to virtual HVAC changes.
             if field == "hvac_mode" and value in ("heat", "auto") \

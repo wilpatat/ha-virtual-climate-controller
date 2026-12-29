@@ -1,7 +1,7 @@
 import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.core import callback
-from homeassistant.helpers import selector
+from homeassistant.helpers import entity_registry as er, selector
 
 from .const import (
     BACKEND_CV_ZONE,
@@ -40,6 +40,11 @@ class VirtualClimateConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         )})
         return self.async_show_form(step_id="user", data_schema=schema)
 
+    def _own_thermostats(self):
+        """VCC's own thermostats: picking one as the heater would make VCC drive itself."""
+        return [e.entity_id for e in er.async_get(self.hass).entities.values()
+                if e.platform == DOMAIN and e.domain == "climate"]
+
     def _ha_title(self, entity_id):
         """De naam die Home Assistant aan dit apparaat geeft (friendly_name), of None."""
         state = self.hass.states.get(entity_id)
@@ -57,7 +62,8 @@ class VirtualClimateConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             title = (user_input.get("name") or "").strip() or self._ha_title(source) or f"Virtual {source.split('.', 1)[1].replace('_', ' ').title()}"
             return self.async_create_entry(title=title, data=data)
         return self.async_show_form(step_id="heater", data_schema=vol.Schema({
-            vol.Required(CONF_HEATER_ENTITY): selector.EntitySelector(selector.EntitySelectorConfig(domain="climate")),
+            vol.Required(CONF_HEATER_ENTITY): selector.EntitySelector(
+                selector.EntitySelectorConfig(domain="climate", exclude_entities=self._own_thermostats())),
             vol.Optional("name"): str,
             vol.Optional(CONF_FLOOR_HEATING, default=False): bool,
         }))
@@ -76,7 +82,7 @@ class VirtualClimateConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             return self.async_create_entry(title=title, data=data)
         return self.async_show_form(step_id="zone", data_schema=vol.Schema({
             vol.Required(CONF_ZONE_ENTITIES): selector.EntitySelector(
-                selector.EntitySelectorConfig(domain="climate", multiple=True)),
+                selector.EntitySelectorConfig(domain="climate", multiple=True, exclude_entities=self._own_thermostats())),
             vol.Optional("name"): str,
             vol.Optional(CONF_FLOOR_HEATING, default=False): bool,
         }))

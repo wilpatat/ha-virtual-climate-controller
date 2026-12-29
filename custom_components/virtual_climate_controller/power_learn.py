@@ -10,8 +10,9 @@ en de meter als functies mee (zo is hij zonder HA te testen).
 """
 from __future__ import annotations
 
+import bisect
 import statistics
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 # Onder dit aantal watt is het verschil niet betrouwbaar te meten tegen het gewone verbruik.
 MIN_WATTS = 50.0
@@ -24,6 +25,17 @@ MIN_PHASE_S = 5
 MAX_PHASE_S = 1800
 DEFAULT_CYCLES = 3
 DEFAULT_PHASE_S = 30
+# De P1-meter loopt achter op het schakelen (meten, middelen, doorsturen). Zo ver zoeken we die vertraging.
+MAX_LAG_S = 30.0
+# Met het vermogen van het typeplaatje erbij telt een cyclus alleen mee binnen deze marge eromheen.
+DEFAULT_MARGIN_PCT = 25.0
+MIN_MARGIN_PCT = 5.0
+MAX_MARGIN_PCT = 100.0
+# Een kachel op een vaste stand trekt vrijwel constant: een meting tijdens Aan die zo ver van de waarde van
+# zijn cyclus ligt, telt als onrustig. Daaruit volgt mee hoe betrouwbaar de uitkomst is.
+FLAT_PCT = 5.0
+FLAT_MIN_W = 30.0
+FLAT_HIGH, FLAT_MIDDLE = 85.0, 70.0
 
 
 @dataclass(frozen=True)
@@ -51,6 +63,15 @@ class Result:
     cycle_start: tuple[float, ...] = ()
     cycle_kept: tuple[bool, ...] = ()
     cycle_end: tuple[float, ...] = ()
+    # Het huisverbruik zonder de kachel rond elke cyclus (voor de grafiek).
+    cycle_base: tuple[float, ...] = ()
+    # Per cyclus: welk deel (%) van de metingen tijdens Aan vlak bleef, en of de gebruiker hem zelf koos.
+    cycle_flat: tuple[float, ...] = ()
+    cycle_chosen: tuple[bool, ...] = ()
+    flat_pct: float | None = None  # hetzelfde over de meetellende cycli
+    lag_s: float = 0.0  # hoeveel de meter achterliep op het schakelen
+    expected_watts: float | None = None  # uit het typeplaatje, als dat is ingevuld
+    window: tuple[float, float] | None = None  # waarbinnen een cyclus meetelt
 
 
 def _runs(samples: list[Sample]) -> list[tuple[bool, list[Sample]]]:
@@ -64,65 +85,160 @@ def _runs(samples: list[Sample]) -> list[tuple[bool, list[Sample]]]:
     return runs
 
 
-def _steady_mean(run: list[Sample]) -> float | None:
-    """Gemiddelde van het stuk nadat de meter is ingelopen."""
+def _states(samples: list[Sample], lag: float) -> list[bool]:
+    """Per meetmoment de stand van `lag` seconden eerder (vóór de eerste meting: uit)."""
+    times = [s.t for s in samples]
+    out = []
+    for s in samples:
+        i = bisect.bisect_right(times, s.t - lag) - 1
+        out.append(samples[i].on if i >= 0 else False)
+    return out
+
+
+def meter_lag(samples: list[Sample]) -> float:
+    """Hoeveel seconden de meter achterloopt: de verschuiving waarbij aan en uit het verst uit elkaar liggen."""
+    runs = _runs(samples)
+    if len(runs) < 3:
+        return 0.0
+    starts = [run[0].t for _, run in runs]
+    limit = min(MAX_LAG_S, min(b - a for a, b in zip(starts, starts[1:])) * 0.75)
+
+    def separation(lag: float) -> float:
+        states = _states(samples, lag)
+        on = [s.watts for s, state in zip(samples, states) if state]
+        off = [s.watts for s, state in zip(samples, states) if not state]
+        return statistics.fmean(on) - statistics.fmean(off) if on and off else float("-inf")
+
+    plain = separation(0.0)
+    best_lag, best = 0.0, plain
+    lag = 1.0
+    while lag <= limit:
+        value = separation(lag)
+        if value > best:
+            best_lag, best = lag, value
+        lag += 1.0
+    # Een klein verschil is ruis: dan niet verschuiven.
+    return best_lag if best - plain > max(10.0, abs(plain) * 0.05) else 0.0
+
+
+def _steady(run: list[Sample]) -> float | None:
+    """De waarde van het stuk nadat de meter is ingelopen (de mediaan: een losse piek telt niet)."""
     if len(run) < 2:
         return None
     start, end = run[0].t, run[-1].t
     cut = start + (end - start) * SETTLE_FRACTION
     steady = [s.watts for s in run if s.t >= cut]
-    return statistics.fmean(steady) if steady else None
+    return statistics.median(steady) if steady else None
 
 
-def analyze(samples: list[Sample]) -> Result:
+def _flat(run: list[Sample], level: float, watts: float) -> float:
+    """Welk deel (%) van het ingelopen stuk binnen de tolerantie rond `level` bleef."""
+    cut = run[0].t + (run[-1].t - run[0].t) * SETTLE_FRACTION
+    steady = [s.watts for s in run if s.t >= cut]
+    tolerance = max(FLAT_MIN_W, abs(watts) * FLAT_PCT / 100)
+    return sum(abs(w - level) <= tolerance for w in steady) / len(steady) * 100
+
+
+def analyze(samples: list[Sample], expected_watts: float | None = None,
+            margin_pct: float = DEFAULT_MARGIN_PCT, cuts=(), choices=()) -> Result:
     """Het vermogen van de kachel uit een reeks metingen met aan- en uitfases.
 
-    Per aan-fase: het gemiddelde van die fase min het gemiddelde van de uit-fases ervoor en erna.
-    Heeft een aan-fase geen uit-fase aan beide kanten, dan telt hij niet mee.
+    Eerst wordt de vertraging van de meter geschat en de reeks daarvoor verschoven. Per aan-fase: de
+    waarde van die fase min die van de uit-fases ervoor en erna; een aan-fase zonder uit-fase aan beide
+    kanten telt niet mee. Is het vermogen volgens het typeplaatje bekend, dan tellen alleen de cycli
+    binnen de marge daaromheen; anders vallen de cycli af die sterk van de rest afwijken.
+
+    De gebruiker kan bijsturen: `cuts` zijn stukken (van, tot) die niet meetellen, `choices` zijn paren
+    (tijdstip, meetellen) die voor de cyclus rond dat tijdstip boven de automatische keuze gaan.
     """
+    lag = meter_lag(samples)
+    if lag:
+        samples = [replace(s, on=state) for s, state in zip(samples, _states(samples, lag))]
+    # Pas na het schatten van de vertraging knippen: die schatting heeft de hele reeks nodig.
+    if cuts:
+        samples = [s for s in samples if not any(a <= s.t <= b for a, b in cuts)]
     runs = _runs(samples)
-    cycles: list[tuple[float, float, float]] = []  # (start, eind van de aan-fase, verschil in W)
+    cycles: list[tuple[float, float, float, float]] = []  # (start, eind, verschil in W, verbruik zonder)
+    flats: list[float] = []
     for i, (on, run) in enumerate(runs):
         if not on or i == 0 or i == len(runs) - 1:
             continue
-        before = _steady_mean(runs[i - 1][1])
-        after = _steady_mean(runs[i + 1][1])
-        during = _steady_mean(run)
+        before = _steady(runs[i - 1][1])
+        after = _steady(runs[i + 1][1])
+        during = _steady(run)
         if before is None or after is None or during is None:
             continue
-        cycles.append((run[0].t, run[-1].t, during - (before + after) / 2))
+        base = (before + after) / 2
+        # De tijden terug naar het moment van schakelen, zodat ze bij de tijdlijn passen.
+        cycles.append((max(0.0, run[0].t - lag), max(0.0, run[-1].t - lag), during - base, base))
+        flats.append(_flat(runs[i][1], during, during - base))
+
+    window = None
+    if expected_watts:
+        share = max(MIN_MARGIN_PCT, min(MAX_MARGIN_PCT, margin_pct)) / 100
+        window = (round(expected_watts * (1 - share)), round(expected_watts * (1 + share)))
+    extra = dict(lag_s=lag, expected_watts=None if not expected_watts else round(expected_watts), window=window)
 
     if not cycles:
         return Result(None, 0, None, "niet meetbaar",
-                      "Geen bruikbare cyclus: er is geen uit-fase voor en na een aan-fase gemeten.")
-    deltas = [d for _, _, d in cycles]
+                      "Geen bruikbare cyclus: er is geen uit-fase voor en na een aan-fase gemeten.", **extra)
+    deltas = [d for _, _, d, _ in cycles]
     kept = [True] * len(deltas)
-    if len(deltas) >= 3:
+    if window:
+        kept = [window[0] <= d <= window[1] for d in deltas]
+    elif len(deltas) >= 3:
         centre = statistics.median(deltas)
         tolerance = max(abs(centre) * FILTER_PCT / 100, FILTER_MIN_W)
         kept = [abs(d - centre) <= tolerance for d in deltas]
-    usable = [d for d, k in zip(deltas, kept) if k] or deltas
-    excluded = len(deltas) - sum(kept)
+    automatic = list(kept)
+    chosen = [False] * len(deltas)
+    for moment, keep in choices:
+        for i, (start, end, _, _) in enumerate(cycles):
+            if start <= moment <= end:
+                kept[i], chosen[i] = bool(keep), True
+    usable = [d for d, k in zip(deltas, kept) if k]
+    if not usable and not any(chosen):
+        usable = deltas  # alles viel vanzelf af: toon dan toch wat er gemeten is
+    excluded = sum(1 for a, c in zip(automatic, chosen) if not a and not c)
     per_cycle = dict(cycle_watts=tuple(round(d, 1) for d in deltas),
-                     cycle_start=tuple(round(s, 1) for s, _, _ in cycles),
-                     cycle_end=tuple(round(e, 1) for _, e, _ in cycles),
-                     cycle_kept=tuple(kept))
+                     cycle_start=tuple(round(s, 1) for s, _, _, _ in cycles),
+                     cycle_end=tuple(round(e, 1) for _, e, _, _ in cycles),
+                     cycle_base=tuple(round(b, 1) for _, _, _, b in cycles),
+                     cycle_kept=tuple(kept), cycle_chosen=tuple(chosen),
+                     cycle_flat=tuple(round(f, 1) for f in flats), **extra)
+    if not usable:
+        return Result(None, 0, None, "niet meetbaar", "Alle cycli staan uit: zet er minstens een weer aan.",
+                      **per_cycle)
 
+    used_flats = [f for f, k in zip(flats, kept) if k] or flats
+    flat = statistics.fmean(used_flats)
+    per_cycle["flat_pct"] = round(flat, 1)
     watts = statistics.median(usable)
     if watts < MIN_WATTS:
         return Result(None, len(usable), None, "niet meetbaar",
                       f"Het verschil is {round(watts)} W: te weinig om betrouwbaar te meten tegen het gewone verbruik.",
                       **per_cycle)
+    if window and not any(kept) and not any(chosen):
+        return Result(round(watts), 0, None, "laag",
+                      "Geen enkele cyclus valt binnen het verwachte venster: controleer het typeplaatje en de stand.",
+                      **per_cycle)
     spread = (max(usable) - min(usable)) / watts * 100 if len(usable) > 1 else None
-    if len(usable) >= 3 and spread is not None and spread <= 10:
+    if len(usable) >= 3 and spread is not None and spread <= 10 and flat >= FLAT_HIGH:
         reliability, note = "hoog", "De cycli liggen dicht bij elkaar."
+    elif flat < FLAT_MIDDLE:
+        reliability, note = "laag", ("Tijdens Aan schommelt het verbruik: waarschijnlijk liep er iets anders mee. "
+                                     "Knip dat stuk weg of meet opnieuw.")
+    elif len(usable) == 2 and (spread is None or spread <= 10):
+        reliability, note = "midden", "Voor een hoge betrouwbaarheid zijn minstens 3 cycli nodig."
     elif len(usable) >= 2 and (spread is None or spread <= 25):
         reliability, note = "midden", "De cycli verschillen een beetje; meer cycli geven een zekerder getal."
     else:
         reliability, note = "laag", "De cycli verschillen veel of het zijn er te weinig: meet opnieuw met meer cycli."
     if excluded:
-        note += (f" {excluded} cyclus{'sen' if excluded > 1 else ''} weggelaten: die week sterk af, "
-                 "waarschijnlijk schakelde er een ander apparaat mee.")
+        plural = "sen" if excluded > 1 else ""
+        why = ("die vielen buiten het verwachte venster." if window
+               else "die week sterk af, waarschijnlijk schakelde er een ander apparaat mee.")
+        note += f" {excluded} cyclus{plural} weggelaten: {why}"
     return Result(round(watts), len(usable), None if spread is None else round(spread, 1), reliability, note,
                   **per_cycle)
 

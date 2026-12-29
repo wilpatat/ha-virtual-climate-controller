@@ -23,6 +23,7 @@ ignored, so the room estimate stays calm when the Eurom's sensor sits right
 at a half degree.
 """
 import math
+from collections import deque
 from dataclasses import dataclass, field
 
 DEFAULT_LEAD = {"off": 0.0, "low": 0.0, "medium": 0.0, "high": 0.0}  # trust the Eurom reading until calibrated
@@ -252,6 +253,9 @@ LEAD_MIN_SAMPLES = 3       # learned lead is used from this much weight (exact-s
 LEAD_ALPHA = 0.2           # weight of a new exact sample once there are enough
 LEAD_BOUNDS = (0.0, 15.0)  # a sample outside these is not plausible
 LEARNED_STAGES = ("low", "medium", "high")
+# No heater reads more than this too warm; a bigger difference means the sensor is not measuring
+# the room (seen 29 Dec: 12 C learned from a sensor by a window would overheat the room later).
+LEAD_MAX = {"low": 6.0, "medium": 8.0, "high": 10.0}
 
 
 @dataclass
@@ -309,7 +313,7 @@ class LeadLearner:
             self.last_reason = "stage not steady yet"
         else:
             sample = float(boundary) - float(room)
-            if not LEAD_BOUNDS[0] <= sample <= LEAD_BOUNDS[1]:
+            if not LEAD_BOUNDS[0] <= sample <= min(LEAD_BOUNDS[1], LEAD_MAX[stage]):
                 self.last_reason = "implausible sample"
                 return False
             weight = 1.0 if exact else COARSE_WEIGHT
@@ -326,7 +330,9 @@ class LeadLearner:
         value, count = self.learned.get(stage, (None, 0.0))
         # A tiny epsilon: many coarse samples can land just under the threshold
         # from float accumulation (e.g. 10 * 0.3 == 2.9999999999999996).
-        return value if value is not None and count >= LEAD_MIN_SAMPLES - 1e-9 else None
+        if value is None or count < LEAD_MIN_SAMPLES - 1e-9:
+            return None
+        return min(value, LEAD_MAX.get(stage, value))  # also what a restored backup carries
 
     def samples(self, stage) -> int:
         """Weighted sample count, in exact-sample units, rounded for display."""
@@ -417,3 +423,203 @@ class HeldValue:
         self.age += seconds
         if self.age > self.max_age_seconds:
             self.value = self.source = None
+
+
+# A room sensor that stands still while the heater works is not measuring the room.
+FROZEN_SECONDS = 2 * 3600  # this long heating without any change of the sensor
+FROZEN_READING_RISE = 3.0  # while the heater's own reading rose this much (C)
+FROZEN_SHORTFALL = 1.0     # and the sensor says the room is this far below the target (C)
+ECHO_MARGIN = 0.25         # a left-out sensor this close to VCC's own estimate is still an echo (C)
+ECHO_MEMORY = 10           # ... one of the estimates of this many ticks: what passes it on can lag
+FROZEN_LONG_SECONDS = 5 * 3600  # heating this long without a change is enough on its own
+HEAT_GAP_SECONDS = 900     # a short stop (cycling) does not start the count again
+MEMBER_DRIFT = 3.0         # in a group: the others warmed this much while one stood still (C)
+IDLE_STILL_SECONDS = 6 * 3600  # not heating: a sensor unchanged this long ...
+IDLE_OFF_SECONDS = 3600        # ... while the heater has been off long enough to read the room ...
+IDLE_GAP = 3.0                 # ... and reads this much colder (C) is not measuring either
+
+
+@dataclass
+class FrozenSensorWatch:
+    """Finds a dead or echoed room sensor. Measured 28 Dec: a sensor that handed VCC's own
+    estimate back after a restart stayed at 15 C for five hours with the heater on High.
+
+    Once found it stays found until the sensor shows a value of its own: one that changed and
+    is not simply VCC's estimate passed on."""
+
+    value: float | None = None
+    seconds: float = 0.0
+    lowest: float | None = None  # the heater's lowest reading in this stretch
+    frozen: bool = False
+    off_seconds: float = 0.0     # how long the heater has been off within this stretch
+    still: float = 0.0           # how long the sensor has shown this value
+    estimates: deque = field(default_factory=lambda: deque(maxlen=ECHO_MEMORY))  # VCC's own, newest last
+
+    def reset(self) -> None:
+        self.value = self.lowest = None
+        self.seconds = self.off_seconds = self.still = 0.0
+        self.frozen = False
+
+    def state(self):
+        """What a restart must remember: the value a frozen sensor stood at."""
+        return {"value": self.value} if self.frozen else None
+
+    def restore(self, state) -> None:
+        if state and state.get("value") is not None:
+            self.reset()
+            self.value, self.frozen = float(state["value"]), True
+
+    def ignores(self, room, estimate) -> bool:
+        """Whether this sensor value is to be left out."""
+        if not self.frozen or room is None:
+            return False
+        own = [*self.estimates, *([] if estimate is None else [estimate])]
+        return room == self.value or any(abs(room - e) <= ECHO_MARGIN for e in own)
+
+    def advance(self, seconds, heating, room, reading, target, estimate=None) -> bool:
+        """One tick. room is the sensors' own value; returns True the moment it is found frozen."""
+        if estimate is not None:
+            self.estimates.append(estimate)
+        if self.frozen:
+            if room is not None and not self.ignores(room, estimate):
+                self.reset()
+                self.value = room
+            elif room is not None:
+                self.value = room
+            return False
+        if room is None or room != self.value:
+            self.reset()
+            self.value = room
+        if room is None or reading is None or target is None:
+            self.seconds, self.lowest = 0.0, None
+            return False
+        self.still += seconds
+        if not heating:
+            self.off_seconds += seconds
+            if self.off_seconds > HEAT_GAP_SECONDS:
+                self.seconds, self.lowest = 0.0, None
+            # Stuck on a value that keeps the heater off: the room cools unnoticed.
+            self.frozen = (self.still >= IDLE_STILL_SECONDS and self.off_seconds >= IDLE_OFF_SECONDS
+                           and room - reading >= IDLE_GAP and target - reading >= FROZEN_SHORTFALL)
+            return self.frozen
+        self.off_seconds = 0.0
+        self.lowest = reading if self.lowest is None else min(self.lowest, reading)
+        self.seconds += seconds
+        # A warm heater (after a restart) has nothing left to rise: hours without a change count too.
+        proof = reading - self.lowest >= FROZEN_READING_RISE or self.seconds >= FROZEN_LONG_SECONDS
+        self.frozen = self.seconds >= FROZEN_SECONDS and proof and target - room >= FROZEN_SHORTFALL
+        return self.frozen
+
+
+STUCK_SECONDS = 5400       # started cold: this long on Medium or High without any change of the reading
+STUCK_LONG_SECONDS = 3 * 3600  # however it started: this long is enough on its own
+STUCK_COLD_SECONDS = 1800  # "started cold": off this long before (Low is not off)
+STUCK_ROOM_RISE = 0.5      # a room sensor rising this much shows that heat does arrive
+
+
+@dataclass
+class HeaterStuckWatch:
+    """A heater reading that stays the same while the heater runs on Medium or High. The safety
+    stops look at that reading, so they would never act. A cold heater's own sensor rises within
+    half an hour; a warm one holds its value much shorter than three hours (58 minutes at most in
+    the measured data). Stays found until the reading changes or VCC is switched off and on."""
+
+    stuck: bool = False
+    value: float | None = None
+    seconds: float = 0.0
+    off_seconds: float = 0.0
+    cold: bool = False       # this run started from a cold heater
+    room_start: float | None = None
+
+    def reset(self) -> None:
+        self.stuck = self.cold = False
+        self.seconds = 0.0
+        self.value = None
+
+    def state(self):
+        return {"value": self.value} if self.stuck else None
+
+    def restore(self, state) -> None:
+        if state and state.get("value") is not None:
+            self.reset()
+            self.value, self.stuck = float(state["value"]), True
+
+    def advance(self, seconds, stage, reading, room, idle=False) -> bool:
+        """One tick; returns True the moment it is found. idle: the device's own setpoint is
+        far below its reading, so it is not warming whatever its stage says."""
+        if reading is None:
+            return False
+        if reading != self.value:
+            self.value, self.seconds, self.stuck, self.cold = reading, 0.0, False, False
+        if stage == "off" or idle:
+            self.off_seconds += seconds
+            if self.off_seconds > HEAT_GAP_SECONDS:
+                self.seconds, self.cold = 0.0, False
+            return False
+        was_off, self.off_seconds = self.off_seconds, 0.0
+        if stage not in ("medium", "high"):
+            return False
+        if was_off >= STUCK_COLD_SECONDS:
+            self.cold, self.seconds = True, 0.0
+        if self.seconds == 0.0:
+            self.room_start = room
+        if self.stuck:
+            return False
+        self.seconds += seconds
+        warmer = room is not None and self.room_start is not None and room - self.room_start >= STUCK_ROOM_RISE
+        needed = STUCK_SECONDS if self.cold else STUCK_LONG_SECONDS
+        self.stuck = self.seconds >= needed and not warmer
+        return self.stuck
+
+
+class StuckMembers:
+    """In a group of room sensors: one that does not move while the others warm up. The
+    average moves along with the good ones, so the group as a whole never looks frozen.
+
+    Only what could keep a heater firing counts: the others rose during heating while this
+    one stood still and says the room is below the target. An open window cools the others
+    and a sensor dropping out or coming back changes who is compared, so neither counts."""
+
+    def __init__(self):
+        self.stuck = set()
+        self._seen = {}  # entity -> [value, the others, their mean then, heating seconds]
+
+    def reset(self) -> None:
+        self.stuck.clear()
+        self._seen.clear()
+
+    def state(self):
+        """{entity: the value it is stuck at}, or None."""
+        return {e: self._seen[e][0] for e in sorted(self.stuck)} or None
+
+    def restore(self, state) -> None:
+        for entity_id, value in (state or {}).items():
+            self.stuck.add(entity_id)
+            self._seen[entity_id] = [value, frozenset(), None, 0.0]
+
+    def advance(self, seconds, values: dict, heating: bool, target) -> set:
+        """values: {entity: its corrected value or None}. Returns the ones newly found stuck."""
+        found = set()
+        for entity_id, value in values.items():
+            if value is None:
+                continue
+            others = {other: v for other, v in values.items()
+                      if other != entity_id and v is not None and other not in self.stuck}
+            mean = sum(others.values()) / len(others) if others else None
+            seen = self._seen.get(entity_id)
+            if seen is None or value != seen[0]:
+                self._seen[entity_id] = [value, frozenset(others), mean, 0.0]
+                self.stuck.discard(entity_id)
+                continue
+            if entity_id in self.stuck:
+                continue
+            if frozenset(others) != seen[1] or mean is None:
+                seen[1], seen[2], seen[3] = frozenset(others), mean, 0.0
+                continue
+            if heating:
+                seen[3] += seconds
+            if (target is not None and seen[3] >= FROZEN_SECONDS and mean - seen[2] >= MEMBER_DRIFT
+                    and mean - value >= FROZEN_SHORTFALL and target - value >= FROZEN_SHORTFALL):
+                self.stuck.add(entity_id)
+                found.add(entity_id)
+        return found

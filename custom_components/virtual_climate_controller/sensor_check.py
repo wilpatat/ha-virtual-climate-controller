@@ -14,6 +14,8 @@ from .panel_data import room_area
 # code -> severity of the Repairs issue
 ISSUES = {
     "room_sensor_unavailable": ir.IssueSeverity.WARNING,
+    "room_sensor_frozen": ir.IssueSeverity.WARNING,
+    "heater_reading_stuck": ir.IssueSeverity.WARNING,
     "sensor_shared": ir.IssueSeverity.ERROR,
     "reads_too_warm_often": ir.IssueSeverity.WARNING,
 }

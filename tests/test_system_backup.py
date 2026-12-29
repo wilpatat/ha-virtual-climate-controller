@@ -78,3 +78,44 @@ def test_validate_system_names_the_device_with_a_problem():
            "devices": [{"name": "Kachel", "backup_major": 1, "domain": DOMAIN, "options": {}, "settings": "x"}]}
     errors = validate_system(bad)
     assert errors and all(e.startswith("Kachel:") for e in errors)
+
+
+async def test_restore_keeps_the_room_of_a_moved_device(hass: HomeAssistant, controller, hass_ws_client):
+    from homeassistant.helpers import area_registry as ar, entity_registry as er
+
+    registry = er.async_get(hass)
+    entity_id = next(e.entity_id for e in registry.entities.values()
+                     if e.platform == DOMAIN and e.domain == "climate")
+    areas = ar.async_get(hass)
+    bathroom = areas.async_create("Badkamer")
+    admin = await hass_ws_client(hass)
+    msg = await _call(admin, {"type": f"{DOMAIN}/panel/set_area", "entry_id": controller.entry.entry_id,
+                              "area_id": bathroom.id})
+    assert msg["success"], msg
+    await hass.async_block_till_done()
+    assert registry.async_get(entity_id)
+    ctrl = next(iter(hass.data[DOMAIN].values()))
+    assert ctrl.room is not None
+    await ctrl.room.set_settings(hass, {"intervention": 15})
+    before = ctrl.target
+
+    device = export_backup(ctrl)
+    device["settings"]["target"] = 17.5
+    device["room"] = {**device["room"], "intervention": 40}
+    backup = {"system_major": SYSTEM_MAJOR, "domain": DOMAIN, "exported_at": "2026-12-22T00:00:00+00:00",
+              "house": {}, "devices": [{**device, "area_name": "Woonkamer"}]}
+    msg = await _call(admin, {"type": f"{DOMAIN}/panel/import_system", "backup": backup}, 2)
+    assert msg["success"], msg
+    await hass.async_block_till_done()
+    assert msg["result"]["kept_room"] == [ctrl.name]
+    ctrl = next(iter(hass.data[DOMAIN].values()))
+    assert ctrl.room.settings["intervention"] == 15  # the bathroom's own, not the living room's
+    assert ctrl.target == before and ctrl.room.target == before  # not the living room's target
+
+    backup["devices"][0]["area_name"] = "badkamer"  # the same room: everything comes back
+    msg = await _call(admin, {"type": f"{DOMAIN}/panel/import_system", "backup": backup}, 3)
+    await hass.async_block_till_done()
+    assert msg["result"]["kept_room"] == []
+    ctrl = next(iter(hass.data[DOMAIN].values()))
+    assert ctrl.room.settings["intervention"] == 40
+    assert ctrl.target == 17.5 and ctrl.room.target == 17.5

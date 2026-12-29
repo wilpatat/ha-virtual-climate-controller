@@ -209,3 +209,17 @@ def test_zero_only_bands_from_before_the_above_target_rule_are_dropped_once():
     stored["sums"]["10"] = [1.0, 0.0]
     again = Learner.from_dict(stored)
     assert again.sums["10"] == [1.0, 0.0]
+
+
+def test_over_target_stops_at_the_margin_and_resumes_only_well_below_it():
+    from custom_components.virtual_climate_controller.core.learn import mix, over_target
+
+    held = False
+    seen = []
+    for room in (19.2, 19.3, 19.29, 19.3, 19.2, 19.11, 19.09, 19.2):
+        held = over_target(held, 19 - room)
+        seen.append(held)
+    assert seen == [False, True, True, True, True, True, False, False]
+    # Held: no learned share, even though the room is just under the margin.
+    assert mix(0.0, 45.0, 1.0, -0.29, held=True)[0] == 0.0
+    assert mix(0.0, 45.0, 1.0, -0.29)[0] == 45.0

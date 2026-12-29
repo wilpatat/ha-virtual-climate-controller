@@ -166,3 +166,19 @@ test("boilerSummary: a CV thermostat alone still means a boiler, but is not its 
   assert.equal(b.demand, 40); // the highest CV room
   assert.deepEqual(b.thermostats, ["climate.vcc_woonkamer"]);
 });
+
+// Modulatie: een max-instelling als sensor laat SAT de huidige waarde geven; anders telt de sensor zelf.
+{
+  const { boilerModulation } = await import("../../custom_components/virtual_climate_controller/frontend/vcc-house-charts.js");
+  const states = {
+    "sensor.otgw_max_rel_modulation_level_setting": { state: "40", attributes: {} },
+    "sensor.boiler_relative_modulation_level": { state: "55", attributes: {} },
+    "climate.sat": { state: "heat", attributes: { relative_modulation_value: 100 } },
+  };
+  const max = boilerModulation("sensor.otgw_max_rel_modulation_level_setting", states, "climate.sat");
+  if (max.actual !== 100 || max.max !== 40 || !max.isMax) throw new Error("max sensor: " + JSON.stringify(max));
+  const own = boilerModulation("sensor.boiler_relative_modulation_level", states, "climate.sat");
+  if (own.actual !== 55 || own.max !== null) throw new Error("measured sensor: " + JSON.stringify(own));
+  if (boilerModulation(null, states, "climate.sat").actual !== 100) throw new Error("no sensor");
+  console.log("modulatie ok");
+}

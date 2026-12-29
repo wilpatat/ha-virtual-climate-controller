@@ -53,15 +53,71 @@ export const wizardMethods = {
     w.house_priority = pick("house_priority", 0);
     w.room_priority = pick("room_priority", 0);
     w.sensors = (roomOf(w.template).room_sensors || []).map((x) => x.entity_id);
+    w.own = this._wizardValues(w);
+    w.opened = this._wizardValues(w);
+  },
+
+  _wizardValues(w) {
+    const keys = ["target", "strategy", "intervention", "power_high_watts", "room_max_power_watts", "power_low", "power_medium", "house_priority", "room_priority", "sensors"];
+    return JSON.parse(JSON.stringify(Object.fromEntries(keys.map((k) => [k, w[k] ?? ""]))));
+  },
+
+  // Bij wijzigen naar een andere ruimte tonen de ruimtevelden wat die ruimte heeft, niet de oude;
+  // alleen wat je daarna zelf verandert wordt daar opgeslagen.
+  _wizardTakeRoom(w) {
+    const moved = w.areaId !== w.origAreaId;
+    const values = JSON.parse(JSON.stringify(w.own || {}));
+    const settings = moved ? this._wizardRoomSettings(w) : null;
+    if (settings) {
+      for (const key of ["strategy", "intervention", "house_priority"]) if (settings[key] != null) values[key] = settings[key];
+      values.sensors = (settings.room_sensors || []).map((x) => x.entity_id);
+      values.room_max_power_watts = this._wizardRoomLimit(w) || "";
+    }
+    const room = moved && this._wizardRoomOthers(w).length ? this._wizardRoom(w) : null;
+    if (room?.target_temperature != null) values.target = room.target_temperature;
+    Object.assign(w, values);
+    w.opened = this._wizardValues(w);
+  },
+
+  // Wat het apparaat zelf als doel aankan (bv. 8 tot 25 °C), binnen de 5 tot 30 van de wizard.
+  _wizardTargetRange(w) {
+    const states = this._hass?.states || {};
+    const limits = (key) => (w.sources || []).map((id) => Number(states[id]?.attributes?.[key])).filter(Number.isFinite);
+    return [Math.max(5, ...limits("min_temp")), Math.min(30, ...limits("max_temp"))];
+  },
+
+  // Kamersensoren die een andere ruimte al gebruikt.
+  _wizardUsedSensors(w) {
+    const sameRoom = new Set(this._wizardRoomOthers(w).map((d) => d.entry_id));
+    return this._allEntryIds().filter((id) => id !== w.entryId && !sameRoom.has(id))
+      .flatMap((id) => (this._deviceSettings[id]?.room_sensors || []).map((x) => x.entity_id));
+  },
+
+  // Het getypte doel geldt voor de hele ruimte (zo staat het bij het veld): zet het via de VCC-thermostaat.
+  async _wizardRoomTarget(entryId, target) {
+    const device = (this._rooms || []).flatMap((r) => r.devices || []).find((d) => d.entry_id === entryId);
+    if (!device?.climate_entity_id || target === "" || !Number.isFinite(Number(target))) return;
+    // Kan dit apparaat dat doel niet aan (bv. vorstbeveiliging op een kraan die bij 8 °C begint), dan houdt de ruimte het.
+    const limits = this._hass.states?.[device.climate_entity_id]?.attributes || {};
+    if (Number(target) < Number(limits.min_temp ?? -Infinity) || Number(target) > Number(limits.max_temp ?? Infinity)) return;
+    await this._hass.callService("climate", "set_temperature", { entity_id: device.climate_entity_id, temperature: Number(target) });
   },
 
   _wizardOpen() {
     this._wizard = { step: 0, kind: "stage", sources: [], areaId: "", newArea: "", start: "default", copyEntry: "",
       fileTemplates: null, fileIndex: 0, keepLearned: false, startOn: true, sensors: [], showAll: false, floorHeating: false,
-      power_high_watts: "", power_low: "", power_medium: "", room_max_power_watts: "", house_max: "", house_priority: 0, room_priority: 0,
+      power_high_watts: "", power_low: "", power_medium: "", room_max_power_watts: "", house_max: "", house_reserve: "", house_priority: 0, room_priority: 0,
       target: 20, strategy: "learning", intervention: 0, zoneName: "", linkRoom: null, linkRadiator: null, busy: null, error: null, done: null };
     this._ensureAllSettings().then(() => this._render());
     this._render();
+  },
+
+  // De sensor die de wizard voor een radiator zonder kraan voorstelt of die is gekozen: eerst de eigen keuze,
+  // dan wat de ruimte al had, dan de temperatuursensor die Home Assistant bij de ruimte heeft.
+  _wizardRadiatorSensor(w) {
+    if (w.radiatorSensorArea === w.areaId) return w.radiatorSensor || "";
+    const area = (this._areas || []).find((a) => a.area_id === w.areaId);
+    return this._house?.radiator_sensors?.[w.areaId] || area?.temperature_entity_id || "";
   },
 
   // Alle ruimtes waar een radiator zonder kraan kan hangen: HA-ruimtes met een VCC-ruimte of een opgeslagen radiator.
@@ -147,7 +203,12 @@ export const wizardMethods = {
     // Volgende) laten verdwijnen.
     if (el.type === "number" || el.type === "text") { w[name] = el.type === "number" ? num(el.value) : el.value; return; }
     if (name === "entryId") { w.busy = t("Laden…"); this._render(); await this._wizardLoadDevice(w, el.value); w.busy = null; this._render(); return; }
-    if (name === "kind") { w.kind = el.value; w.sources = []; }
+    if (name === "kind") {
+      w.kind = el.value; w.sources = [];
+      // Een radiator zonder kraan die CV-thermostaat wordt, houdt zijn naam.
+      if (w.kind === "setpoint" && w.linkRadiator && !w.deviceName) w.deviceName = w.linkRadiator;
+    }
+    else if (name === "radiatorSensor") { w.radiatorSensor = el.value; w.radiatorSensorArea = w.areaId; }
     else if (name === "source") w.sources = el.value ? [el.value] : [];
     else if (name === "zone") w.sources = el.checked ? [...new Set([...w.sources, el.value])] : w.sources.filter((x) => x !== el.value);
     else if (name === "sensor") w.sensors = el.checked ? [...new Set([...w.sensors, el.value])] : w.sensors.filter((x) => x !== el.value);
@@ -160,8 +221,9 @@ export const wizardMethods = {
         w.fileIndex = 0;
         w.error = w.fileTemplates && !w.fileTemplates.length ? t("Dit bestand is geen VCC-backup.") : null;
       } catch (err) { w.fileTemplates = []; w.error = t("Dit bestand is geen VCC-backup."); }
-    } else if (["power_high_watts", "power_low", "power_medium", "room_max_power_watts", "house_max", "house_priority", "room_priority", "target", "intervention"].includes(name)) w[name] = num(el.value);
+    } else if (["power_high_watts", "power_low", "power_medium", "room_max_power_watts", "house_max", "house_reserve", "house_priority", "room_priority", "target", "intervention"].includes(name)) w[name] = num(el.value);
     else w[name] = el.value;
+    if (name === "areaId" && w.entryId && w.own) this._wizardTakeRoom(w);
     if (name !== "file") w.error = null;
     this._render();
   },
@@ -176,8 +238,11 @@ export const wizardMethods = {
       states: this._hass?.states, entities: this._hass?.entities, devices: this._hass?.devices,
       areaNames: (this._areas || []).map((a) => a.name),
       houseMax: Number(this._house?.max_power_watts) || 0,
+      houseReserve: Number(this._house?.reserve_watts) || 0,
       roomKeys: (this._rooms || []).map((r) => r.key),
       noValveByRoom: Object.fromEntries(this._noValveKeys().map((key) => [key, noValveRadiators((this._rooms || []).find((r) => r.key === key), this._house?.radiators_no_valve, key)])),
+      targetRange: this._wizardTargetRange(w),
+      targetKept: w.entryId ? w.opened?.target : (this._wizardRoomOthers(w).length ? this._wizardRoom(w)?.target_temperature : undefined),
       templateClass: template ? templateClass(template, this._hass?.states, w.start === "copy" ? copyDevice?.backend_kind : null) : null,
     });
     if (!problem) return null;
@@ -205,7 +270,9 @@ export const wizardMethods = {
     if (action === "askind") { w.kind = el?.dataset.kind || w.kind; w.sources = el?.dataset.source ? [el.dataset.source] : []; w.error = null; this._render(); return; }
     if (action === "goto") {
       await this._refetchRooms();
-      const room = (this._rooms || []).find((r) => (r.devices || []).some((d) => d.entry_id === w.done?.entryId));
+      // Een radiator zonder kraan is geen apparaat: dan telt de ruimte waar hij in staat.
+      const room = (this._rooms || []).find((r) => (w.done?.areaId ? r.key === w.done.areaId
+        : (r.devices || []).some((d) => d.entry_id === w.done?.entryId)));
       this._wizard = null;
       if (room) { this._view = "rooms"; this._selected = room.key; this._savePrefs(); }
       this._render();
@@ -249,18 +316,32 @@ export const wizardMethods = {
       // ruimte waar het apparaat nu in komt.
       const roomNow = areaId !== w.origAreaId ? this._wizardRoomSettings(w) : null;
       // Wijzigen raakt de modus van het apparaat niet: startOn geldt alleen bij een nieuw apparaat.
-      const backup = buildBackup(w.template, { ...w, source: w.template?.heater_entity, name: null, startOn: undefined,
-        power_high_watts: w.kind === "stage" || w.kind === "electric_setpoint" ? (w.power_high_watts === "" ? 0 : w.power_high_watts) : undefined,
-        room_max_power_watts: w.kind === "stage" ? (w.room_max_power_watts === "" ? 0 : w.room_max_power_watts) : undefined,
-        house_priority: w.kind === "stage" || w.kind === "electric_setpoint" ? Number(w.house_priority) || 0 : undefined,
-        room_priority: Number(w.room_priority) || 0,
-        sensorList: keptSensors(w.sensors, roomOf(roomNow ? { room: roomNow } : w.template).room_sensors),
-        keepLearned: true }, roomNow);
+      // Bovenop hoe het apparaat nu is (niet hoe het bij openen was) alleen wat je hier veranderde.
+      const now = (await this._hass.callWS({ type: `${DOMAIN}/panel/export_settings`, entry_id: entryId })).backup;
+      const current = this._wizardValues(w);
+      const moved = areaId !== w.origAreaId;
+      // Een lege ruimte kan nog oude instellingen bewaren die je hier niet ziet: daar geldt wat je ziet.
+      const emptyRoom = moved && !roomNow;
+      const roomWide = ["target", "strategy", "intervention", "room_max_power_watts", "house_priority", "sensors"];
+      const changed = (key) => (emptyRoom && roomWide.includes(key)) || JSON.stringify(current[key]) !== JSON.stringify(w.opened?.[key]);
+      const only = (key, value = w[key]) => (changed(key) ? value : undefined);
+      const electric = w.kind === "stage" || w.kind === "electric_setpoint";
+      const backup = buildBackup(now, { ...w, source: now.heater_entity, name: null, startOn: undefined,
+        target: moved && roomNow ? w.target : only("target"), strategy: only("strategy"), intervention: only("intervention"),
+        power_low: only("power_low"), power_medium: only("power_medium"),
+        power_high_watts: electric ? only("power_high_watts", w.power_high_watts === "" ? 0 : w.power_high_watts) : undefined,
+        room_max_power_watts: w.kind === "stage" ? only("room_max_power_watts", w.room_max_power_watts === "" ? 0 : w.room_max_power_watts) : undefined,
+        house_priority: electric ? only("house_priority", Number(w.house_priority) || 0) : undefined,
+        room_priority: only("room_priority", Number(w.room_priority) || 0),
+        sensorList: changed("sensors") ? keptSensors(w.sensors, [...(roomOf(roomNow ? { room: roomNow } : now).room_sensors || []), ...(emptyRoom ? roomOf(w.template).room_sensors || [] : [])])
+          : (roomOf(roomNow ? { room: roomNow } : now).room_sensors || []),
+        moved, keepLearned: true }, roomNow);
       await this._hass.callWS({ type: `${DOMAIN}/panel/import_settings`, entry_id: entryId, backup });
       await this._wizardApplyHouseMax(w);
       delete this._deviceSettings[entryId];
       delete this._deviceStates[entryId];
       await this._wizardWaitForRooms((rooms) => rooms.some((r) => r.key === areaId && (r.devices || []).some((d) => d.entry_id === entryId)));
+      if (changed("target")) await this._wizardRoomTarget(entryId, w.target);
       w.busy = null;
       w.done = { entryId, name: w.name, area: this._wizardAreaName(w), edited: true };
     } catch (err) {
@@ -301,8 +382,11 @@ export const wizardMethods = {
   // House-prioriteit en het ruimte-maximum gaan met de backup naar de ruimte zelf (één
   // opslagplek, room_settings.py). Hier alleen nog het huismaximum, als dat nog niet was ingesteld.
   async _wizardApplyHouseMax(w) {
-    if (w.kind !== "stage") return;
-    if (!(Number(this._house?.max_power_watts) > 0) && Number(w.house_max) > 0) await this._setHouse("max_power_watts", Number(w.house_max));
+    if (w.kind !== "stage" && w.kind !== "electric_setpoint") return;
+    if (!(Number(this._house?.max_power_watts) > 0) && Number(w.house_max) > 0) {
+      await this._setHouse("max_power_watts", Number(w.house_max));
+      if (Number(w.house_reserve) > 0) await this._setHouse("reserve_watts", Number(w.house_reserve));
+    }
   },
 
   // De instellingen die de gekozen ruimte nu al heeft (room_settings.py), als daar al andere
@@ -349,6 +433,19 @@ export const wizardMethods = {
       if (roomNow.intervention != null) w.intervention = roomNow.intervention;
     }
     w.sensors = (roomNow?.room_sensors || []).map((x) => x.entity_id);
+    if (!roomNow && w.start === "file" && w.template?.heater_entity === w.sources[0]) {
+      const used = new Set(this._wizardUsedSensors(w));
+      w.sensors = (roomOf(w.template).room_sensors || []).map((x) => x.entity_id).filter((id) => this._hass?.states?.[id] && !used.has(id));
+    }
+    // Een back-up kent alle kranen van de zone en het vloer-icoon: neem die mee bij hetzelfde apparaat.
+    if (w.start === "file" && w.template) {
+      if (w.kind === "cv_zone" && w.sources.length === 1 && w.template.heater_entity === w.sources[0]) {
+        const used = new Set((this._rooms || []).flatMap((r) => r.devices || []).map((d) => String(d.key || "").split(":")[1] || d.source));
+        const free = (id) => id !== w.sources[0] && this._hass?.states?.[id] && !used.has(id);
+        w.sources = [w.sources[0], ...(w.template.zone_entities || []).filter(free)];
+      }
+      if (w.template.floor_heating) w.floorHeating = true;
+    }
     if (!canKeepLearned(w.template, w.sources[0], this._wizardAreaName(w))) w.keepLearned = false;
   },
 
@@ -398,8 +495,16 @@ export const wizardMethods = {
         }
         const room = (this._rooms || []).find((r) => r.key === areaId);
         await this._setHouseRadiators(areaId, [...noValveRadiators(room, this._house?.radiators_no_valve, areaId), name]);
+        const sensor = this._wizardRadiatorSensor(w);
+        if (sensor) {
+          await this._hass.callWS({ type: `${DOMAIN}/panel/set_house`, radiator_sensors: { [areaId]: sensor } });
+          this._house = { ...(this._house || {}), radiator_sensors: { ...(this._house?.radiator_sensors || {}), [areaId]: sensor } };
+        }
+        this._areas = (await this._hass.callWS({ type: "config/area_registry/list" })) || this._areas;
+        // Meteen de ruimtelijst verversen: een ruimte met alleen deze radiator staat er anders nog niet in.
+        await this._refetchRooms();
         w.busy = null;
-        w.done = { name, area: this._wizardAreaName(w) };
+        w.done = { name, area: this._wizardAreaName({ ...w, areaId }), areaId };
         this._render();
         return;
       }
@@ -440,12 +545,15 @@ export const wizardMethods = {
       // ruimteblok van de backup naar de ruimte zelf; wat de wizard niet toont (Doorleren) houdt
       // de waarde die de ruimte al had.
       const roomNow = this._wizardRoomSettings(w);
-      const backup = buildBackup(template, { ...w, source: w.sources[0], name: null,
+      const sameDevice = w.start === "file" && template.heater_entity === w.sources[0];
+      const others = this._wizardRoomOthers(w).length;
+      const roomTarget = this._wizardRoom(w)?.target_temperature;
+      const backup = buildBackup(template, { ...w, source: w.sources[0], name: null, isNew: true,
         power_high_watts: w.kind === "stage" || w.kind === "electric_setpoint" ? (w.power_high_watts === "" ? 0 : w.power_high_watts) : undefined,
         room_max_power_watts: w.kind === "stage" ? (w.room_max_power_watts === "" ? 0 : w.room_max_power_watts) : undefined,
         house_priority: w.kind === "stage" || w.kind === "electric_setpoint" ? Number(w.house_priority) || 0 : undefined,
         room_priority: Number(w.room_priority) || 0,
-        sensorList: keptSensors(w.sensors, roomNow?.room_sensors),
+        sensorList: keptSensors(w.sensors, (roomNow || (sameDevice ? roomOf(template) : null))?.room_sensors),
         keepLearned: w.keepLearned && canKeepLearned(template, w.sources[0], this._wizardAreaName(w)) }, roomNow);
       await this._hass.callWS({ type: `${DOMAIN}/panel/import_settings`, entry_id: entryId, backup });
       await this._wizardApplyHouseMax(w);
@@ -457,6 +565,7 @@ export const wizardMethods = {
         if ((this._rooms || []).some((r) => (r.devices || []).some((d) => d.entry_id === entryId))) break;
         await new Promise((r) => setTimeout(r, 500));
       }
+      if (others && Number(w.target) !== Number(roomTarget)) await this._wizardRoomTarget(entryId, w.target);
       w.busy = null;
       // Kraan koppelen (V37): de radiator zonder kraan verdwijnt uit de lijst van de ruimte.
       if (w.linkRadiator && w.linkRoom) {
@@ -497,7 +606,7 @@ export const wizardMethods = {
     // Dezelfde namen als elders in het paneel (_deviceKindLabel), niet een eigen variant.
     const KIND_NAMES = { stage: "Elektrische kachel (standen)", setpoint: "CV-thermostaat", electric_setpoint: "Elektrische thermostaat (vloerverwarming)", cv_zone: "Radiatorkraan (één of meer)", radiator: "Radiator zonder kraan (alleen naam)" };
     // Eén zin per soort, zodat de keuze ook zonder kennis van de termen duidelijk is.
-    const KIND_HINTS = { stage: "Een kachel met standen (laag, midden, hoog), zoals een Eurom.", setpoint: "Een thermostaat met alleen aan/uit en een doeltemperatuur.", electric_setpoint: "Een elektrische vloerverwarming met een eigen thermostaat.", cv_zone: "Een radiatorkraan die VCC via SAT aanstuurt.", radiator: "Een radiator zonder kraan: VCC stuurt hem niet aan." };
+    const KIND_HINTS = { stage: "Een kachel met standen (laag, midden, hoog), zoals een Eurom.", setpoint: "Een thermostaat met alleen aan/uit en een doeltemperatuur.", electric_setpoint: "Een elektrische vloerverwarming met een eigen thermostaat.", cv_zone: "Een slimme radiatorkraan. VCC geeft hem de doeltemperatuur.", radiator: "Een radiator zonder kraan: VCC stuurt hem niet aan." };
     const head = edit
       ? `<h3>${t("Apparaat wijzigen")}</h3>
       <p class="sub">${t("Pas een apparaat aan dat VCC al regelt, of haal het uit VCC.")}</p>`
@@ -510,13 +619,14 @@ export const wizardMethods = {
         : w.done.edited ? T`Opgeslagen: ${esc(w.done.name)}${area}.` : T`Toegevoegd: ${esc(w.done.name)}${area}.`;
       return `<div class="card detail-frame"><div class="card">${head}
         <p>${message}</p>
+        ${w.done.removed || w.done.edited || w.done.radiator ? "" : `<p class="sub">${t("Laat je schema of Smart Heating Control voortaan de VCC-thermostaat sturen, niet het apparaat zelf.")}</p>`}
         <div class="wiz-buttons">
           ${w.done.removed ? "" : `<button type="button" class="btn-pill" data-wiz="cancel">${t("Sluiten")}</button>`}
           <button type="button" class="btn-pill" data-wiz="${w.done.removed ? "cancel" : "again"}">${w.done.removed ? t("Sluiten") : edit ? t("Nog een wijzigen") : t("Nog een toevoegen")}</button>
           ${w.done.removed ? "" : `<button type="button" class="btn-pill primary" data-wiz="goto">${t("Naar de ruimte")}</button>`}
         </div></div></div>`;
     }
-    const radio = (field, value, label, note = "") => `<label class="wiz-choice"><input type="radio" name="wiz-${field}" data-wiz-field="${field}" value="${esc(value)}" ${w[field] === value ? "checked" : ""}> <span>${label}</span>${note ? ` <span class="muted">${note}</span>` : ""}</label>`;
+    const radio = (field, value, label, note = "") => `<label class="wiz-choice"><input type="radio" name="wiz-${field}" data-wiz-field="${field}" value="${esc(value)}" ${w[field] === value ? "checked" : ""}> <span class="wiz-choice-text"><span>${label}</span>${note ? `<span class="muted">${note}</span>` : ""}</span></label>`;
     const check = (field, value, label, checked) => `<label class="wiz-choice"><input type="checkbox" data-wiz-field="${field}" value="${esc(value)}" ${checked ? "checked" : ""}> <span>${label}</span></label>`;
     const numberField = (key, label, unit, min, max, stepSize, placeholder = "", hint = "") => `<div class="card wfield"><div class="wlabel"><b>${label}</b></div>
         ${hint ? `<p class="sub">${hint}</p>` : ""}
@@ -532,6 +642,7 @@ export const wizardMethods = {
       return `<div class="card detail-frame"><div class="card wiz-body">${head}
         <div class="card wfield wiz-danger"><div class="wlabel"><b>${T`${esc(w.name)} uit VCC verwijderen?`}</b></div>
           <p>${t("VCC stopt met regelen en wist de instellingen, het geleerde en het regelpad van dit apparaat. Het apparaat zelf blijft in Home Assistant.")}</p>
+          <p><b>${t("Het blijft in de stand waarin het nu staat. Zet een kachel eerst uit als hij niet meer moet verwarmen.")}</b></p>
           ${others.length ? `<p class="sub">${T`Wat ${esc(room?.name || "")} samen heeft geleerd blijft bewaard voor ${esc(this._wizardRoomNames(w))}.`}</p>` : ""}
           <p><b>${t("Dit is niet terug te draaien.")}</b> ${t("Download eerst een backup als je het later wilt terugzetten.")}</p>
           <div class="wiz-buttons">
@@ -557,6 +668,14 @@ export const wizardMethods = {
           <button type="button" class="btn-pill danger" data-wiz="toradiator">${btnIcon("trash")}${t("Ja, omzetten")}</button>
         </div></div></div>`;
     }
+    // Huismaximum en reserve: bij elke elektrische soort (kachel en thermostaat).
+    const houseFields = () => {
+      const max = Number(this._house?.max_power_watts) || 0;
+      return max > 0
+          ? `<div class="card wfield"><div class="wlabel"><b>${t("Huismaximum")}</b></div><p class="sub">${t("Al ingesteld; wijzigen kan bij Huis > Instellingen.")}</p><b>${esc(max)} W</b>${Number(this._house?.reserve_watts) > 0 ? `<p class="sub">${t("Reserve")}: ${esc(this._house.reserve_watts)} W</p>` : ""}</div>`
+          : numberField("house_max", `${t("Huismaximum")} *`, "W", 0, 50000, 100, "", t("Wat de hele huisaansluiting mag leveren. Bijvoorbeeld 3 × 25 A × 230 V = 17250 W."))
+            + numberField("house_reserve", t("Reserve"), "W", 0, 50000, 100, "0", t("Zoveel houdt VCC vrij onder het huismaximum, voor pieken van bijvoorbeeld een waterkoker of wasmachine. Leeg: geen reserve."));
+    };
     if (step === "kiezen") {
       line = t("Kies het apparaat. Daarna loop je dezelfde stappen door als bij toevoegen, met de huidige waarden al ingevuld.");
       const byEntry = new Map();
@@ -603,7 +722,7 @@ export const wizardMethods = {
       });
       const linkCard = linkable.length
         ? `<div class="card wfield"><div class="wlabel"><b>${t("Radiator zonder kraan koppelen")}</b></div>
-            <p class="sub">${t("Deze radiators staan al in VCC, maar zonder kraan. Klik bij de radiator op \"Kraan koppelen\"; de wizard opent dan als Radiatorkraan.")}</p>
+            <p class="sub">${t("Deze radiators staan al in VCC, maar zonder kraan. Klik bij de radiator op \"Kraan koppelen\"; de wizard opent dan als Radiatorkraan. Zit er een CV-thermostaat op, kies dan daarna bij Soort CV-thermostaat.")}</p>
             ${linkable.map((x) => `<div><button type="button" class="chip chip-action" data-radiator-link="${esc(x.n)}" data-room-key="${esc(x.key)}">${T`Kraan koppelen: ${esc(x.n)}`}</button> <span class="sub">${esc(x.room)}</span></div>`).join("")}</div>`
         : "";
       const convertNotice = w.linkRadiator && w.kind === "setpoint"
@@ -616,8 +735,8 @@ export const wizardMethods = {
           ${fittingKinds(states[id]).map((k) => `<button type="button" class="btn-pill" data-wiz="askind" data-kind="${k}" data-source="${esc(id)}">${T`Toevoegen als ${esc(t(KIND_NAMES[k]))}`}</button>`).join("")
             || `<span class="muted">${t("niet te regelen door VCC")}</span>`}</div>`).join("")}</details>` : ""}</div>${
           w.kind === "cv_zone" || w.kind === "setpoint" ? `<div class="card wfield wiz-chain"><div class="wlabel"><b>${t("Zo hangt het aan elkaar")}</b></div>
-            <p class="sub">${t("VCC regelt de thermostaat of de kraan. SAT stuurt de ketel aan, en de ketel levert het water.")}</p>
-            <p class="sub">${t("Koppel de thermostaat of VCC-ruimte zelf in SAT, in de instellingen van SAT. Volgt SAT de thermostaat al, dan is er niets meer te doen. Een kraan zonder iets dat de ketel laat branden verwarmt niets.")}</p>
+            <p class="sub">${t("VCC regelt de thermostaat of de kraan, niet de ketel. Daarvoor heb je een ketelthermostaat of SAT nodig.")}</p>
+            <p class="sub">${t("Gebruik je SAT? Koppel dan de thermostaat of VCC-ruimte in de instellingen van SAT. Volgt SAT de thermostaat al, dan is er niets meer te doen. Een kraan zonder iets dat de ketel laat branden verwarmt niets.")}</p>
             <p class="sub">${t("De SAT-regeling kies je bij Huis → Instellingen; VCC gebruikt die alleen om te tonen.")}</p></div>` : ""}</div>`;
     } else if (step === "ruimte") {
       line = w.kind === "radiator" ? t("Kies de ruimte waar deze radiator hangt, of maak een nieuwe ruimte.") : t("Apparaten in dezelfde ruimte leren samen.");
@@ -629,6 +748,15 @@ export const wizardMethods = {
         ${w.areaId === "__new__" ? `<input type="text" data-wiz-field="newArea" value="${esc(w.newArea)}" placeholder="${t("Naam van de ruimte")}">` : ""}
         ${others.length ? `<p class="sub">${T`Hier staat al: ${esc([...new Set(others.map((d) => d.name))].join(", "))}.`}</p>` : ""}
         ${w.areaId === "__new__" ? `<p class="sub">${t("Een nieuwe ruimte wordt ook in Home Assistant aangemaakt.")}</p>` : ""}</div>`;
+      // Zonder kraan valt er niets te regelen, maar met een sensor zie je wel de temperatuur en de historie.
+      if (w.kind === "radiator" && w.areaId && !this._wizardRoomOthers(w).length) {
+        const chosen = this._wizardRadiatorSensor(w);
+        const { inRoom, others: rest } = roomSensorChoices(w.areaId === "__new__" ? null : w.areaId, states, this._hass?.entities, this._hass?.devices, []);
+        const list = [...inRoom, ...rest].filter((id) => id.startsWith("sensor."));
+        body += `<div class="card wfield"><div class="wlabel"><b>${t("Kamersensor")}</b></div>
+          <select data-wiz-field="radiatorSensor"><option value="">${t("Geen sensor")}</option>${list.map((id) => `<option value="${esc(id)}" ${id === chosen ? "selected" : ""}>${esc(name(id))}</option>`).join("")}</select>
+          <p class="sub">${t("Niet verplicht. Met een sensor zie je de temperatuur en de historie van deze ruimte.")}</p></div>`;
+      }
     } else if (step === "beginpunt") {
       line = t("Neem instellingen over van een apparaat dat al goed loopt, of begin met de standaard.");
       const devices = (this._rooms || []).flatMap((r) => (r.devices || []).map((d) => ({ ...d, room: r.name })));
@@ -651,7 +779,8 @@ export const wizardMethods = {
       line = t("Verplicht: het vermogen telt mee in de huisgrens, net als een kachel. VCC meet het niet zelf.");
       body = `<div class="grid wfields">
         ${numberField("power_high_watts", `${t("Vast vermogen als hij aan staat (geen standen)")} *`, "W", 0, 5000, 50, "", t("Wat de vloerverwarming trekt als hij aan staat (typeplaatje of de meterkast). Hij kent geen standen: aan is altijd dit vermogen. Hiermee telt hij mee in het huismaximum."))}
-        ${numberField("house_priority", t("Huis-prioriteit"), "", 0, 9, 1, "", t("Volgorde waarin dit apparaat uitgaat als de huisaansluiting vol raakt: een lager nummer houdt zijn vermogen het langst."))}</div>`;
+        ${numberField("house_priority", t("Huis-prioriteit"), "", 0, 9, 1, "", t("Volgorde waarin dit apparaat uitgaat als de huisaansluiting vol raakt: een lager nummer houdt zijn vermogen het langst."))}
+        ${houseFields()}</div>`;
     } else if (step === "vermogen") {
       line = t("Verplicht: hiermee voorkomt VCC dat een groep of de huisaansluiting overbelast raakt. Kijk op het typeplaatje van de kachel en in de meterkast.");
       const houseMax = Number(this._house?.max_power_watts) || 0;
@@ -660,9 +789,7 @@ export const wizardMethods = {
         ${numberField("power_high_watts", `${t("Vermogen op Hoog")} *`, "W", 0, 5000, 50, "", t("Wat de kachel op de hoogste stand trekt (typeplaatje), maximaal 5000 W."))}
         ${numberField("room_max_power_watts", `${t("Maximum van de ruimte")} *`, "W", 0, 10000, 100, "",
           roomLimit ? T`Overgenomen van de ruimte (${esc(this._wizardRoomNames(w, true))}). Een wijziging geldt voor alle kachels hier.` : t("Wat de groep of zekering van deze ruimte mag leveren, voor alle kachels samen. Bijvoorbeeld 16 A × 230 V = 3680 W."))}
-        ${houseMax > 0
-          ? `<div class="card wfield"><div class="wlabel"><b>${t("Huismaximum")}</b></div><p class="sub">${t("Al ingesteld; wijzigen kan bij Huis > Instellingen.")}</p><b>${esc(houseMax)} W</b></div>`
-          : numberField("house_max", `${t("Huismaximum")} *`, "W", 0, 50000, 100, "", t("Wat de hele huisaansluiting mag leveren. Bijvoorbeeld 3 × 25 A × 230 V = 17250 W."))}
+        ${houseFields()}
         ${numberField("power_low", t("Laag, deel van Hoog"), "%", 5, 95, 1, "40", t("Leeg laten = 40%."))}
         ${numberField("power_medium", t("Midden, deel van Hoog"), "%", 5, 95, 1, "60", t("Leeg laten = 60%."))}</div>`;
       const sum = roomPowerNotice(w, this._wizardRoomStageIds(w).map((id) => ({
@@ -670,13 +797,12 @@ export const wizardMethods = {
         watts: Number(this._deviceSettings[id]?.specs?.find((x) => x.key === "power_high_watts")?.value) || 0,
       })));
       if (sum) {
-        body += noticeBox(t("Ruimte-maximum wordt overschreden"), [T`Samen met ${esc(sum.others.map((o) => `${o.name} (${o.watts} W)`).join(", "))} komt deze ruimte op ${esc(sum.total)} W, boven het maximum van ${esc(sum.room)} W. Dat mag: willen ze tegelijk, dan verdeelt de Room-prioriteit het vermogen en blijft de groep onder het maximum.`], t("Waar: Ruimte-maximum vermogen (W) in de ruimte-instellingen."));
+        body += noticeBox(t("Ruimte-maximum wordt overschreden"), [T`Samen met ${esc(sum.others.map((o) => `${o.name} (${o.watts} W)`).join(", "))} komt deze ruimte op ${esc(sum.total)} W, boven het maximum van ${esc(sum.room)} W. Dat mag: willen ze tegelijk, dan verdeelt de Ruimteprioriteit het vermogen en blijft de groep onder het maximum.`], t("Waar: Ruimte-maximum vermogen (W) in de ruimte-instellingen."));
       }
     } else if (step === "temperatuur") {
       line = t("Een kamersensor maakt de regeling nauwkeuriger. Zonder sensor gebruikt VCC de meting van het apparaat. Alleen sensoren in deze ruimte (of zonder ruimte) zijn te kiezen.");
       // Een sensor van een apparaat in dezelfde ruimte mag ook (de ruimte heeft één lijst, V13/V23).
-      const sameRoom = new Set(this._wizardRoomOthers(w).map((d) => d.entry_id));
-      const used = this._allEntryIds().filter((id) => id !== w.entryId && !sameRoom.has(id)).flatMap((id) => (this._deviceSettings[id]?.room_sensors || []).map((x) => x.entity_id));
+      const used = this._wizardUsedSensors(w);
       const { inRoom, others } = roomSensorChoices(w.areaId === "__new__" ? null : w.areaId, states, this._hass?.entities, this._hass?.devices, used);
       const list = [...new Set([...(w.showAll ? [...inRoom, ...others] : inRoom), ...w.sensors.filter((id) => states[id])])];
       body = `<div class="card wfield"><div class="wlabel"><b>${t("Kamersensoren")}</b></div><div class="wiz-list">${list.map((id) => check("sensor", id, `${name(id)} <span class="muted">${esc(states[id]?.state ?? "")}${esc(states[id]?.attributes?.unit_of_measurement ?? "")}</span>`, w.sensors.includes(id))).join("")
@@ -684,9 +810,9 @@ export const wizardMethods = {
         ${others.length ? check("showAll", "1", t("Toon ook sensoren zonder ruimte"), w.showAll) : ""}</div>`;
     } else if (step === "regeling") {
       line = edit ? t("Hoe VCC dit apparaat regelt. Een hogere ingrijpfactor laat het geleerde meer meesturen.")
-        : t("Begin veilig: met de ingrijpfactor op 0% kijkt VCC eerst alleen mee en leert.");
+        : t("Begin veilig: op 0% regelt VCC met vaste drempels en leert op de achtergrond. Het geleerde stuurt nog niet mee.");
       body = `<div class="grid wfields">
-        ${numberField("target", t("Doeltemperatuur"), "°C", 5, 30, 0.5, "", this._wizardRoomOthers(w).length
+        ${numberField("target", t("Doeltemperatuur"), "°C", ...this._wizardTargetRange(w), 0.5, "", this._wizardRoomOthers(w).length
           ? T`Overgenomen van de ruimte (${esc(this._wizardRoomNames(w))}). Een wijziging geldt voor de hele ruimte.`
           : t("Geldt voor de hele ruimte."))}
         <div class="card wfield"><div class="wlabel"><b>${t("Werkwijze")}</b></div>
@@ -695,10 +821,10 @@ export const wizardMethods = {
             <option value="learning" ${w.strategy === "learning" ? "selected" : ""}>${t("Lerende regeling")} (${t("aanbevolen")})</option>
             <option value="band" ${w.strategy === "band" ? "selected" : ""}>${t("Bandregeling")}</option></select></div>
         ${numberField("intervention", t("Ingrijpfactor"), "%", 0, 100, 5, "", t("Hoeveel het lerend advies meetelt. Verhoog dit pas als VCC een paar dagen heeft meegekeken.") + interventionTable(w.intervention))}
-        ${w.kind === "stage" ? numberField("house_priority", t("House-prioriteit"), "", 0, 9, 1, "", this._wizardRoomStageIds(w).length
+        ${w.kind === "stage" ? numberField("house_priority", t("Huisprioriteit"), "", 0, 9, 1, "", this._wizardRoomStageIds(w).length
           ? T`Overgenomen van de ruimte (${esc(this._wizardRoomNames(w, true))}). Een wijziging geldt voor alle kachels hier.`
           : t("Volgorde waarin kachels terugschakelen als de huisaansluiting vol raakt: een lager nummer houdt zijn vermogen het langst.")) : ""}
-        ${this._wizardRoomOthers(w).length ? numberField("room_priority", t("Room-prioriteit"), "", 0, 9, 1, "",
+        ${this._wizardRoomOthers(w).length ? numberField("room_priority", t("Ruimteprioriteit"), "", 0, 9, 1, "",
           T`Volgorde tussen de apparaten in deze ruimte (nu: ${esc(this._wizardRoomNames(w))}): een lager nummer levert eerst.`) : ""}
         ${edit ? "" : `<div class="card wfield"><div class="wiz-list">${check("startOn", "1", t("Direct aanzetten (verwarmen naar het doel)"), w.startOn)}</div>
           <p class="sub">${t("Uit laat het apparaat staan tot je het aanzet; VCC toont dat dan als waarschuwing op de apparaatkaart.")}</p></div>`}</div>`;
@@ -708,7 +834,8 @@ export const wizardMethods = {
       body = `<div class="card wfield"><div class="wlabel"><b>${t("Samenvatting")}</b></div>
         ${row(t("Soort"), esc(t(KIND_NAMES.radiator)))}
         ${row(t("Naam"), esc(String(w.zoneName || "").trim()))}
-        ${row(t("Ruimte"), esc(this._wizardAreaName(w) || ""))}</div>`;
+        ${row(t("Ruimte"), esc(this._wizardAreaName(w) || ""))}
+        ${this._wizardRadiatorSensor(w) ? row(t("Kamersensor"), esc(states[this._wizardRadiatorSensor(w)]?.attributes?.friendly_name || this._wizardRadiatorSensor(w))) : ""}</div>`;
     } else if (step === "controle") {
       line = edit ? t("Klopt alles? Dan slaat VCC de wijzigingen op.") : t("Klopt alles? Dan voegt VCC het apparaat toe.");
       const startLabel = w.start === "copy"
@@ -724,13 +851,14 @@ export const wizardMethods = {
         ${edit ? "" : row(t("Direct aanzetten"), w.startOn ? t("Aan") : t("Uit"))}
         ${w.kind === "stage" || w.kind === "electric_setpoint" ? row(t("Vermogen op Hoog"), `${esc(w.power_high_watts)} W`) : ""}
         ${w.kind === "stage" ? row(t("Maximum van de ruimte"), `${esc(w.room_max_power_watts)} W`) : ""}
-        ${w.kind === "stage" ? row(t("Huismaximum"), `${esc(Number(this._house?.max_power_watts) || w.house_max)} W`) : ""}
+        ${w.kind === "stage" || w.kind === "electric_setpoint" ? row(t("Huismaximum"), `${esc(Number(this._house?.max_power_watts) || w.house_max)} W`) : ""}
+        ${(w.kind === "stage" || w.kind === "electric_setpoint") && Number(this._house?.max_power_watts ? this._house?.reserve_watts : w.house_reserve) > 0 ? row(t("Reserve"), `${esc(Number(this._house?.max_power_watts ? this._house.reserve_watts : w.house_reserve))} W`) : ""}
         ${row(t("Kamersensoren"), w.sensors.length ? w.sensors.map(name).join(", ") : t("geen - meting van het apparaat"))}
         ${row(t("Doeltemperatuur"), `${esc(w.target)} °C`)}
         ${row(t("Werkwijze"), esc(t(w.strategy === "band" ? "Bandregeling" : "Lerende regeling")))}
         ${row(t("Ingrijpfactor"), `${esc(w.intervention)}%`)}
-        ${w.kind === "stage" ? row(t("House-prioriteit"), esc(w.house_priority)) : ""}
-        ${this._wizardRoomOthers(w).length ? row(t("Room-prioriteit"), esc(w.room_priority)) : ""}</div>`;
+        ${w.kind === "stage" ? row(t("Huisprioriteit"), esc(w.house_priority)) : ""}
+        ${this._wizardRoomOthers(w).length ? row(t("Ruimteprioriteit"), esc(w.room_priority)) : ""}</div>`;
     }
     const pills = steps.map((x, i) => `<span class="wiz-step${i === w.step ? " active" : i < w.step ? " done" : ""}">${i + 1}. ${t(STEP_NAMES[x])}</span>`).join("");
     const last = w.step === steps.length - 1;

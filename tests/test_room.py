@@ -244,3 +244,59 @@ async def test_leaving_the_area_leaves_the_room(hass: HomeAssistant, hass_ws_cli
     assert stage.room is None
     assert setpoint.room is not None
     assert stage not in setpoint.room.members
+
+
+async def test_the_heater_learns_next_to_an_idle_valve_and_not_next_to_a_heating_one(
+        hass: HomeAssistant, hass_ws_client):
+    """Found by a review on 29 Dec: every member fed the shared learner, and one that could
+    not learn threw away what the others collected, so a room with two devices hardly learned."""
+    eurom, stage, setpoint = await _setup_room(hass, hass_ws_client)
+    stage.mode = "auto"
+    setpoint.power_control_enabled = False  # the test moves the valve, VCC leaves it alone
+    eurom._attr_hvac_mode, eurom._attr_fan_mode = "heat", "high"
+    eurom.async_write_ha_state()
+    await hass.async_block_till_done()
+    assert stage.room.feeds_learner(stage) and not stage.room.feeds_learner(setpoint)
+    state = hass.states.get(SETPOINT_PHYSICAL)
+    skipped = lambda: stage.learner.skipped.get("other device in room heating", 0)  # noqa: E731
+    for mode, action in (("off", None), ("heat", "idle")):
+        hass.states.async_set(SETPOINT_PHYSICAL, mode, {**state.attributes, "hvac_action": action})
+        before = skipped()
+        stage.learn_tick(60)
+        assert skipped() == before
+    hass.states.async_set(SETPOINT_PHYSICAL, "heat", {**state.attributes, "hvac_action": "heating"})
+    before = skipped()
+    stage.learn_tick(60)
+    assert skipped() == before + 1
+    # Only what the room needs is skipped: the heater still checks whether it reads too warm.
+    assert stage.learning_usable == (True, None)
+    assert not stage.room.feeds_learner(setpoint)  # a valve knows no power, it never feeds
+
+
+def test_one_of_two_heaters_feeds_the_learner():
+    class _Heater:
+        backend_kind = "stage"
+
+        def __init__(self, heating):
+            self.heating_now = heating
+            self.learning_usable = (True, None)
+
+    room = Room("x")
+    room.members = [off, on] = [_Heater(False), _Heater(True)]
+    assert [room.feeds_learner(m) for m in room.members] == [False, True]
+    on.heating_now = False
+    assert [room.feeds_learner(m) for m in room.members] == [True, False]
+    off.learning_usable = (False, "manual stage")
+    assert [room.feeds_learner(m) for m in room.members] == [False, True]
+
+
+def test_a_switched_off_device_does_not_speak_for_the_rooms_demand():
+    """Found on 29 Dec: a heater on manual Off, first in its room, showed the whole room as 0 %."""
+    off, on = _FakeMember(demand_percent=0), _FakeMember(demand_percent=60)
+    off.fan = "off"
+    room = Room("x")
+    room.members = [off, on]
+    assert room.demand_percent == 60
+    room.members = [off]
+    assert room.demand_percent == 0
+

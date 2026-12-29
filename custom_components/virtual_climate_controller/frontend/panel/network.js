@@ -1,10 +1,10 @@
 import { TILE_BG, electricGlyph, euromSymbol, radiatorGlyph, tile } from "../vcc-icons.js";
 // Stap 6 (opsplitsing van vcc-panel-dev.js): de methoden van het onderwerp 'network'.
 // Geen logica-wijziging: ze worden in vcc-panel-dev.js op VccPanelDev.prototype gezet.
-import { DOMAIN, ICONS_SM, MANUAL_POWER_LABEL, STAGE_PCT, T, esc, fmt, t } from "./common.js";
+import { DOMAIN, ICONS_SM, MANUAL_POWER_LABEL, STAGE_PCT, T, esc, fmt, houseLimit, isElectric, t } from "./common.js";
 import { colorVar, heatColor, roomStatus } from "../vcc-colors.js";
 import { electricSummary, meterFraction } from "../vcc-electric.js";
-import { boilerSummary, cvRooms, houseHeatKinds } from "../vcc-house-charts.js";
+import { boilerSummary, cvRooms, houseHeatKinds, boilerModulation } from "../vcc-house-charts.js";
 import { buildRiserSegments } from "../vcc-pipes.js";
 import { noValveRadiators } from "../vcc-regelpad.js";
 import { loadMuted, pruneMuted, saveMuted, splitMuted } from "../vcc-mute.js";
@@ -146,7 +146,7 @@ export const networkMethods = {
       return (mine.find((d) => d.deviating) ?? mine[0])?.target;
     };
     if (devs.some((d) => d.backend_kind === "setpoint" || d.backend_kind === "cv_zone")) rings.push({ color: "supply", on: this._roomCvOn(r), target: own(["setpoint", "cv_zone"]) });
-    if (devs.some((d) => d.backend_kind === "stage")) rings.push({ color: "power", on: this._roomElecOn(r), target: own(["stage"]) });
+    if (devs.some((d) => d.backend_kind === "stage" || d.backend_kind === "electric_setpoint")) rings.push({ color: "power", on: this._roomElecOn(r), target: own(["stage", "electric_setpoint"]) });
     return rings;
   },
 
@@ -169,8 +169,9 @@ export const networkMethods = {
   // gewone formaat; de derde gaat op een tweede rij binnen dezelfde kaart. De radiatoren zonder kraan krijgen de vraagkleur
   // van de ruimte, en hun formaat is dat van de kraan-radiatoren.
   _roomRadiators(room, x, cardY, demand, on, cardW) {
-    const valves = Math.max(1, (room?.devices || []).filter((d) => d.backend_kind === "cv_zone" || d.backend_kind === "setpoint").length);
     const names = noValveRadiators(room, this._house?.radiators_no_valve);
+    const found = (room?.devices || []).filter((d) => d.backend_kind === "cv_zone" || d.backend_kind === "setpoint").length;
+    const valves = found || (names.length ? 0 : 1);
     // Elektrische kachels (Eurom, stage) staan niet in de CV-kaart: die tonen het elektra-overzicht.
     const n = valves + names.length;
     const w = 56, h = 58, perRow = 2, gap = 6, rowH = 86;
@@ -311,7 +312,7 @@ export const networkMethods = {
     const iconX = bx + bw / 2 - 24 * scale, iconY = by + bh / 2 - 24 * scale;
     return `
       <rect x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="6" fill="${TILE_BG}" stroke="#3d4147"/>
-      ${frac > 0 ? `<rect x="${bx}" y="${by + bh - fillH}" width="${bw}" height="${fillH}" rx="6" fill="${colorVar("power")}" fill-opacity=".45"/>` : ""}
+      ${frac > 0 ? `<rect class="level" x="${bx}" y="${by + bh - fillH}" width="${bw}" height="${fillH}" rx="6" fill="${colorVar("power")}" fill-opacity=".45"/>` : ""}
       <g transform="translate(${iconX},${iconY}) scale(${scale})">${electricGlyph(on ? "on" : "off", { color: heatColor, grey: "#aaa" })}
       </g>`;
   },
@@ -351,7 +352,8 @@ export const networkMethods = {
     const cardH = 150; // ruimte voor de aansturing onder elke kraan (buffer, 24-12)
     const colGap = 22;
     const colWidth = cardW + colGap;
-    const maxCols = 4;
+    const narrow = !!window.matchMedia?.("(max-width: 720px)").matches;
+    const maxCols = narrow ? 2 : 4; // telefoon: twee ruimtes naast elkaar
     const riserGap = 16; // tussen aanvoer- en retourlijn van de hoofdleiding
     // Afstand tussen aanvoer en retour in elke aftakking (horizontaal naar een rij
     // ruimtes, verticaal naar een ruimtekaart) en sinds 2026-12-22 ook in de elleboog
@@ -393,7 +395,7 @@ export const networkMethods = {
     // een CV-thermostaat in VCC - die is nu een gewone ruimte in het netwerk.
     const boiler = boilerSummary(this._house, this._hass?.states, this._rooms);
     const groups = this._houseGroups()
-      .map((g) => ({ ...g, rooms: cvRooms(g.rooms) }))
+      .map((g) => ({ ...g, rooms: cvRooms(g.rooms, this._house?.radiators_no_valve) }))
       .filter((g) => g.rooms.length > 0);
 
     const flatRooms = groups.flatMap((g) => g.rooms);
@@ -421,9 +423,11 @@ export const networkMethods = {
     // lege ruimte ernaast"), dus displayWidth geeft de SVG's ruimte om evenredig mee te
     // schalen met width:100% i.p.v. vast te blijven staan op hun eigen inhoudsbreedte.
     const displayWidth = width + 220;
+    // Op een telefoon niet verkleinen tot onleesbaar: de tekening houdt 80% van zijn maat en schuift opzij.
+    const minWidthPx = narrow ? Math.round(width * 0.8) : 0;
 
     const pipeRow = (height, color) => `
-      <svg viewBox="0 0 ${width} ${height}" width="100%" style="max-width:${displayWidth}px;display:block">
+      <svg viewBox="0 0 ${width} ${height}" width="100%" style="max-width:${displayWidth}px;min-width:${minWidthPx}px;display:block">
         <line x1="${riserX}" y1="0" x2="${riserX}" y2="${height}" stroke="${color}" stroke-width="4" stroke-linecap="round"/>
         <line x1="${riserX + riserGap}" y1="0" x2="${riserX + riserGap}" y2="${height}" stroke="${returnColor}" stroke-width="3" opacity="0.8" stroke-linecap="round"/>
       </svg>`;
@@ -436,8 +440,8 @@ export const networkMethods = {
     // volgende komen op een tweede rij binnen dezelfde ruimtekaart, die dan hoger wordt.
     const RAD_PER_ROW = 2;
     const RAD_ROW_H = 86; // ruimte voor naam en aansturing onder elke radiator (zie _roomRadiators)
-    const roomItems = (room) => Math.max(1, (room.devices || []).filter((d) => d.backend_kind === "cv_zone" || d.backend_kind === "setpoint").length)
-      + noValveRadiators(room, this._house?.radiators_no_valve).length;
+    const roomItems = (room) => Math.max(1, (room.devices || []).filter((d) => d.backend_kind === "cv_zone" || d.backend_kind === "setpoint").length
+      + noValveRadiators(room, this._house?.radiators_no_valve).length);
     const roomExtra = (room) => (Math.ceil(roomItems(room) / RAD_PER_ROW) - 1) * RAD_ROW_H;
     const sections = groups.map((group) => {
       const subRows = Math.ceil(group.rooms.length / maxCols);
@@ -494,7 +498,7 @@ export const networkMethods = {
       const tapCardX = kx + 190 + 16; // vakje voor de kraan rechts van de ketelkaart
       const tapCardW = 120;
       rows.push(`
-        <svg viewBox="0 0 ${width} ${ketelH}" width="100%" style="max-width:${displayWidth}px;display:block" class="ketel-row">
+        <svg viewBox="0 0 ${width} ${ketelH}" width="100%" style="max-width:${displayWidth}px;min-width:${minWidthPx}px;display:block" class="ketel-row">
           <path d="M ${kx} ${cardH} L ${kx} ${elbowY} L ${riserX} ${elbowY} L ${riserX} ${ketelH}"
                 fill="none" stroke="${this._flowColor(0)}" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
           <path d="M ${kx + branchGap} ${cardH} L ${kx + branchGap} ${retourElbowY} L ${riserX + riserGap} ${retourElbowY} L ${riserX + riserGap} ${ketelH}"
@@ -507,9 +511,8 @@ export const networkMethods = {
           ${stat(kx + 6, 92, t("Status"), boiler.on == null ? "–" : on ? t("Aan") : t("Uit"))}
           ${stat(kx + 56, 92, t("Aanvoerdoel"), boiler.target == null ? "–" : `${Math.round(boiler.target)}°`)}
           ${stat(kx + 106, 92, t("Modulatie"), (() => {
-            const ms = this._house?.boiler?.modulation ? this._hass?.states?.[this._house.boiler.modulation] : null;
-            const v = ms ? Number(ms.state) : NaN;
-            return Number.isFinite(v) ? `${Math.round(v)}%` : "–";
+            const v = boilerModulation(this._house?.boiler?.modulation, this._hass?.states, this._house?.sat_climate).actual;
+            return v == null ? "–" : `${Math.round(v)}%`;
           })())}
           ${stat(kx + 6, 118, t("Aanvoer"), snapshot?.supply_temp == null ? "–" : `${snapshot.supply_temp.toFixed(1)}°`)}
           ${stat(kx + 56, 118, t("Retour"), snapshot?.return_temp == null ? "–" : `${snapshot.return_temp.toFixed(1)}°`)}
@@ -517,7 +520,7 @@ export const networkMethods = {
           <rect x="8" y="0" width="128" height="${cardH}" rx="10" style="cursor:pointer"
                 data-house-open="gas" fill="var(--card-background-color, #fff)" stroke="${gasColor}" stroke-width="2"><title>${esc(t("Details"))}</title></rect>
           <text x="18" y="15" fill="${gasColor}" font-size="9" font-weight="700" letter-spacing="0.03em">${esc(t("GAS-AANSLUITING"))}</text>
-          <text x="18" y="29" fill="var(--secondary-text-color)" font-size="10">${snapshot?.gas_rate == null ? esc(this._house?.gas_sensor ? "–" : t("Niet gekoppeld")) : `${esc(snapshot.gas_rate.toFixed(2))} ${esc(this._hass?.states?.[this._house?.gas_sensor]?.attributes?.unit_of_measurement || "")}`}</text>
+          <text x="18" y="29" fill="var(--secondary-text-color)" font-size="10">${snapshot?.gas_rate == null ? esc(this._house?.gas_sensor ? "–" : t("Niet gekoppeld")) : `${esc(snapshot.gas_rate.toFixed(2))} m³/h`}</text>
           ${this._meterIcon(18, 38, 36, gasColor, meterFraction(snapshot?.gas_rate, this._house?.gas_max_m3h))}
           <path d="M 136 60 L ${kx - 6} 60"
                 fill="none" stroke="${gasColor}" stroke-width="4" stroke-linecap="round"/>
@@ -526,7 +529,7 @@ export const networkMethods = {
           <rect x="${tapCardX}" y="0" width="${tapCardW}" height="${cardH}" rx="10" style="cursor:pointer"
                 data-house-open="tapwater" fill="var(--card-background-color, #fff)" stroke="${tapColor}" stroke-width="2"><title>${esc(t("Details"))}</title></rect>
           <text x="${tapCardX + 10}" y="15" fill="${tapColor}" font-size="9" font-weight="700" letter-spacing="0.03em">${esc(t("TAPWATER"))}</text>
-          <text x="${tapCardX + 10}" y="29" fill="var(--secondary-text-color)" font-size="10">${snapshot?.hot_water_flow == null ? esc(this._house?.hot_water_flow_sensor ? "–" : t("Niet gekoppeld")) : `${esc(snapshot.hot_water_flow.toFixed(1))} ${esc(this._hass?.states?.[this._house?.hot_water_flow_sensor]?.attributes?.unit_of_measurement || "l/min")}`}</text>
+          <text x="${tapCardX + 10}" y="29" fill="var(--secondary-text-color)" font-size="10">${snapshot?.hot_water_flow == null ? esc(this._house?.hot_water_flow_sensor ? "–" : t("Niet gekoppeld")) : `${esc(snapshot.hot_water_flow.toFixed(1))} l/min`}</text>
           ${this._tapIcon(tapCardX + 10, 38, 36, tapColor)}
           ${stat(tapCardX + 10, 92, t("Gas (tapwater)"), snapshot?.gas_split?.gas_for_hot_water == null ? "–" : `${snapshot.gas_split.gas_for_hot_water.toFixed(2)} m³/h`)}
         </svg>`);
@@ -545,7 +548,7 @@ export const networkMethods = {
       if (seg.part === "header") {
         const collapsed = !section.open;
         rows.push(`<div data-floor-toggle="${esc(group.name)}" class="floor-head">
-            <svg viewBox="0 0 ${width} ${seg.height}" width="100%" style="max-width:${displayWidth}px;display:block">
+            <svg viewBox="0 0 ${width} ${seg.height}" width="100%" style="max-width:${displayWidth}px;min-width:${minWidthPx}px;display:block">
               <line x1="${riserX}" y1="0" x2="${riserX}" y2="${seg.height}" stroke="${floorColor}" stroke-width="4" stroke-linecap="round"/>
               <line x1="${riserX + riserGap}" y1="0" x2="${riserX + riserGap}" y2="${seg.height}" stroke="${returnColor}" stroke-width="3" opacity="0.8" stroke-linecap="round"/>
               <g transform="translate(${cardsX - 20}, ${seg.height / 2 - 8})">${this._houseIcon(0, 0, "var(--secondary-text-color)")}</g>
@@ -623,7 +626,7 @@ export const networkMethods = {
         aanvoerPath += ` M ${riserX} ${section.lastBranchY} L ${riserX} ${seg.height}`;
         retourPath += ` M ${riserX + riserGap} ${section.lastBranchY + branchGap} L ${riserX + riserGap} ${seg.height}`;
 
-        rows.push(`<svg viewBox="0 0 ${width} ${section.bodyHeight}" width="100%" style="max-width:${displayWidth}px;display:block">
+        rows.push(`<svg viewBox="0 0 ${width} ${section.bodyHeight}" width="100%" style="max-width:${displayWidth}px;min-width:${minWidthPx}px;display:block">
             <path d="${aanvoerPath}" fill="none" stroke="${floorColor}" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
             <path d="${retourPath}" fill="none" stroke="${returnColor}" stroke-width="3" opacity="0.8" stroke-linejoin="round" stroke-linecap="round"/>
             ${cardsSvg}
@@ -650,7 +653,8 @@ export const networkMethods = {
     const cardH = 150; // zelfde als de cv-ruimtekaart
     const colGap = 22;
     const colWidth = cardW + colGap;
-    const maxCols = 4;
+    const narrow = !!window.matchMedia?.("(max-width: 720px)").matches;
+    const maxCols = narrow ? 2 : 4; // telefoon: twee ruimtes naast elkaar
     const riserX = 14;
     const cardsX = riserX + 36;
     const branchY = 20;
@@ -666,7 +670,7 @@ export const networkMethods = {
     // Per ruimte één kaart (buffer, 24-12): de Euroms van die ruimte, in de volgorde van de lijst.
     const groups = this._houseGroups()
       .map((g) => ({ ...g, rooms: g.rooms
-        .map((r) => ({ roomKey: r.key, roomName: r.name, devices: (r.devices || []).filter((d) => d.backend_kind === "stage") }))
+        .map((r) => ({ roomKey: r.key, roomName: r.name, devices: (r.devices || []).filter((d) => d.backend_kind === "stage" || d.backend_kind === "electric_setpoint") }))
         .filter((r) => r.devices.length > 0) }))
       .filter((g) => g.rooms.length > 0);
 
@@ -679,9 +683,11 @@ export const networkMethods = {
     const elecX = riserX + 196;
     width = Math.max(width, elecX + 190 + 16);
     const displayWidth = width + 220;
+    // Op een telefoon niet verkleinen tot onleesbaar: de tekening houdt 80% van zijn maat en schuift opzij.
+    const minWidthPx = narrow ? Math.round(width * 0.8) : 0;
 
     const pipeRow = (height) => `
-      <svg viewBox="0 0 ${width} ${height}" width="100%" style="max-width:${displayWidth}px;display:block">
+      <svg viewBox="0 0 ${width} ${height}" width="100%" style="max-width:${displayWidth}px;min-width:${minWidthPx}px;display:block">
         <line x1="${riserX}" y1="0" x2="${riserX}" y2="${height}" stroke="${elecColor}" stroke-width="4" stroke-linecap="round"/>
       </svg>`;
 
@@ -712,7 +718,7 @@ export const networkMethods = {
     const anchorH = 96;
     // Eén rij: de aansluiting links, de elektrische verwarming rechts ervan, met een verbinding op middelhoogte.
     rows.push(`
-      <svg class="click-card" viewBox="0 0 ${width} ${anchorH}" width="100%" style="max-width:${displayWidth}px;display:block">
+      <svg class="click-card" viewBox="0 0 ${width} ${anchorH}" width="100%" style="max-width:${displayWidth}px;min-width:${minWidthPx}px;display:block">
         ${sections.length
           // De leiding naar de ruimten komt uit het blok Elektrische verwarming (zoals de CV-leiding uit de ketel),
           // horizontaal via een knik onder de meter door; de energiemeter zelf hangt niet meer aan de leiding.
@@ -721,7 +727,7 @@ export const networkMethods = {
         <rect x="${riserX - 6}" y="0" width="190" height="${anchorH - 18}" rx="10" style="cursor:pointer" data-house-open="p1"
               fill="var(--card-background-color, #fff)" stroke="${elecColor}" stroke-width="2"><title>${esc(t("Details"))}</title></rect>
         <text x="${riserX + 6}" y="15" fill="${elecColor}" font-size="9" font-weight="700" letter-spacing="0.03em">${esc(t("ELEKTRA-AANSLUITING"))}</text>
-        <text x="${riserX + 6}" y="29" fill="var(--primary-text-color)" font-size="10">${this._house?.energy_snapshot?.p1_power == null ? esc(this._house?.p1_power_sensor ? "–" : t("Niet gekoppeld")) : `${esc(Math.round(this._house.energy_snapshot.p1_power))} ${esc(this._hass?.states?.[this._house?.p1_power_sensor]?.attributes?.unit_of_measurement || "W")}`}</text>
+        <text x="${riserX + 6}" y="29" fill="var(--primary-text-color)" font-size="10">${this._house?.energy_snapshot?.p1_power == null ? esc(this._house?.p1_power_sensor ? "–" : t("Niet gekoppeld")) : `${esc(Math.round(this._house.energy_snapshot.p1_power))} W`}</text>
         ${this._meterIcon(riserX + 6, 36, 36, elecColor, meterFraction(this._house?.energy_snapshot?.p1_power, this._house?.max_power_watts))}
         ${sections.length ? `<line x1="${riserX + 184}" y1="${anchorH / 2 - 9}" x2="${elecX}" y2="${anchorH / 2 - 9}" stroke="${elecColor}" stroke-width="3" stroke-linecap="round"/>
         <g transform="translate(${elecX},0)">${this._electricContent(elecColor)}</g>` : ""}
@@ -740,7 +746,7 @@ export const networkMethods = {
       if (seg.part === "header") {
         const collapsed = !section.open;
         rows.push(`<div data-eurom-floor-toggle="${esc(group.name)}" class="floor-head">
-            <svg viewBox="0 0 ${width} ${seg.height}" width="100%" style="max-width:${displayWidth}px;display:block">
+            <svg viewBox="0 0 ${width} ${seg.height}" width="100%" style="max-width:${displayWidth}px;min-width:${minWidthPx}px;display:block">
               <line x1="${riserX}" y1="0" x2="${riserX}" y2="${seg.height}" stroke="${elecColor}" stroke-width="4" stroke-linecap="round"/>
               <g transform="translate(${cardsX - 20}, ${seg.height / 2 - 8})">${this._houseIcon(0, 0, "var(--secondary-text-color)")}</g>
               <text x="${cardsX + 2}" y="${seg.height / 2 + 5}" fill="var(--primary-text-color)" font-size="13" font-weight="600">${esc(t(group.name))}</text>
@@ -761,13 +767,15 @@ export const networkMethods = {
           const colsInRow = Math.min(group.rooms.length - subRow * maxCols, maxCols);
           const n = room.devices.length;
           const roomH = cardH + roomExtra(room);
+          // Een elektrische thermostaat is aan (vol vermogen) of uit.
+          const standOf = (d) => d.backend_kind === "electric_setpoint" ? (d.heating_on ? "high" : "off") : (d.actual_power || "off");
           const tilePct = (d) => {
-            const stand = d.actual_power || "off";
+            const stand = standOf(d);
             return stand === "high" ? 100
               : stand === "medium" ? (Number(d.power_medium) || STAGE_PCT.medium)
               : stand === "low" ? (Number(d.power_low) || STAGE_PCT.low) : 0;
           };
-          const onCount = room.devices.filter((d) => (d.actual_power || "off") !== "off").length;
+          const onCount = room.devices.filter((d) => standOf(d) !== "off").length;
           const roomPct = n ? room.devices.reduce((a, d) => a + tilePct(d), 0) / n : 0;
 
           if (col === 0) {
@@ -786,8 +794,7 @@ export const networkMethods = {
             const step = inRow === 1 ? 0 : Math.min(tw + tgap, (cardW - 12 - tw) / (inRow - 1));
             const tx = x + (cardW - (tw + step * (inRow - 1))) / 2 + c * step;
             const ty = cardY + 38 + row * tRowH;
-            const stand = d.actual_power || "off";
-            const on = stand !== "off";
+            const on = standOf(d) !== "off";
             const pct = tilePct(d);
             const full = String(d.name ?? "–");
             const short = full.length > 12 ? `${full.slice(0, 11)}…` : full;
@@ -817,7 +824,7 @@ export const networkMethods = {
         });
         linePath += ` M ${riserX} ${section.lastBranchY} L ${riserX} ${seg.height}`;
 
-        rows.push(`<svg viewBox="0 0 ${width} ${section.bodyHeight}" width="100%" style="max-width:${displayWidth}px;display:block">
+        rows.push(`<svg viewBox="0 0 ${width} ${section.bodyHeight}" width="100%" style="max-width:${displayWidth}px;min-width:${minWidthPx}px;display:block">
             <path d="${linePath}" fill="none" stroke="${elecColor}" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
             ${cardsSvg}
           </svg>`);
@@ -855,12 +862,13 @@ export const networkMethods = {
     if (!rooms.length) return "";
     // Elke ruimte telt, ook die met een CV-thermostaat (2026-12-23: de ketel hoort bij het
     // huis, de thermostaat is een gewone ruimte).
-    const normal = rooms;
+    const normal = rooms.filter((r) => (r.devices || []).length); // alleen een radiator zonder kraan: niets te regelen
     const boiler = boilerSummary(this._house, this._hass?.states, rooms);
     const wind = this._outdoorWind();
     const onTarget = normal.filter((r) => r.current_temperature != null && r.target_temperature != null
       && Math.abs(r.current_temperature - r.target_temperature) <= 0.3);
-    const heatingNow = normal.filter((r) => this._roomCvOn(r));
+    // "Verwarmt nu" telt ketel en elektrisch samen (zoals zijn venster); de vlam rechtsboven blijft de cv.
+    const heatingNow = normal.filter((r) => this._roomCvOn(r) || this._roomElecOn(r));
     const outdoorEntity = this._house?.outdoor_weather || this._house?.outdoor_sensor || null;
     const outdoorSource = outdoorEntity ? (this._hass?.states?.[outdoorEntity]?.attributes?.friendly_name || outdoorEntity) : null;
 
@@ -897,7 +905,7 @@ export const networkMethods = {
         heatingNow.length || t("Geen"), heatingNow.length ? esc(heatingNow.map((r) => r.name).join(", ")) : t("nergens"),
         heatingNow.length ? "hot" : "", "verwarmt"),
     ].filter(Boolean).join("");
-    const heating = heatingNow.length > 0;
+    const heating = normal.some((r) => this._roomCvOn(r));
     // Op verzoek van de eigenaar (2026-12-16, derde ronde) is het tekstbadge (Rustig/
     // Verwarmt) weg -- het ronde vlam-icoon zegt dat al. Erbij: een los elektrisch-icoon
     // dat verschijnt zodra minstens één Eurom aan staat, naast het vlam-icoon (niet erin
@@ -908,7 +916,7 @@ export const networkMethods = {
         <h2>${t("Woning")}</h2>
         <span class="hb-status-group">
           ${stageOn.length ? `<span class="hb-status-dot hb-status-dot-elec" title="${t("Elektrische verwarming staat aan")}">${ICONS_SM.elecHeat}</span>` : ""}
-          <span class="hb-status-dot${heating ? " hot" : ""}" title="${heating ? t("Verwarmt") : t("Rustig")}">${ICONS_SM.flame}</span>
+          ${kinds.cv ? `<span class="hb-status-dot${heating ? " hot" : ""}" title="${heating ? t("Verwarmt") : t("Rustig")}">${ICONS_SM.flame}</span>` : ""}
         </span>
       </div>
       <div class="hb-segs">${segments}</div>
@@ -933,12 +941,10 @@ export const networkMethods = {
           name: d.name, stage: d.actual_power, power_low: d.power_low,
           power_medium: d.power_medium, power_high_watts: d.power_high_watts,
         }));
-    // P1 telt alleen mee als de meter in W meet; in kW zou de ruimte op de grens verkeerd zijn.
-    const p1Unit = this._hass?.states?.[this._house?.p1_power_sensor]?.attributes?.unit_of_measurement || "W";
     const p1 = this._house?.energy_snapshot?.p1_power;
     return electricSummary(heaters, {
-      max_power_watts: this._house?.max_power_watts,
-      p1_power: p1Unit === "W" ? p1 : null,
+      max_power_watts: this._house?.max_power_watts == null ? null : houseLimit(this._house),
+      p1_power: p1,
     });
   },
 
@@ -953,7 +959,7 @@ export const networkMethods = {
       <div class="detail-row"><span>${t("Vermogen nu")}</span><b>${W(s.nowWatts)}${partial}</b></div>
       <div class="detail-row"><span>${t("Totaal kachelvermogen")}</span><b>${W(s.highTotalWatts)}</b></div>
       <div class="detail-row"><span>${t("Huisgrens")}</span><b>${s.maxWatts ? W(s.maxWatts) : t("geen grens")}</b></div>
-      ${s.freeWatts == null ? "" : `<div class="detail-row"><span>${t("Ruimte over op P1")}</span><b>${W(s.freeWatts)}</b></div>`}`;
+      ${s.freeWatts == null ? "" : `<div class="detail-row"><span>${t("Nu vrij voor kachels")}</span><b>${W(this._powerNow().b.free)}</b></div>`}`;
     const warn = s.unknown.map((name) => `<p class="warnbox">⚠ ${T`Vermogen van ${esc(name)} ontbreekt: vul het in via Apparaat wijzigen`}</p>`).join("");
     return rows + warn;
   },
@@ -976,20 +982,81 @@ export const networkMethods = {
         <text x="6" y="15" fill="${color}" font-size="9" font-weight="700" letter-spacing="0.03em">${esc(t("ELEKTRISCHE VERWARMING"))}</text>${rowsSvg}`;
   },
 
+  // In gewone woorden wat de stroombegrenzing nu doet (eigenaar 28-12: alles op de kaart moet nuttig
+  // en te snappen zijn).
+  _powerSentence() {
+    const heaters = (this._rooms || []).flatMap((r) => (r.devices || []).filter(isElectric));
+    if (!heaters.length) return "";
+    const held = (by, off) => heaters.filter((d) => d.power_limit && (d.power_limit.by === "house") === by && (off === undefined || (d.power_limit.stage === "off") === off)).length;
+    const house = held(true);
+    const houseOff = held(true, true);
+    const houseLower = held(true, false);
+    const roomOff = held(false, true);
+    const roomLower = held(false, false);
+    const kept = heaters.filter((d) => d.limit_off).length; // thermostaten: alleen aan of uit
+    const p1 = this._house?.energy_snapshot?.p1_power;
+    const max = houseLimit(this._house);
+    const lines = [];
+    // Dezelfde toestand als de balk, zodat de kaart en de balk elkaar niet tegenspreken.
+    const [state, label] = this._powerState(this._powerNow().b, (Number(this._house?.max_power_watts) || 0) - max);
+    if (state.startsWith("over") || state.startsWith("full blind")) lines.push(label);
+    const roomy = max > 0 && p1 != null && this._powerNow().b.free > 3000;
+    if (house === 1 && roomy) lines.push(t("1 kachel wacht op zijn beurt en schakelt zo bij."));
+    else if (house && roomy) lines.push(T`${house} kachels wachten op hun beurt en schakelen zo bij.`);
+    else {
+      if (houseOff === 1) lines.push(t("Huis vol: 1 kachel wacht op stroom."));
+      else if (houseOff) lines.push(T`Huis vol: ${houseOff} kachels wachten op stroom.`);
+      if (houseLower === 1) lines.push(t("Huis vol: 1 kachel krijgt nu minder dan hij wil."));
+      else if (houseLower) lines.push(T`Huis vol: ${houseLower} kachels krijgen nu minder dan ze willen.`);
+    }
+    if (roomOff === 1) lines.push(t("1 kachel wacht omdat zijn ruimte vol zit."));
+    else if (roomOff) lines.push(T`${roomOff} kachels wachten omdat hun ruimte vol zit.`);
+    if (roomLower === 1) lines.push(t("1 kachel krijgt minder dan hij wil omdat zijn ruimte vol zit."));
+    else if (roomLower) lines.push(T`${roomLower} kachels krijgen minder dan ze willen omdat hun ruimte vol zit.`);
+    if (kept === 1) lines.push(t("1 apparaat staat uit door de vermogensgrens."));
+    else if (kept) lines.push(T`${kept} apparaten staan uit door de vermogensgrens.`);
+    if (!lines.length && max > 0) lines.push(t("Genoeg stroom: geen kachel wordt tegengehouden."));
+    return lines.map((line) => `<p class="power-sentence">${esc(line)}</p>`).join("");
+  },
+
+  // Dezelfde balk als bij Elektrische verwarming.
+  _cardPowerBar(fuse) {
+    const { b } = this._powerNow();
+    return b.max === null ? "" : this._powerBar(b, fuse);
+  },
+
+  // De belasting per fase. Een volle balk is een derde van het huismaximum.
+  _phaseRows() {
+    const phases = this._house?.energy_snapshot?.p1_phases;
+    if (!phases) return "";
+    const max = Number(this._house?.max_power_watts) || 0;
+    const full = max > 0 ? max / 3 : Math.max(1, ...phases.map((v) => Number(v) || 0));
+    const hidden = this._house?.hidden_phases || [];
+    if (hidden.length >= 3) return "";
+    return `<div class="phase-rows" title="${esc(max > 0 ? t("Een volle balk is een derde van het huismaximum.") : t("Balken ten opzichte van de zwaarste fase."))}">${phases.map((v, i) => {
+      if (hidden.includes(i + 1)) return "";
+      const pct = Math.max(0, Math.min(100, ((Number(v) || 0) / full) * 100));
+      return `<div class="phase-row${max > 0 && v > full ? " over" : ""}"><span>L${i + 1}</span><span class="detail-progress elec"><span style="width:${pct.toFixed(1)}%"></span></span><b>${v == null ? "–" : `${esc(Math.round(v))} W`}</b></div>`;
+    }).join("")}</div>`;
+  },
+
   _houseBasis() {
     const rooms = this._rooms || [];
     const states = this._hass?.states || {};
     // Stroom: P1-vermogen nu tegenover het ingestelde huismaximum.
     const p1 = this._house?.energy_snapshot?.p1_power;
-    const p1Unit = states[this._house?.p1_power_sensor]?.attributes?.unit_of_measurement || "W";
     const max = Number(this._house?.max_power_watts) || 0;
-    const load = p1 != null && max > 0 && p1Unit === "W" ? Math.round((p1 / max) * 100) : null;
-    const stroomRows = this._electricRows() + (!this._house?.p1_power_sensor
+    const load = p1 != null && max > 0 ? Math.round((p1 / max) * 100) : null;
+    const limit = houseLimit(this._house);
+    const reserved = max - limit;
+    const stroomRows = this._powerSentence() + this._electricRows() + (!this._house?.p1_power_sensor
       ? `<p class="sub">${t("Geen P1-meter gekoppeld - koppel die bij Instellingen.")}</p>`
-      : `<div class="detail-row"><span>${t("Nu")}</span><b>${p1 == null ? "–" : `${esc(Math.round(p1))} ${esc(p1Unit)}`}</b></div>
+      : `<div class="detail-row"><span>${t("Hele huis (P1)")}</span><b>${p1 == null ? "–" : `${esc(Math.round(p1))} W`}</b></div>
+         ${this._phaseRows()}
          <div class="detail-row"><span>${t("Huismaximum")}</span><b>${max > 0 ? `${esc(max)} W` : t("geen grens")}</b></div>
+         ${reserved > 0 ? `<div class="detail-row"><span>${t("Reserve")}</span><b>${esc(Math.round(reserved))} W</b></div>` : ""}
          ${load == null ? "" : `<div class="detail-row"><span>${t("Belasting")}</span><b>${esc(load)}%</b></div>
-         <div class="detail-progress elec"><span style="width:${Math.max(0, Math.min(100, load))}%"></span></div>`}`);
+         ${this._cardPowerBar(max)}`}`);
     // Gas (2026-12-22, op verzoek van de eigenaar): alleen de basis - debiet nu, verbruik
     // vandaag (meterstand nu min die van middernacht), en waarvoor nu (CV of tapwater) als de
     // opsplitsing te berekenen is. De rest staat in het netwerk en de tab CV.
@@ -1011,37 +1078,37 @@ export const networkMethods = {
     // ontbrekende meting of een grens). Kleurregel, ontwerpregel 11.
     // Elke melding heeft een vaste sleutel (voor dempen, zie vcc-mute.js): de storing zelf, niet de tekst.
     const items = [];
-    const add = (key, text, kind, entryId) => {
-      if (!items.some((i) => i.key === key)) items.push({ key, text, kind, entryId });
+    const add = (key, text, kind, entryId, room) => {
+      if (!items.some((i) => i.key === key)) items.push({ key, text, kind, entryId, room });
     };
-    for (const r of rooms) {
-      if (r.backend_kind !== "setpoint" && r.current_temperature == null) add(`temp:${r.key}`, T`${esc(r.name)}: temperatuur onbekend`, "limit");
-      for (const d of r.devices || []) {
-        if (!d.source) continue;
-        const st = states[d.source];
-        if (!st || st.state === "unavailable") add(`unreach:${d.source}`, T`${esc(d.name)} onbereikbaar`, "fault", d.entry_id);
-      }
+    // Alles komt uit de gezondheidscheck (een bron): onbereikbaar en onbekende temperatuur per apparaat en
+    // ruimte, de rest per soort. De sleutels blijven die van het dempen (vcc-mute.js).
+    for (const f of this._health?.findings || []) {
+      if (f.code === "room_temperature_unknown") add(`temp:${f.key}`, T`${esc(f.name)}: temperatuur onbekend`, "limit", undefined, f.key);
+      if (f.code !== "device_unavailable") continue;
+      const r = rooms.find((x) => (x.devices || []).some((d) => d.entry_id === f.key));
+      const d = r?.devices.find((x) => x.entry_id === f.key);
+      add(`unreach:${d?.source || f.key}`, T`${esc(f.name)} onbereikbaar`, "fault", f.key, r?.key);
     }
-    // Huisgrens overschreden: de P1-meting ligt boven de ingestelde huisgrens (eigenaar 24-12: niet "Alles in orde").
-    const p1Now = Number(this._house?.energy_snapshot?.p1_power);
-    const maxW = Number(this._house?.max_power_watts) || 0;
-    if (maxW > 0 && Number.isFinite(p1Now) && p1Now > maxW) {
-      add("house:overload", T`Huisgrens overschreden: ${esc(String(Math.round(p1Now)))} W van ${esc(String(Math.round(maxW)))} W`, "limit");
-    }
+    for (const i of this._healthAttention()) if (!items.some((x) => x.key === i.key)) items.push(i);
+    const healthKnown = !!this._health && !this._health.error;
     // Dempen (eigenaar, 2026-12-24): een gedempte melding verdwijnt tot de storing voorbij is.
     // Een demping waarvan de melding weg is, vervalt (pruneMuted), zodat een nieuwe storing weer komt.
     let muted = loadMuted();
     if (this._rooms) {
-      const pruned = pruneMuted(muted, new Set(items.map((i) => i.key)));
+      // Zolang de check nog niet geladen is, weten we niet of zijn meldingen weg zijn: die dempingen blijven.
+      const current = new Set(items.map((i) => i.key));
+      if (!healthKnown) for (const key of Object.keys(muted)) if (key.startsWith("health:")) current.add(key);
+      const pruned = pruneMuted(muted, current);
       if (Object.keys(pruned).length !== Object.keys(muted).length) saveMuted(pruned);
       muted = pruned;
     }
     const { shown, hidden } = splitMuted(items, muted);
     // Alleen een beheerder dempt ook de melding in Notificaties (dat is een wijziging in Home Assistant).
     const admin = !!this._hass?.user?.is_admin;
-    const row = (i, isHidden) => `<div class="detail-row state-${i.kind}"><span>${i.text}</span>${isHidden
+    const row = (i, isHidden) => `<div class="detail-row attn-row state-${i.kind}"><span>${i.text}</span><span class="attention-actions">${isHidden ? "" : i.healthStep !== undefined ? `<button type="button" class="chip" data-health="open" data-n="${i.healthStep}">${t("Bekijk")}</button>` : i.room ? `<button type="button" class="chip" data-room="${esc(i.room)}">${t("Bekijk")}</button>` : ""}${isHidden
       ? `<button type="button" class="chip" data-unmute="${esc(i.key)}">${t("Herstel")}</button>`
-      : `<button type="button" class="chip" data-mute="${esc(i.key)}"${i.entryId && admin ? ` data-mute-entry="${esc(i.entryId)}"` : ""}>${t("Demp")}</button>`}</div>`;
+      : `<button type="button" class="chip" data-mute="${esc(i.key)}"${i.entryId && admin ? ` data-mute-entry="${esc(i.entryId)}"` : ""}>${t("Demp")}</button>`}</span></div>`;
     const hiddenLine = hidden.length
       ? `<p class="sub">${T`${hidden.length} gedempt`} · <button type="button" class="chip" data-show-muted>${this._showMuted ? t("Verberg") : t("Toon")}</button></p>`
       : "";
@@ -1049,8 +1116,9 @@ export const networkMethods = {
     const attention = !this._rooms
       ? `<p class="sub">${t("Laden…")}</p>`
       : items.length === 0
-        ? `<p class="sub">${t("Alles in orde.")}</p>`
-        : [...shown.map((i) => row(i, false)), ...(this._showMuted ? hidden.map((i) => row(i, true)) : []), hiddenLine, muteNote].join("");
+        ? `<p class="sub">${this._health?.error ? t("De gezondheidscheck lukt nu niet.") : healthKnown ? t("Alles in orde.") : t("Laden…")}</p>`
+        // Rood eerst, dan oranje: het dringendste bovenaan.
+        : [...[...shown].sort((a, b) => (a.kind === "fault" ? 0 : 1) - (b.kind === "fault" ? 0 : 1)).map((i) => row(i, false)), ...(this._showMuted ? hidden.map((i) => row(i, true)) : []), hiddenLine, muteNote].join("");
     // Alleen de kolommen voor wat dit huis heeft (houseHeatKinds): geen gas zonder CV of
     // gasmeter, geen elektrische verwarming zonder elektrische kachels.
     const kinds = houseHeatKinds(this._house, rooms);
@@ -1066,10 +1134,16 @@ export const networkMethods = {
     const cols = [
       kinds.gas && col(ICONS_SM.flame, t("Gas"), gasRows, "gas"),
       kinds.electric && col(ICONS_SM.elecHeat, t("Elektrische verwarming"), stroomRows, "p1"),
-      col(ICONS_SM.target, t("Aandacht"), attention),
     ].filter(Boolean);
+    // Aandacht over de volle breedte, boven de kolommen: in een smalle derde kolom brak elke melding in
+    // drie regels en stonden de knoppen onder elkaar.
+    const open = this._rooms && shown.length ? ` (${shown.length})` : "";
     return `<div class="card room-detailkaart">
-        <div class="detail-cols${cols.length === 3 ? " three" : ""}">${cols.join("")}
+        <div class="detail-section attn-strip">
+          <div class="detail-heading"><span class="detail-icon">${ICONS_SM.target}</span><h4>${t("Aandacht")}${open}</h4></div>
+          ${attention}
+        </div>
+        <div class="detail-cols">${cols.join("")}
         </div>
       </div>`;
   },

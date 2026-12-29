@@ -32,6 +32,9 @@
   const OVERLOAD_MS = 15 * 60 * 1000;
 
   const hass = () => document.querySelector("home-assistant")?.hass;
+  // Home Assistant sluit de verbinding van een tabblad dat 5 minuten verborgen is; dan stuurt de test niets meer.
+  document.querySelector("home-assistant")?.dispatchEvent(new CustomEvent("hass-suspend-when-hidden", { detail: { suspend: false }, bubbles: true, composed: true }));
+  const errText = e => e?.message || e?.code || (typeof e === "string" ? e : JSON.stringify(e));
   const now = () => Date.now();
   const rnd = (a, b) => a + Math.random() * (b - a);
   const half = v => Math.round(v * 2) / 2;
@@ -49,7 +52,7 @@
     try {
       await hass().callService("input_number", "set_value", { value }, { entity_id: entity });
     } catch (e) {
-      log.notes.push({ t: now(), setValue: entity, error: String(e) });
+      log.notes.push({ t: now(), setValue: entity, error: errText(e) });
     }
   }
 
@@ -66,7 +69,9 @@
     if (Math.random() < 1 / 3 && now() > overloadEnd) {
       log.overloads++;
       overloadEnd = now() + OVERLOAD_MS;
-      await setValue(EXTRA_LOAD, OVERLOAD_W);
+      // Net onder de huisgrens, rekening houdend met het vaste verbruik: anders kan VCC er nooit onder komen.
+      const rest = Number(hass().states["input_number.mock_p1_rest_power"]?.state) || 0;
+      await setValue(EXTRA_LOAD, Math.max(0, OVERLOAD_W - rest));
     }
   }
 
@@ -111,7 +116,7 @@
       await hass().callWS({ type: "virtual_climate_controller/panel/house" });
       log.panelMs.push(now() - t0);
     } catch (e) {
-      log.panelErrors.push({ t: now(), error: String(e) });
+      log.panelErrors.push({ t: now(), error: errText(e) });
     }
     try {
       const list = await hass().callWS({ type: "system_log/list" });

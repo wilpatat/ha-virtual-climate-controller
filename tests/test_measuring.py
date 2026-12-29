@@ -470,3 +470,24 @@ async def test_wind_from_the_weather_entity_lowers_the_effective_outdoor_tempera
     assert diag.attributes["effective"] == round(4.0 - WIND_K * (10.0 - 2.0), 1)
     assert controller.measurement.outdoor_temperature == 4.0
     assert controller.measurement.outdoor_effective < 4.0
+
+
+async def test_an_off_heater_decides_again_when_the_room_it_sees_changes(hass, controller, monkeypatch):
+    """A sensor left out, or the estimate drifting down, with the heater off: nothing else
+    asked for a new decision and a cold room stayed unheated."""
+    measurement = controller.measurement
+    seen, asked = [19.0], []
+    monkeypatch.setattr(type(measurement), "room_temperature", property(lambda self: seen[0]))
+    monkeypatch.setattr(type(measurement), "stage", property(lambda self: "off"))
+    measurement._timer()  # the running tick would otherwise stay behind after the test
+    monkeypatch.setattr(measurement, "_schedule", lambda: None)
+    monkeypatch.setattr(controller, "room_changed", lambda: asked.append(True))
+
+    measurement._tick(None)
+    asked.clear()
+    seen[0] = 18.9  # noise: not worth a decision
+    measurement._tick(None)
+    assert not asked
+    seen[0] = 17.5
+    measurement._tick(None)
+    assert asked

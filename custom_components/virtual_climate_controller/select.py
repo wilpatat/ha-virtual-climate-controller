@@ -5,11 +5,11 @@ mode. They are kept off the thermostat so Smart Heating Control only sees a
 plain heating thermostat.
 """
 from homeassistant.components.select import SelectEntity
-from homeassistant.core import callback
 from homeassistant.helpers.entity import EntityCategory
 
 from .const import DOMAIN
 from .controller import OPERATING_MODES, manual_power_options
+from .on_change import WriteOnChange
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
@@ -17,7 +17,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
     async_add_entities([LoggingLevel(ctrl), OperatingMode(ctrl), ManualPower(ctrl)])
 
 
-class _ControllerSelect(SelectEntity):
+class _ControllerSelect(WriteOnChange, SelectEntity):
     _attr_should_poll = False
     _attr_entity_category = EntityCategory.CONFIG
     _key = ""
@@ -29,10 +29,6 @@ class _ControllerSelect(SelectEntity):
 
     async def async_added_to_hass(self):
         self.async_on_remove(self.ctrl.subscribe(self._changed))
-
-    @callback
-    def _changed(self):
-        self.async_write_ha_state()
 
 
 class LoggingLevel(_ControllerSelect):

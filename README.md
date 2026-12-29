@@ -58,7 +58,7 @@ flowchart LR
 ## What you get
 
 **Control**
-- A virtual `climate` thermostat per device: Off and Auto, fan buttons as a manual stage, the room temperature to a tenth of a degree and a real `hvac_action`.
+- A virtual `climate` thermostat per device, with the room temperature to a tenth of a degree and an `hvac_action` that follows the heating. Heaters with stages: Off and Auto, fan buttons as a manual stage. Radiator valves and thermostats: Off and Heat, with a temporary manual Off in the panel.
 - Band control, learning control, the heater's own Eco, or 1:1 passthrough.
 - Hand control is respected: a stage or setpoint chosen on the heater or in its app is followed, not fought.
 
@@ -68,7 +68,7 @@ flowchart LR
 - Wind counts: on a windy day VCC calculates with a lower outdoor temperature, and says so.
 
 **Electricity**
-- A house limit and a limit per room (circuit), with the order in which heaters step down. With a P1 meter the oven and the charging car count too.
+- A house limit with an optional reserve and a limit per room (circuit), with the order in which heaters step down. With a P1 meter the oven and the charging car count too.
 - A **power test** that switches one heater through its stages and reads the real consumption from your P1 meter, then puts everything back the way it was.
 
 **Central heating**
@@ -85,7 +85,7 @@ flowchart LR
 
 1. Use the button above, or in Home Assistant open **HACS → ⋮ → Custom repositories** and add `https://github.com/wilpatat/ha-virtual-climate-controller` with type **Integration**.
 2. Choose **Download**, then restart Home Assistant.
-3. Add the first device in the **VCC** sidebar panel, or start here:
+3. Add your first device here (the **VCC** sidebar panel appears after that):
 
 [![Add the integration](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=virtual_climate_controller)
 
@@ -105,7 +105,7 @@ Needs Home Assistant 2024.10 or newer. New versions appear under **Settings → 
 ## Quick start
 
 1. Open **VCC** in the sidebar and choose **Apparaat toevoegen** (*Add device*). The wizard asks which device, which room, where to start from, the watts (electric heaters), the room sensors and the way of control, and shows a summary before it saves anything.
-2. Under **Huis → Instellingen** (*House → Settings*) set the outdoor temperature source, the house maximum and whatever sensors you have (P1, gas meter, boiler, hot water, SAT). Leave out what you do not have.
+2. Under **Huis → Instellingen** (*House → Settings*) set the outdoor temperature source, the house maximum (and a reserve if you want power kept free) and whatever sensors you have (P1, gas meter, boiler, hot water, SAT). Leave out what you do not have.
 3. Run the **Gezondheidscheck** (*Health check*): red is missing, orange limits or weakens something, grey is a tip.
 4. Point your scheduler or dashboard at the **virtual** thermostat, not at the heater.
 5. Try a room with **Band control** first. When the heater responds as expected, switch to **Learning control** and raise the intervention factor step by step.

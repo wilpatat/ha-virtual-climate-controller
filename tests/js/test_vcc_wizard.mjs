@@ -163,6 +163,9 @@ test("wizardProblem: power is required and must add up", () => {
   assert.match(problem("vermogen", { house_max: "" }), /huismaximum/);
   assert.equal(problem("vermogen", { house_max: "" }, { ...ctx, houseMax: 17250 }), null);
   assert.match(problem("vermogen", { room_max_power_watts: 9000, house_max: 5000 }), /niet hoger/);
+  assert.match(problem("vermogen", { house_reserve: 17250 }), /reserve/i);
+  assert.match(problem("vermogen", { house_reserve: 14000 }), /huismaximum/);
+  assert.match(problem("vermogen", { house_max: "" }, { ...ctx, houseMax: 5000, houseReserve: 2000 }), /niet hoger/);
   assert.match(problem("vermogen", { power_low: 70, power_medium: 60 }), /kleiner/);
   assert.match(problem("vermogen", { power_high_watts: 3000, room_max_power_watts: 2000 }), /maximum van de ruimte/);
 });

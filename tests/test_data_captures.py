@@ -20,6 +20,7 @@ DERIVED_SAMPLE_FILES = [
     "full_power_ramp_no_room_sensor_20261209.json",
     "fresh_install_no_room_sensor_heater_b_20261212.json",
     "stable_cycling_with_external_room_sensor_20261209.json",
+    "frozen_room_sensor_20261228.json",
 ]
 
 SEGMENTED_FILES = [
@@ -67,8 +68,9 @@ def test_learning_windows_capture_is_well_formed(filename):
     _check_anomalies(data.get("anomalies", []), sum(len(d["windows"]) for d in days))
 
 
-def test_sanitized_backups_capture_is_well_formed():
-    data = json.loads((DATA / "backups_09x_two_houses_20261222.json").read_text())
+@pytest.mark.parametrize("filename", ["backups_09x_two_houses_20261222.json", "backups_09x_third_house_20261228.json"])
+def test_sanitized_backups_capture_is_well_formed(filename):
+    data = json.loads((DATA / filename).read_text())
     assert data["format"] == "sanitized_backups_v1"
     assert data["note"]
     backups = data["backups"]

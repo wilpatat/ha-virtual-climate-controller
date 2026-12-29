@@ -51,9 +51,12 @@ the action `virtual_climate_controller.set_room_setting` (`room_service.py`).
 | Way of working | `strategy` | Learning control | Learning or band control, for every device of the room set to "VCC controls" (its operating mode). |
 | Keep learning | `keep_learning` | On | Keeps the room's `Learner`/`LeadLearner` observing; off freezes what was learned. |
 | Intervention factor | `intervention` | 0 % (0–100 %) | How much the learned advice counts. At 0 % VCC only watches and learns; band control alone switches the heater. |
-| House priority | `house_priority` | 0 | Order in which rooms step down under the house power limit (set on the House page, under Vermogen). |
+| House priority | `house_priority` | 0 | Order in which rooms step down under the house power limit (set on the House page, under Elektrische verwarming). |
 | Room power limit | `room_max_power_watts` | 0 W (no limit) | What the room's own group or fuse may draw. |
 | Room sensors | `room_sensors` | none | The room's one sensor list, with include/weight/correction per sensor. |
+| Maximum setpoint boost | `anticipation_max` | 2 °C (0–5) | Valves and CV thermostats: how far the physical setpoint may run above the target. |
+| Power on High | `power_high_watts` | 0 W (0–5000) | The heater's draw on High; without it the heater does not count for the house and room limit. |
+| Room priority | `room_priority` | 0 (0–9) | Order between the devices of one room; a lower number delivers first. |
 
 ## Room sensors and outdoor sources
 

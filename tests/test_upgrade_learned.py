@@ -107,7 +107,11 @@ async def test_a_reset_in_the_room_is_not_undone(hass: HomeAssistant, eurom: Fak
     assert ctrl.learner.samples == 0
 
 
-REAL_BACKUPS = json.loads((Path(__file__).parent / "data" / "backups_09x_two_houses_20261222.json").read_text())["backups"]
+REAL_BACKUPS = [
+    item
+    for name in ("backups_09x_two_houses_20261222.json", "backups_09x_third_house_20261228.json")
+    for item in json.loads((Path(__file__).parent / "data" / name).read_text())["backups"]
+]
 
 
 @pytest.mark.parametrize("item", REAL_BACKUPS, ids=[b["label"] for b in REAL_BACKUPS])
@@ -146,3 +150,26 @@ async def test_a_real_09x_backup_restores_into_a_room(hass: HomeAssistant, eurom
     assert "room_priority" in ctrl.values and "house_priority" in ctrl.room_settings
     stored = await ctrl.room._store.async_load()
     assert stored["samples"] == learned["samples"]
+
+
+async def test_restoring_an_older_backup_keeps_newer_settings(hass: HomeAssistant, eurom: FakeEurom,
+                                                             hass_storage, hass_ws_client):
+    """A 0.9.x backup has no power on High: the one set now stays, so the heater keeps
+    counting for the power limit."""
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_HEATER_ENTITY: PHYSICAL}, title="Virtual Eurom")
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    client = await hass_ws_client(hass)
+    msg = await _call(client, {"type": f"{DOMAIN}/panel/set_value", "entry_id": entry.entry_id,
+                               "key": "power_high_watts", "value": 2000})
+    assert msg["success"], msg
+    backup = REAL_BACKUPS[-1]["backup"]
+    assert "power_high_watts" not in backup["settings"]
+    msg = await _call(client, {"type": f"{DOMAIN}/panel/import_settings", "entry_id": entry.entry_id,
+                               "backup": backup}, 2)
+    assert msg["success"], msg
+    await hass.async_block_till_done()
+    ctrl = hass.data[DOMAIN][entry.entry_id]
+    assert ctrl.values["power_high_watts"] == 2000
+    assert ctrl.target == backup["settings"]["target"]

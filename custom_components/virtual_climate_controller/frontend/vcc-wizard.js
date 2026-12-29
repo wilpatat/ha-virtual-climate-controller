@@ -170,10 +170,23 @@ export function buildBackup(template, choice, roomSettings = null) {
   base.options = { ...(base.options || {}) };
   delete base.options.room_sensors;
   room.room_sensors = choice.sensorList || (choice.sensors || []).map((entity_id) => ({ entity_id }));
+  if (typeof choice.floorHeating === "boolean") base.floor_heating = choice.floorHeating; // not what the template had
   const set = (key) => choice[key] !== undefined && choice[key] !== null && choice[key] !== "";
   for (const key of ["strategy", "intervention", "room_max_power_watts", "house_priority"]) if (set(key)) room[key] = choice[key];
   for (const key of ["target", "power_high_watts", "power_low", "power_medium", "room_priority"]) if (set(key)) base.settings[key] = choice[key];
   base.room = room;
+  for (const [key, standard] of [["power_low", 40], ["power_medium", 60]]) if (choice[key] === "") base.settings[key] = standard;
+  if (choice.isNew) {
+    base.settings.fan = "auto"; // a manual stage is temporary: never part of a new device
+    delete base.settings.fan_expires;
+    // A copy of another device: VCC controls it, so the chosen target and On count.
+    if (template?.heater_entity !== choice.source) base.settings.power_control_enabled = true;
+  }
+  if (!choice.keepLearned) delete base.settings.learned_power;
+  if (choice.isNew || choice.moved || set("target")) {
+    delete base.settings.deviating;
+    delete base.settings.room_target;
+  }
   // Keuze 1 (de eigenaar 2026-12-26): een nieuw apparaat start aan (auto) als de wizard dat vraagt; zonder
   // keuze (bv. een wijziging) blijft de modus van het sjabloon. Het is een echte keuze, geen stille default.
   if (typeof choice.startOn === "boolean") base.settings.mode = choice.startOn ? "auto" : "off";
@@ -194,7 +207,7 @@ export function templateClass(template, states, knownKind = null) {
 
 // De som van de elektrische kachels in de ruimte, met de nieuwe (of gewijzigde) erbij
 // (bouwplan V12, de eigenaar 2026-12-23): komt die boven het maximum van de ruimte, dan een
-// melding, geen blokkade - als ze tegelijk willen, verdeelt de Room-prioriteit het vermogen.
+// melding, geen blokkade - als ze tegelijk willen, verdeelt de Ruimteprioriteit het vermogen.
 // others: [{ name, watts }] van de andere kachels in die ruimte. Geeft null of
 // { total, room, others } (alleen de kachels met een ingesteld vermogen).
 export function roomPowerNotice(w, others) {
@@ -271,10 +284,13 @@ export function wizardProblem(step, w, ctx) {
   if (step === "vermogen") {
     const high = Number(w.power_high_watts);
     const room = Number(w.room_max_power_watts);
-    const house = Number(ctx.houseMax) > 0 ? Number(ctx.houseMax) : Number(w.house_max);
+    const fuse = Number(ctx.houseMax) > 0 ? Number(ctx.houseMax) : Number(w.house_max);
+    const reserve = Number(Number(ctx.houseMax) > 0 ? ctx.houseReserve : w.house_reserve) || 0;
+    const house = fuse - reserve;
     if (!inRange(w.power_high_watts, 50, 5000)) return ["Vul het vermogen op Hoog in (50 tot 5000 W)."];
     if (!inRange(w.room_max_power_watts, 100, 10000)) return ["Vul het maximum van de ruimte (groep) in (100 tot 10000 W)."];
-    if (!(house > 0)) return ["Vul het huismaximum in."];
+    if (!(fuse > 0)) return ["Vul het huismaximum in."];
+    if (!(house > 0)) return ["De reserve moet lager zijn dan het huismaximum."];
     if (room > house) return ["Het maximum van de ruimte kan niet hoger zijn dan het huismaximum."];
     if (high > house) return ["Het vermogen op Hoog is hoger dan het huismaximum."];
     if (high > room) return ["Het vermogen op Hoog is hoger dan het maximum van de ruimte."];
@@ -283,6 +299,10 @@ export function wizardProblem(step, w, ctx) {
     const low = w.power_low === "" ? 40 : Number(w.power_low);
     const mid = w.power_medium === "" ? 60 : Number(w.power_medium);
     if (low >= mid) return ["Laag moet kleiner zijn dan Midden."];
+  }
+  if (step === "regeling" && ctx.targetRange && Number(w.target) !== Number(ctx.targetKept)) {
+    const [low, high] = ctx.targetRange;
+    if (!inRange(w.target, low, high)) return ["Het doel moet tussen {} en {} °C liggen.", low, high];
   }
   if (step === "temperatuur") {
     const area = w.areaId === "__new__" ? null : w.areaId;

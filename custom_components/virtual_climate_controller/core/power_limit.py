@@ -68,8 +68,8 @@ def stage_within_budgets(desired, powers, high_watts, own_watts, house_budget, r
 
     own_watts is wat de kachel nu claimt; opschakelen heeft de margin nodig als de huisgrens
     geldt (P1-ruis), terugschakelen niet. Een budget van None betekent: geen grens.
-    Geeft (stand, door_huis) terug; door_huis is True als de huisgrens de gewenste stand tegenhoudt,
-    anders de ruimtegrens.
+    Geeft (stand, door_huis) terug; door_huis is True als de huisgrens de stand tegenhoudt. Staat de
+    ruimtegrens de kachel nog lager dan de huisgrens alleen zou doen, dan is het de ruimtegrens.
     """
     def watts(stage):
         return watts_for_stage(stage, powers, high_watts)
@@ -91,7 +91,9 @@ def stage_within_budgets(desired, powers, high_watts, own_watts, house_budget, r
         if watts(stage) <= watts(desired) and fits(stage):
             chosen = stage
             break
-    return chosen, over_house(desired)
+    house_only = next((stage for stage in ("high", "medium", "low")
+                       if watts(stage) <= watts(desired) and not over_house(stage)), "off")
+    return chosen, over_house(desired) and watts(chosen) >= watts(house_only)
 
 
 def electric_claims_power(hvac_action, commanded_on, command_pending_on):
