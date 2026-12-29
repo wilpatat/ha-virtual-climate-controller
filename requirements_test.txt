@@ -4,3 +4,5 @@ pytest-homeassistant==2026.12.3
 # every test then errors at setup. Drop this pin once pytest-homeassistant
 # follows habluetooth 10 - check by running the tests with habluetooth 10.
 habluetooth<10
+# runs the tests on all cores (CI and scripts/local_ha/checks.sh)
+pytest-xdist

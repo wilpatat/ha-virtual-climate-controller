@@ -23,8 +23,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 INTERNAL = ("CLAUDE.md", "docs/VERTREKPUNT.md", "docs/testlijst-*.md", "docs/design", "docs/ROADMAP.md",
-            "docs/dashboard-richtlijnen.md", ".github/dependabot.yml", ".github/workflows/compat.yml",
-            "custom_components/virtual_climate_controller/frontend/vcc-panel.js")
+            "docs/dashboard-richtlijnen.md", ".github/dependabot.yml", ".github/workflows/compat.yml")
 LINK = re.compile(r"(?<!!)\[([^\]]*)\]\(([^)\s]+)\)")
 EMAIL = re.compile(r"[\w.+-]+@(?!users\.noreply\.|example\.|anthropic\.com)[\w-]+\.(?:nl|com|org|net|eu)\b")
 TEXT = {".py", ".js", ".mjs", ".md", ".json", ".yaml", ".yml", ".sh", ".txt", ".csv", ".html", ".svg", ""}

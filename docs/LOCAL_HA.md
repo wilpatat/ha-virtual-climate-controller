@@ -73,10 +73,9 @@ exports and hardware checklist in [TESTING.md](TESTING.md).
 
 - **Nine rooms, not seven.** Overloop and Zolder are added, with their own sliders
   (`input_number.mock_room_temp_overloop` and `_zolder`) and their own mock valves.
-- **A bigger generated house** (`scripts/local_ha/gen_extra_mocks.py`, not yet committed to
-  the repository): 40 extra mock Euroms, 15 electric heaters, 60 valves and 70 temperature
-  sensors, spread over ten rooms in the generator (the nine above, plus Spaarkamer). The generated blocks in `config_template/`
-  sit between `# --- BEGIN grote testopstelling` and `# --- END grote testopstelling` markers.
+- **A bigger generated house** (`scripts/local_ha/gen_extra_mocks.py`, `--off` to go back): 40 extra mock Euroms, 15 electric heaters, 60 valves and 70 temperature
+  sensors, spread over ten rooms in the generator (the nine above, plus Spaarkamer). It writes only into the test HA's
+  config directory, never into `config_template/`, and setup puts it back while it is switched on.
 - **Third-party integrations, kept locally.** SAT (Alexwijn/SAT) and `advanced_climate` are not
   in this repository. Their code lives in `.local_ha/vendor/<domain>/` (git-ignored), and
   `setup_local_ha.sh` links every folder there into the config. Without that link their config
@@ -169,6 +168,27 @@ Windows Explorer, one of the `.bat` files in `scripts/local_ha/windows/`:
 Each one assumes the checkout is at `~/ha-virtual-climate-controller` inside
 WSL's default distro; edit the `cd` line in the `.bat` file if yours lives
 elsewhere.
+
+## Pitfalls
+
+- SAT's own control loop settles over tens of seconds: a snapshot right after changing an input can
+  still show the previous state.
+- A big jump in a valve's reading is damped by VCC's lead-corrected estimate (`heater_minus_lead`).
+  That is noise rejection, not a bug.
+- `climate.mock_cv_thermostaat` is the design's fallback thermostat and is not driven by VCC or SAT,
+  so it staying off while SAT heats is expected.
+- The mock's `set_current_temperature` service method must stay `async def`; Home Assistant raises a
+  thread-safety error otherwise.
+- The panel's module URL is registered when the integration sets up and the browser caches it, so
+  a JavaScript edit also needs a restart.
+
+## Checks and restart
+
+```bash
+bash scripts/local_ha/checks.sh            # restart the test HA, then all checks
+bash scripts/local_ha/checks.sh --checks   # pytest, ruff, node tests, node --check
+bash scripts/local_ha/checks.sh --restart  # only restart and wait
+```
 
 ## Resetting
 

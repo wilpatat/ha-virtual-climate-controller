@@ -15,7 +15,7 @@ import { houseMethods } from "./panel/house.js";
 import { matchChildren, nodeKey } from "./vcc-morph.js";
 import { FIELD_CSS } from "./vcc-fields.js";
 
-const VCC_VERSION = "0.11.0b5";
+const VCC_VERSION = "0.11.0b6";
 
 function versionBadge(states, panels) {
   const now = parseVersion(VCC_VERSION);

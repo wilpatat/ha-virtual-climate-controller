@@ -4,6 +4,15 @@ Experimental development history. No stable release has been declared. Entries d
 
 Each `## <version>` section becomes the release notes of the GitHub release `v<version>`. Home Assistant and HACS show those notes under "Read release announcement".
 
+## 0.11.0b6 - Housekeeping (beta)
+
+No changes to how VCC heats or to the panel you see. This beta is also a way to check that the panel
+announces a new version.
+
+### Removed
+
+- The old sidebar panel file `vcc-panel.js`. It was no longer loaded; nothing changes in the panel you see.
+
 ## 0.11.0b5 - Found on a real installation (beta)
 
 ### Added

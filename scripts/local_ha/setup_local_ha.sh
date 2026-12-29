@@ -70,6 +70,8 @@ mkdir -p "$CONFIG_DIR"
 cp "$SCRIPT_DIR"/config_template/*.yaml "$CONFIG_DIR/"
 mkdir -p "$CONFIG_DIR/python_scripts"
 cp "$SCRIPT_DIR"/config_template/python_scripts/*.py "$CONFIG_DIR/python_scripts/"
+# The big generated house (gen_extra_mocks.py) lives only in the config directory: put it back.
+if [ -f "$STATE_DIR/big_house" ]; then "$PY" "$SCRIPT_DIR/gen_extra_mocks.py"; fi
 
 # Symlinked, not copied, so a code change is picked up on the next restart
 # with no extra step, and so there is no copy right before Home Assistant

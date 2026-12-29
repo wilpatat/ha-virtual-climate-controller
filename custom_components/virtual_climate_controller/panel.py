@@ -1,9 +1,8 @@
 """Sidebar page VCC: one panel for all heaters of this integration.
 
 Fase 7 (cutover, 2026-12-17): het herontworpen paneel (vcc-panel-dev.js, fase 4e) is nu
-het enige geregistreerde paneel, op de gewone "vcc"-URL. Het oude paneelbestand
-(vcc-panel.js) blijft in de repo staan als referentie/backup, maar wordt hier niet meer
-geregistreerd of geladen.
+het enige paneel, op de gewone "vcc"-URL. Het oude paneelbestand vcc-panel.js is verwijderd;
+opmerkingen elders die ernaar verwijzen wijzen naar de versie in de git-geschiedenis.
 """
 from __future__ import annotations
 

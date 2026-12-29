@@ -58,9 +58,7 @@ own lives in small, pure modules next to it, each with a test in `tests/js/` (ru
 - **`vcc-colors.js`**: the one place for the panel's colours (`COLORS`); no other colour codes in the panel.
 
 `panel.py` hashes these files into the path the panel is loaded from, so after an update a browser
-fetches all of them again, including the modules they import. The previous panel, `vcc-panel.js`, is still in the repository as a reference but is no
-longer registered.
-
+fetches all of them again, including the modules they import. 
 ![The House page: the house bar, gas and electric heating, and the heating network](../images/panel-house.jpg)
 
 ## Entities per heater

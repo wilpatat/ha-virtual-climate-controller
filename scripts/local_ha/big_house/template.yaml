@@ -1,0 +1,56 @@
+- sensor:
+    # Mock P1 totaal (2026-12-26, systeemtest): telt ALLE mock-Euroms op hun stand (low/medium/high, 40/60/100 %
+    # van 2000 W) en elke elektrische kachel die zijn relais op heating heeft (1000 W), plus het rest-verbruik.
+    # Zo volgt de P1 de werkelijke belasting, zoals een echte meter dat doet.
+    - name: "Mock P1 totaal (alle apparaten)"
+      unique_id: mock_p1_totaal
+      unit_of_measurement: "W"
+      device_class: power
+      state_class: measurement
+      state: >
+        {% set f = {'low': 0.4, 'medium': 0.6, 'high': 1.0} %}
+        {% set ns = namespace(w=0) %}
+        {% for s in states.climate if s.entity_id.startswith('climate.mock_eurom') and s.state != 'off' and s.attributes.get('operating_mode') is none %}
+          {% set ns.w = ns.w + f.get(s.attributes.get('fan_mode'), 0) * 2000 %}
+        {% endfor %}
+        {% for s in states.climate if s.entity_id.startswith('climate.mock_elektrische') and s.attributes.get('hvac_action') == 'heating' and s.attributes.get('operating_mode') is none %}
+          {% set ns.w = ns.w + 1000 %}
+        {% endfor %}
+        {{ (ns.w + states('input_number.mock_p1_rest_power') | float(0) + states('input_number.mock_p1_extra_belasting') | float(0)) | round(0) }}
+    - name: "Mock P1 totaal (alle apparaten) phase 1"
+      unique_id: mock_p1_totaal_phase_1
+      unit_of_measurement: "W"
+      device_class: power
+      state_class: measurement
+      state: "{{ (states('sensor.mock_p1_totaal_alle_apparaten') | float(0) * 0.45) | round(0) }}"
+    - name: "Mock P1 totaal (alle apparaten) phase 2"
+      unique_id: mock_p1_totaal_phase_2
+      unit_of_measurement: "W"
+      device_class: power
+      state_class: measurement
+      state: "{{ (states('sensor.mock_p1_totaal_alle_apparaten') | float(0) * 0.35) | round(0) }}"
+    - name: "Mock P1 totaal (alle apparaten) phase 3"
+      unique_id: mock_p1_totaal_phase_3
+      unit_of_measurement: "W"
+      device_class: power
+      state_class: measurement
+      state: "{{ (states('sensor.mock_p1_totaal_alle_apparaten') | float(0) * 0.2) | round(0) }}"
+
+# Huis-kamertemperatuur als één getal: de mediaan van de kamers (SAT heeft maar één
+# binnensensor per regeling; de mediaan is robuuster dan het gemiddelde bij één
+# afwijkende kamer). Negeert kamers zonder bruikbare waarde.
+- sensor:
+    - name: "Huis kamertemperatuur mediaan"
+      unique_id: huis_kamertemperatuur_mediaan
+      unit_of_measurement: "°C"
+      device_class: temperature
+      state_class: measurement
+      state: >-
+        {% set ns = namespace(v=[]) %}
+        {% for e in ['climate.virtual_mock_kraan_woonkamer_1_zone', 'climate.virtual_mock_kraan_keuken_zone', 'climate.virtual_mock_kraan_bijkeuken_zone', 'climate.virtual_mock_kraan_hal_zone', 'climate.virtual_mock_kraan_logeerkamer_zone', 'climate.virtual_mock_kraan_douche_zone', 'climate.virtual_mock_kraan_slaapkamer_zone', 'climate.mock_kraan_extra_overloop_1', 'climate.mock_kraan_extra_zolder_1'] %}
+        {% set t = state_attr(e, 'current_temperature') %}
+        {% if t is number %}{% set ns.v = ns.v + [t | float] %}{% endif %}
+        {% endfor %}
+        {% set s = ns.v | sort %}
+        {% set n = s | count %}
+        {% if n == 0 %}unavailable{% elif n is odd %}{{ s[n // 2] | round(1) }}{% else %}{{ ((s[n // 2 - 1] + s[n // 2]) / 2) | round(1) }}{% endif %}

@@ -23,6 +23,12 @@ cd vcc-testdata && git sparse-checkout set tests/data
 3. Give every unexplained jump an entry under `anomalies` (`sample_index`, `label`, `reason`).
 4. Run `python -m pytest tests/test_data_captures.py`.
 
+Reuse an anomaly label where it fits: `model_artifact_lead_buildup`, `sensor_fault_flicker`,
+`external_disturbance_suspected` (an open door or window, sun on the sensor) or `unexplained`; add a
+new one when none fits. When the cause is unclear, ask the owner before fixing the label. Add the
+file name to the list in `tests/test_data_captures.py`, and a `_commands.json` golden file only
+when the point is to pin what VCC does with it.
+
 `tests/test_data_captures.py` fails when a file here still holds anything the anonymiser would
 remove, so personal data cannot slip in unnoticed.
 

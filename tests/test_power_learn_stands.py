@@ -12,10 +12,9 @@ from homeassistant.exceptions import HomeAssistantError
 
 from custom_components.virtual_climate_controller import panel_power_learn
 from custom_components.virtual_climate_controller import power_learn as pl
-from custom_components.virtual_climate_controller import power_learn as pl
 
 from custom_components.virtual_climate_controller.const import BACKEND_ELECTRIC_SETPOINT, BACKEND_STAGE, DOMAIN
-from custom_components.virtual_climate_controller.panel_power_learn import RECOVERY_KEY, _recover, _any_running, _may_cancel, _probe_setpoint, _record, _settings, _stands, _to_restore, NOT_ALL_BACK, _check_followed, _finish, _measure_manual, _session
+from custom_components.virtual_climate_controller.panel_power_learn import RECOVERY_KEY, _recover, _any_running, _may_cancel, _probe_setpoint, _record, _settings, _stands, NOT_ALL_BACK, _check_followed, _finish, _measure_manual, _session
 
 
 def test_eurom_settings_include_low_and_medium_percent():

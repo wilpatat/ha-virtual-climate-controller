@@ -1,0 +1,46 @@
+- alias: "Mock kamertemperatuur Overloop -> kraan"
+  trigger:
+    - platform: state
+      entity_id: input_number.mock_room_temp_overloop
+  action:
+    - service: mock_setpoint_thermostat.set_current_temperature
+      target:
+        entity_id: climate.mock_kraan_extra_overloop_1
+      data:
+        value: "{{ trigger.to_state.state }}"
+
+- alias: "Mock kamertemperatuur Zolder -> kraan"
+  trigger:
+    - platform: state
+      entity_id: input_number.mock_room_temp_zolder
+  action:
+    - service: mock_setpoint_thermostat.set_current_temperature
+      target:
+        entity_id: climate.mock_kraan_extra_zolder_1
+      data:
+        value: "{{ trigger.to_state.state }}"
+
+# Proef (28-12): verbruik van een bewoond huis op de mock P1. Basis 300 W die wiebelt, koelkast en
+# vriezer met een aanloop, elke 7 minuten de waterkoker en elke 40 minuten een was.
+- id: vcc_proef_huisverbruik
+  alias: "Proef: huisverbruik"
+  mode: single
+  trigger:
+    - platform: time_pattern
+      seconds: "/10"
+  action:
+    - service: input_number.set_value
+      target:
+        entity_id: input_number.mock_p1_rest_power
+      data:
+        value: >
+          {% set t = as_timestamp(now()) | int %}
+          {% set basis = 300 + range(-40, 41) | random %}
+          {% set fr = t % 1020 %}
+          {% set koelkast = (600 if fr < 10 else 90) if fr < 300 else 0 %}
+          {% set vr = (t + 400) % 1380 %}
+          {% set vriezer = (700 if vr < 10 else 110) if vr < 420 else 0 %}
+          {% set koker = 1800 if t % 420 < 40 else 0 %}
+          {% set was = t % 2400 %}
+          {% set wasmachine = 2100 if was < 300 else (250 if was < 780 else (550 if was < 900 else 0)) %}
+          {{ (basis + koelkast + vriezer + koker + wasmachine) | round(0) }}
