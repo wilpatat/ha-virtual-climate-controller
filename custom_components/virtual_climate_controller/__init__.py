@@ -13,11 +13,12 @@ from .controller import Controller
 from .house import adopt_device_outdoor, async_get_house
 from . import room_service, room_settings as rs
 from .sensor import HOT_WATER_HOST
+from .consumption import CONSUMPTION
 from .panel_data import notify_rooms, room_area
 from .room import Room
 from .sensor_check import clear_issues
 from . import dashboard
-from .panel import async_setup_panel, async_start_heater, async_unload_heater
+from .panel import async_remove_panel_if_unused, async_setup_panel, async_start_heater, async_unload_heater
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
@@ -178,8 +179,17 @@ async def async_unload_entry(hass, entry):
             house = await async_get_house(hass)
             house.stop_hot_water_tracking(hass)
             house.stop_power_tracking()
+        meter = hass.data.get(CONSUMPTION)
         if hass.data.get(HOT_WATER_HOST) == entry.entry_id:
             hass.data.pop(HOT_WATER_HOST)
+            if meter is not None:
+                meter.drop_host()
+        if meter is not None:
+            if hass.data[DOMAIN]:
+                meter.tick()
+            else:
+                await meter.stop()
+                hass.data.pop(CONSUMPTION)
     return ok
 
 
@@ -196,6 +206,7 @@ async def async_remove_entry(hass, entry):
     after a removal - the decision log alone can be several MB."""
     from homeassistant.helpers.storage import Store
 
+    async_remove_panel_if_unused(hass, leaving=entry.entry_id)
     clear_issues(hass, entry)
     for suffix in ENTRY_STORE_SUFFIXES:
         await Store(hass, 1, f"{DOMAIN}_{entry.entry_id}{suffix}").async_remove()

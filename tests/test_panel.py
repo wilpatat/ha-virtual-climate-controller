@@ -103,8 +103,28 @@ async def test_panel_registered_once_and_removed_with_last_heater(hass: HomeAssi
         kwargs = vcc_calls[0].kwargs
         assert kwargs["frontend_url_path"] == "vcc"
         assert kwargs["require_admin"] is False
-        assert kwargs["module_url"].startswith("/virtual_climate_controller_panel/vcc-panel-dev.js?v=")
-        await hass.config_entries.async_unload(controller.entry.entry_id)
+        # De versie zit in het pad, zodat ook de relatief geimporteerde modules na een update vers zijn.
+        assert kwargs["module_url"] == f"{panel.STATIC_URL}-{panel._panel_version()}/vcc-panel-dev.js"
+        # A reload of the only heater keeps the page: a browser on it would jump away.
+        await hass.config_entries.async_reload(controller.entry.entry_id)
+        await hass.async_block_till_done()
+        remove.assert_not_called()
+        assert len(_calls_for(register, "vcc")) == 1
+        await hass.config_entries.async_remove(controller.entry.entry_id)
+        await hass.async_block_till_done()
+        remove.assert_any_call(hass, "vcc", warn_if_unknown=False)
+
+
+async def test_panel_goes_when_the_only_heater_is_disabled(hass: HomeAssistant, controller):
+    from homeassistant.config_entries import ConfigEntryDisabler
+
+    hass.data.pop(panel._PANEL_DONE, None)
+    hass.config.components.add("frontend")
+    with patch.object(panel.panel_custom, "async_register_panel", AsyncMock()), \
+            patch.object(panel.frontend, "async_remove_panel") as remove:
+        await panel.async_setup_panel(hass)
+        await hass.config_entries.async_set_disabled_by(controller.entry.entry_id, ConfigEntryDisabler.USER)
+        await hass.async_block_till_done()
         remove.assert_any_call(hass, "vcc", warn_if_unknown=False)
 
 
@@ -246,7 +266,7 @@ async def test_shc_tab_sees_calls_changes_and_rooms(hass: HomeAssistant, control
     client = await hass_ws_client(hass)
     await client.send_json({"id": 1, "type": f"{DOMAIN}/panel/shc", "entry_id": controller.entry.entry_id})
     result = (await client.receive_json())["result"]
-    assert [l["title"] for l in result["links"]] == ["Huis"]
+    assert [link["title"] for link in result["links"]] == ["Huis"]
     assert result["links"][0]["manages"] and result["links"][0]["rooms"][0]["title"] == "Kamer 1"
     assert [c["service"] for c in result["calls"]] == ["set_temperature", "set_hvac_mode"]
     assert result["calls"][0]["data"] == {"temperature": 19}

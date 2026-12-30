@@ -103,6 +103,21 @@ async def test_generate_standard_dashboard(hass: HomeAssistant, controller):
     assert VIRTUAL in totals["content"] and SITUATION in totals["content"]
 
 
+async def test_thermostat_card_offers_only_the_modes_the_heater_has(hass: HomeAssistant, controller, monkeypatch):
+    """A fan-mode heater offers Automatisch; a CV thermostat (setpoint) only Uit and Verwarmen,
+    so the picker never offers a mode that VCC rejects with "HVAC mode auto is not valid"."""
+    async def thermostat_modes():
+        result = await hass.services.async_call(DOMAIN, dashboard.SERVICE, {}, blocking=True, return_response=True)
+        config = yaml.safe_load(result["yaml"])
+        cards = [c for v in config["views"] for s in v["sections"] for c in s["cards"]]
+        thermostat = next(c for c in cards if c["type"] == "thermostat")
+        return thermostat["features"][0]["hvac_modes"]
+
+    assert await thermostat_modes() == ["off", "auto"]
+    monkeypatch.setattr(controller, "backend_kind", "setpoint")
+    assert await thermostat_modes() == ["off", "heat"]
+
+
 async def test_requested_power_gauge_in_standard_dashboard(hass: HomeAssistant, controller):
     result = await dashboard.async_generate(hass, "standard")
     config = yaml.safe_load(result["yaml"])

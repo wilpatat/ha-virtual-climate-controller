@@ -209,3 +209,28 @@ def test_zero_only_bands_from_before_the_above_target_rule_are_dropped_once():
     stored["sums"]["10"] = [1.0, 0.0]
     again = Learner.from_dict(stored)
     assert again.sums["10"] == [1.0, 0.0]
+
+
+def test_over_target_stops_at_the_margin_and_resumes_only_well_below_it():
+    from custom_components.virtual_climate_controller.core.learn import mix, over_target
+
+    held = False
+    seen = []
+    for room in (19.2, 19.3, 19.29, 19.3, 19.2, 19.11, 19.09, 19.2):
+        held = over_target(held, 19 - room)
+        seen.append(held)
+    assert seen == [False, True, True, True, True, True, False, False]
+    # Held: no learned share, even though the room is just under the margin.
+    assert mix(0.0, 45.0, 1.0, -0.29, held=True)[0] == 0.0
+    assert mix(0.0, 45.0, 1.0, -0.29)[0] == 45.0
+
+
+def test_loss_factor_the_panel_graph_draws():
+    """The graph repeats this rule; the same numbers are in tests/js/test_vcc_loss_curve.mjs."""
+    learner = Learner()
+    learner.sums = {"6": [6, 6 * 5.8], "8": [0.3, 0.3 * 8.2], "10": [30, 30 * 2.0]}
+
+    def q(outdoor):
+        return round(learner.base_power(19.0, outdoor)[0] / (19.0 - outdoor), 3)
+
+    assert [q(t) for t in (7.9, 8.1, -4.0, 10.0)] == [5.662, 2.697, 2.697, 2.033]

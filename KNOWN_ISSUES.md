@@ -1,6 +1,6 @@
 # Known issues and limitations
 
-Current version: 0.10.0b9 (beta). Partly checked against the code on 24 December 2026. Which hardware tests have passed is listed in [docs/TESTING.md](docs/TESTING.md#hardware-status-for-081).
+Current version: 0.11.0b4 (beta). Partly checked against the code on 29 December 2026. Which hardware tests have passed is listed in [docs/TESTING.md](docs/TESTING.md#hardware-status-for-081).
 
 This file lists what is known to be limited or unverified **in the current version**. Fixed problems are described in the [changelog](CHANGELOG.md), not here. Open work that someone can pick up (a bug to reproduce, a hardware test to run) belongs in [GitHub issues](https://github.com/wilpatat/ha-virtual-climate-controller/issues).
 
@@ -18,6 +18,7 @@ This file lists what is known to be limited or unverified **in the current versi
 | KI-13 | Without a room sensor the Eurom's own reading is the room temperature, with at most a small *reads too warm* correction (default 1 °C, since 0.8.1). The Eurom reports whole degrees, so about one degree of swing around the target remains. A Eurom that really reads much more than 1 °C too warm then heats too little (in the simulator about 1.5 °C short at 3.5 °C). | Place a second room sensor at sitting height, away from the heater, or calibrate with a temporary sensor (see *Calibrate* in the README). Learning control needs a real room temperature anyway. |
 | KI-22 | The house power limit counts each heater's draw from its *Watts on High* and the share of High per stage (the rating plate), not from a measurement per heater. Two heaters with the same *House priority* that start in the same second can both step up for a moment before the first one steps down (seen only in the simulator, under a second). | Set the watts with some margin, give heaters different House priorities, and keep the fuses: the limit is a convenience, not a protection. |
 | KI-14 | The forecast in *Verwacht en gedaan* uses a rough room model (one time constant of 10 hours). It shows direction, not an exact prediction. | Judge it by the average forecast error on the room's Regelpad. |
+| KI-29 | The house power limit does not step down a heater you operate by hand or a device in 1:1 passthrough; the other heaters get what is left. Without a P1 meter a running heater that cannot be reached is not counted. | Keep the fuses and set the maximum with some margin; connect a P1 meter. |
 
 ## Open or unverified
 
@@ -38,6 +39,10 @@ This file lists what is known to be limited or unverified **in the current versi
 | KI-25 | Unverified | The setup wizard (add, change, remove), adding and removing room sensors in the panel, and the system backup have been checked in the local test Home Assistant, not yet in a real installation with several houses' worth of devices. |
 | KI-26 | Unverified | The move of the room settings to the room (0.10.0b2 to b3 or b4; b3 could also empty the house settings on that first start, fixed in b4 by #139: the room takes its first device's values, one notice per room where another device differed, the device copies and the per-device entities removed) has run in automated tests and on copies of the local test Home Assistant (with b4 from b2 storage: house unchanged, 9 room stores), not yet in a real installation. |
 | KI-19 | Mostly resolved (one evening) | On 2026-12-08, 21:39-22:53, a reference sensor in the room rose to about 1 °C above the Eurom's own reading while it heated; held right next to the Eurom's own sensor afterward, the two agreed within about 0.3 °C (five samples). So the Eurom's sensor itself reads about right for where it sits; the rest of the room gets warmer than the air right at the heater. That is the reverse of the old fitted model (2.3 / 3.5 / 5.9 °C), confirms the *reads too warm* maximum of 1 °C as a sound default, and argues for a second sensor away from the heater (at sitting height) rather than for a higher maximum. One evening and few samples: not yet a hardware test (H13, H29), since the sensor was deliberately not linked into VCC and the 0.8.1 code was not yet installed on this instance. |
+| KI-27 | Unverified | The power test, including putting the devices back after a restart during a measurement, has only run in the local test Home Assistant with mock heaters and a mock P1 meter. |
+| KI-28 | Open | How much wind lowers the outdoor temperature VCC calculates with (0.15 °C per m/s above 2 m/s) is a design value, not yet tuned with measurements. |
+| KI-30 | Open | The sensor guards use chosen thresholds. A healthy room sensor can be left out (coarse steps, an open door, the heater in a cold spot, sun on one sensor of a group). A heater whose own reading hangs on one value while it stays available is not detected; only its own protection acts then. |
+| KI-31 | Open | What the power test cannot put back is named in a Home Assistant notification (in English) and is not tried again, so check those heaters yourself. |
 
 ## Resolved items from earlier versions
 

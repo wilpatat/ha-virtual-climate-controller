@@ -35,6 +35,9 @@ export const T = (strings, ...vals) => {
 
 // Bedieningsblok: letterlijke tekst-port van vcc-panel.js's eigen MODE_NAMES/MODE_WHO/MODE_HELP
 // en MANUAL_POWERS - dezelfde namen en uitleg, niet een eigen, afwijkende formulering.
+// Waarom SAT niet stookt (attribuut heating_blocked_by van de SAT-thermostaat), in woorden.
+export const SAT_BLOCK = { hvac_off: "SAT staat uit", inputs_missing: "er ontbreekt een meting", window: "raam open",
+  hot_water: "warm water gaat voor", valves_closed: "alle kranen dicht" };
 export const MODE_NAMES = { learning: "Lerende regeling", band: "Bandregeling", eco: "Eco van de kachel", passthrough: "1-op-1 doorgeven" };
 // V26: op de apparaatkaart alleen wie regelt; Lerend/Band is de werkwijze van de ruimte.
 export const DEVICE_MODE_NAMES = { vcc: "VCC regelt", eco: "Eco van de kachel", passthrough: "1-op-1 doorgeven" };
@@ -44,12 +47,41 @@ export const MODE_WHO = {
 };
 export const MODE_HELP = {
   learning: "VCC mengt de bandregeling met wat het over je kamer geleerd heeft, volgens de ingrijpfactor. Bij 0% werkt het precies als de bandregeling.",
-  band: "VCC kiest Low, Medium of High uit het verschil tussen doel en kamer, en zet de kachel uit op het doel. Er wordt niets geleerd dat meestuurt.",
+  band: "VCC kiest Laag, Midden of Hoog uit het verschil tussen doel en kamer, en zet de kachel uit op het doel. Er wordt niets geleerd dat meestuurt.",
   eco: "VCC zet de kachel in zijn eigen Eco-stand en laat de stand aan de kachel. VCC zet hem alleen uit als de thermostaat uit staat of het te warm wordt.",
   passthrough: "VCC stuurt Uit/Aan en het doel 1-op-1 door; de kachel regelt zelf (en kan naar zijn eigen Auto gaan).",
 };
 export const MANUAL_POWERS = ["auto", "off", "low", "medium", "high"];
-export const MANUAL_POWER_LABEL = { auto: "Automatisch", off: "Uit", low: "Low", medium: "Medium", high: "High" };
+// Een elektrische verwarming: een kachel met standen of een elektrische (vloer)thermostaat.
+// Waar VCC het huis onder houdt: het huismaximum (de aansluiting) min de reserve. 0 = geen maximum.
+export const houseLimit = (house) => {
+  const max = Number(house?.max_power_watts) || 0;
+  return max > 0 ? Math.max(0, max - (Number(house?.reserve_watts) || 0)) : 0;
+};
+
+export const isElectric = (d) => d.backend_kind === "stage" || d.backend_kind === "electric_setpoint";
+// Vermogen nu van een elektrische kachel: Vermogen op Hoog x de stand (geschat). 0 zonder ingesteld vermogen.
+export const heaterWatts = (d) => {
+  const high = Number(d.power_high_watts) || 0;
+  // Een elektrische thermostaat kent alleen aan (zijn volle vermogen) en uit.
+  const stand = d.backend_kind === "electric_setpoint" ? (d.heating_on ? "on" : "off") : d.actual_power;
+  const pct = stand === "high" || stand === "on" ? 100 : stand === "medium" ? Number(d.power_medium) : stand === "low" ? Number(d.power_low) : 0;
+  return high && Number.isFinite(pct) ? (high * pct) / 100 : 0;
+};
+
+// Wat apparaten nu leveren, in energie: W voor elektrisch, m³/uur gas voor CV (allebei geschat). null als
+// het van een van ze niet bekend is; het paneel toont dan het percentage.
+export const nowText = (devices) => {
+  const electric = devices.filter(isElectric);
+  const cv = devices.filter((d) => !isElectric(d));
+  if (!devices.length || electric.some((d) => !(Number(d.power_high_watts) > 0)) || cv.some((d) => d.gas_rate_m3h == null)) return null;
+  const parts = [];
+  if (cv.length) parts.push(`${fmt(cv.reduce((s, d) => s + Number(d.gas_rate_m3h), 0), 2)} m³/${t("uur")}`);
+  if (electric.length) parts.push(fmt(electric.reduce((s, d) => s + heaterWatts(d), 0), 0, " W"));
+  return parts.join(" · ");
+};
+
+export const MANUAL_POWER_LABEL = { auto: "Automatisch", off: "Uit", low: "Laag", medium: "Midden", high: "Hoog" };
 
 // V31, variant A (24-12): de legenda onder de Optimalisatie-grafiek, in de plaats van de
 // losse uitleg eronder. Elk symbool is een klein SVG dat dezelfde stijl herhaalt als de grafiek.
@@ -65,13 +97,22 @@ export function lossSwatch(kind) {
   };
   return `<svg width="18" height="12" viewBox="0 0 18 12" aria-hidden="true" style="flex:none">${shapes[kind]}</svg>`;
 }
+// Het verliesgetal waar VCC bij deze buitentemperatuur mee rekent, uit de geleerde banden
+// [{b, w, q}]. Gelijk aan Learner.base_power (core/learn.py): de eigen band van 2 °C; heeft die
+// minder dan een halve periode, dan alle banden samen. Startgetal 4 telt als halve periode mee.
+export function lossFactorUsed(bands, outdoor) {
+  const band = Math.floor(outdoor / 2) * 2;
+  let used = bands.filter((x) => x.b === band && x.w >= 0.5);
+  if (!used.length) used = bands;
+  const w = used.reduce((a, x) => a + x.w, 0), wq = used.reduce((a, x) => a + x.w * x.q, 0);
+  return (wq + 0.5 * 4) / (w + 0.5);
+}
+
 export function lossLegend() {
   const items = [
     ["dot", t("stip = een buitentemperatuurband; groter = meer periodes")],
-    ["line", t("volle lijn = wat VCC eruit afleidt")],
+    ["line", t("volle lijn = waar VCC mee rekent, een stap per band")],
     ["dash", t("stippellijn = startaanname")],
-    ["amber", t("gele streep = Low")],
-    ["stage", t("vakjes = de standen: Low, Medium, High")],
     ["bar", t("balk onder de grafiek = periodes per band (donker = meer)")],
     ["now", t("nu = de buitentemperatuur nu")],
   ];
@@ -83,19 +124,19 @@ export function lossLegend() {
 // velden waar het oude paneel zelf nog geen Nederlandse tekst voor heeft (room_priority/
 // house_priority/anticipation_max) - dezelfde bewoording als Stap D al gebruikte.
 export const NAME_NL = {
-  power_low: "Vermogen Low", power_medium: "Vermogen Medium",
-  intervention: "Ingrijpfactor", kp: "Bijstuurkracht", ki: "Trage correctie", lead_low: "Te warm gemeten op Low",
-  lead_medium: "Te warm gemeten op Medium", lead_high: "Te warm gemeten op High", lag_minutes: "Naijltijd",
+  power_low: "Vermogen Laag", power_medium: "Vermogen Midden",
+  intervention: "Ingrijpfactor", kp: "Bijstuurkracht", ki: "Trage correctie", lead_low: "Te warm gemeten op Laag",
+  lead_medium: "Te warm gemeten op Midden", lead_high: "Te warm gemeten op Hoog", lag_minutes: "Naijltijd",
   lead_cap: "Maximaal te warm gemeten", lead_fade_after: "Vangnet: te warm gemeten afbouwen na",
-  medium: "Drempel Medium", high: "Drempel High", hysteresis: "Opnieuw aan vanaf", delay: "Stabiliteitsvertraging",
+  medium: "Drempel Midden", high: "Drempel Hoog", hysteresis: "Opnieuw aan vanaf", delay: "Stabiliteitsvertraging",
   max_overshoot: "Maximale overshoot", heater_limit: "Harde grens kachelmeting", manual_expiry: "Handmatige stand en handbediening duren",
-  feedback_delay: "Wachttijd terugmelding", room_priority: "Room-prioriteit", house_priority: "House-prioriteit",
+  feedback_delay: "Wachttijd terugmelding", room_priority: "Ruimteprioriteit", house_priority: "Huisprioriteit",
   anticipation_max: "Maximale boost op het doel",
   power_high_watts: "Vermogen op Hoog (W)", room_max_power_watts: "Ruimte-maximum vermogen (W)",
 };
 export const DESC_NL = {
-  medium: "Tekort waarbij Medium in aanmerking komt. Hysterese en stabiliteitsvertraging gelden ook.",
-  high: "Tekort waarbij High in aanmerking komt. Moet groter zijn dan de drempel voor Medium.",
+  medium: "Tekort waarbij Midden in aanmerking komt. Hysterese en stabiliteitsvertraging gelden ook.",
+  high: "Tekort waarbij Hoog in aanmerking komt. Moet groter zijn dan de drempel voor Midden.",
   hysteresis: "Dode zone om snel heen en weer schakelen rond een drempel te voorkomen.",
   delay: "Zo lang moet een nieuwe vraag gelijk blijven voor een gewone standwissel. Uit gaat meteen.",
   max_overshoot: "Extra uitschakelgrens boven het doel, in software. Geen vervanging van de beveiliging van de kachel.",
@@ -104,11 +145,11 @@ export const DESC_NL = {
   heater_limit: "Harde grens op de eigen meting van de kachel (die loopt voor op de kamer). Op of boven deze waarde gaat de kachel uit, in elke regeling behalve 1-op-1 doorgeven.",
   kp: "Lerende regeling: extra procent vermogen per °C dat de kamer onder het doel zit.",
   ki: "Lerende regeling: hoe snel de trage correctie opbouwt, in procent per °C per uur (begrensd op ±20 %).",
-  lead_low: "Hoeveel de eigen meting van de kachel voorloopt op de kamer na een tijdje op Low. Startwaarde: met een kamersensor leert VCC dit zelf.",
-  lead_medium: "Hoeveel de eigen meting van de kachel voorloopt op de kamer na een tijdje op Medium. Startwaarde: met een kamersensor leert VCC dit zelf.",
-  lead_high: "Hoeveel de eigen meting van de kachel voorloopt op de kamer na een tijdje op High. Startwaarde: met een kamersensor leert VCC dit zelf.",
-  power_low: "Vermogen van Low als procent van High (Alutherm 2000: 800 van 2000 W = 40 %). Gebruikt door de lerende regeling en de blokplanner. Een andere waarde verandert wat het geleerde verliesgetal betekent: wis de leerdata na een grote wijziging.",
-  power_medium: "Vermogen van Medium als procent van High (Alutherm 2000: 1200 van 2000 W = 60 %). Moet boven Low liggen.",
+  lead_low: "Hoeveel de eigen meting van de kachel voorloopt op de kamer na een tijdje op Laag. Startwaarde: met een kamersensor leert VCC dit zelf.",
+  lead_medium: "Hoeveel de eigen meting van de kachel voorloopt op de kamer na een tijdje op Midden. Startwaarde: met een kamersensor leert VCC dit zelf.",
+  lead_high: "Hoeveel de eigen meting van de kachel voorloopt op de kamer na een tijdje op Hoog. Startwaarde: met een kamersensor leert VCC dit zelf.",
+  power_low: "Vermogen van Laag als procent van Hoog (Alutherm 2000: 800 van 2000 W = 40 %). Gebruikt door de lerende regeling en de blokplanner. Een andere waarde verandert wat het geleerde verliesgetal betekent: wis de leerdata na een grote wijziging.",
+  power_medium: "Vermogen van Midden als procent van Hoog (Alutherm 2000: 1200 van 2000 W = 60 %). Moet boven Laag liggen.",
   lag_minutes: "Hoe snel het te warm meten opbouwt of wegzakt na een standwissel (tijdconstante).",
   lead_cap: "Zoveel graden trekt VCC hooguit af van de kachelmeting, wat er ook geleerd of ingesteld is. Een kleine correctie is veilig; meet de kachel veel meer te warm, plaats dan een tweede sensor.",
   lead_fade_after: "Vangnet: zit de kachelmeting al op het doel maar de schatting niet, en stookt de kachel al zo lang achter elkaar, dan bouwt VCC de correctie in 30 minuten af naar 0. Na 30 minuten uit geldt de gewone correctie weer. 0 zet het vangnet uit.",
@@ -116,7 +157,7 @@ export const DESC_NL = {
   room_priority: "Geldt voor de hele ruimte: bij een tekort krijgt het apparaat met de hoogste prioriteit in deze ruimte voorrang.",
   house_priority: "Huisbrede prioriteit: de volgorde waarin elektrische kachels terugschakelen als de huisaansluiting vol raakt. Een lager nummer houdt zijn vermogen het langst.",
   anticipation_max: "Hoeveel het doel hooguit vooruit mag lopen om een koude start eerder te verwarmen.",
-  power_high_watts: "Het eigen vermogen van deze kachel op High, in Watt. Low en Medium (bij Vermogen hierboven) worden hier automatisch uit teruggerekend. 0 laat het open: dan geldt geen huis- of ruimtegrens voor deze kachel.",
+  power_high_watts: "Het eigen vermogen van deze kachel op Hoog, in Watt. Laag en Midden (bij Vermogen hierboven) worden hier automatisch uit teruggerekend. 0 laat het open: dan geldt geen huis- of ruimtegrens voor deze kachel.",
   room_max_power_watts: "Maximaal gecombineerd vermogen, in Watt, dat de groep/zekering van deze ruimte mag trekken. 0 betekent geen grens.",
 };
 
@@ -126,7 +167,7 @@ export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&a
 // vertaald (en voor T`` al ge-escaped); de kop wordt hier ge-escaped.
 // kind: "limit" (oranje, een grens of een ontbrekend maximum) of "fault" (rood, een echte fout).
 export const noticeBox = (heading, lines, where, kind = "limit") =>
-  `<div class="warnbox" role="status"><p class="state-${kind}"><b>${esc(heading)}</b></p>${lines.map((l) => `<p class="state-${kind}">${l}</p>`).join("")}${where ? `<p class="state-${kind}">${where}</p>` : ""}</div>`;
+  `<div class="warnbox state-${kind}" role="status"><p><b>${esc(heading)}</b></p>${lines.map((l) => `<p>${l}</p>`).join("")}${where ? `<p>${where}</p>` : ""}</div>`;
 // Laatste keuze onthouden (2026-12-22, besluit van de eigenaar: per browser, via
 // localStorage): welke ruimte of Huis open stond, en welke panelen in de knoppenrij -
 // één keuze voor alle ruimtes en een aparte voor Huis. Ontbreekt/faalt de opslag
@@ -136,6 +177,8 @@ export const loadPrefs = () => {
   try { return JSON.parse(localStorage.getItem(PREFS_KEY)) || {}; } catch (e) { return {}; }
 };
 export const num = (v) => (v === null || v === undefined || Number.isNaN(Number(v)) ? null : Number(v));
+export const dec = (v, digits) =>
+  Number(v).toLocaleString(LOC, { minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: false });
 export const fmt = (v, digits = 0, unit = "") =>
   v === null || v === undefined || Number.isNaN(Number(v)) ? "–" : `${Number(v).toLocaleString(LOC, { minimumFractionDigits: digits, maximumFractionDigits: digits })}${unit}`;
 
@@ -214,6 +257,7 @@ export const ICONS_SM = {
   ketel: `<svg viewBox="0 0 24 24" width="14" height="14"><path fill="currentColor" d="M12 2c1.2 2.6-1.6 4-1.9 6.6-.2 1.7 1 2.9 2.4 2.5 1-.3 1.4-1.3 1.1-2.3 1.7 1 2.9 3 2.9 5.2a5 5 0 0 1-10 0c0-4.8 3.6-7.3 5.5-12Z"/></svg>`,
   eurom: `<svg viewBox="0 0 24 24" width="14" height="14"><rect x="7" y="3" width="10" height="18" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M9 8h6M9 12h6M9 16h6" stroke="currentColor" stroke-width="1.4"/></svg>`,
   outdoor: `<svg viewBox="0 0 24 24" width="14" height="14"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" stroke="currentColor" stroke-width="1.6"/></svg>`,
+  wind: `<svg viewBox="0 0 24 24" width="16" height="16"><path d="M3 8h10a2.5 2.5 0 1 0-2.5-2.5M3 12h15a2.5 2.5 0 1 1-2.5 2.5M3 16h7a2.5 2.5 0 1 1-2.5 2.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`,
   target: `<svg viewBox="0 0 24 24" width="14" height="14"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="12" r="2.5" fill="currentColor"/></svg>`,
   flame: `<svg viewBox="0 0 24 24" width="14" height="14"><path fill="currentColor" d="M12 2c1.2 2.6-1.6 4-1.9 6.6-.2 1.7 1 2.9 2.4 2.5 1-.3 1.4-1.3 1.1-2.3 1.7 1 2.9 3 2.9 5.2a5 5 0 0 1-10 0c0-4.8 3.6-7.3 5.5-12Z"/></svg>`,
   // Tweede "verwarmt nu"-icoon, naast de vlam, voor een elektrische kachel (stage-backend,
@@ -267,8 +311,259 @@ export function mixReasonText(r) {
   }
 }
 
+// Redenen en statusregels van de backend staan in het Engels (core/, controller.py, learning.py). Deze
+// functie zet ze om naar de Nederlandse brontekst, zodat t() en T`` de juiste taal geven. Een zin die hier
+// niet in staat, blijft ongewijzigd staan.
+const BACKEND_MIX_NL = {
+  "band says off; learned share continues near target": "band zegt uit; het geleerde deel loopt door tot net boven het doel",
+  "band says off; off stays off": "band zegt uit; uit blijft uit",
+  "mixed": "gemengd: band en geleerd advies samen",
+};
+const BACKEND_STATE_NL = {
+  "Physical heater state mirrored": "Stand van het apparaat overgenomen",
+  "Setpoint reached or virtual fan Off": "Doel bereikt of virtuele ventilator uit",
+  "Home Assistant started; physical synchronization enabled": "Home Assistant gestart; synchronisatie met de kachel aan",
+  "nothing going on": "Niets aan de hand",
+  "Waiting for physical heater": "Wacht tot het apparaat bereikbaar is",
+  "Physical heater unavailable": "Kachel niet beschikbaar",
+  "Physical heater available: resynchronizing": "Kachel weer beschikbaar: opnieuw synchroniseren",
+  "Virtual HVAC off": "Uit: de VCC-thermostaat staat uit",
+  "Below restart hysteresis threshold": "Nog niet ver genoeg onder het doel om aan te gaan",
+  "Off for the power limit": "Uit: geen vermogen over binnen de vermogensgrens",
+  "Off: manual stage is Off": "Uit: handmatige stand staat op Uit",
+  "Virtual HVAC off / heating not permitted": "Thermostaat uit: VCC verwarmt niet",
+  "Physical heater controls power": "De kachel regelt zelf het vermogen",
+  "Passthrough command not sent: physical heater unavailable": "Niet doorgegeven: kachel niet beschikbaar",
+  "Overshoot safety in passthrough": "Te warm: beveiliging bij 1-op-1 doorgeven",
+  "Setpoint reached": "Doel bereikt",
+  "Waiting for temperature": "Wacht op een temperatuur",
+  "Waiting for Home Assistant startup": "Wacht tot Home Assistant is gestart",
+  "Waiting for physical thermostat": "Wacht op de thermostaat",
+  "Waiting for physical heater; OFF required": "Wacht op de kachel; die moet eerst uit",
+  "Synchronizing": "Synchroniseren",
+  "Idle": "In rust",
+  "Command failed": "Commando mislukt",
+  "Off confirmed": "Uit bevestigd",
+  "OFF requested; awaiting physical confirmation": "Uit gevraagd; wacht op bevestiging van de kachel",
+  "Eco passthrough": "Eco: 1-op-1 doorgeven",
+  "1:1 passthrough": "1-op-1 doorgeven",
+  "Power limit: switched off": "Vermogensgrens: uitgezet",
+  "Physical change group expired": "Wijziging aan de kachel verlopen",
+  "Physical change rejected: unavailable or disabled": "Wijziging aan de kachel niet overgenomen: niet beschikbaar of uitgezet",
+  "Physical changes rejected after verification": "Wijzigingen aan de kachel na controle niet overgenomen",
+};
+const BACKEND_NOTES_NL = new Set(["Doorleren aan", "Doorleren uit: geleerde waarden bevroren", "Gewijzigd: kamersensoren van de ruimte",
+  "Geleerde waarden gewist", "Kalibratie te warm gemeten gewist", "Instellingen en geleerde waarden herladen uit backup"]);
+// Instellingen van de ruimte in de geschiedenis: de backend noemt ze in het Engels.
+const BACKEND_ROOM_SETTING_NL = { "intervention factor": "Ingrijpfactor", "House priority": "Huisprioriteit",
+  "room power limit": "Vermogensgrens van de ruimte", strategy: "Werkwijze", "Keep learning": "Doorleren",
+  "room sensors": "Kamersensoren", "radiators without valve": "Radiatoren zonder kraan" };
+const BACKEND_STAGE_NL = { auto: "Automatisch", off: "Uit", low: "Laag", medium: "Midden", high: "Hoog" };
+const stageWord = (w) => t(BACKEND_STAGE_NL[w] ?? w);
+const planText = (plan) => plan.replace(/\b(off|low|medium|high)\b/g, (w) => stageWord(w));
+const mixText = (m) => (BACKEND_MIX_NL[m] ? t(BACKEND_MIX_NL[m]) : m);
+// "temperature=20.0" uit het logboek in gewone woorden.
+function changeText(field, value) {
+  if (field === "temperature") return T`instelpunt ${value} °C`;
+  if (field === "fan_mode") return T`ventilatorstand ${stageWord(value)}`;
+  if (field === "hvac_mode") return value === "off" ? t("kachel uit") : T`werkstand ${modeText(value)}`;
+  if (field === "preset_mode") return T`voorkeurstand ${value}`;
+  return `${field}=${value}`;
+}
+const modeText = (mode) => (mode === "off" ? t("uit") : mode === "heat" ? t("verwarmen") : mode === "auto" ? t("Automatisch") : mode);
+// De overige logregels, die bij "Laatste beslissing" kunnen staan: [patroon, tekst, wat er in de gaten komt].
+// Een gewijzigde instelling (panel_settings.ws_set_value): Engelse naam in de log, hier het woord van het paneel.
+const SETTING_NAMES = {
+  "Medium threshold": "Grens voor Midden",
+  "High threshold": "Grens voor Hoog",
+  "Minimum temperature change": "Kleinste temperatuurverschil",
+  "Stability delay": "Wachttijd voor een andere stand",
+  "Maximum overshoot": "Maximaal te warm",
+  "Command feedback delay": "Wachttijd op bevestiging",
+  "Manual power and hand control duration": "Duur handmatige stand en handbediening",
+  "Intervention factor": "Ingrijpfactor",
+  "Maximum heater reading": "Maximale kachelmeting",
+  "Learning response to shortfall": "Reactie van het leren op tekort",
+  "Learning slow correction": "Langzame bijsturing van het leren",
+  "Heater lead on Low": "Te warm gemeten op Laag",
+  "Heater lead on Medium": "Te warm gemeten op Midden",
+  "Heater lead on High": "Te warm gemeten op Hoog",
+  "Heater lead lag": "Traagheid van te warm gemeten",
+  "Power on Low": "Vermogen op Laag",
+  "Power on Medium": "Vermogen op Midden",
+  "Maximum reads too warm": "Maximaal te warm gemeten",
+  "Safety net: fade out reads too warm after": "Vangnet: te warm gemeten uitfaseren na",
+  "Maximum setpoint boost": "Maximale verhoging van het instelpunt",
+  "Room priority": "Prioriteit in de ruimte",
+  "House priority": "Huisprioriteit",
+  "Power on High": "Vermogen op Hoog",
+  "Room power limit": "Ruimtemaximum",
+};
+const SETTING_LINE = new RegExp(`^(${Object.keys(SETTING_NAMES).join("|")}): (\\S+) → (\\S+)(.*)$`);
+
+const BACKEND_LINES = [
+  [/^Geen bruikbare cyclus: er is geen uit-fase voor en na een aan-fase gemeten\.$/, "Geen bruikbare cyclus: er is geen uit-fase voor en na een aan-fase gemeten.", (m) => m.slice(1)],
+  [/^Het verschil is (\d+) W: te weinig om betrouwbaar te meten tegen het gewone verbruik\.$/, "Het verschil is {} W: te weinig om betrouwbaar te meten tegen het gewone verbruik.", (m) => m.slice(1)],
+  [/^Aantal cycli moet tussen (\d+) en (\d+) liggen\.$/, "Aantal cycli moet tussen {} en {} liggen.", (m) => m.slice(1)],
+  [/^Duur van de aan-fase moet tussen (\d+) en (\d+) seconden liggen\.$/, "Duur van de aan-fase moet tussen {} en {} seconden liggen.", (m) => m.slice(1)],
+  [/^Duur van de uit-fase moet tussen (\d+) en (\d+) seconden liggen\.$/, "Duur van de uit-fase moet tussen {} en {} seconden liggen.", (m) => m.slice(1)],
+  [/^Terugzetten mislukt: (.*)$/, "Terugzetten mislukt: {}", (m) => m.slice(1)],
+  [/^De meting is onverwacht gestopt; controleer de kachels\.$/, "De meting is onverwacht gestopt; controleer de kachels.", (m) => m.slice(1)],
+  [/^De P1-meter \((.+)\) geeft geen waarde$/, "De P1-meter ({}) geeft geen waarde", (m) => [m[1]]],
+  [/^Schakelen duurde langer dan (\d+) s; de meting is gestopt\.$/, "Schakelen duurde langer dan {} s; de meting is gestopt.", (m) => [m[1]]],
+  [SETTING_LINE, "{}: {} → {}{}", (m) => [t(SETTING_NAMES[m[1]]), m[2], m[3], m[4]]],
+  [/^Room sensor (.+) does not move while the others do; left out$/, "Kamersensor {} beweegt niet terwijl de andere dat wel doen; niet gebruikt", (m) => m.slice(1)],
+  [/^Physical change detected: (\w+)=([^\s;]+) \(not a pending command\)$/, "Aan de kachel gewijzigd: {}", (m) => [changeText(m[1], m[2])]],
+  [/^Retry of (\w+)=([^\s;]+) failed: (.+)$/, "Opnieuw proberen mislukt: {}", (m) => [`${changeText(m[1], m[2])} (${m[3]})`]],
+  [/^Physical change group expired without verification: .*$/, "Wijzigingen aan de kachel niet bevestigd; niet overgenomen", () => []],
+  [/^OFF request #\d+: .*$/, "Uit naar de kachel gestuurd", () => []],
+  [/^Hand control on the heater \(.*\); VCC follows the device until (.+)$/, "Handbediening op de kachel tot {}", (m) => [m[1]]],
+  [/^No temperature from the heater or a room sensor$/, "Uit: geen temperatuur van de kachel of een kamersensor", () => []],
+  [/^Recent command side effect ignored (\w+)=([^\s;]+)$/, "Bijwerking van eigen commando ({}), genegeerd", (m) => [changeText(m[1], m[2])]],
+  [/^1:1 command failed: (.+)$/, "Doorgeven mislukt: {}", (m) => m.slice(1)],
+  [/^1:1 forwarded ([\w.]+): .*$/, "Rechtstreeks doorgegeven ({})", (m) => m.slice(1)],
+  [/^1:1 passthrough$/, "Rechtstreeks doorgeven", () => []],
+  [/^Calibration of reads too warm reset$/, "Kalibratie van te warm meten gewist", () => []],
+  [/^Command failed$/, "Commando mislukt", () => []],
+  [/^Command (\w+)=([^\s;]+) superseded by ([^\s;]+)$/, "Commando {} vervangen door {}", (m) => [changeText(m[1], m[2]), changeText(m[1], m[3])]],
+  [/^Echo of own command ignored (\w+)=([^\s;]+)$/, "Eigen commando teruggemeld ({}), genegeerd", (m) => [changeText(m[1], m[2])]],
+  [/^Echo of own setpoint ignored (temperature)=([^\s;]+)$/, "Eigen commando teruggemeld ({}), genegeerd", (m) => [changeText(m[1], m[2])]],
+  [/^Eco passthrough$/, "Eco-stand doorgegeven", () => []],
+  [/^(?:Eco|Fan) retry failed: (.+)$/, "Opnieuw proberen mislukt: {}", (m) => m.slice(1)],
+  [/^Evaluate delta=.*$/, "Opnieuw beoordeeld", () => []],
+  [/^Evaluation deferred: physical change group pending$/, "Beoordeling uitgesteld: wijzigingen aan de kachel komen nog binnen", () => []],
+  [/^Fan change grouped with setpoint: treated as firmware side effect$/, "Ventilator veranderde mee met het instelpunt; geen handbediening", () => []],
+  [/^Fan off with HVAC off ignored \(side effect\)$/, "Ventilator uit bij kachel uit; genegeerd", () => []],
+  [/^HA physical feedback confirmed (\w+)=([^\s;]+) after ([\d.]+)s$/, "Bevestigd na {} s: {}", (m) => [m[3], changeText(m[1], m[2])]],
+  [/^HVAC off matches own OFF request; not a manual change$/, "Uit was VCC's eigen opdracht; geen handbediening", () => []],
+  [/^Hand control ended \((.+)\); VCC regulates again$/, "Handbediening voorbij; VCC regelt weer", () => []],
+  [/^Heater switched on at the device; virtual HVAC -> (\w+)$/, "Op de kachel aangezet; VCC staat nu ook aan", () => []],
+  [/^Intermediate (\w+)=([^\s;]+) while awaiting .+$/, "Tussenstand gemeld ({}), wachten op bevestiging", (m) => [changeText(m[1], m[2])]],
+  [/^Learned values reset$/, "Geleerde waarden gewist", () => []],
+  [/^Learned values unreadable, starting fresh: (.+)$/, "Geleerde waarden niet leesbaar; begint opnieuw", () => []],
+  [/^Logging level -> (\w+)$/, "Logniveau: {}", (m) => m.slice(1)],
+  [/^Manual power (\w+) expired; back to automatic$/, "Handmatige stand {} verlopen; weer automatisch", (m) => [stageWord(m[1])]],
+  [/^Physical OFF confirmed after (\d+) request\(s\)$/, "Uit bevestigd na {} keer vragen", (m) => m.slice(1)],
+  [/^Physical Setpoint Override Enabled -> (\w+)$/, "Instelling overnemen van de kachel: {}", (m) => [t(/^(true|on|1)$/i.test(m[1]) ? "aan" : "uit")]],
+  [/^Power Control Enabled -> (\w+)$/, "Vermogen regelen: {}", (m) => [t(/^(true|on|1)$/i.test(m[1]) ? "aan" : "uit")]],
+  [/^Physical change candidate (\w+)=([^\s;]+); grouping$/, "Mogelijk aan de kachel gewijzigd: {}", (m) => [changeText(m[1], m[2])]],
+  [/^Physical fan already reports (\w+); no command$/, "Ventilator staat al op {}", (m) => [stageWord(m[1])]],
+  [/^Physical fan confirmed: (\w+)$/, "Ventilatorstand {} bevestigd", (m) => [stageWord(m[1])]],
+  [/^Physical fan drift: expected (\w+), reported (\w+)$/, "Ventilator wijkt af: verwacht {}, gemeld {}", (m) => [stageWord(m[1]), stageWord(m[2])]],
+  [/^Physical fan override adopted: (\w+)$/, "Stand van de kachel overgenomen: {}", (m) => [stageWord(m[1])]],
+  [/^Physical fan reports requested value: (\w+)$/, "Ventilator meldt de gevraagde stand: {}", (m) => [stageWord(m[1])]],
+  [/^Physical heater switched off externally; virtual HVAC -> off$/, "Aan de kachel uitgezet; VCC staat nu ook uit", () => []],
+  [/^Physical setpoint adopted: ([\d.]+)(?:; preserving .+)?$/, "Instelpunt van de kachel overgenomen: {} °C", (m) => m.slice(1)],
+  [/^Physical switch-on candidate \(hvac_mode=\w+\); grouping$/, "Mogelijk aan de kachel aangezet", () => []],
+  [/^Physical switch-on rejected: heater is off again$/, "Aanzetten niet overgenomen: de kachel is alweer uit", () => []],
+  [/^Physical (\w+)=([^\s;]+) rejected: .+$/, "Wijziging aan de kachel niet overgenomen ({})", (m) => [changeText(m[1], m[2])]],
+  [/^Power limit: stepping down to (\w+) at once$/, "Vermogensgrens: meteen terug naar {}", (m) => [stageWord(m[1])]],
+  [/^Requested (\w+); delta ([+-]?[\d.]+) C \(await physical feedback\)$/, "{} gevraagd; wacht op de kachel", (m) => [stageWord(m[1])]],
+  [/^Room sensor stays at ([\d.]+) C(?: while heating)?; VCC uses the heater reading$/, "Kamersensor blijft op {} °C; VCC gebruikt de meting van de kachel", (m) => m.slice(1)],
+  [/^Room setting .+$/, "Ruimte-instelling gewijzigd", () => []],
+  [/^Sending physical fan command: (\w+) \(previous=\w+\)$/, "Ventilatorstand {} verstuurd", (m) => [stageWord(m[1])]],
+  [/^Sent physical ECO preset request.*$/, "Eco-stand naar de kachel gestuurd", () => []],
+  [/^Setting .+ -> .+; reevaluation queued$/, "Instelling gewijzigd; opnieuw beoordelen", () => []],
+  [/^Settings settled: recalculating desired power$/, "Instellingen verwerkt; vermogen opnieuw bepaald", () => []],
+  [/^Strategy -> (\w+)$/, "Werkwijze gewijzigd", () => []],
+  [/^Synchronization failed: (.+)$/, "Gelijkzetten mislukt: {}", (m) => m.slice(1)],
+  [/^Virtual HVAC -> (\w+)$/, "Werkstand: {}", (m) => [modeText(m[1])]],
+  [/^Virtual climate request: HVAC=(\w+), target=([\d.]+)$/, "Commando: {}, doel {} °C", (m) => [modeText(m[1]), m[2]]],
+  [/^Virtual (?:fan|preset) -> (\w+)$/, "Stand gekozen: {}", (m) => [stageWord(m[1])]],
+  [/^Waiting for (\w+): delta ([+-]?[\d.]+) C; delay ([\d.]+) s$/, "Wacht {2} s voor {0}", (m) => [stageWord(m[1]), m[2], m[3]]],
+  [/^(\w+)=([^\s;]+) (?:with a preset switch|after own preset command) ignored.*$/, "Bijwerking van de voorkeurstand ({}), genegeerd", (m) => [changeText(m[1], m[2])]],
+  [/^(.+): VCC waits (\d+) s, then regulates to .+$/, "VCC wacht {1} s en regelt dan verder", (m) => [m[1], m[2]]],
+];
+function backendLine(s) {
+  for (const [pattern, text, fill] of BACKEND_LINES) {
+    const m = s.match(pattern);
+    if (!m) continue;
+    const parts = fill(m);
+    let next = 0;
+    const out = t(text).replace(/\{(\d*)\}/g, (_w, at) => parts[at === "" ? next++ : Number(at)] ?? "");
+    return out.charAt(0).toUpperCase() + out.slice(1);
+  }
+  return null;
+}
+export function backendText(raw) {
+  const s = String(raw ?? "").trim();
+  if (!s) return "";
+  const rest = "Niet alles is teruggezet: zie de melding in Home Assistant en zet die kachels zelf goed.";
+  if (s !== rest && s.endsWith(rest)) return `${backendText(s.slice(0, -rest.length))} ${t(rest)}`;
+  if (BACKEND_STATE_NL[s]) return t(BACKEND_STATE_NL[s]);
+  if (BACKEND_MIX_NL[s]) return t(BACKEND_MIX_NL[s]);
+  let m = s.match(/^Learning control: (\w+) \((\d+) %, plan (.+)\)$/);
+  if (m) return T`Lerende regeling: ${stageWord(m[1])} (${m[2]} %, plan ${planText(m[3])})`;
+  m = s.match(/^Learning control: (.+), plan (.+)$/);
+  if (m) return T`Lerende regeling: ${mixText(m[1])}, plan ${planText(m[2])}`;
+  m = s.match(/^Learning control: (off|low|medium|high)$/);
+  if (m) return T`Lerende regeling: ${stageWord(m[1])}`;
+  m = s.match(/^Requested (\d+) % = mix of band (\d+) % and learned (\d+) % at (\d+) %$/);
+  if (m) return T`Gevraagd ${m[1]} % = mix van band ${m[2]} % en geleerd ${m[3]} % bij ${m[4]} %`;
+  m = s.match(/^Power limit: (\w+) -> (\w+)$/);
+  if (m) return T`Vermogensgrens: ${stageWord(m[1])} -> ${stageWord(m[2])}`;
+  m = s.match(/^Heater reading ([\d.]+) at the limit ([\d.]+) C$/);
+  if (m) return T`Kachelmeting ${m[1]} °C op de grens van ${m[2]} °C`;
+  m = s.match(/^Overshoot safety: room ([\d.]+) >= ([\d.]+) \+ ([\d.]+) C$/);
+  if (m) return T`Te warm: kamer ${m[1]} °C, doel ${m[2]} °C plus ${m[3]} °C`;
+  m = s.match(/^Stable demand required for (\d+) s$/);
+  if (m) return T`Wacht tot de vraag ${m[1]} s gelijk blijft`;
+  m = s.match(/^Stable demand; delta ([+-][\d.]+) C$/);
+  if (m) return T`Vraag is stabiel; verschil ${m[1]} °C`;
+  m = s.match(/^Command sent (\w+)=([\w.]+)(?:; attempt (\d+))?$/);
+  if (m) return m[3] ? T`Commando verstuurd: ${changeText(m[1], m[2])}; poging ${m[3]}` : T`Commando verstuurd: ${changeText(m[1], m[2])}`;
+  m = s.match(/^Echo of own (\w+)=([\w.]+) ignored$/);
+  if (m) return T`Eigen commando teruggemeld (${changeText(m[1], m[2])}), genegeerd`;
+  m = s.match(/^Heating requested: (\w+)$/);
+  if (m) return T`Verwarmen gevraagd: ${stageWord(m[1])}`;
+  m = s.match(/^Manual stage (\w+)$/);
+  if (m) return T`Handmatige stand: ${stageWord(m[1])}`;
+  m = s.match(/^Held at (\w+) for the power limit$/);
+  if (m) return T`Lager gehouden voor de vermogensgrens: ${stageWord(m[1])}`;
+  m = s.match(/^Electric heating on, setpoint ([\d.]+)$/);
+  if (m) return T`Elektrische verwarming aan, instelpunt ${m[1]} °C`;
+  m = s.match(/^Setpoint ([\d.]+) \((zone, )?target ([\d.]+) \+ ([\d.]+) anticipation\)$/);
+  if (m) return T`Instelpunt ${m[1]} °C (doel ${m[3]} °C plus ${m[4]} °C vooruit)`;
+  m = s.match(/^Setpoint ([\d.]+) \((?:zone, )?no anticipation\)$/);
+  if (m) return T`Instelpunt ${m[1]} °C (niets vooruit)`;
+  m = s.match(/^Pending (\w+)=([\w.]+)(?: \(attempt (\d+)\))?$/);
+  if (m) return T`Wacht op bevestiging: ${changeText(m[1], m[2])}`;
+  m = s.match(/^Confirmed (\w+)=([\w.]+)$/);
+  if (m) return T`Bevestigd: ${changeText(m[1], m[2])}`;
+  m = s.match(/^Not confirmed (\w+): requested ([\w.]+), HA reports ([\w.]+)$/);
+  if (m) return T`Niet bevestigd: gevraagd ${changeText(m[1], m[2])}, Home Assistant meldt ${m[3]}`;
+  m = s.match(/^Physical change candidate (\w+)=([\w.]+)$/);
+  if (m) return T`Mogelijk aan de kachel gewijzigd: ${changeText(m[1], m[2])}`;
+  m = s.match(/^Physical change: (\w+)=([\w.]+)$/);
+  if (m) return T`Aan de kachel gewijzigd: ${changeText(m[1], m[2])}`;
+  m = s.match(/^Physical change apply failed: (\w+)$/);
+  if (m) return T`Wijziging aan de kachel overnemen mislukt: ${m[1]}`;
+  m = s.match(/^Hand control on the Eurom until ([\d:]+)$/);
+  if (m) return T`Handbediening op de kachel tot ${m[1]}`;
+  m = s.match(/^Holding (off|low|medium|high)$/);
+  if (m) return T`Houdt ${stageWord(m[1])} aan`;
+  m = s.match(/^Waiting for (off|low|medium|high)$/);
+  if (m) return T`Wacht op ${stageWord(m[1])}`;
+  m = s.match(/^Physical changes accepted: (.+)$/);
+  if (m) return T`Wijzigingen aan de kachel overgenomen: ${m[1].split(", ").map((part) => changeText(...part.split("="))).join(", ")}`;
+  m = s.match(/^(.+); this device only, the room keeps its target$/);
+  if (m) return T`${backendText(m[1])}; alleen dit apparaat, de ruimte houdt zijn doel`;
+  m = s.match(/^Werkwijze: (\w+) → (\w+)$/);
+  if (m) return `${t("Werkwijze")}: ${t(MODE_NAMES[m[1]] || m[1])} → ${t(MODE_NAMES[m[2]] || m[2])}`;
+  m = s.match(/^(Werkwijze|Vloerverwarming|Ruimte): (.*)$/);
+  if (m) return `${t(m[1])}: ${t(m[2])}`;
+  if (BACKEND_NOTES_NL.has(s)) return t(s);
+  m = s.match(/^Ruimte, (.+?): (.*)$/);
+  if (m && BACKEND_ROOM_SETTING_NL[m[1]]) return `${t("Ruimte")}, ${t(BACKEND_ROOM_SETTING_NL[m[1]])}: ${m[2]}`;
+  return backendLine(s) ?? t(s);
+}
+
 export function powerLimitText(limit, labels) {
   const want = labels?.[limit.desired] ?? limit.desired;
+  if (limit.stage === "off") {
+    return limit.by === "house" ? T`Uit: geen vermogen over op de huisaansluiting (wil ${want}).`
+      : T`Uit: geen vermogen over in de groep van de ruimte (wil ${want}).`;
+  }
   return limit.by === "house" ? T`Teruggeschakeld: huisaansluiting vol (wil ${want}).`
     : T`Teruggeschakeld: groep van de ruimte vol (wil ${want}).`;
 }
@@ -307,6 +602,13 @@ export function niceStep(span, cw = 320) {
   const steps = [15, 30, 60, 120, 180, 360, 720, 1440].map((m) => m * 60000);
   const max = Math.max(3, Math.min(7, Math.floor((cw - CL - CR) / 55)));
   return steps.find((st) => span / st <= max) || steps[steps.length - 1];
+}
+
+// Ronde getallen langs de waarde-as (1, 2, 5, 10, 20, ...), hooguit een stuk of vijf.
+export function niceValueStep(span, min = 0) {
+  const raw = Math.max(span, 1e-9) / 4;
+  const mag = 10 ** Math.floor(Math.log10(raw));
+  return Math.max(min, [1, 2, 5, 10].map((m) => m * mag).find((step) => step >= raw * (1 - 1e-9)));
 }
 
 // Value at time t: last point at or before t (step) or interpolated (line) - letterlijke port.
@@ -372,9 +674,9 @@ export function renderTimeChart(spec, hidden, below = "") {
       return d;
     };
     let g = "";
-    const ystep = (hi - lo) < 3 ? (hi - lo) / 2 : Math.max(panel.unit === "%" ? 50 : 1, Math.round((hi - lo) / 3));
-    const ylabel = (v) => (Math.abs(v) >= 10000 ? `${Math.round(v / 1000)}k` : String(Math.round(v * 100) / 100));
-    for (let v = lo; panel.series.length && v <= hi + 1e-9; v += ystep) {
+    const ystep = niceValueStep(hi - lo, panel.unit === "%" ? 50 : hi - lo < 3 ? 0 : 1);
+    const ylabel = (v) => (Math.abs(v) >= 10000 ? `${Math.round(v / 1000)}k` : v.toLocaleString(LOC, { maximumFractionDigits: 2, useGrouping: false }));
+    for (let v = Math.ceil(lo / ystep - 1e-9) * ystep + 0; panel.series.length && v <= hi + 1e-9; v += ystep) {
       g += `<line x1="${CL}" x2="${CW - CR}" y1="${y(v)}" y2="${y(v)}" stroke="currentColor" stroke-opacity="0.08"/>
         <text x="${CL - 5}" y="${y(v) + 3}" text-anchor="end" font-size="11" fill="currentColor" fill-opacity="0.7">${ylabel(v)}${panel.unit === "%" ? "%" : ""}</text>`;
     }
@@ -392,6 +694,8 @@ export function renderTimeChart(spec, hidden, below = "") {
     const lines = visible.map((ser) => `<path d="${path(ser)}" fill="none" stroke="${ser.color}" stroke-width="${ser.width || 2}"
       ${ser.dash ? `stroke-dasharray="${ser.dash}"` : ""} stroke-linejoin="round" stroke-linecap="round"/>`).join("");
     const nowLine = now > t0 && now < t1 ? `<line x1="${x(now)}" x2="${x(now)}" y1="${T}" y2="${H - B}" stroke="currentColor" stroke-opacity="0.35" stroke-dasharray="2 2"/>` : "";
+    // Grafieken met meer vakken onder elkaar (de huisgrafieken) krijgen per vak een kopje met de eenheid.
+    if (spec.captions && panel.label) svgs += `<div class="sub" style="margin:6px 0 0;font-size:0.85em">${esc(panel.label)}${panel.unit ? ` (${esc(panel.unit)})` : ""}</div>`;
     svgs += `<svg viewBox="0 0 ${CW} ${H}" data-panel="${pi}" width="100%" height="${H}" aria-label="${esc(panel.label || "")}">${bands}${g}${lines}${nowLine}
       <line class="cursor" x1="-10" x2="-10" y1="${T}" y2="${H - B}" stroke="currentColor" stroke-opacity="0.5"/></svg>`;
   });
@@ -433,26 +737,783 @@ export function renderNav(spec, room) {
 // vcc-panel.js's eigen EN-dictionary: de sleutel is de letterlijke Nederlandse tekst zoals
 // die in dit bestand in t()/T() staat (voor T`` is dat de tekst met {} als plaatshouder).
 export const EN = {
+  "Niet alles is teruggezet: zie de melding in Home Assistant en zet die kachels zelf goed.": "Not everything was put back: see the notification in Home Assistant and set those heaters yourself.",
+  "Het apparaat is opnieuw geladen of verwijderd; de meting is gestopt.": "The device was reloaded or removed; the measurement stopped.",
+  "Het apparaat is niet bereikbaar; de meting is gestopt.": "The device cannot be reached; the measurement stopped.",
+  "Het apparaat ging niet aan; de meting is gestopt.": "The device did not switch on; the measurement stopped.",
+  "Het apparaat ging niet uit; de meting is gestopt.": "The device did not switch off; the measurement stopped.",
+  "De meting is vanzelf gestopt: de pagina was 3 minuten niet in beeld.": "The measurement stopped by itself: the page was out of sight for 3 minutes.",
+  "De meting is vanzelf gestopt na 15 minuten.": "The measurement stopped by itself after 15 minutes.",
+  "Instellingen en leerwaarden van de ruimte niet teruggezet bij: {}. Die hangen nu in een andere ruimte dan in het bestand.": "Room settings and learned values not restored for: {}. These now hang in another room than in the file.",
+  "Geen bruikbare cyclus: er is geen uit-fase voor en na een aan-fase gemeten.": "No usable cycle: no off phase was measured before and after an on phase.",
+  "Het verschil is {} W: te weinig om betrouwbaar te meten tegen het gewone verbruik.": "The difference is {} W: too little to measure reliably against normal use.",
+  "Aantal cycli moet tussen {} en {} liggen.": "The number of cycles must be between {} and {}.",
+  "Duur van de aan-fase moet tussen {} en {} seconden liggen.": "The on phase must last between {} and {} seconds.",
+  "Duur van de uit-fase moet tussen {} en {} seconden liggen.": "The off phase must last between {} and {} seconds.",
+  "Terugzetten mislukt: {}": "Restoring failed: {}",
+  "De meting is onverwacht gestopt; controleer de kachels.": "The measurement stopped unexpectedly; check the heaters.",
+  "Het doel moet tussen {} en {} °C liggen.": "The target must be between {} and {} °C.",
+  "Er is weer ruimte; de kachel schakelt zo bij (wil {}).": "There is room again; the heater steps up shortly (wants {}).",
+  "Huis vol: 1 kachel krijgt nu minder dan hij wil.": "House full: 1 heater gets less than it wants now.",
+  "Huis vol: {} kachels krijgen nu minder dan ze willen.": "House full: {} heaters get less than they want now.",
+  "1 kachel krijgt minder dan hij wil omdat zijn ruimte vol zit.": "1 heater gets less than it wants because its room is full.",
+  "{} kachels krijgen minder dan ze willen omdat hun ruimte vol zit.": "{} heaters get less than they want because their room is full.",
+  "1 apparaat staat uit door de vermogensgrens.": "1 device is off because of the power limit.",
+  "{} apparaten staan uit door de vermogensgrens.": "{} devices are off because of the power limit.",
+  "Stel de volgorde in bij Elektrische verwarming → Prioriteiten per ruimte en apparaat.": "Set the order under Electric heating → Priorities per room and device.",
+  "Prioriteiten": "Priorities",
+  "Automatisch laat VCC regelen. Uit is tijdelijk en loopt na de ingestelde tijd af.": "Automatic lets VCC control. Off is temporary and ends after the set time.",
+  "Het apparaat regelt zelf; VCC geeft alleen Uit/Aan en het doel 1-op-1 door.": "The device regulates itself; VCC only passes on Off/On and the target.",
+  "Bij 1-op-1 doorgeven beslist het apparaat zelf; de handmatige stand Uit kan dan niet.": "In 1:1 passthrough the device decides for itself, so manual Off is not possible.",
+  "Uit: handmatige stand staat op Uit": "Off: the manual stage is Off",
+  "Handmatige stand: {}": "Manual stage: {}",
+  "Lager gehouden voor de vermogensgrens: {}": "Held lower for the power limit: {}",
+  "Uit: geen vermogen over op de huisaansluiting (wil {}).": "Off: no power left on the house connection (wants {}).",
+  "Uit: geen vermogen over in de groep van de ruimte (wil {}).": "Off: no power left in the room's group (wants {}).",
+  "Verwarmt.": "Heating.",
+  "Verwarmt nu niet.": "Not heating now.",
+  "Staat uit: een ander apparaat met voorrang levert al.": "Off: another device with priority already delivers.",
+  "een ander apparaat met voorrang levert al": "another device with priority already delivers",
+  "Een slimme radiatorkraan. VCC geeft hem de doeltemperatuur.": "A smart radiator valve. VCC gives it the target temperature.",
+  "VCC regelt de thermostaat of de kraan, niet de ketel. Daarvoor heb je een ketelthermostaat of SAT nodig.": "VCC controls the thermostat or the valve, not the boiler. For that you need a boiler thermostat or SAT.",
+  "Gebruik je SAT? Koppel dan de thermostaat of VCC-ruimte in de instellingen van SAT. Volgt SAT de thermostaat al, dan is er niets meer te doen. Een kraan zonder iets dat de ketel laat branden verwarmt niets.": "Do you use SAT? Then add the thermostat or VCC room in the settings of SAT. If SAT already follows the thermostat, there is nothing left to do. A valve without something that makes the boiler burn heats nothing.",
+  "Begin veilig: op 0% regelt VCC met vaste drempels en leert op de achtergrond. Het geleerde stuurt nog niet mee.": "Start safe: at 0% VCC controls with fixed thresholds and learns in the background. What it learned does not steer yet.",
+  "Algemeen (geldt voor alle CV-apparaten)": "General (applies to every central heating device)",
+  "Bij een CV-kraan of CV-thermostaat bepaalt de factor mee hoeveel voorsprong de ruimte krijgt. De maximale verhoging van het instelpunt stel je in bij Huis > Instellingen, onder Algemeen.": "For a radiator valve or CV thermostat the factor also decides how much head start the room gets. Set the maximum setpoint boost under House > Settings, in General.",
+  "De P1-meter (huisverbruik) is nodig om de huisaansluiting goed te bewaken en voor de vermogentest. De andere sensoren zijn voor het ketelblok en de kleur van de CV-leidingen. Niets gekozen? Dan telt VCC alleen de kachels zelf.": "The P1 meter (house consumption) is needed to guard the house connection well and for the power test. The other sensors are for the boiler panel and the colour of the heating pipes. Nothing chosen? Then VCC counts only the heaters themselves.",
+  "Deze volgorde geldt niet voor de CV-ketel: die verdeelt SAT.": "This order does not apply to the boiler; SAT divides the boiler's heat.",
+  "Wat de hele huisaansluiting mag leveren, in Watt. Bijvoorbeeld 3 × 25 A × 230 V = 17250 W. Leeg: VCC bewaakt de aansluiting niet.": "What the whole house connection may deliver, in watts. For example 3 × 25 A × 230 V = 17250 W. Empty: VCC does not guard the connection.",
+  "Andere kachels terug: seconden ertussen": "Other heaters back on: seconds in between",
+  "Toegestane afwijking van het typeplaatje (%)": "Allowed deviation from the rating plate (%)",
+  "Geen elektrische kachel of vloerverwarming gevonden. Voeg er eerst een toe met Apparaat toevoegen.": "No electric heater or floor heating found. First add one with Add device.",
+  "VCC meet wat een elektrische kachel trekt door hem een paar keer aan en uit te zetten en op de P1-meter te kijken. Je hebt een P1-meter nodig (koppelen bij Huis > Instellingen > Huis-energiesensoren). Zet tijdens de meting geen waterkoker, oven of wasmachine aan.": "VCC measures what an electric heater draws by switching it on and off a few times and watching the P1 meter. You need a P1 meter (couple it under House > Settings > House energy sensors). Do not use a kettle, oven or washing machine during the measurement.",
+  "De P1-meter ({}) geeft geen waarde": "The P1 meter ({}) gives no value",
+  "Schakelen duurde langer dan {} s; de meting is gestopt.": "Switching took longer than {} s; the measurement stopped.",
+  "Er is geen P1-meter gekoppeld aan het huis.": "No P1 meter is coupled to the house.",
+  "Er loopt al een meting of het terugzetten is nog bezig. Wacht tot die klaar is.": "A measurement is running or devices are still being restored. Wait until it is done.",
+  "Terugzetten per: kies 0 tot 60 seconden (0 is meteen).": "Seconds in between: choose 0 to 60 (0 is at once).",
+  "Kies een stand die dit apparaat heeft (laag, midden of hoog).": "Choose a stage this device has (low, medium or high).",
+  "Dit apparaat bestaat niet (meer).": "This device does not exist (any more).",
+  "Het vermogen leren werkt voor elektrische apparaten en de Euroms.": "Measuring power works for electric devices.",
+  "Er loopt geen handmatige meting voor dit apparaat.": "No manual measurement is running for this device.",
+  "{}: {} → {}{}": "{}: {} → {}{}",
+  "Grens voor Midden": "Medium threshold",
+  "Grens voor Hoog": "High threshold",
+  "Kleinste temperatuurverschil": "Minimum temperature change",
+  "Wachttijd voor een andere stand": "Stability delay",
+  "Maximaal te warm": "Maximum overshoot",
+  "Wachttijd op bevestiging": "Command feedback delay",
+  "Duur handmatige stand en handbediening": "Manual power and hand control duration",
+  "Invloed van het leren": "Intervention factor",
+  "Maximale kachelmeting": "Maximum heater reading",
+  "Reactie van het leren op tekort": "Learning response to shortfall",
+  "Langzame bijsturing van het leren": "Learning slow correction",
+  "Traagheid van te warm gemeten": "Heater lead lag",
+  "Vermogen op Laag": "Power on Low",
+  "Vermogen op Midden": "Power on Medium",
+  "Vangnet: te warm gemeten uitfaseren na": "Safety net: fade out reads too warm after",
+  "Maximale verhoging van het instelpunt": "Maximum setpoint boost",
+  "Prioriteit in de ruimte": "Room priority",
+  "Vermogen op Hoog": "Power on High",
+  "Ruimtemaximum": "Room power limit",
+  "verwarmen": "heat",
+  "Doorgeven mislukt: {}": "Passing on failed: {}",
+  "Opnieuw proberen mislukt: {}": "Retry failed: {}",
+  "Beoordeling uitgesteld: wijzigingen aan de kachel komen nog binnen": "Assessment postponed: changes on the heater are still coming in",
+  "Bevestigd na {} s: {}": "Confirmed after {} s: {}",
+  "Logniveau: {}": "Log level: {}",
+  "Instelling overnemen van de kachel: {}": "Adopting changes made on the heater: {}",
+  "Vermogen regelen: {}": "Power control: {}",
+  "Ventilator wijkt af: verwacht {}, gemeld {}": "Fan differs: expected {}, reported {}",
+  "Stand van de kachel overgenomen: {}": "Heater setting copied over: {}",
+  "Ventilator meldt de gevraagde stand: {}": "Fan reports the requested stage: {}",
+  "Instelpunt van de kachel overgenomen: {} °C": "Setpoint taken over from the heater: {} °C",
+  "Aanzetten niet overgenomen: de kachel is alweer uit": "Switch-on not taken over: the heater is off again",
+  "Vermogensgrens: meteen terug naar {}": "Power limit: straight back to {}",
+  "Gelijkzetten mislukt: {}": "Synchronising failed: {}",
+  "Werkstand: {}": "Mode: {}",
+  "Commando: {}, doel {} °C": "Command: {}, target {} °C",
+  "Stand gekozen: {}": "Stage chosen: {}",
+  "Kamersensor {} beweegt niet terwijl de andere dat wel doen; niet gebruikt": "Room sensor {} does not move while the others do; left out",
+  "Wijzigingen aan de kachel niet bevestigd; niet overgenomen": "Changes on the heater not verified; not taken over",
+  "Uit naar de kachel gestuurd": "Off sent to the heater",
+  "Handbediening op de kachel tot {}": "Manual control on the heater until {}",
+  "De kamersensor \"{}\" beweegt niet terwijl de andere sensoren van deze ruimte warmer worden. VCC gebruikt hem niet tot hij weer beweegt.": "The room sensor \"{}\" does not move while the other sensors of this room warm up. VCC leaves it out until it moves again.",
+  "Laat je schema of Smart Heating Control voortaan de VCC-thermostaat sturen, niet het apparaat zelf.": "From now on let your schedule or Smart Heating Control steer VCC's thermostat, not the device itself.",
+  "Uit: geen temperatuur van de kachel of een kamersensor": "Off: no temperature from the heater or a room sensor",
+  "Bijwerking van eigen commando ({}), genegeerd": "Side effect of own command ({}), ignored",
+  "Rechtstreeks doorgegeven ({})": "Passed straight on ({})",
+  "Rechtstreeks doorgeven": "Passing straight through",
+  "Kalibratie van te warm meten gewist": "Reads-too-warm calibration cleared",
+  "Commando {} vervangen door {}": "Command {} replaced by {}",
+  "Eco-stand doorgegeven": "Eco passed on",
+  "Opnieuw beoordeeld": "Assessed again",
+  "Ventilator veranderde mee met het instelpunt; geen handbediening": "Fan changed along with the temperature; not manual",
+  "Ventilator uit bij kachel uit; genegeerd": "Fan off with heater off; ignored",
+  "Uit was VCC's eigen opdracht; geen handbediening": "Off was VCC's own command; not manual",
+  "Handbediening voorbij; VCC regelt weer": "Manual control ended; VCC regulates again",
+  "Op de kachel aangezet; VCC staat nu ook aan": "Switched on at the heater; VCC is on too",
+  "Tussenstand gemeld ({}), wachten op bevestiging": "In-between report ({}), waiting for confirmation",
+  "Geleerde waarden niet leesbaar; begint opnieuw": "Learned values unreadable; starting over",
+  "Handmatige stand {} verlopen; weer automatisch": "Manual stage {} expired; automatic again",
+  "Uit bevestigd na {} keer vragen": "Off confirmed after {} requests",
+  "Ventilator staat al op {}": "Fan already on {}",
+  "Ventilatorstand {} bevestigd": "Fan stage {} confirmed",
+  "Aan de kachel uitgezet; VCC staat nu ook uit": "Switched off at the heater; VCC is off too",
+  "Mogelijk aan de kachel aangezet": "Possibly switched on at the heater",
+  "Wijziging aan de kachel niet overgenomen ({})": "Change on the heater not taken over ({})",
+  "{} gevraagd; wacht op de kachel": "{} requested; waiting for the heater",
+  "Kamersensor blijft op {} °C; VCC gebruikt de meting van de kachel": "Room sensor stays at {} °C; VCC uses the heater's reading",
+  "Ruimte-instelling gewijzigd": "Room setting changed",
+  "Ventilatorstand {} verstuurd": "Fan stage {} sent",
+  "Eco-stand naar de kachel gestuurd": "Eco preset sent to the heater",
+  "Instelling gewijzigd; opnieuw beoordelen": "Setting changed; assessing again",
+  "Instellingen verwerkt; vermogen opnieuw bepaald": "Settings applied; power recalculated",
+  "Werkwijze gewijzigd": "Strategy changed",
+  "Wacht {2} s voor {0}": "Waiting {2} s for {0}",
+  "Bijwerking van de voorkeurstand ({}), genegeerd": "Side effect of the preset ({}), ignored",
+  "VCC wacht {1} s en regelt dan verder": "VCC waits {1} s, then carries on",
+  "Waar: Elektrische verwarming.": "Where: Electric heating.",
+  "Geef per ruimte een huisprioriteit bij Elektrische verwarming.": "Give each room a house priority under Electric heating.",
+  "Bij stroomtekort heeft dan geen ruimte voorrang. Geef een ruimte een lagere huisprioriteit als die voor moet gaan.": "No room then goes first when power is short. Give a room a lower house priority if it should.",
+  "VCC weet niet wat dit apparaat trekt. Het telt niet mee in de grenzen en wordt niet teruggeschakeld.": "VCC does not know what this device draws. It does not count towards the limits and is not stepped down.",
+  "1 kachel wacht op zijn beurt en schakelt zo bij.": "1 heater is waiting its turn and switches on shortly.",
+  "De gezondheidscheck lukt nu niet.": "The health check is not working right now.",
+  "Geen ruimte geselecteerd.": "No room selected.",
+  "Vul het vermogen als hij aan staat in (50 tot 5000 W).": "Fill in the power when it is on (50 to 5000 W).",
+  "gekalibreerd op {}, {} metingen": "calibrated on {}, {} samples",
+  "gekalibreerd, {} metingen": "calibrated, {} samples",
+  "met {}": "with {}",
+  "{} van 3 metingen, nog startwaarde": "{} of 3 samples, still the starting value",
+  "Te warm op {}": "Reads too warm on {}",
+  "Kalibreren zonder vaste kamersensor": "Calibrate without a permanent room sensor",
+  "Als de kachel lang genoeg in dezelfde stand staat, ongeveer drie keer de naijltijd, is de meter in de kachel op temperatuur. Het verschil met de kamersensor op dat moment is één meting. Vanaf 3 metingen vertrouwt VCC het gemiddelde.": "When the heater has stayed on one stage long enough, about three times the lag, its own meter has settled. The difference with the room sensor at that moment is one sample. From 3 samples VCC trusts the average.",
+  "Geen verdieping": "No floor",
+  // Vermogen leren (2026-12-28)
+  "Vermogen leren": "Learn power",
+  "Test wat een elektrisch apparaat werkelijk gebruikt, met de P1-meter van het huis. Het apparaat moet op Uit staan. De uitkomst past VCC nergens zelf toe: u kiest dat hier.": "Test what an electric device really uses, with the house P1 meter. The device must be off. VCC does not apply the result by itself: you choose that here.",
+  "Geen elektrische apparaten gevonden.": "No electric devices found.",
+  "Aantal cycli": "Number of cycles",
+  "Aan (seconden)": "On (seconds)",
+  "Uit (seconden)": "Off (seconds)",
+  "Automatisch meten": "Measure automatically",
+  "Handmatig meten": "Measure manually",
+  "Bezig met meten": "Measuring",
+  "Stop": "Stop",
+  "Status verversen": "Refresh status",
+  "hoog": "high",
+  "midden": "medium",
+  "laag": "low",
+  "niet meetbaar": "not measurable",
+  "Betrouwbaarheid": "Reliability",
+  "Gebruik als Vermogen op Hoog": "Use as Power on High",
+  "Meten mislukt": "Measuring failed",
+  "Gestopt. De kachel staat uit.": "Stopped. The heater is off.",
+  "Kies het apparaat": "Choose the device",
+  "Per gemeten stand": "Per measured stand",
+  "Totaal": "Total",
+  "Meting": "Measurement",
+  "Zoeken": "Search",
+  "Naam of ruimte": "Name or room",
+  "Alle ruimtes": "All rooms",
+  "gevonden, kies een apparaat": "found, choose a device",
+  "Bedienkaart": "Control card",
+  "Tijdens de meting niet te bedienen.": "Not operable during the measurement.",
+  "Gestopt. Alles is weer teruggezet.": "Stopped. Everything has been restored.",
+  "Bezig met terugzetten": "Restoring the heater",
+  "Per cyclus": "Per cycle",
+  "Doel teruggezet": "Target put back",
+  "Wacht op beurt": "Waiting its turn",
+  "{} van 24 uur niets": "nothing for {} of 24 hours",
+  "Direct bij een wijziging, en elke 30 seconden. Laatst bijgewerkt {}.": "At once on a change, and every 30 seconds. Last updated {}.",
+  "De P1 meet {}, het huismaximum is {}.": "The P1 reads {}, the house maximum is {}.",
+  "Huisgrens overschreden": "House limit exceeded", "Waar: Vermogen.": "Where: Power.",
+  "Temperatuur onbekend": "Temperature unknown", "Geen enkele sensor of apparaat in deze ruimte geeft nu een temperatuur.": "No sensor or device in this room reports a temperature.",
+  "Waar: de ruimte, blok Sensoren.": "Where: the room, Sensors block.",
+  "{} van {} in gebruik: {} uit de reserve": "{} of {} in use: {} from the reserve",
+  "Vul het in bij Huis > Instellingen, met daarnaast de reserve.": "Fill it in under House > Settings, with the reserve next to it.",
+  "Is de meter gekoppeld en geeft hij waarden. Na 2 minuten stilte telt VCC alleen de kachels.": "Is the meter linked and does it give values. After 2 minutes of silence VCC counts only the heaters.",
+  "Kies de meter bij Huis > Instellingen, of kijk in Home Assistant of hij nog meet.": "Choose the meter under House > Settings, or check in Home Assistant whether it still measures.",
+  "VCC kijkt een dag lang: pas als een fase zo lang niets geeft, meldt hij het.": "VCC watches for a day: only when a phase gives nothing that long does it report it.",
+  "Zet hieronder per fase aan wat je wilt zien.": "Below, switch on the phases you want to see.",
+  "Kies een andere bron bij Huis > Instellingen.": "Choose another source under House > Settings.",
+  "Warm water": "Hot water",
+  "Optioneel. Geeft de gekoppelde meter iets.": "Optional. Does the linked meter give something.",
+  "Kijk in Home Assistant of de meter nog meet.": "Check in Home Assistant whether the meter still measures.",
+  "Optioneel. Geven de watersensoren iets.": "Optional. Do the water sensors give something.",
+  "Kijk in Home Assistant of de sensor nog meet.": "Check in Home Assistant whether the sensor still measures.",
+  "Optioneel. Geven de gekoppelde ketelsensoren en de CV-regeling iets.": "Optional. Do the linked boiler sensors and the heating control give something.",
+  "Kijk in Home Assistant of de ketelkoppeling nog werkt.": "Check in Home Assistant whether the boiler link still works.",
+  "Meting van een kachel": "Heater measurement", "{} keer": "{} times", "Bekijk": "View",
+  "Vastgehouden na een piek": "Held after a peak", "VCC houdt nog {} W vrij voor de piek van de laatste 5 minuten.": "VCC still keeps {} W free for the peak of the last 5 minutes.", "{} in gebruik, {} vastgehouden na een piek, {} vrij van {}": "{} in use, {} held after a peak, {} free of {}",
+  "Per apparaat: thermostaat aan of uit, wie de stand kiest (VCC of de kachel) en handmatig. Werkwijze en Doorleren gelden voor de hele ruimte (Instellingen > Ruimte-instellingen).": "Per device: thermostat on or off, who picks the setting (VCC or the heater) and manual. Strategy and Keep learning apply to the whole room (Settings > Room settings).",
+  "Wist alles wat deze ruimte geleerd heeft, niet de kalibratie per apparaat. Niet terug te draaien: download eerst een backup.": "Erases everything this room has learned, not the calibration per device. Cannot be undone: download a backup first.",
+  "Welke sensoren VCC per apparaat gebruikt, met waarschuwingen. Zonder kamersensor schat VCC de kamer uit het apparaat.": "Which sensors VCC uses per device, with warnings. Without a room sensor VCC estimates the room from the device.",
+  "{} over {} min": "{} in {} min", "Komt weer vrij": "Comes free again", "{} in gebruik, {} vrij, {} komt later vrij": "{} in use, {} free, {} comes free later", "Na een piek houdt VCC dat vermogen 2 minuten vrij en geeft het dan in stappen terug; onder de balk staat wanneer.": "After a peak VCC keeps that power free for 2 minutes and then gives it back in steps; below the bar you see when.",
+  "Ruimte vrij": "Room to spare", "Geen P1-meting: alleen de kachels tellen": "No P1 reading: only the heaters count", "Wacht na een piek": "Waiting after a peak", "Bijna vol": "Nearly full", "Boven het maximum: kachels schakelen terug": "Over the maximum: heaters step down", "Boven het maximum door de rest van het huis: de kachels staan uit": "Over the maximum because of the rest of the house: the heaters are off", "Huismaximum: {} W": "House maximum: {} W", "Reserve in gebruik": "Using the reserve", "{} kW komt binnen {} min weer vrij": "{} kW comes free within {} min", "Geen huismaximum ingesteld": "No house maximum set",
+  "Geef per ruimte een huisprioriteit bij Vermogen.": "Give each room a house priority under Power.",
+  "Te veel vermogen op één prioriteit": "Too much power on one priority",
+  "Kachels in de ruimte even belangrijk": "Heaters in the room equally important",
+  "In deze ruimtes delen de kachels wat de ruimte mag. Moet er een voorgaan, geef die een lager getal.": "In these rooms the heaters share what the room may use. If one should go first, give it a lower number.",
+  "{}: samen {}, de ruimte mag {}": "{}: {} together, the room may use {}",
+  "Heeft één prioriteit niet meer vermogen dan het huis mag, en heeft een volle ruimte een volgorde.": "Does no single priority ask more than the house may use, and does a full room have an order.",
+  "Prioriteit {}: {} ruimtes vragen samen {}, het huis mag {}. Bij tekort krijgt ieder weinig en sommige niets. Geef de belangrijkste ruimtes een lager getal (0 gaat voor).": "Priority {}: {} rooms ask {} together, the house may use {}. In a shortage each gets little and some get nothing. Give the most important rooms a lower number (0 goes first).",
+  "Samen {}, de ruimte mag {}. Ze delen dat. Moet er een voorgaan, geef die een lager getal.": "{} together, the room may use {}. They share it. If one should go first, give it a lower number.",
+  "prioriteit {}: {} ruimtes, {}": "priority {}: {} rooms, {}", "prioriteit {}: 1 ruimte, {}": "priority {}: 1 room, {}",
+  "Kies sensoren bij de ruimte.": "Choose sensors at the room.",
+  "Vul het in bij de ruimte.": "Fill it in at the room.",
+  "Controleer stroom en wifi van het apparaat.": "Check the power and wifi of the device.",
+  "Vul het in bij het apparaat, of meet het met de vermogentest.": "Fill it in at the device, or measure it with the power test.",
+  "Niets doen: VCC leert dit vanzelf tijdens het stoken.": "Nothing to do: VCC learns this by itself while heating.",
+  "Open de melding: daar staat wat je kunt doen.": "Open the message: it says what you can do.",
+  "Wat je kunt doen": "What you can do",
+  "al een dag niets": "nothing for a day",
+  "niet gekoppeld": "not linked",
+  "Een fase geeft al een dag niets. Kies bij Controles welke fasen je ziet; de stroomgrens werkt gewoon door.": "A phase has given nothing for a day. Choose the phases to show under Checks; the power limit keeps working.",
+  "Gasmeter geeft niets": "Gas meter gives nothing",
+  "Watersensor geeft niets": "Water sensor gives nothing",
+  "Ketel geeft niets": "Boiler gives nothing",
+  "De gekoppelde gasmeter geeft geen waarde. Het gasverbruik ontbreekt tot hij weer meet.": "The linked gas meter gives no value. Gas use is missing until it measures again.",
+  "Een gekoppelde watersensor geeft geen waarde. Het tapwaterverbruik klopt dan niet.": "A linked water sensor gives no value. Hot water use is then not correct.",
+  "Een gekoppelde ketelsensor of de CV-regeling geeft geen waarde.": "A linked boiler sensor or the heating control gives no value.",
+  "Waar: controleer de meter in Home Assistant.": "Where: check the meter in Home Assistant.",
+  "Waar: controleer de sensor in Home Assistant.": "Where: check the sensor in Home Assistant.",
+  "Waar: controleer de ketelkoppeling in Home Assistant.": "Where: check the boiler link in Home Assistant.",
+  "{} kachels wachten op hun beurt en schakelen zo bij.": "{} heaters are waiting their turn and will switch on shortly.",
+  "Nu is dat {} W. VCC rekent nog even met de piek van de laatste 5 minuten, zodat een waterkoker of wasmachine die terugkomt niet meteen over de grens gaat.": "Right now that is {} W. VCC still counts the peak of the last 5 minutes for a while, so that a kettle or washing machine that comes back does not go straight over the limit.",
+  "Al een dag geen waarde van een van de drie fasen. Laat de balkjes per fase staan of zet ze uit; de stroomgrens rekent met het totaal en werkt gewoon.": "No value from one of the three phases for a day. Keep the bars per phase or switch them off; the power limit uses the total and works as usual.",
+  "Balkjes per fase tonen": "Show the bars per phase",
+  "Meldingen": "Messages",
+  "Controles": "Checks",
+  "Geen fasesensoren gevonden: er zijn geen balkjes.": "No phase sensors found: there are no bars.",
+  "Dit kijkt VCC na, elke 5 minuten en als je op Opnieuw controleren drukt.": "VCC checks these every 5 minutes and when you press Check again.",
+  "Fasen van de P1-meter": "Phases of the P1 meter",
+  "Ruimteprioriteiten": "Room priorities",
+  "Maximum per ruimte": "Maximum per room",
+  "Apparaten bereikbaar": "Devices reachable",
+  "Metingen van de kachels": "Heater measurements",
+  "Is er een maximum voor de huisaansluiting ingevuld.": "Is a maximum for the house connection filled in.",
+  "Is de meter gekoppeld en geeft hij waarden.": "Is the meter linked and does it give values.",
+  "Geven alle drie de fasen de afgelopen dag een waarde.": "Did all three phases give a value in the past day.",
+  "Is er een weer of buitensensor, en geeft die iets.": "Is there a weather or outdoor sensor, and does it give something.",
+  "Zijn niet alle ruimtes even belangrijk.": "Are not all rooms equally important.",
+  "Heeft elke ruimte een werkende meting.": "Does every room have a working reading.",
+  "Is bij meer apparaten een maximum voor de ruimte ingevuld.": "Is a room maximum filled in where there are more devices.",
+  "Geeft elk apparaat zijn stand door.": "Does every device report its state.",
+  "Weet VCC wat elke elektrische kachel trekt.": "Does VCC know what every electric heater draws.",
+  "Is het opwarmgedrag van elke kachel al geleerd.": "Has the warm-up behaviour of every heater been learned.",
+  "Klopt wat de kachels melden met wat je verwacht.": "Do the heaters report what you expect.",
+  "Een fase van de P1-meter geeft niets": "One phase of the P1 meter gives nothing",
+  "Al een dag geen waarde van een van de drie fasen. De balkjes per fase staan daarom uit. De stroomgrens rekent met het totaal en werkt gewoon.": "No value from one of the three phases for a day. The bars per phase are therefore off. The power limit uses the total and works as usual.",
+  "Waar: controleer de fasesensoren van je P1-meter in Home Assistant.": "Where: check the phase sensors of your P1 meter in Home Assistant.",
+  "Grijs: rest van het huis": "Grey: rest of the house",
+  "Rest van het huis": "Rest of the house",
+  "Reserve": "Reserve",
+  "Zoveel houdt VCC vrij onder het huismaximum, voor pieken van bijvoorbeeld een waterkoker of wasmachine. Leeg: geen reserve.": "VCC keeps this much free under the house maximum, for peaks from for example a kettle or washing machine. Empty: no reserve.",
+  "Gereserveerd: {} W. VCC blijft onder {} W.": "Reserved: {} W. VCC stays under {} W.",
+  "De reserve moet lager zijn dan het huismaximum.": "The reserve must be lower than the house maximum.",
+  "Het huis gebruikt meer dan het maximum: VCC schakelt kachels terug.": "The house uses more than the maximum: VCC is stepping heaters down.",
+  "Huis vol: 1 kachel wacht op stroom.": "House full: 1 heater is waiting for power.",
+  "Huis vol: {} kachels wachten op stroom.": "House full: {} heaters are waiting for power.",
+  "1 kachel wacht omdat zijn ruimte vol zit.": "1 heater is waiting because its room is full.",
+  "{} kachels wachten omdat hun ruimte vol zit.": "{} heaters are waiting because their room is full.",
+  "Genoeg stroom: geen kachel wordt tegengehouden.": "Enough power: no heater is held back.",
+  "Een volle balk is een derde van het huismaximum.": "A full bar is one third of the house maximum.",
+  "Balken ten opzichte van de zwaarste fase.": "Bars relative to the heaviest phase.",
+  "Buitentemperatuur geeft geen waarde": "Outdoor temperature gives no value",
+  "Het gekozen weer of de buitensensor geeft niets. VCC rekent nu zonder buitentemperatuur en kijkt niet vooruit.": "The chosen weather or outdoor sensor gives nothing. VCC now works without an outdoor temperature and does not look ahead.",
+  "Waar: controleer de sensor in Home Assistant, of kies een andere bij Instellingen → Huis → Buitentemperatuur.": "Where: check the sensor in Home Assistant, or choose another under Settings → House → Outdoor temperature.",
+  "Het blijft in de stand waarin het nu staat. Zet een kachel eerst uit als hij niet meer moet verwarmen.": "It stays in the state it is in now. Turn a heater off first if it should stop heating.",
+  "Geen van de kamersensoren geeft een waarde. VCC werkt nu met de temperatuur die de apparaten zelf melden; dat is minder nauwkeurig. Controleer de sensoren, of kies andere bij Sensoren.": "None of the room sensors gives a value. VCC now uses the temperature the devices report themselves, which is less accurate. Check the sensors, or choose others under Sensors.",
+  "Kamersensoren niet beschikbaar": "Room sensors unavailable",
+  "VCC kan dit apparaat nu niet aansturen. Controleer de voeding en de verbinding.": "VCC cannot control this device now. Check its power and connection.",
+  "Niet bereikbaar.": "Not reachable.",
+  "% van vol vermogen": "% of full power",
+  "In deze ruimte zit alleen een radiator zonder kraan. VCC regelt hier niets en leert niets; de radiator wordt warm zodra de CV draait.": "This room has only a radiator without a valve. VCC controls and learns nothing here; the radiator gets warm whenever the boiler runs.",
+  "P1-meter geeft geen waarde": "P1 meter gives no reading",
+  "VCC heeft al twee minuten niets van de meter gehoord. Het telt nu alleen de eigen kachels mee, niet de rest van het huis.": "VCC has heard nothing from the meter for two minutes. It now counts only its own heaters, not the rest of the house.",
+  "Waar: controleer de meter in Home Assistant, of kies een andere bij Instellingen → Huis → P1-meter.": "Where: check the meter in Home Assistant, or pick another under Settings → House → P1 meter.",
+  "Het nieuwe doel is meteen weer op {} gezet. Iets anders bepaalt het doel van deze kamer, bijvoorbeeld het schema of kinderslot van Smart Heating Control. Pas het daar aan.": "The new target was put straight back to {}. Something else decides this room's target, for example the schedule or child lock of Smart Heating Control. Change it there.",
+  "De gemeten waarde staat ingevuld; stel hem nog bij als je het beter weet en neem hem dan over.": "The measured value is filled in; adjust it if you know better, then take it over.",
+  "Voor een hoge betrouwbaarheid zijn minstens 3 cycli nodig.": "High reliability needs at least 3 cycles.",
+  "1 cyclus telt mee": "1 cycle counts",
+  "{} cycli tellen mee": "{} cycles count",
+  "onderling {}% verschil": "{}% apart from each other",
+  "tijdens Aan {}% van de tijd vlak": "steady for {}% of the time while on",
+  "Voor een hoge betrouwbaarheid zijn 3 cycli nodig, hooguit 10% verschil en 85% vlak.": "High reliability needs 3 cycles, at most 10% apart and 85% steady.",
+  "het apparaat meldde ook een andere stand": "the device also reported another stage",
+  "1 periode": "1 period",
+  "1 bruikbare periode geleerd": "1 usable period learned",
+  "niet meegeteld: buiten het verwachte venster": "not counted: outside the expected window",
+  "door jou uitgezet": "switched off by you",
+  "door jou aangezet": "switched on by you",
+  "{}% vlak": "{}% steady",
+  "Slepen: inzoomen": "Drag: zoom in",
+  "Slepen: wegknippen": "Drag: cut out",
+  "Slepen: basisverbruik": "Drag: base load",
+  "Sleep over een blok en laat los op de hoogte van het verbruik zonder dit apparaat. Een tik geldt voor die ene cyclus.": "Drag across a block and let go at the level of the consumption without this device. A tap applies to that one cycle.",
+  "Basis {} W van {} tot {} s": "Base {} W from {} to {} s",
+  "Basisverbruik (telt niet mee)": "Base load (left out)",
+  "Alles": "All",
+  "Alles tonen": "Show all",
+  "Na de meting kun je stukken wegknippen.": "After the measurement you can cut pieces out.",
+  "Sleep over een stuk dat niet klopt (er ging bijvoorbeeld een koelkast aan); de uitkomst rekent meteen opnieuw.": "Drag over a piece that is not right (a fridge switched on, say); the result is worked out again at once.",
+  "Geknipt {} tot {} s": "Cut {} to {} s",
+  "Let op: bij {} meldde het apparaat ook stand {}. Meet die stand opnieuw.": "Note: during {} the device also reported level {}. Measure that level again.",
+  "Let op: {} trekt niet meer dan {}. Klopt de stand op de kachel?": "Note: {} draws no more than {}. Is the level on the heater right?",
+  "Het apparaat meldde de hele meting zelf deze stand.": "The device itself reported this level for the whole measurement.",
+  "Tijdens Aan schommelt het verbruik: waarschijnlijk liep er iets anders mee. Knip dat stuk weg of meet opnieuw.": "The use wobbles while on: something else was probably running. Cut that piece out or measure again.",
+  "Alle cycli staan uit: zet er minstens een weer aan.": "All cycles are off: switch at least one back on.",
+  "Er is geen afgeronde meting om opnieuw te berekenen: meet opnieuw.": "There is no finished measurement to work out again: measure again.",
+  "betrouwbaarheid": "reliability",
+  "Typeplaatje: vermogen (W)": "Type plate: power (W)",
+  "Marge van het venster (%)": "Window margin (%)",
+  "Staat er op het typeplaatje bijvoorbeeld 1000 W, vul dat in: dan tellen alleen cycli mee die daarbij passen. Niet verplicht: leeg meet alles gewoon, zonder venster.": "If the type plate says 1000 W, for instance, fill that in: only cycles that fit it then count. Optional: left empty, everything is measured as usual, without a window.",
+  "Verwacht {} W; een cyclus telt mee van {} tot {} W.": "Expected {} W; a cycle counts from {} to {} W.",
+  "Weggelaten cycli: {}.": "Cycles left out: {}.",
+  "die vielen buiten het verwachte venster.": "they fell outside the expected window.",
+  "die week sterk af, waarschijnlijk schakelde er een ander apparaat mee.": "they differed strongly, another appliance probably switched along.",
+  "Geen enkele cyclus valt binnen het verwachte venster: controleer het typeplaatje en de stand.": "Not a single cycle falls within the expected window: check the type plate and the level.",
+  "Voor een zekerder getal: neem Aan en Uit minstens {} s.": "For a more certain number: make On and Off at least {} s.",
+  "De meter loopt ongeveer {} s achter op het schakelen; daar is in de uitkomst en de grafiek rekening mee gehouden.": "The meter lags about {} s behind the switching; the result and the chart allow for that.",
+  "Gemeten per cyclus": "Measured per cycle",
+  "Verwacht venster": "Expected window",
+  "Cyclus": "Cycle",
+  "aan van": "on from",
+  "tot": "to",
+  "meegeteld": "counted",
+  "niet meegeteld: week sterk af van de andere cycli, waarschijnlijk schakelde er een ander apparaat mee": "not counted: differs strongly from the other cycles, probably another device switched on too",
+  "Vermogensinstellingen": "Power settings",
+  "Neem over als Hoog": "Take over as High",
+  "Neem over als": "Take over as",
+  "Meet eerst een stand om over te nemen.": "Measure a stand first to take it over.",
+  "SAT staat uit": "SAT is off", "er ontbreekt een meting": "a measurement is missing", "raam open": "window open",
+  "warm water gaat voor": "hot water goes first", "alle kranen dicht": "all valves closed",
+  "Stel eerst Vermogen op Hoog in": "Set Power on High first",
+  "Neem eerst Hoog over: Laag en Midden worden als percentage van Hoog bewaard.": "Take over High first: Low and Medium are stored as a percentage of High.",
+  "Terugzetten per (seconden)": "Restore every (seconds)",
+  "Andere kachels uit tijdens de meting (daarna weer terug)": "Other heaters off during the measurement (back on afterwards)",
+  "Alle standen na elkaar meten": "Measure all stands one after another",
+  "Nog geen gemeten stand.": "No stand measured yet.",
+  "Vermogentest": "Power test",
+  "Vermogen per apparaat meten": "Measure power per device",
+  "Vermogen van elektrische apparaten en Euroms meten": "Measure the power of electric heaters and Euroms",
+  "Grafiek van het huisverbruik": "Chart of house consumption",
+  "Huisverbruik (P1-meter)": "House consumption (P1 meter)",
+  "Apparaat aan": "Device on",
+  "Nog geen meting.": "No measurement yet.",
+  "Nog geen schakeling.": "No switching yet.",
+  "vanaf": "from",
+  "Huisverbruik tijdens de meting": "House consumption during the measurement",
+  "Wat het apparaat deed": "What the device did",
+  "Uitkomst": "Outcome",
+  "Nog geen uitkomst.": "No outcome yet.",
+  "Bedien-opties": "Control options",
+  "Standen van de Euroms: kies de stand die u test. De uitkomst hoort bij die stand.": "Euroms stands: choose the stand you want to test. The outcome belongs to that stand.",
+  "Elektrische kachel: aan en uit. Automatisch schakelt VCC in cycli; handmatig schakelt u zelf.": "Electric heater: on and off. Automatic switches VCC in cycles; manual you switch yourself.",
+  "Geen standen gevonden.": "No stands found.",
+  "VCC vermogentest": "VCC power test",
+  "Test wat een elektrisch apparaat of een Euroms werkelijk gebruikt, met de P1-meter van het huis. Het apparaat moet op Uit staan. De uitkomst past VCC nergens zelf toe: u kiest dat hier.": "Test what an electric heater or a Euroms really uses, with the house P1 meter. The device must be off. VCC never applies the outcome itself: you choose that here.",
+  "Geen elektrische apparaten of Euroms gevonden.": "No electric heaters or Euroms found.",
+  "Stap 1: zet het apparaat op Uit. Stap 2: kies hoe u meet.": "Step 1: set the device to Off. Step 2: choose how to measure.",
+  "Let op: zet de andere kachels in het huis uit tijdens de meting; anders schommelt het huisvermogen en klopt de uitkomst niet.": "Note: switch the other heaters in the house off during the measurement; otherwise the house load fluctuates and the result will not be right.",
+  "Zet het apparaat met de knoppen Aan en Uit op de tijd die u wilt. Stop daarna om de uitkomst te zien.": "Set the device with the On and Off buttons for the time you want. Then stop to see the result.",
+  "VCC schakelt het apparaat zelf in de gekozen cycli. Dit duurt even.": "VCC switches the device itself in the chosen cycles. This takes a while.",
+  "Omzetten naar CV-thermostaat": "Convert to CV thermostat",
+  "Omzetten naar radiator zonder kraan": "Convert to radiator without valve",
+  "Omzetten naar radiator zonder kraan…": "Convert to radiator without valve…",
+  "Maakt er een radiator zonder kraan van in dezelfde ruimte. Het apparaat verdwijnt uit VCC, net als bij verwijderen.": "Makes it a radiator without valve in the same room. The device leaves VCC, just as with removing.",
+  "Omzetten…": "Converting…",
+  "Dit apparaat hoort bij geen ruimte; een radiator zonder kraan hoort in een ruimte.": "This device has no room; a radiator without valve belongs in a room.",
+  "{} omzetten naar een radiator zonder kraan?": "Convert {} to a radiator without valve?",
+  "VCC stopt met regelen en wist de instellingen, het geleerde en het regelpad van dit apparaat. In de ruimte blijft een radiator zonder kraan met deze naam staan.": "VCC stops controlling and erases the settings, the learned values and the control path of this device. A radiator without valve with this name stays in the room.",
+  "Niet omzetten": "Do not convert",
+  "Ja, omzetten": "Yes, convert",
+  "Omgezet naar radiator zonder kraan: {}.": "Converted to radiator without valve: {}.",
+  "Deze radiator zonder kraan ({}) wordt een CV-thermostaat. Zodra het apparaat is toegevoegd, verdwijnt de naam uit de ruimte.": "This radiator without valve ({}) becomes a CV thermostat. Once the device is added, the name leaves the room.",
+  "Stand van het apparaat overgenomen": "Device state taken over",
+  "Niets aan de hand": "Nothing going on",
+  "Wacht tot het apparaat bereikbaar is": "Waiting for the device to respond",
+  "Kachel niet beschikbaar": "Heater unavailable",
+  "Kachel weer beschikbaar: opnieuw synchroniseren": "Heater available again: resynchronizing",
+  "Uit: de VCC-thermostaat staat uit": "Off: the VCC thermostat is off",
+  "Lerende regeling: {}, plan {}": "Learning control: {}, plan {}",
+  "Lerende regeling: {} ({} %, plan {})": "Learning control: {} ({} %, plan {})",
+  "Lerende regeling: {}": "Learning control: {}",
+  "Eigen commando teruggemeld ({}), genegeerd": "Own command reported back ({}), ignored", "instelpunt {} °C": "setpoint {} °C", "ventilatorstand {}": "fan {}", "kachel uit": "heater off", "werkstand {}": "mode {}", "voorkeurstand {}": "preset {}",
+  "Geschat vandaag: {} kWh.": "Estimated today: {} kWh.",
+  "Verbruik (geschat)": "Use (estimated)",
+  "Minder tonen": "Show less",
+  "Nog {} ruimtes ▾": "{} more rooms ▾",
+  "Nog {} apparaten ▾": "{} more devices ▾",
+  "Verdeling over de apparaten": "Split over the devices",
+  "apparaten": "devices",
+  "Vergelijk": "Compare",
+  "Gemiddelde ruimte": "Average room",
+  "nog geen gegevens": "no data yet",
+  "Per apparaat is er alleen voor vandaag.": "Per device there is only today.",
+  "Oplossen: laad de pagina vers. Blijft dit staan, herstart dan Home Assistant.": "Fix: load the page afresh. If this stays, restart Home Assistant.",
+  "Pagina vers laden": "Load page afresh",
+  "Energie per m³ gas": "Energy per m³ of gas",
+  "Om gas en stroom bij elkaar op te tellen. Standaard 9,8 (Nederlands aardgas); op je jaarafrekening staat de calorische waarde.": "To add gas and electricity together. Default 9.8 (Dutch natural gas); your annual bill shows the calorific value.",
+  "De verdeling over de ruimtes is een schatting. 1 m³ gas telt als {} kWh.": "The split over the rooms is an estimate. 1 m³ of gas counts as {} kWh.",
+  "Koppel een gasmeter bij Huis > Instellingen om het gas per ruimte te zien.": "Link a gas meter under House > Settings to see the gas per room.",
+  "Hier is geen verwarming die VCC telt.": "There is no heating here that VCC counts.",
+  "Aandeel van het huis": "Share of the house",
+  "De verdeling over de ruimtes is een schatting.": "The split over the rooms is an estimate.",
+  "Gisteren tot dit tijdstip": "Yesterday up to this time",
+  "De periode ervoor": "The period before",
+  "Grootste verbruiker": "Largest user",
+  "Gas per 100 liter niet ingesteld": "Gas per 100 liters not set",
+  "VCC weet niet hoeveel gas het warme water kost. Warm water telt dan mee als verwarmen, en de gassensoren voor verwarmen en tapwater blijven leeg.": "VCC does not know how much gas the hot water takes. Hot water then counts as heating, and the gas sensors for heating and hot water stay empty.",
+  "Waar: Instellingen → Huis → Gas → Gas per 100 liter warm water.": "Where: Settings → House → Gas → Gas per 100 liters of hot water.",
+  "Gas per 100 liter warm water (m³)": "Gas per 100 liters of hot water (m³)",
+  "Een ruimte gebruikt het meeste": "One room uses the most",
+  "Waar: Huis → Energie.": "Where: House → Energy.",
+  "Deze ruimte gebruikte vandaag ongeveer {}% van alle verwarming. Klopt dat niet met wat je verwacht, kijk dan naar het doel, een open raam of de sensor.": "This room used about {}% of all heating today. If that is not what you expect, look at its target, an open window or the sensor.",
+  "Verdeling van het verbruik": "Split of the use",
+  "Gebruikt een ruimte vandaag meer dan de helft van de verwarming.": "Does one room use more than half of today's heating.",
+  "Kijk bij die ruimte of het doel, een open raam of de sensor klopt.": "Check that room's target, an open window or the sensor.",
+  "{} dagen": "{} days",
+  "De geschiedenis kon niet worden gelezen.": "The history could not be read.",
+  "Kies van en tot, en daarna Toepassen.": "Choose from and to, then Apply.",
+  "Tapwater: {} gas.": "Hot water: {} of gas.",
+  "Er is geschiedenis vanaf het moment dat deze sensoren zijn gemaakt.": "There is history from the moment these sensors were made.",
+  "Niets geteld in deze periode.": "Nothing counted in this period.",
+  "In deze periode (geschat)": "In this period (estimated)",
+  "Rest van het huis nu: {}.": "Rest of the house now: {}.",
+  "Tot nu toe (geschat)": "So far (estimated)",
+  "Verwacht tot middernacht": "Expected by midnight",
+  "Verwarming: gas en stroom": "Heating: gas and electricity",
+  "Verdeling over de ruimtes": "Split over the rooms",
+  "ruimtes": "rooms",
+  "De verwachting volgt na een half uur tellen.": "The forecast appears after half an hour of counting.",
+  "Vol is al geteld, gestreept komt er naar verwachting nog bij, volgens het verbruik van vandaag en de warmtevraag met het weer.": "Solid is what is counted, striped is what is still expected, from today's use and the heat demand with the weather.",
+  "Gas voor verwarmen": "Gas for heating",
+  "Gas voor tapwater": "Gas for hot water",
+  "Vandaag nog niets geteld.": "Nothing counted yet today.",
+  "Niet verdeeld": "Not divided",
+  "Per ruimte": "Per room",
+  "Geschat vandaag: {} m³ gas.": "Estimated today: {} m³ of gas.",
+  "Gas vandaag": "Gas today",
+  "Gas voor verwarmen vandaag (geschat)": "Gas for heating today (estimated)",
+  "Meeste gas vandaag": "Most gas today",
+  "{} nu": "{} now",
+  "Vermogen nu": "Power now",
+  "Vandaag": "Today",
+  "Grootste verbruiker vandaag": "Largest user today",
+  "Vandaag samen (geschat)": "Today together (estimated)",
+  "Meest verbruikt vandaag": "Most used today",
+  "Geschat vandaag: {} kWh (nog maar {} uur gemeten).": "Estimated today: {} kWh (only {} hours measured so far).",
+  "Nog niet ver genoeg onder het doel om aan te gaan": "Not far enough below target to restart yet",
+  "Uit: geen vermogen over binnen de vermogensgrens": "Off: no power left within the power limit",
+  "Geen vermogen over binnen de vermogensgrens.": "No power left within the power limit.",
+  "Staat uit: handmatige stand Uit.": "Off: manual stage is Off.",
+  "Staat uit: de VCC-thermostaat staat uit.": "Off: the VCC thermostat is off.",
+  "Gevraagd {} % = mix van band {} % en geleerd {} % bij {} %": "Requested {} % = mix of band {} % and learned {} % at {} %",
+  "Vermogensgrens: {} -> {}": "Power limit: {} -> {}",
+  "Kies de ruimte waar deze radiator hangt.": "Choose the room this radiator hangs in.",
+  "Kies de ruimte waar deze radiator hangt, of maak een nieuwe ruimte.": "Choose the room this radiator hangs in, or make a new room.",
+  "Geef de naam van de nieuwe ruimte.": "Give the name of the new room.",
+  "Menu": "Menu",
+  "Huisgrens overschreden: {} W van {} W": "House limit exceeded: {} W of {} W",
+  "Kamer {}": "Room {}",
+  "Niet gevonden in deze installatie: {}": "Not found in this installation: {}",
+  "Samen met {}": "Together with {}",
+  "Toevoegen als {}": "Add as {}",
+  "{} tot {} °C buiten: {} periodes": "{} to {} °C outside: {} periods",
+  "+{} van +{}": "+{} of +{}",
+  "Grafieken": "Charts",
+  "Radiatorkraan": "Radiator valve",
+  "Regelpad": "Control path",
+  "Optimalisatie": "Optimisation",
+  "7 dagen": "7 days",
+  "Aan: VCC blijft doorlopend leren van je kamer; oudere metingen tellen na een week nog half mee. Zet uit om het geleerde te bevriezen.": "On: VCC keeps learning your room continuously; older measurements still count half after a week. Turn off to freeze what has been learned.",
+  "Algemeen": "General",
+  "Algemeen: geldt voor alle kachels": "General: applies to all heaters",
+  "Alle instellingen in een lijst": "All settings in a list",
+  "Alle instellingen staan ook in een lijst hieronder.": "All settings are also listed below.",
+  "Alle standen gekalibreerd": "All stages calibrated",
+  "Alleen een beheerder kan dit.": "Only an administrator can do this.",
+  "Als de kachel lang genoeg in dezelfde stand staat, ongeveer drie keer de naijltijd, is de meter in de kachel op temperatuur: dan is ongeveer 95 % van het verschil bereikt. Het verschil tussen de kachel en de kamersensor op dat moment is één meting.": "If the heater has stayed in the same stage long enough, about three times the lag time, the meter in the heater has reached temperature: then about 95 % of the difference has been reached. The difference between the heater and the room sensor at that moment is one measurement.",
+  "Altijd uit": "Always off",
+  "Basisvermogen": "Base power",
+  "Basisvermogen = verliesgetal × (doel − buiten). Geleerd uit rustige periodes van 30 minuten. Grenzen: 0 tot 100%.": "Base power = loss factor × (target − outside). Learned from quiet periods of 30 minutes. Limits: 0 to 100%.",
+  "Basisvermogen: verliesgetal per buitentemperatuur": "Base power: loss factor per outdoor temperature",
+  "Berekening": "Calculation",
+  "Beslissingen": "Decisions",
+  "Bevestiging kachel": "Heater confirmation",
+  "Bijsturing": "Correction",
+  "Blokplan": "Block plan",
+  "Buiten is minstens 3 °C kouder dan binnen, anders is het verschil te klein om te rekenen.": "Outside is at least 3 °C colder than inside, otherwise the difference is too small to calculate with.",
+  "Buitensensor": "Outdoor sensor",
+  "Buitensensor (daarna)": "Outdoor sensor (then)",
+  "Buitensensor opgeslagen": "Outdoor sensor saved",
+  "CV-overzicht": "CV overview",
+  "Cijfers per stand": "Figures per stage",
+  "Data": "Data",
+  "De balk onder het vermogen laat zien hoeveel het geleerde van deze kachel meebeslist naast de standen (de ingrijpfactor).": "The bar below the power shows how much the learned part of this heater helps decide alongside the stages (the intervention factor).",
+  "De kachel is nu niet bereikbaar. VCC stuurt niets tot hij terug is.": "The heater is not reachable right now. VCC sends nothing until it is back.",
+  "De kachel meet vaak veel te warm: het vangnet greep in of de correctie zat aan de grens. Plaats een tweede sensor in de kamer, op ooghoogte en uit de buurt van de kachel; dan regelt VCC op die sensor.": "The heater often measures much too warm: the safety net stepped in or the correction hit its limit. Place a second sensor in the room, at eye level and away from the heater; then VCC controls on that sensor.",
+  "De kamer verandert minder dan 0,2 °C per uur. Bij opwarmen of afkoelen gaat warmte in de muren zitten of komt eruit, dan klopt de som niet.": "The room changes less than 0.2 °C per hour. When warming or cooling, heat goes into or comes out of the walls and the sum does not add up.",
+  "De lerende regelaar zit nog niet in deze versie. Zodra hij er is, zie je hier wat VCC leert.": "The learning controller is not in this version yet. Once it is, you will see here what VCC learns.",
+  "De mix van bandadvies en lerend advies. Kiezen de banden uit, dan blijft de kachel uit.": "The mix of band advice and learned advice. If the bands choose off, the heater stays off.",
+  "De ruimte is het gebied in Home Assistant, net als bij Apparaten. Nieuwe ruimtes maak je in Home Assistant onder Instellingen, Gebieden.": "The room is the area in Home Assistant, as with Devices. You create new rooms in Home Assistant under Settings, Areas.",
+  "De stand die naar de kachel gaat.": "The stage that is sent to the heater.",
+  "De temperatuur die de kachel zelf meldt. Die sensor zit bij de kachel en leest hoger dan de kamer zolang de kachel aan staat.": "The temperature the heater reports itself. That sensor sits at the heater and reads higher than the room while the heater is on.",
+  "De temperatuur waarop VCC regelt.": "The temperature VCC controls to.",
+  "De thermostaat staat uit.": "The thermostat is off.",
+  "De thermostaat staat uit. De kachel blijft uit tot de thermostaat weer op Automatisch gaat.": "The thermostat is off. The heater stays off until the thermostat is back on Automatic.",
+  "Deel van het volle vermogen van de kachel, nu nodig om op temperatuur te komen of te blijven.": "Share of the heater's full power, now needed to reach or stay at temperature.",
+  "Deel van het volle vermogen van de kachels samen, nu nodig om op temperatuur te komen of te blijven.": "Share of the heaters' full power together, now needed to reach or stay at temperature.",
+  "Details bij Leren → Kachelmodel": "Details under Learning → Heater model",
+  "Deze kachel: vermogen, te warm gemeten, ingrijpfactor en grens": "This heater: power, measured too warm, intervention factor and limit",
+  "Deze stap opslaan": "Save this step",
+  "Dit is niet alleen het warmteverlies: ook de kamer die nog opwarmt telt mee. Dikkere pijlen naar buiten tonen hoeveel warmte er nu wegstroomt; de grafiek staat onder Leren.": "This is not only the heat loss: the room that is still warming up counts too. Thicker arrows outward show how much heat is leaving now; the chart is under Learning.",
+  "Doel en waarschuwingen": "Target and warnings",
+  "Doel ingesteld via de thermostaat (SHC)": "Target set via the thermostat (SHC)",
+  "Doel van de thermostaat": "Target of the thermostat",
+  "Door": "Through",
+  "Doorleren staat aan: VCC leert doorlopend bij, niet eenmalig. Nieuwe metingen tellen het zwaarst; na een week telt een meting nog half.": "Keep learning is on: VCC keeps learning continuously, not once. New measurements count the most; after a week a measurement counts half.",
+  "Doorleren staat uit: VCC leert niets bij en gebruikt wat het al weet. Aanzetten kan bij Bediening.": "Keep learning is off: VCC learns nothing new and uses what it already knows. You can turn it on under Control.",
+  "Doorsnede van de kamer met kachels, kamertemperatuur en buiten": "Cross-section of the room with heaters, room temperature and outside",
+  "Download als JSON voor diagnose": "Download as JSON for diagnosis",
+  "Een periode van een week geleden telt nog voor de helft. Heeft VCC voor een buitentemperatuur nog niets, dan neemt het het gemiddelde van de andere.": "A period from a week ago still counts for half. If VCC has nothing yet for an outdoor temperature, it takes the average of the others.",
+  "Een sensor zonder waarde valt weg en de andere gewichten schalen mee.": "A sensor without a value drops out and the other weights scale along.",
+  "Een stand die je zelf kiest gaat voor op de regeling, tot hij verloopt.": "A stage you choose yourself takes priority over the control, until it expires.",
+  "Een weerdienst, bijvoorbeeld Buienradar. Leeg = gebruikt de huisinstelling hieronder.": "A weather service, for example Buienradar. Empty = uses the house setting below.",
+  "Eerdere verwachtingen": "Earlier expectations",
+  "Effect: VCC kijkt alleen mee en leert; de bandregeling kiest de stand.": "Effect: VCC only observes and learns; the band control chooses the stage.",
+  "Effect: VCC trekt niets af en neemt de kachelmeting als kamer.": "Effect: VCC subtracts nothing and takes the heater measurement as the room.",
+  "Effect: een stand die je zelf kiest blijft staan tot je hem verandert.": "Effect: a stage you choose yourself stays until you change it.",
+  "Effect: geen trage correctie.": "Effect: no slow correction.",
+  "Effect: het vangnet staat uit.": "Effect: the safety net is off.",
+  "Eigen periode": "Custom period",
+  "Elke nieuwe stand wordt meteen gestuurd.": "Every new stage is sent immediately.",
+  "Elke wijziging werkt meteen en komt in het Regelpad.": "Every change takes effect immediately and appears in the Control path.",
+  "Er is een melding": "There is a notice",
+  "Er is geen buitentemperatuur. Kies een weerbron, dan kan VCC leren hoeveel warmte je kamer verliest.": "There is no outdoor temperature. Choose a weather source, so VCC can learn how much heat your room loses.",
+  "Er is geen kamersensor, dus VCC kan niet nameten hoeveel de kachel te warm meet en gebruikt de ingestelde waarden. Voeg een kamersensor toe op het tabblad Sensoren voor een betrouwbare kamertemperatuur.": "There is no room sensor, so VCC cannot measure how much the heater reads too warm and uses the set values. Add a room sensor on the Sensors tab for a reliable room temperature.",
+  "Er is geen minimum. Zonder iets geleerd gaat VCC ervan uit dat Laag de kamer op 18 °C houdt bij 8 °C buiten (de stippellijn). Eén rustig half uur weegt al twee keer zo zwaar als die aanname, dus na één periode telt het geleerde voor twee derde.": "There is no minimum. Without anything learned, VCC assumes that Low keeps the room at 18 °C at 8 °C outside (the dotted line). One quiet half hour already weighs twice as much as that assumption, so after one period the learned part counts for two thirds.",
+  "Er telt geen kamersensor mee. VCC schat de kamer dan uit de meting van de kachel zelf, die warmer is dan de kamer. Een kamersensor maakt de regeling veel beter.": "No room sensor counts. VCC then estimates the room from the heater's own measurement, which is warmer than the room. A room sensor makes the control much better.",
+  "Er zijn geen waarschuwingen: SHC en VCC werken goed samen.": "There are no warnings: SHC and VCC work well together.",
+  "Export": "Export",
+  "Extra vermogen voor het huidige tekort.": "Extra power for the current shortfall.",
+  "Eén meting kan toevallig mis zijn, door een open deur of zon op de sensor. Vanaf 3 metingen vertrouwt VCC het gemiddelde; elke nieuwe meting telt daarna voor een vijfde mee.": "One measurement can be wrong by chance, for example because of an open door or sun on the sensor. From 3 measurements VCC trusts the average; every new measurement then counts for a fifth.",
+  "Gebruikt": "Used",
+  "Gebruikt als de weerbron geen waarde heeft": "Used when the weather source has no value",
+  "Gecorrigeerd": "Corrected",
+  "Geen andere warmtebron. Wordt de kamer warmer terwijl de kachel uit staat (cv, zon, koken), dan pauzeert VCC een uur.": "No other heat source. If the room gets warmer while the heater is off (central heating, sun, cooking), VCC pauses for an hour.",
+  "Geen beslissingen met dit filter in deze periode.": "No decisions with this filter in this period.",
+  "Geen blokken: stand direct uit het bandadvies": "No blocks: stage directly from the band advice",
+  "Geen buitenbron: één basisvermogen voor alle weer": "No outdoor source: one base power for all weather",
+  "Geen handmatige stand": "No manual stage",
+  "Geen kamersensor: VCC gebruikt de ingestelde waarden.": "No room sensor: VCC uses the set values.",
+  "Geen kamersensoren. VCC schat de kamer uit de kachelmeting min wat de kachel te warm meet.": "No room sensors. VCC estimates the room from the heater measurement minus what the heater reads too warm.",
+  "Geen virtuele thermostaat gevonden.": "No virtual thermostat found.",
+  "Geen, gebruik de huisinstelling": "None, use the house setting",
+  "Gekozen stand": "Chosen stage",
+  "Geleerd uit": "Learned off",
+  "Geleerd uit uitschakelmomenten": "Learned from switch-off moments",
+  "Geleerd vermogen dat het doel vasthoudt bij deze buitentemperatuur.": "Learned power that holds the target at this outdoor temperature.",
+  "Geleerd, per 2 °C buiten": "Learned, per 2 °C outside",
+  "Geleerde waarden gewist.": "Learned values cleared.",
+  "Gewicht": "Weight",
+  "Gewicht is relatief, geen percentage: een sensor met gewicht 2 telt twee keer zo zwaar als een met gewicht 1, ongeacht het getal zelf. De kolom Aandeel toont hoeveel procent elke sensor nu echt meetelt. Correctie: een vaste plus of min als een sensor te hoog of te laag meet.": "Weight is relative, not a percentage: a sensor with weight 2 counts twice as heavily as one with weight 1, regardless of the number itself. The Share column shows what percentage each sensor really counts now. Correction: a fixed plus or minus if a sensor measures too high or too low.",
+  "Gewogen waarde van deze kamersensor(en). Gewicht en correctie pas je aan onder Sensoren.": "Weighted value of this room sensor(s). You change weight and correction under Sensors.",
+  "Herstellen vervangt de huidige instellingen en geleerde data van deze kachel door die uit het bestand, en herlaadt de kachel. VCC controleert het bestand eerst (versie, integratie, elke waarde); klopt er iets niet, dan verandert er niets.": "Restore replaces the current settings and learned data of this heater with those from the file, and reloads the heater. VCC checks the file first (version, integration, every value); if anything is wrong, nothing changes.",
+  "Het Regelpad laat zien wat VCC verwachtte en wat er echt gebeurde, en elke keuze die VCC maakte.": "The Control path shows what VCC expected and what actually happened, and every choice VCC made.",
+  "Het begin ligt in de toekomst.": "The start is in the future.",
+  "Het begin moet voor het eind liggen.": "The start must be before the end.",
+  "Het doel is bereikt.": "The target has been reached.",
+  "Het geleerde stuurt nog niet mee: VCC kijkt alleen mee. Zet de ingrijpfactor hoger als je het wilt laten meesturen.": "The learned part does not help control yet: VCC only observes. Raise the intervention factor if you want it to help.",
+  "Het geleerde stuurt nu mee bij het kiezen van de stand.": "The learned part now helps choose the stage.",
+  "Het geleerde telt nog niet mee (ingrijpfactor 0 %), VCC kijkt alleen mee.": "The learned part does not count yet (intervention factor 0 %), VCC only observes.",
+  "Het is warm genoeg, daarom staat de kachel uit.": "It is warm enough, so the heater is off.",
+  "Het plaatje toont het gemiddelde van de kachels.": "The picture shows the average of the heaters.",
+  "Het vangnet is nu actief: de kachelmeting zit al op het doel, dus VCC bouwt de correctie af en gaat uit van de kachelmeting.": "The safety net is now active: the heater measurement is already at the target, so VCC reduces the correction and relies on the heater measurement.",
+  "Hoog moet bij meer graden te koud beginnen dan Midden.": "High must start at more degrees too cold than Medium.",
+  "Historie laden…": "Loading history…",
+  "Hoe kouder buiten, hoe meer warmte de kamer verliest. VCC leert dat per 2 °C buitentemperatuur.": "The colder outside, the more heat the room loses. VCC learns that per 2 °C of outdoor temperature.",
+  "Hoeveel de kachel te warm meet, is nog niet geleerd; daarvoor is een kamersensor nodig en moet de kachel een tijd op dezelfde stand draaien.": "How much the heater reads too warm has not been learned yet; that needs a room sensor and the heater must run on the same stage for a while.",
+  "Hoeveel de kachelmeting boven de kamer ligt. Bouwt op als de kachel aan staat en zakt in ongeveer 20 tot 30 minuten weg na uitzetten.": "How much the heater measurement is above the room. It builds up while the heater is on and fades in about 20 to 30 minutes after switching off.",
+  "Hoeveel graden de kamer onder het doel zit. Negatief is te warm.": "How many degrees the room is below the target. Negative is too warm.",
+  "Hoeveel het lerend advies meetelt. 0% is alleen de bandregeling, 100% alleen de lerende regeling.": "How much the learned advice counts. 0% is only the band control, 100% only the learning control.",
+  "Huis-buitensensor opgeslagen": "House outdoor sensor saved",
+  "Huis-maximum vermogen opgeslagen": "House maximum power saved",
+  "Huis-weerbron opgeslagen": "House weather source saved",
+  "Huisinstelling: gebruikt door elk apparaat hierboven dat zelf geen weerbron of buitensensor instelt (één buitentemperatuur voor het hele huis).": "House setting: used by every device above that does not set its own weather source or outdoor sensor (one outdoor temperature for the whole house).",
+  "In de grafiek is Kamer (echt) wat er gebeurde, Verwachting nu wat VCC voor het komende uur verwacht, en zijn de grijze stippellijnen eerdere verwachtingen.": "In the chart, Room (actual) is what happened, Expectation now what VCC expects for the coming hour, and the grey dotted lines are earlier expectations.",
+  "Ingesteld": "Set",
+  "Instellen doe je bij Instellingen, onder deze kachel.": "You set this under Settings, below this heater.",
+  "Instellingen": "Settings",
+  "Instellingen-backup: de instellingen van deze kachel, de kamer- en buitenbron en wat VCC heeft geleerd, als één bestand: handig voor als je de kachel opnieuw instelt, of straks overzet. De geleerde waarden van de kachel zelf (verliesgetal, te warm gemeten) zitten erin; de Regelpad-geschiedenis niet.": "Settings backup: the settings of this heater, the room and outdoor source and what VCC has learned, as one file: handy if you set the heater up again, or move it later. The learned values of the heater itself (loss factor, measured too warm) are included; the Control path history is not.",
+  "Je hebt een kamersensor: VCC meet zelf hoeveel de kachel te warm meet als de kachel ruim een uur op dezelfde stand staat, en gebruikt de gemeten waarde vanaf 3 metingen.": "You have a room sensor: VCC measures for itself how much the heater reads too warm when the heater has been on the same stage for well over an hour, and uses the measured value from 3 measurements.",
+  "Je kunt de instellingen bekijken. Alleen een beheerder kan ze wijzigen.": "You can view the settings. Only an administrator can change them.",
+  "Je kunt de sensoren bekijken. Alleen een beheerder kan ze wijzigen.": "You can view the sensors. Only an administrator can change them.",
+  "Kachel onbereikbaar": "Heater unreachable",
+  "Kachel:": "Heater:",
+  "Kachelapparaat": "Heater device",
+  "Kachelmodel": "Heater model",
+  "Kachels": "Heaters",
+  "Kalibratie (kamersensor)": "Calibration (room sensor)",
+  "Kalibratie gewist.": "Calibration cleared.",
+  "Kamer volgens deze kachel": "Room according to this heater",
+  "Kamer, actueel": "Room, current",
+  "Kamer, geschat": "Room, estimated",
+  "Kamersensor aanwezig: VCC meet zelf na.": "Room sensor present: VCC measures for itself.",
+  "Kies deze thermostaat in een kamer van SHC als SHC hem moet sturen.": "Choose this thermostat in a room of SHC if SHC has to control it.",
+  "Kies een temperatuursensor…": "Choose a temperature sensor…",
+  "Kies eerst een sensor.": "Choose a sensor first.",
+  "Kiest welk geleerd basisvermogen geldt (per band van 2 °C).": "Chooses which learned base power applies (per band of 2 °C).",
+  "Klik om vast te zetten": "Click to pin",
+  "Koppel tijdelijk een losse sensor (Sensoren, Kamersensoren), laat elke stand ongeveer een uur draaien en haal hem weer weg. Een gekalibreerde stand telt daarna volledig mee, niet alleen het maximum, en blijft bewaard. Beter nog is een vaste tweede sensor.": "Temporarily link a loose sensor (Sensors, Room sensors), let each stage run for about an hour and remove it again. A calibrated stage then counts fully, not just the maximum, and is kept. Better still is a fixed second sensor.",
+  "Koppeling": "Link",
+  "Laatste keuzes van alle apparaten in deze ruimte, nieuwste eerst": "Latest choices of all devices in this room, newest first",
+  "Leerdata wissen": "Clear learning data",
+  "Leerstatus": "Learning status",
+  "Lerend advies": "Learned advice",
+  "Lerende regelaar nog niet actief, gebruikt: bandadvies": "Learning controller not active yet, uses: band advice",
+  "Let op: Laag moet lager zijn dan Midden.": "Note: Low must be lower than Medium.",
+  "Let op: de drempel voor Hoog moet hoger zijn dan die voor Midden.": "Note: the threshold for High must be higher than that for Medium.",
+  "Midden moet meer vermogen hebben dan Laag.": "Medium must have more power than Low.",
+  "Meer uitleg": "More information",
+  "Meting naast schatting": "Measurement next to estimate",
+  "Nog geen kachel ingesteld.": "No heater set up yet.",
+  "Nog geen opdrachten vastgelegd.": "No commands recorded yet.",
+  "Nog geen stand gekalibreerd": "No stage calibrated yet",
+  "Nog geen verwachtingen. Zodra de lerende regelaar een kamertemperatuur en buitentemperatuur heeft, legt VCC per blok vast wat het verwacht. Die verwachtingen blijven 7 dagen staan.": "No expectations yet. As soon as the learning controller has a room and outdoor temperature, VCC records what it expects per block. Those expectations stay for 7 days.",
+  "Nog geen wijzigingen vastgelegd. VCC legt ze vast vanaf deze versie, ook over herstarts heen.": "No changes recorded yet. VCC records them from this version on, also across restarts.",
+  "Nog niet actief": "Not active yet",
+  "Nog niet bekend hoeveel de kachel te warm meet, gebruikt: 0 °C": "Not known yet how much the heater reads too warm, uses: 0 °C",
+  "Nog niets geleerd. VCC gebruikt het startgetal (4 %/°C, Laag houdt 18 °C bij 8 °C buiten).": "Nothing learned yet. VCC uses the starting value (4 %/°C, Low keeps 18 °C at 8 °C outside).",
+  "Om heen en weer springen te voorkomen geldt ook Opnieuw aan vanaf en de stabiliteitsvertraging.": "To prevent jumping back and forth, Turn on again from and the stability delay also apply.",
+  "Ongeveer per blok van 30 min": "Roughly per block of 30 min",
+  "Op doel, kachel uit": "On target, heater off",
+  "Opdracht": "Command",
+  "Opdrachten aan de thermostaat": "Commands to the thermostat",
+  "Opgenomen vermogen": "Power drawn",
+  "Opgeslagen": "Saved",
+  "Opgeslagen voor alle kachels.": "Saved for all heaters.",
+  "Opgeslagen.": "Saved.",
+  "Opslaan zet dit voor alle kachels. Elke wijziging werkt meteen en komt in het Regelpad.": "Save applies this to all heaters. Every change takes effect immediately and appears in the Control path.",
+  "Optionele groep kamersensoren met per sensor een correctie en gewicht. Een sensor die meer dan 2 °C van de rest afwijkt telt tijdelijk niet mee.": "Optional group of room sensors, with a correction and weight per sensor. A sensor that differs more than 2 °C from the rest temporarily does not count.",
+  "Per kachel: vermogen, te warm gemeten, ingrijpfactor en grens": "Per heater: power, measured too warm, intervention factor and limit",
+  "Per °C binnen min buiten": "Per °C inside minus outside",
+  "Regelpad-export: de geschiedenis van metingen, beslissingen en verwachtingen van deze kachel, voor diagnose of om een melding bij toe te voegen.": "Control path export: the history of measurements, decisions and expectations of this heater, for diagnosis or to attach to a report.",
+  "Rekenpad nu": "Calculation path now",
+  "Rekenpad openen": "Open calculation path",
+  "Ruimte opgeslagen.": "Room saved.",
+  "Sensorgroep": "Sensor group",
+  "Sensorgroep uit, kamer = kachelmeting − te warm gemeten": "Sensor group off, room = heater measurement − measured too warm",
+  "Sleep de grepen om in te zoomen": "Drag the handles to zoom in",
+  "Smart Heating Control bepaalt het doel en het schema. VCC bepaalt hoe de kachel dat doel haalt en vasthoudt. VCC verandert nooit iets in SHC.": "Smart Heating Control sets the target and the schedule. VCC decides how the heater reaches and holds that target. VCC never changes anything in SHC.",
+  "Startaanname": "Starting assumption",
+  "Te warm gemeten": "Measured too warm",
+  "Te warm gemeten nu": "Measured too warm now",
+  "Te warm gemeten, ingesteld": "Measured too warm, set",
+  "Te warm gemeten, nagemeten": "Measured too warm, re-measured",
+  "Te warm gemeten: de meter zit in de kachel zelf en voelt de warmte van de kachel, dus terwijl hij stookt geeft hij meer aan dan de kamer echt is. Zonder kamersensor trekt VCC dit af van de kachelmeting om de kamer te schatten; klopt het niet, dan zit de geschatte kamer ernaast.": "Measured too warm: the meter sits inside the heater and senses the heater's warmth, so while it is heating it reads more than the room really is. Without a room sensor VCC subtracts this from the heater measurement to estimate the room; if that is not right, the estimated room is off.",
+  "Te warm gemeten: de meter zit in de kachel zelf. Als de kachel stookt, voelt die meter de kachel en geeft hij meer aan dan de kamer echt is. VCC trekt dat eraf.": "Measured too warm: the meter sits inside the heater. When the heater is heating, that meter senses the heater and reads more than the room really is. VCC subtracts that.",
+  "Te warm, kachel uit": "Too warm, heater off",
+  "Temperatuur en stand": "Temperature and stage",
+  "Thermostaat staat uit": "Thermostat is off",
+  "Thermostaat:": "Thermostat:",
+  "Tijd": "Time",
+  "Uit: VCC leert niets meer bij, maar blijft gebruiken wat het al geleerd heeft.": "Off: VCC learns nothing more, but keeps using what it has already learned.",
+  "Uitleg": "Explanation",
+  "VCC heeft nog niets geleerd. Het leert van rustige perioden van een half uur, als de kamer stabiel is en er geen andere warmtebron is.": "VCC has not learned anything yet. It learns from quiet periods of half an hour, when the room is stable and there is no other heat source.",
+  "VCC heeft nog niets van je kamer geleerd; dat gaat vanzelf als het een tijdje rustig is.": "VCC has not learned anything about your room yet; that happens by itself once it has been quiet for a while.",
+  "VCC kiest zelf de stand: thermostaat aan, stand op Automatisch, geen handbediening op de kachel en Doorleren aan.": "VCC chooses the stage itself: thermostat on, stage on Automatic, no manual control on the heater and Keep learning on.",
+  "VCC leert hoeveel vermogen je kamer nodig heeft bij elke buitentemperatuur, uit rustige periodes (zie Leerstatus hieronder voor het aantal).": "VCC learns how much power your room needs at each outdoor temperature, from quiet periods (see Learning status below for the count).",
+  "VCC verwacht een doel, Uit of Automatisch en eventueel een handmatige stand. Een verzoek om Verwarmen telt als Automatisch.": "VCC expects a target, Off or Automatic and possibly a manual stage. A request to Heat counts as Automatic.",
+  "VCC-apparaat": "VCC device",
+  "Vermogen op Hoog per kachel en het ruimte-maximum (groep/zekering) staan hieronder bij elke kachel, in dezelfde Stroom-sectie.": "Power on High per heater and the room maximum (circuit/fuse) are listed below each heater, in the same Power section.",
+  "Vermogen: hoe hard deze kachel stookt per stand, als deel van Hoog. Dat leert VCC niet; je stelt het in.": "Power: how hard this heater heats per stage, as a share of High. VCC does not learn that; you set it.",
+  "Verschil met binnen": "Difference with inside",
+  "Verwacht en gedaan": "Expected and done",
+  "Voorspelfout na een uur": "Forecast error after an hour",
+  "Vorige": "Previous",
+  "Vul een begin en een eind in.": "Enter a start and an end.",
+  "Waarden": "Values",
+  "Waarom": "Why",
+  "Waarom 3?": "Why 3?",
+  "Waarschuwingen (24 uur)": "Warnings (24 hours)",
+  "Warmte nodig per buitentemperatuur": "Heat needed per outdoor temperature",
+  "Warmtevraag en aandeel per ruimte, nu en over een uur": "Heat demand and share per room, now and in an hour",
+  "Wat VCC daaruit afleidt": "What VCC derives from that",
+  "Wat de huidige bandregeling zou kiezen, omgerekend naar procent van Hoog (Laag 40%, Midden 60%, Hoog 100%).": "What the current band control would choose, converted to a percentage of High (Low 40%, Medium 60%, High 100%).",
+  "Wat de kachel zelf terugmeldt. Wijkt die af van de gekozen stand, dan probeert VCC het opnieuw of neemt een handbediening over.": "What the heater reports back itself. If it differs from the chosen stage, VCC tries again or takes over a manual control.",
+  "Wat de lerende regelaar zou vragen, zonder afronding.": "What the learning controller would ask, without rounding.",
+  "Wat is een meting?": "What is a measurement?",
+  "Wat is een rustige periode?": "What is a quiet period?",
+  "Wat lerend zou doen bij elke ingrijpfactor": "What learning would do at each intervention factor",
+  "Weerbron": "Weather source",
+  "Weerbron opgeslagen": "Weather source saved",
+  "Werkt kleine blijvende fouten langzaam weg en loopt terug naar het basisvermogen.": "Slowly works away small lasting errors and drifts back to the base power.",
+  "Wijs een onderdeel aan of tik erop voor details.": "Point at a part or tap it for details.",
+  "Wijziging": "Change",
+  "Wijzigingen van doel en modus (7 dagen)": "Changes of target and mode (7 days)",
+  "Wist de geleerde warmteverliezen. De kachel regelt daarna weer op de band tot er genoeg geleerd is. De kalibratie van te warm gemeten blijft staan.": "Clears the learned heat losses. The heater then controls on the band again until enough has been learned. The calibration of measured too warm stays.",
+  "Zeker weten? Klik nogmaals om de kalibratie te wissen": "Are you sure? Click again to clear the calibration",
+  "Zet het gevraagde vermogen om in rustige blokken van twee naburige standen.": "Turns the requested power into quiet blocks of two neighbouring stages.",
+  "Zo'n half uur geeft één getal: het vermogen gedeeld door het verschil tussen binnen en buiten. VCC bewaart het bij de buitentemperatuur van dat moment, in stappen van 2 °C.": "Half an hour gives one number: the power divided by the difference between inside and outside. VCC stores it at that moment's outdoor temperature, in steps of 2 °C.",
+  "Zonder buitentemperatuur kan VCC dit niet tonen.": "Without an outdoor temperature VCC cannot show this.",
+  "Zonder kamersensor zou dit de schatting per kachel zijn:": "Without a room sensor this would be the estimate per heater:",
+  "Zonder kamersensor?": "Without a room sensor?",
+  "Zonder sensor leert VCC dit niet bij, dus de kalibratie verandert pas als je weer een sensor koppelt. Leerdata wissen laat de kalibratie staan.": "Without a sensor VCC does not learn this, so the calibration only changes when you link a sensor again. Clearing learning data keeps the calibration.",
+  "alleen meekijken": "observe only",
+  "automatisch": "automatic",
+  "buiten grenzen": "outside limits",
+  "buitentemperatuur": "outdoor temperature",
+  "direct": "direct",
+  "geen": "none",
+  "geen buitentemperatuur": "no outdoor temperature",
+  "geschat": "estimated",
+  "gewogen waarde van de kamersensoren": "weighted value of the room sensors",
+  "kachelmeting": "heater measurement",
+  "kachelmeting (nog geen kamerschatting)": "heater measurement (no room estimate yet)",
+  "kachelmeting min te warm gemeten": "heater measurement minus measured too warm",
+  "kamer, actueel": "room, current",
+  "kamer, geschat": "room, estimated",
+  "kamers op doel": "rooms on target",
+  "lerend": "learning",
+  "lerende regelaar stuurt mee": "learning controller helps control",
+  "niet gevonden": "not found",
+  "nog de startaanname": "still the starting assumption",
+  "nog geen verwachtingen die een uur oud zijn": "no expectations an hour old yet",
+  "nog niet actief": "not active yet",
+  "nog niet geleerd": "not learned yet",
+  "nog niet te bepalen (de eerste verwachting moet een uur oud zijn)": "not yet known (the first expectation must be an hour old)",
+  "nog niets: startaanname": "nothing yet: starting assumption",
+  "nu": "now",
+  "opgenomen vermogen": "power drawn",
+  "overgeslagen": "skipped",
+  "periodes": "periods",
+  "stand automatisch": "stage automatic",
+  "startwaarde": "start value",
+  "verwarmt nu": "heating now",
+  "wordt opgeslagen…": "being saved…",
   "Stappen": "Steps",
   "Er zijn wel waarschuwingen.": "There are warnings, though.",
+  "suggestie": "suggestion",
   "suggesties": "suggestions",
   "noodzakelijk": "required",
   "waarschuwing": "warning",
   "Kamertemperatuur van de kraan of kachel": "Room temperature from the valve or heater",
-  "Kamertemperatuur van de kraan": "Room temperature from the valve",
-  "Deze ruimte heeft geen kamersensor en geen kraan die de temperatuur meldt. Zonder kamermeting weet VCC de temperatuur van deze ruimte niet goed.": "This room has no room sensor and no valve that reports the temperature. Without a room reading VCC does not know this room's temperature well.",
-  "Deze ruimte heeft geen kamersensor. VCC gebruikt de temperatuur die de kraan zelf meldt. Een eigen kamersensor meet nauwkeuriger.": "This room has no room sensor. VCC uses the temperature that the valve reports itself. Its own room sensor measures more accurately.",
-  "Deze ruimte heeft geen kamersensor. VCC gebruikt de temperatuur die een kraan of kachel zelf meldt. Een eigen kamersensor meet nauwkeuriger.": "This room has no room sensor. VCC uses the temperature that a valve or heater reports itself. Its own room sensor measures more accurately.",
+  "Geen werkende kamersensor, kraan- of kachelmeting, dus VCC weet de temperatuur hier niet goed.": "No working room sensor, valve or heater reading, so VCC does not know the temperature here well.",
+  "VCC gebruikt nu de meting van de kraan of kachel. Een eigen kamersensor meet nauwkeuriger.": "VCC now uses the reading of the valve or heater. A separate room sensor measures more accurately.",
+  "Deze ruimte heeft geen werkende kamersensor. VCC gebruikt de temperatuur die een kraan of kachel zelf meldt. Een eigen kamersensor meet nauwkeuriger.": "This room has no working room sensor. VCC uses the temperature that a valve or heater reports itself. Its own room sensor measures more accurately.",
   "Huismaximum (watt)": "House maximum (watt)",
   "Ruimtemaximum (watt)": "Room maximum (watt)",
   "Vermogen hoog (watt)": "Power high (watt)",
   "Prioriteiten per ruimte en apparaat": "Priorities per room and device",
-  "Laagste getal = hoogste prioriteit: die kachel houdt zijn vermogen het langst. Bij een tekort schakelt eerst de kachel onderaan terug.": "Lowest number = highest priority: that heater keeps its power the longest. When power runs short, the heater at the bottom switches down first.",
+  "0 gaat voor. Bij een tekort schakelt de onderste kachel eerst terug.": "0 goes first. In a shortage the bottom heater steps down first.",
   "Ruimte of apparaat": "Room or device",
   "Huisprioriteit": "House priority",
   "Maximum ruimte": "Room maximum",
   "Volgorde in ruimte": "Order in room",
-  "Waar: Vermogen → Prioriteiten per ruimte en apparaat.": "Where: Power → Priorities per room and device.",
+  "Waar: Elektrische verwarming → Prioriteiten per ruimte en apparaat.": "Where: Electric heating → Priorities per room and device.",
   "Klaar": "Done",
   "Moet gekoppeld of ingesteld zijn": "Must be linked or set",
   "Waarschuwing": "Warning",
@@ -466,6 +1527,8 @@ export const EN = {
   "Gas voor CV (m³/h)": "Gas for central heating (m³/h)",
   "Gas voor tapwater (m³/h)": "Gas for hot water (m³/h)",
   "Gasmeter voedt ook andere toestellen": "Gas meter also feeds other appliances",
+  "Gas per 100 liter warm water": "Gas per 100 liters of hot water",
+  "Hiermee splitst VCC de gasmeter in tapwater en verwarmen. Meten: verwarming uit, 100 liter warm water tappen en de meterstand ervoor en erna aftrekken. Leeg: niet splitsen.": "VCC uses this to split the gas meter into hot water and heating. To measure: heating off, draw 100 liters of hot water and subtract the meter stand before from the one after. Empty: no split.",
   "Geen vrij apparaat van dit soort gevonden.": "No free device of this kind found.",
   "Ja": "Yes",
   "Nee": "No",
@@ -474,17 +1537,16 @@ export const EN = {
   "Leeg laten = 60%.": "Leave empty = 60%.",
   "Negeren": "Discard",
   "Radiator zonder kraan koppelen": "Link radiator without valve",
-  "Room-prioriteit": "Room priority",
+  "Ruimteprioriteit": "Room priority",
   "Sensoren": "Sensors",
   "Toepassen": "Apply",
   "Tot": "To",
   "Van": "From",
   "uur": "hour",
   "van": "of",
-  "Voor het ketel-infoblok en de kleur van de CV-leidingen in het Huis-netwerk. Leeg = \u2013 in het infoblok en grijze leidingen.": "For the boiler info block and the colour of the CV pipes in the house network. Empty = \u2013 in the info block and grey pipes.",
-  "niet te regelen door VCC": "not controllable by VCC",
+  "Voor het ketel-infoblok en de kleur van de CV-leidingen in het Huis-netwerk. Niets gekozen? Dan toont het infoblok een streepje en blijven de leidingen grijs.": "For the boiler info block and the colour of the CV pipes in the house network. Nothing chosen? The info block then shows a dash and the pipes stay grey.",
   "Kamersensor niet beschikbaar": "Room sensor not available",
-  "Een van de kamersensoren van deze ruimte is weg of geeft geen waarde. De andere werkt nog, dus VCC meet nog wel, maar minder goed.": "One of the room sensors of this room is gone or gives no value. The other one still works, so VCC still measures, but less well.",
+  "Een kamersensor geeft niets. De andere werkt nog, maar de meting is minder goed.": "A room sensor gives nothing. The other still works, but the reading is less good.",
   "Geen apparaten gevonden.": "No devices found.",
   "Geen meldingen in deze stap.": "No notices in this step.",
   "Eerst het rode punt koppelen, dan pas verder.": "Link the red item first, then continue.",
@@ -532,6 +1594,9 @@ export const EN = {
   "Ruimte mag nu max": "Room may now use up to",
   "Kamersensor onbeschikbaar": "Room sensor unavailable",
   "Waar: Sensoren van deze ruimte. Zet de sensor terug in Home Assistant, of haal hem weg.": "Where: Sensors of this room. Bring the sensor back in Home Assistant, or remove it.",
+  "Kamersensor beweegt niet": "Room sensor does not move",
+  "De kamersensor \"{}\" staat al uren op {} terwijl hij had moeten veranderen. Hij is waarschijnlijk kapot, of geeft de waarde van VCC zelf door. VCC gebruikt hem niet tot hij weer beweegt.": "The room sensor \"{}\" has stayed at {} for hours while it should have changed. It is probably dead, or it passes on VCC's own value. VCC leaves it out until it moves again.",
+  "Waar: Sensoren van deze ruimte. Controleer de sensor in Home Assistant, of kies een andere.": "Where: Sensors of this room. Check the sensor in Home Assistant, or choose another one.",
   "Kamersensor bij twee ruimtes": "Room sensor in two rooms",
   "Waar: Sensoren van de ruimte. Haal hem bij één van de twee ruimtes weg.": "Where: Sensors of the room. Remove it from one of the two rooms.",
   "Kamersensor geeft geen waarde": "Room sensor gives no value",
@@ -559,7 +1624,6 @@ export const EN = {
   "Waar: Ruimte-maximum vermogen (W) in de ruimte-instellingen.": "Where: Room maximum power (W) in the room settings.",
   "Paneel en Home Assistant lopen niet gelijk": "Panel and Home Assistant do not match",
   "Dit paneel is VCC {}, Home Assistant draait VCC {}.": "This panel is VCC {}, Home Assistant runs VCC {}.",
-  "Oplossen: herstart Home Assistant en herlaad daarna deze pagina; tot dan kan het paneel fouten geven.": "Fix: restart Home Assistant and then reload this page; until then the panel may show errors.",
   "Gasmeter en ketel lopen uiteen": "Gas meter and boiler differ",
   "Gasmeter en ketel lopen al een tijd uiteen (verschil {}): mogelijk een lek, of een ander toestel op de gasmeter.": "Gas meter and boiler have differed for a while (difference {}): possibly a leak, or another appliance on the gas meter.",
   "Klopt dat laatste, zet dan \"Gasmeter voedt ook andere toestellen aan\" bij Huis.": "If that is the case, set \"Gas meter also feeds other appliances\" under House.",
@@ -579,9 +1643,13 @@ export const EN = {
   "Verdeling van het huismaximum over de kachels": "Split of the house maximum over the heaters",
   "{} in gebruik (geen huismaximum ingesteld)": "{} in use (no house maximum set)",
   "{} van {} in gebruik, {} vrij": "{} of {} in use, {} free",
-  "De elektrische kachels samen blijven onder het huismaximum. Het balkje is dat maximum: de gekleurde delen zijn de kachels, het lege deel is wat nog vrij is. Bij een tekort houdt de kachel bovenaan de lijst zijn vermogen het langst; een kachel lager op de lijst staat lager omdat het budget op is.": "The electric heaters together stay below the house maximum. The bar is that maximum: the coloured parts are the heaters, the empty part is what is still free. When there is not enough, the heater at the top of the list keeps its power the longest; a heater lower on the list is lower because the budget is used up.",
+  "De kachels blijven samen met de rest van het huis onder het maximum. De balk is de hele aansluiting.": "The heaters stay, together with the rest of the house, under the maximum. The bar is the whole connection.",
   "Leeg = de naam uit Home Assistant": "Empty = the name from Home Assistant",
-  "vakjes = de standen: Low, Medium, High": "colours = settings: Low, Medium, High",
+  "Vloerverwarming (icoon met warmtestralen)": "Floor heating (icon with heat rays)",
+  "Vloerverwarming": "Floor heating",
+  "Vloer staat uit.": "Floor is off.",
+  "Vloer staat aan.": "Floor is on.",
+  "vakjes = de standen: Laag, Midden, Hoog": "colours = settings: Low, Medium, High",
   "Nog geen sensoren toegevoegd": "No sensors added yet",
   "Sensoren van de ruimte": "Sensors of the room",
   "Geen wisselingen in deze periode.": "No changes in this period.",
@@ -600,7 +1668,7 @@ export const EN = {
   "Open de gasgrafiek": "Open the gas chart",
   "Open de tab Tapwater": "Open the Hot water tab",
   "Gasmeter": "Gas meter",
-  "De volgorde waarin de elektrische kachels terugschakelen als de huisaansluiting vol raakt: een lager nummer houdt zijn vermogen het langst. Werkt pas met een huismaximum (hierboven) en Vermogen op Hoog per kachel. Het verdelen van de CV-ketel over de ruimtes doet SAT.": "The order in which the electric heaters step down when the house connection runs full: a lower number keeps its power longest. Only works once a house maximum (above) and Power on High per heater are set. Dividing the boiler over the rooms is SAT's job.",
+  "De volgorde van terugschakelen als de aansluiting vol raakt: een lager getal houdt zijn vermogen langer. Werkt met een huismaximum en Vermogen op Hoog. Deze volgorde geldt niet voor de CV-ketel: die verdeelt SAT.": "The order of stepping down when the connection fills up: a lower number keeps its power longer. Needs a house maximum and power on High. This order does not apply to the boiler; SAT divides the boiler's heat.",
   "Huisbrede prioriteit: de volgorde waarin elektrische kachels terugschakelen als de huisaansluiting vol raakt. Een lager nummer houdt zijn vermogen het langst.": "House-wide priority: the order in which electric heaters step down when the house connection runs full. A lower number keeps its power longest.",
   "Elektrische verwarming samen (geschat)": "Electric heating together (estimated)",
   "Elektrische verwarming staat aan": "Electric heating is on",
@@ -609,7 +1677,7 @@ export const EN = {
   "Geen elektrische kachels in het huis.": "No electric heaters in the house.",
   "Hele huis (P1)": "Whole house (P1)",
   "Terugschakelen": "Stepping down",
-  "Komt het huis boven het maximum, dan schakelt eerst de kachel onderaan de lijst terug (hoogste House-prioriteit). Bovenaan houdt zijn vermogen het langst.": "When the house goes over its maximum, the heater at the bottom of the list steps down first (highest House priority). The top one keeps its power longest.",
+  "Te veel? Dan schakelt de kachel onderaan de lijst eerst terug. Gelijke prioriteit deelt de stroom.": "Too much? The heater at the bottom of the list steps down first. Equal priority shares the power.",
   "Er is geen huismaximum ingesteld, dus er schakelt niets terug. Stel het in bij Instellingen.": "No house maximum is set, so nothing steps down. Set it under Settings.",
   "Kachel": "Heater",
   "Ruimte": "Room",
@@ -622,7 +1690,7 @@ export const EN = {
   "Teruggeschakeld: groep van de ruimte vol (wil {}).": "Stepped down: the room's group is full (wants {}).",
   "Rest van het huis (P1 min kachels)": "Rest of the house (P1 minus heaters)",
   "geen verse meting": "no recent reading",
-  "Met de P1-meter telt ook de rest van het huis mee (oven, wasmachine, laadpaal). Terugschakelen gaat meteen; weer opschakelen pas na 5 minuten ruimte. Valt de meting weg, dan tellen alleen de kachels.": "With the P1 meter the rest of the house counts too (oven, washing machine, charging point). Stepping down happens at once; stepping up again only after 5 minutes of room. If the reading drops out, only the heaters count.",
+  "Met de P1-meter telt het hele huis mee. Terugschakelen gaat meteen. Na een piek komt het vermogen na 2 minuten geleidelijk vrij, na 5 minuten helemaal. Zonder meting tellen alleen de kachels.": "With the P1 meter the whole house counts. Stepping down is immediate. After a peak the power comes free gradually from 2 minutes on, all of it after 5. Without a reading only the heaters count.",
   "Zonder P1-meter tellen alleen de kachels zelf mee, niet de rest van het huis.": "Without a P1 meter only the heaters themselves count, not the rest of the house.",
   "Geen gasmeter gekoppeld - koppel die bij Instellingen.": "No gas meter coupled - couple one under Settings.",
   "Voor CV / tapwater": "For heating / hot water",
@@ -631,6 +1699,8 @@ export const EN = {
   "Hoog": "High",
   "Buiten en warmtevraag": "Outdoor and heat demand",
   "Vraag per ruimte": "Demand per room",
+  "Vraag: ketel en ruimtes": "Demand: boiler and rooms", "CV (ketel)": "Boiler", "maakt tapwater": "making hot water",
+  "Nog geen ruimtes aan de CV. Voeg met Apparaat toevoegen een radiator zonder kraan, een CV-kraan of een CV-thermostaat toe; de ketel zelf werkt al zonder.": "No rooms on the heating circuit yet. Use Add device for a radiator without valve, a radiator valve or a CV thermostat; the boiler itself works without.",
   "Energie": "Energy",
   "Stroom (P1)": "Power (P1)",
   "Aanvoer, retour en setpoint": "Supply, return and setpoint",
@@ -669,6 +1739,15 @@ export const EN = {
   "Ruimtes die vragen": "Rooms asking",
   "Kranen open": "Valves open",
   "Aan/uit-regeling (PWM)": "On/off control (PWM)",
+  "Staat uit: verwarmt niet.": "Off: not heating.",
+  "Zet hem aan bij Bediening > Thermostaat (Automatisch).": "Turn it on under Control > Thermostat (Automatic).",
+  "Direct aanzetten (verwarmen naar het doel)": "Turn on right away (heat to the target)",
+  "Uit laat het apparaat staan tot je het aanzet; VCC toont dat dan als waarschuwing op de apparaatkaart.": "Off leaves the device off until you turn it on; VCC then shows a warning on the device card.",
+  "Direct aanzetten": "Turn on right away",
+  "Nog niets geleerd: VCC kijkt alleen mee.": "Nothing learned yet: VCC only observes.",
+  "Nog niet genoeg schakelingen om te leren ({} tot nu toe).": "Not enough switches to learn yet ({} so far).",
+  "Geleerd verbruik {} W ({} schakelingen, betrouwbaar).": "Learned use {} W ({} switches, reliable).",
+  "Geleerd {} W, nog niet betrouwbaar ({} schakelingen). Ingesteld: {} W.": "Learned {} W, not reliable yet ({} switches). Set: {} W.",
   "Vorstbeveiliging": "Frost protection",
   "Geblokkeerd door": "Blocked by",
   "niets": "nothing",
@@ -728,7 +1807,7 @@ export const EN = {
   "Radiatorkraan (één of meer)": "Radiator valve (one or more)",
   "aanbevolen": "recommended",
   "Samenvatting": "Summary",
-  "Past niet bij deze soort:": "Does not fit this kind:", "Toevoegen als {}": "Add as {}", "niet te regelen door VCC": "VCC cannot control this",
+  "Past niet bij deze soort:": "Does not fit this kind:", "Past niet bij deze soort": "Does not fit this kind", "Een kachel met standen (laag, midden, hoog), zoals een Eurom.": "A heater with settings (low, medium, high), such as a Eurom.", "Een thermostaat met alleen aan/uit en een doeltemperatuur.": "A thermostat with only on/off and a target temperature.", "Een radiatorkraan die VCC via SAT aanstuurt.": "A radiator valve that VCC controls via SAT.", "Een elektrische vloerverwarming met een eigen thermostaat.": "Electric floor heating with its own thermostat.", "Een radiator zonder kraan: VCC stuurt hem niet aan.": "A radiator without a valve: VCC does not control it.", "Verandert alleen het icoon in het paneel; de regeling blijft hetzelfde.": "Only changes the icon in the panel; the control stays the same.", "Deze radiators staan al in VCC, maar zonder kraan. Klik bij de radiator op \"Kraan koppelen\"; de wizard opent dan als Radiatorkraan. Zit er een CV-thermostaat op, kies dan daarna bij Soort CV-thermostaat.": "These radiators are already in VCC but have no valve. Click \"Link valve\" next to a radiator; the wizard then opens as a radiator valve. If it has a CV thermostat instead, choose Heating thermostat under Kind.","Toevoegen als {}": "Add as {}", "niet te regelen door VCC": "VCC cannot control this",
   "Toon ook sensoren zonder ruimte": "Also show sensors without a room",
   "Kies het soort apparaat en welk Home Assistant-apparaat VCC gaat regelen. Alleen wat bij de soort past staat erbij.": "Choose the kind of device and which Home Assistant device VCC will control. Only what fits the kind is listed.",
   "Een kamersensor maakt de regeling nauwkeuriger. Zonder sensor gebruikt VCC de meting van het apparaat. Alleen sensoren in deze ruimte (of zonder ruimte) zijn te kiezen.": "A room sensor makes control more accurate. Without one VCC uses the device's own reading. Only sensors in this room (or without a room) can be chosen.",
@@ -750,7 +1829,7 @@ export const EN = {
   "Een prioriteit is een heel getal van 0 tot 9.": "A priority is a whole number from 0 to 9.",
   "Overgenomen van de ruimte ({}). Een wijziging geldt voor alle kachels hier.": "Taken from the room ({}). A change applies to every heater here.",
   "Overgenomen van de ruimte ({}). Een wijziging geldt voor de hele ruimte.": "Taken from the room ({}). A change applies to the whole room.",
-  "Samen met {} komt deze ruimte op {} W, boven het maximum van {} W. Dat mag: willen ze tegelijk, dan verdeelt de Room-prioriteit het vermogen en blijft de groep onder het maximum.":
+  "Samen met {} komt deze ruimte op {} W, boven het maximum van {} W. Dat mag: willen ze tegelijk, dan verdeelt de Ruimteprioriteit het vermogen en blijft de groep onder het maximum.":
     "Together with {} this room comes to {} W, above its maximum of {} W. That is allowed: when they all want to heat, the room priority shares the power and the group stays under its maximum.",
   "Geldt voor de hele ruimte.": "Applies to the whole room.",
   "Volgorde waarin kachels terugschakelen als de huisaansluiting vol raakt: een lager nummer houdt zijn vermogen het langst.": "Order in which heaters step down when the house connection is full: a lower number keeps its power longest.",
@@ -759,11 +1838,11 @@ export const EN = {
   "Nog niet ingesteld: deze kachel telt niet mee voor de ruimte- en huisgrens.": "Not set yet: this heater does not count toward the room and house limit.",
   "Vul het huismaximum in.": "Fill in the house maximum.",
   "Verplicht: hiermee voorkomt VCC dat een groep of de huisaansluiting overbelast raakt. Kijk op het typeplaatje van de kachel en in de meterkast.": "Required: this is how VCC keeps a circuit or the house connection from being overloaded. See the heater's rating plate and the fuse box.",
-  "Wat de kachel op de hoogste stand trekt (typeplaatje).": "What the heater draws on its highest stage (rating plate).",
+  "Wat de kachel op de hoogste stand trekt (typeplaatje), maximaal 5000 W.": "What the heater draws on its highest stage (rating plate), at most 5000 W.",
   "Wat de groep of zekering van deze ruimte mag leveren, voor alle kachels samen. Bijvoorbeeld 16 A × 230 V = 3680 W.": "What this room's circuit or fuse may deliver, for all heaters together. For example 16 A × 230 V = 3680 W.",
   "Al ingesteld; wijzigen kan bij Huis > Instellingen.": "Already set; change it under House > Settings.",
   "Wat de hele huisaansluiting mag leveren. Bijvoorbeeld 3 × 25 A × 230 V = 17250 W.": "What the whole house connection may deliver. For example 3 × 25 A × 230 V = 17250 W.",
-  "Leeg laten = 40%.": "Empty = 40%.", "Leeg laten = 60%.": "Empty = 60%.",
+  "Leeg laten = 40%.": "Empty = 40%.",
   "Lerend kijkt vooruit op basis van wat de ruimte nodig had; de band schakelt op vaste drempels.": "Learning looks ahead based on what the room needed; the band switches at fixed thresholds.",
   "Hoeveel het lerend advies meetelt. Verhoog dit pas als VCC een paar dagen heeft meegekeken.": "How much the learning advice counts. Only raise it after VCC has watched for a few days.",
   "Een nieuwe ruimte wordt ook in Home Assistant aangemaakt.": "A new room is created in Home Assistant too.",
@@ -784,7 +1863,6 @@ export const EN = {
   "Geleerde waarden meenemen (zelfde apparaat, zelfde ruimte)": "Take the learned values along (same device, same room)",
   "Dit bestand is geen VCC-backup.": "This file is not a VCC backup.",
   "Nodig voor de vermogensgrens van huis en ruimte; leeg laten mag.": "Needed for the house and room power limit; leaving it empty is fine.",
-  "Vermogen op Hoog": "Power on High",
   "Laag, deel van Hoog": "Low, share of High",
   "Midden, deel van Hoog": "Medium, share of High",
   "Maximum van de ruimte": "Room maximum",
@@ -792,7 +1870,7 @@ export const EN = {
   "Geen temperatuursensor in deze ruimte gevonden.": "No temperature sensor found in this room.",
   "Begin veilig: met de ingrijpfactor op 0% kijkt VCC eerst alleen mee en leert.": "Start safe: with the intervention factor at 0% VCC only watches and learns at first.",
   "Doeltemperatuur": "Target temperature",
-  "Werkwijze": "Method",
+  "Werkwijze": "Strategy",
   "Klopt alles? Dan voegt VCC het apparaat toe.": "All correct? Then VCC adds the device.",
   "Kopie van {}": "Copy of {}",
   "Backup: {}": "Backup: {}",
@@ -801,6 +1879,11 @@ export const EN = {
   "meenemen": "take along",
   "niet ingesteld": "not set",
   "Kamersensoren": "Room sensors",
+  "Kamersensor": "Room sensor",
+  "Geen sensor": "No sensor",
+  "CV-verwarming": "Boiler heating",
+  "Hier valt niets te regelen; met een sensor zie je wel de temperatuur en de historie van deze ruimte.": "There is nothing to control here; with a sensor you do see this room's temperature and history.",
+  "Niet verplicht. Met een sensor zie je de temperatuur en de historie van deze ruimte.": "Optional. With a sensor you see this room's temperature and history.",
   "geen - meting van het apparaat": "none - the device's own reading",
   "Annuleren": "Cancel",
   "Terug": "Back",
@@ -826,7 +1909,6 @@ export const EN = {
   "Alles downloaden": "Download everything",
   "Alles terugzetten": "Restore everything",
   "Bezig met terugzetten…": "Restoring…",
-  "niets": "nothing",
   "Teruggezet: {}.": "Restored: {}.",
   "Niet gevonden in deze installatie: {}.": "Not found in this installation: {}.",
   "Nog geen verwarming in VCC - voeg een kachel of kraan toe.": "No heating in VCC yet - add a heater or valve.",
@@ -843,8 +1925,8 @@ export const EN = {
     "Power on High per heater and the room limit (group/fuse) are with each heater, under Settings.",
   "Vermogen op Hoog (W)": "Power on High (W)",
   "Ruimte-maximum vermogen (W)": "Room power limit (W)",
-  "Low {} W · Medium {} W · High {} W": "Low {} W · Medium {} W · High {} W",
-  "Het eigen vermogen van deze kachel op High, in Watt. Low en Medium (bij Vermogen hierboven) worden hier automatisch uit teruggerekend. 0 laat het open: dan geldt geen huis- of ruimtegrens voor deze kachel.":
+  "Laag {} W · Midden {} W · Hoog {} W": "Low {} W · Medium {} W · High {} W",
+  "Het eigen vermogen van deze kachel op Hoog, in Watt. Laag en Midden (bij Vermogen hierboven) worden hier automatisch uit teruggerekend. 0 laat het open: dan geldt geen huis- of ruimtegrens voor deze kachel.":
     "This heater’s own power on High, in Watt. Low and Medium (under Power above) are worked out from this automatically. 0 leaves it unset: no house or room power limit applies to this heater.",
   "Maximaal gecombineerd vermogen, in Watt, dat de groep/zekering van deze ruimte mag trekken. 0 betekent geen grens.":
     "Maximum combined power, in Watt, this room’s own group or fuse may draw. 0 means no limit.",
@@ -853,24 +1935,24 @@ export const EN = {
   "de kachel kiest zelf (Eco)": "the heater chooses itself (Eco)", "de kachel kiest zelf; VCC geeft alleen het doel door": "the heater chooses itself; VCC only passes the target through",
   "VCC mengt de bandregeling met wat het over je kamer geleerd heeft, volgens de ingrijpfactor. Bij 0% werkt het precies als de bandregeling.":
     "VCC mixes band control with what it has learned about your room, according to the intervention factor. At 0% it works exactly like band control.",
-  "VCC kiest Low, Medium of High uit het verschil tussen doel en kamer, en zet de kachel uit op het doel. Er wordt niets geleerd dat meestuurt.":
+  "VCC kiest Laag, Midden of Hoog uit het verschil tussen doel en kamer, en zet de kachel uit op het doel. Er wordt niets geleerd dat meestuurt.":
     "VCC chooses Low, Medium or High from the difference between target and room, and switches the heater off at the target. Nothing learned influences this.",
   "VCC zet de kachel in zijn eigen Eco-stand en laat de stand aan de kachel. VCC zet hem alleen uit als de thermostaat uit staat of het te warm wordt.":
     "VCC sets the heater to its own Eco stage and leaves the stage to the heater. VCC only turns it off if the thermostat is off or it gets too warm.",
   "VCC stuurt Uit/Aan en het doel 1-op-1 door; de kachel regelt zelf (en kan naar zijn eigen Auto gaan).":
     "VCC passes Off/On and the target through 1:1; the heater controls itself (and can go to its own Auto).",
   // Instellingen: NAME_NL/DESC_NL
-  "Vermogen Low": "Power Low", "Vermogen Medium": "Power Medium",
-  "Ingrijpfactor": "Intervention factor", "Bijstuurkracht": "Correction strength", "Trage correctie": "Slow correction", "Te warm gemeten op Low": "Overread on Low",
-  "Te warm gemeten op Medium": "Overread on Medium", "Te warm gemeten op High": "Overread on High", "Naijltijd": "Lag time",
+  "Vermogen Laag": "Power Low", "Vermogen Midden": "Power Medium",
+  "Ingrijpfactor": "Intervention factor", "Bijstuurkracht": "Correction strength", "Trage correctie": "Slow correction", "Te warm gemeten op Laag": "Overread on Low",
+  "Te warm gemeten op Midden": "Overread on Medium", "Te warm gemeten op Hoog": "Overread on High", "Naijltijd": "Lag time",
   "Maximaal te warm gemeten": "Maximum overread", "Vangnet: te warm gemeten afbouwen na": "Safety net: fade overread after",
-  "Drempel Medium": "Threshold Medium", "Drempel High": "Threshold High", "Opnieuw aan vanaf": "Back on from", "Stabiliteitsvertraging": "Stability delay",
+  "Drempel Midden": "Threshold Medium", "Drempel Hoog": "Threshold High", "Opnieuw aan vanaf": "Back on from", "Stabiliteitsvertraging": "Stability delay",
   "Maximale overshoot": "Maximum overshoot", "Harde grens kachelmeting": "Hard limit on heater reading", "Handmatige stand en handbediening duren": "Manual stage and hand control last",
-  "Wachttijd terugmelding": "Feedback wait time", "Room-prioriteit": "Room priority", "House-prioriteit": "House priority",
+  "Wachttijd terugmelding": "Feedback wait time", "Ruimteprioriteit": "Room priority",
   "Maximale boost op het doel": "Maximum boost on the target",
-  "Tekort waarbij Medium in aanmerking komt. Hysterese en stabiliteitsvertraging gelden ook.":
+  "Tekort waarbij Midden in aanmerking komt. Hysterese en stabiliteitsvertraging gelden ook.":
     "Shortfall at which Medium comes into play. Hysteresis and stability delay also apply.",
-  "Tekort waarbij High in aanmerking komt. Moet groter zijn dan de drempel voor Medium.":
+  "Tekort waarbij Hoog in aanmerking komt. Moet groter zijn dan de drempel voor Midden.":
     "Shortfall at which High comes into play. Must be larger than the threshold for Medium.",
   "Dode zone om snel heen en weer schakelen rond een drempel te voorkomen.": "Dead zone to prevent rapid switching back and forth around a threshold.",
   "Zo lang moet een nieuwe vraag gelijk blijven voor een gewone standwissel. Uit gaat meteen.":
@@ -886,15 +1968,15 @@ export const EN = {
   "Lerende regeling: extra procent vermogen per °C dat de kamer onder het doel zit.": "Learning control: extra percent power per °C the room is below target.",
   "Lerende regeling: hoe snel de trage correctie opbouwt, in procent per °C per uur (begrensd op ±20 %).":
     "Learning control: how fast the slow correction builds up, in percent per °C per hour (capped at ±20%).",
-  "Hoeveel de eigen meting van de kachel voorloopt op de kamer na een tijdje op Low. Startwaarde: met een kamersensor leert VCC dit zelf.":
+  "Hoeveel de eigen meting van de kachel voorloopt op de kamer na een tijdje op Laag. Startwaarde: met een kamersensor leert VCC dit zelf.":
     "How far the heater's own reading runs ahead of the room after a while on Low. Starting value: with a room sensor, VCC learns this itself.",
-  "Hoeveel de eigen meting van de kachel voorloopt op de kamer na een tijdje op Medium. Startwaarde: met een kamersensor leert VCC dit zelf.":
+  "Hoeveel de eigen meting van de kachel voorloopt op de kamer na een tijdje op Midden. Startwaarde: met een kamersensor leert VCC dit zelf.":
     "How far the heater's own reading runs ahead of the room after a while on Medium. Starting value: with a room sensor, VCC learns this itself.",
-  "Hoeveel de eigen meting van de kachel voorloopt op de kamer na een tijdje op High. Startwaarde: met een kamersensor leert VCC dit zelf.":
+  "Hoeveel de eigen meting van de kachel voorloopt op de kamer na een tijdje op Hoog. Startwaarde: met een kamersensor leert VCC dit zelf.":
     "How far the heater's own reading runs ahead of the room after a while on High. Starting value: with a room sensor, VCC learns this itself.",
-  "Vermogen van Low als procent van High (Alutherm 2000: 800 van 2000 W = 40 %). Gebruikt door de lerende regeling en de blokplanner. Een andere waarde verandert wat het geleerde verliesgetal betekent: wis de leerdata na een grote wijziging.":
+  "Vermogen van Laag als procent van Hoog (Alutherm 2000: 800 van 2000 W = 40 %). Gebruikt door de lerende regeling en de blokplanner. Een andere waarde verandert wat het geleerde verliesgetal betekent: wis de leerdata na een grote wijziging.":
     "Power of Low as a percentage of High (Alutherm 2000: 800 of 2000 W = 40%). Used by learning control and the block planner. A different value changes what the learned loss figure means: clear the learned data after a large change.",
-  "Vermogen van Medium als procent van High (Alutherm 2000: 1200 van 2000 W = 60 %). Moet boven Low liggen.":
+  "Vermogen van Midden als procent van Hoog (Alutherm 2000: 1200 van 2000 W = 60 %). Moet boven Laag liggen.":
     "Power of Medium as a percentage of High (Alutherm 2000: 1200 of 2000 W = 60%). Must be above Low.",
   "Hoe snel het te warm meten opbouwt of wegzakt na een standwissel (tijdconstante).": "How fast the overread builds up or fades after a stage change (time constant).",
   "Zoveel graden trekt VCC hooguit af van de kachelmeting, wat er ook geleerd of ingesteld is. Een kleine correctie is veilig; meet de kachel veel meer te warm, plaats dan een tweede sensor.":
@@ -907,11 +1989,14 @@ export const EN = {
     "Applies to the whole room: when there's a shortfall, the device with the highest priority in this room goes first.",
   "Hoeveel het doel hooguit vooruit mag lopen om een koude start eerder te verwarmen.": "How far the target may run ahead at most, to heat a cold start earlier.",
   // Namen van de blokknoppen (_roomDetailBlocks) en backend_kind (_deviceKindLabel)
-  "Bediening": "Control", "Regelpad": "Control path", "Optimalisatie": "Optimization", "Sensoren": "Sensors", "Grafieken": "Charts", "Instellingen": "Settings",
+  "Bediening": "Control", "Regelpad": "Control path", "Sensoren": "Sensors", "Grafieken": "Charts", "Instellingen": "Settings",
   "Kachel (standen)": "Heater (stages)", "CV-thermostaat": "Heating thermostat", "Radiatorkraan": "Radiator valve",
+  "Elektrische thermostaat": "Electric thermostat",
+  "Leeg = VCC + de naam uit Home Assistant": "Empty = VCC + the name from Home Assistant", "Elektrische thermostaat (vloerverwarming)": "Electric thermostat (floor heating)",
+  "Vermogen als hij aan staat": "Power when on", "Huis-prioriteit": "House priority",
+  "Vast vermogen als hij aan staat (geen standen)": "Fixed power when on (no steps)",
   "Instellingen die voor alle kachels gelden staan op de Huis-tab.": "Settings that apply to every heater are on the House tab.",
   "Woning": "House",
-  "Verwarmt": "Heating",
   "Rustig": "Idle",
   "CV": "Boiler",
   "Kamers op doel": "Rooms on target",
@@ -936,7 +2021,6 @@ export const EN = {
     "No decisions yet from the devices in this room.",
   "door {}": "by {}",
   "Algemeen (geldt voor alle kachels)": "General (applies to all heaters)",
-  "Algemeen (geldt voor deze kachel)": "General (applies to this heater)",
   "Alleen een beheerder kan dit wijzigen.": "Only an administrator can change this.",
   "Apparaten": "Devices",
   "Automatisch": "Automatic",
@@ -948,7 +2032,7 @@ export const EN = {
     "Control sets per device whether the thermostat is on, who picks the stage (VCC, or the heater itself), and any manual stage. The way of working and Keep learning apply to the whole room: they are under Settings > Room settings.",
   
   "Dit is de enige plek om dit te wijzigen.": "This is the only place to change this.",
-  "Anders dan Room-prioriteit (bij Instellingen per apparaat): dat bepaalt de volgorde tussen apparaten binnen één ruimte, dit bepaalt de volgorde tussen ruimtes.":
+  "Anders dan Ruimteprioriteit (bij Instellingen per apparaat): dat bepaalt de volgorde tussen apparaten binnen één ruimte, dit bepaalt de volgorde tussen ruimtes.":
     "Different from Room priority (under Settings per device): that decides the order between devices within one room, this decides the order between rooms.",
   "ingesteld op de Huis-tab": "set on the House tab",
   "Buiten": "Outside",
@@ -977,7 +2061,7 @@ export const EN = {
   "Geen boost-marge ingesteld.": "No boost margin configured.",
   "Geen elektrische kachels gevonden.": "No electric heaters found.",
   "Geen instellingen gevonden.": "No settings found.",
-  "Geen kamersensoren; VCC schat de kamer uit de kachelmeting.": "No room sensors; VCC estimates the room from the heater reading.",
+  "Geen kamersensoren; VCC schat de kamer uit de meting van de apparaten zelf.": "No room sensors; VCC estimates the room from what the devices measure themselves.",
   "Geen ruimtes gevonden.": "No rooms found.",
   "Geen vraag, staat uit.": "No demand, off.",
   "Geleverde stand": "Delivered stage",
@@ -986,6 +2070,11 @@ export const EN = {
   "Hele periode": "Whole period",
   "{} uur": "{} h",
   "Vraag {}": "Demand {}",
+  "Vraag {}.": "Demand {}.",
+  "Alleen een icoon met warmtestralen op de apparaatkaart. Geen invloed op de regeling.": "Only an icon with heat rays on the device card. No effect on the control.",
+  "Verplicht: het vermogen telt mee in de huisgrens, net als een kachel. VCC meet het niet zelf.": "Required: the power counts towards the house limit, just like a heater. VCC does not measure it itself.",
+  "Wat de vloerverwarming trekt als hij aan staat (typeplaatje of de meterkast). Hij kent geen standen: aan is altijd dit vermogen. Hiermee telt hij mee in het huismaximum.": "What the floor heating draws when it is on (rating plate or the meter cupboard). It has no levels: on always means this power. This way it counts towards the house maximum.",
+  "Volgorde waarin dit apparaat uitgaat als de huisaansluiting vol raakt: een lager nummer houdt zijn vermogen het langst.": "Order in which this device switches off when the house connection becomes full: a lower number keeps its power the longest.",
   "Alle sensoren…": "All sensors…",
   "Gewogen kamertemperatuur": "Weighted room temperature",
   "Kalibratie (te warm gemeten door de kachel)": "Calibration (how much the heater reads too warm)",
@@ -1002,21 +2091,31 @@ export const EN = {
   "Elektra · volgt nog": "Electricity · coming later",
   "Elektrische kachels in huis": "Electric heaters in the house",
   "Gas · volgt nog": "Gas · coming later",
-  "House-prioriteit": "House priority",
-  "House-prioriteit per ruimte": "House priority per room",
+  "Huisprioriteit per ruimte": "House priority per room",
   "Huis": "House",
   "Huis-overzicht": "House overview",
   "Instellingen die voor het hele huis of alle kachels tegelijk gelden.": "Settings that apply to the whole house or to every heater at once.",
   "Niet gekoppeld": "Not linked",
   "CV-ketel": "Boiler",
-  "Nog geen CV-ruimtes: voeg een CV-kraan of CV-thermostaat toe met Apparaat toevoegen.": "No CV rooms yet: add a CV valve or CV thermostat with Add device.",
   "Aanvoerdoel": "Flow target",
   "Nu": "Now",
   "Sluiten": "Close",
+  "Updates niet bekend: VCC is niet via HACS geïnstalleerd": "Updates unknown: VCC was not installed through HACS",
+  "Er is een nieuwe versie": "A new version is available",
+  "VCC in HACS openen": "Open VCC in HACS",
+  "Release-notes op GitHub": "Release notes on GitHub",
+  "Dit is de nieuwste versie": "This is the newest version",
+  "Nieuw: {} {}": "New: {} {}",
+  "Nieuwe versie {}": "New version {}",
   "stand": "stage",
   "Laatste beslissing": "Last decision",
   "Resetten in Optimalisatie…": "Reset in Optimization…",
   "{} periodes geleerd": "{} periods learned",
+  "kijkt mee": "watching",
+  "CV-brander": "CV burner",
+  "Max. modulatie (instelling)": "Max. modulation (setting)",
+  "Doel bereikt of virtuele ventilator uit": "Target reached or virtual fan off",
+  "Home Assistant gestart; synchronisatie met de kachel aan": "Home Assistant started; synchronisation with the heater on",
   "stuurt mee": "contributes",
   "Niet beschikbaar": "Not available",
   "Beschikbaar": "Available",
@@ -1061,33 +2160,26 @@ export const EN = {
     "Control-path export: this device's current stage and decision, as a file for diagnosis.",
   "Ruimtes": "Rooms",
   "Sensor": "Sensor",
-  "Sensoren laat zien welke kamer- en buitensensor VCC nu per apparaat gebruikt, en of er een waarschuwing is. Zonder kamersensor schat VCC de kamer uit de kachelmeting, min hoeveel de kachel zelf te warm meet.":
-    "Sensors shows which room and outdoor sensor VCC currently uses per device, and whether there is a warning. Without a room sensor, VCC estimates the room from the heater reading, minus how much the heater itself overreads.",
+  "Sensoren laat zien welke kamer- en buitensensor VCC nu per apparaat gebruikt, en of er een waarschuwing is. Zonder kamersensor schat VCC de kamer uit de meting van het apparaat zelf; bij een kachel min hoeveel die te warm meet.":
+    "Sensors shows which room and outdoor sensor VCC currently uses per device, and whether there is a warning. Without a room sensor, VCC estimates the room from what the device measures itself; for a heater, minus how much the heater overreads.",
   "Sleep de grepen om in te zoomen, of het venster om te verschuiven": "Drag the handles to zoom, or the window to pan",
   "Sleep over de grafiek om in te zoomen": "Drag over the chart to zoom",
   "Stand": "Stage",
   "Stand kachel": "Heater stage",
-  "Status": "Status",
-  "Modulatie": "Modulation",
   "Huis-energiesensoren": "House energy sensors",
-  "Voor het ketel-infoblok en de kleur van de CV-leidingen in het Huis-netwerk. Leeg = – in het infoblok en grijze leidingen.":
-    "For the boiler info block and the colour of the CV pipes in the House network. Empty = – in the info block and grey pipes.",
+  "Voor het ketel-infoblok en de kleur van de CV-leidingen in het Huis-netwerk. Niets gekozen? Dan toont het infoblok een streepje en blijven de leidingen grijs.":
+    "For the boiler info block and the colour of the CV pipes in the House network. Nothing chosen? The info block then shows a dash and the pipes stay grey.",
   "Vermogen (P1)": "Power (P1)",
   "Gas": "Gas",
   "Tapwaterdebiet": "Hot water flow",
   "Aanvoertemperatuur": "Supply temperature",
   "Retourtemperatuur": "Return temperature",
-  "Aanvoer": "Flow",
-  "Retour": "Return",
-  "Tapwater": "Hot water",
-  "Stippellijn = startaanname, volle lijn = wat VCC eruit afleidt, gele streep = Low.": "Dotted line = starting assumption, solid line = what VCC derives from it, yellow dash = Low.",
+  "Stippellijn = startaanname, volle lijn = wat VCC eruit afleidt, gele streep = Laag.": "Dotted line = starting assumption, solid line = what VCC derives from it, yellow dash = Low.",
   "Telt mee": "Counts",
   "Temperatuur": "Temperature",
   "Thermostaat": "Thermostat",
-  "Uit": "Off",
   "Uit, bevriezen": "Off, freeze",
   "VCC regelt": "VCC controls",
-  "Werkwijze": "Way of working",
   "VCC kiest de stand, met de werkwijze van de ruimte: {}. Die stel je in bij Instellingen > Ruimte-instellingen.": "VCC picks the stage, with the room's way of working: {}. Set it under Settings > Room settings.",
   "Hoe VCC de stand kiest, voor elk apparaat hier dat op \"VCC regelt\" staat (Bediening).": "How VCC picks the stage, for every device here set to \"VCC controls\" (Control).",
   "Of de ruimte blijft leren. Uit bevriest wat ze geleerd heeft; VCC regelt gewoon door met wat er al is.": "Whether the room keeps learning. Off freezes what it has learned; VCC keeps controlling with what is there.",
@@ -1123,12 +2215,12 @@ export const EN = {
   "Geleerd per buitentemperatuur": "Learned per outdoor temperature",
   "weinig periodes": "few periods",
   " · weinig periodes": " · few periods",
-  "% van High": "% of High",
+  "% van Hoog": "% of High",
   "buitentemperatuur (°C)": "outdoor temperature (°C)",
   "stip = een buitentemperatuurband; groter = meer periodes": "dot = one outdoor-temperature band; bigger = more periods",
-  "volle lijn = wat VCC eruit afleidt": "solid line = what VCC derives from it",
+  "volle lijn = waar VCC mee rekent, een stap per band": "solid line = what VCC calculates with, one step per band",
   "stippellijn = startaanname": "dotted line = starting assumption",
-  "gele streep = Low": "amber line = Low",
+  "gele streep = Laag": "amber line = Low",
   "balk onder de grafiek = periodes per band (donker = meer)": "bar below the chart = periods per band (darker = more)",
   "nu = de buitentemperatuur nu": "now = current outdoor temperature",
   "Vermogen": "Power",
@@ -1150,27 +2242,26 @@ export const EN = {
   "gebruikt": "used",
   "geen waarde": "no value",
   "geleerd": "learned",
-  "ja": "yes",
   "kachel onbereikbaar": "heater unavailable",
   "handmatige stand": "manual stage",
   "VCC kiest de stand niet": "VCC does not choose the stage",
   "handbediening op de kachel": "hand control on the heater",
   "kamer ruim boven het doel": "room well above target",
   "Overgeslagen periodes": "Skipped periods",
-  "Elke wijziging hier wordt meteen opgeslagen in de integratie-instellingen (dezelfde als via Configureren) en blijft bewaard na een herstart. De kachel herlaadt kort.":
-    "Any change here is saved straight to the integration settings (the same as via Configure) and kept after a restart. The heater reloads briefly.",
+  "Na Opslaan staan wijzigingen in de integratie-instellingen (dezelfde als via Configureren) en blijven ze bewaard na een herstart. De kachel herlaadt dan kort.":
+    "After Save, changes are in the integration settings (the same as under Configure) and stay after a restart. The heater then reloads briefly.",
   "Integratie-instellingen openen": "Open integration settings",
   "kamer niet stabiel": "room not steady",
   "ki (trage correctie)": "ki (slow correction)",
   "kijkt nog alleen mee": "watching only so far",
   "kp (ingrijpfactor per °C tekort)": "kp (correction per °C shortfall)",
-  "nee": "no",
   "niet gebruikt": "not used",
   "start": "starting",
   "stuurt mee bij het kiezen van de stand": "contributes to choosing the stage",
   "te warm buiten": "too warm outside",
   "telt niet mee": "not included",
   "thermostaat uit": "thermostat off",
+  "een ander apparaat in de ruimte verwarmt": "another device in the room is heating",
   "verschilt per kachel": "differs per heater",
   "verzamelt een rustige periode": "collecting a quiet period",
   "wijkt af, tijdelijk uitgesloten": "outlier, temporarily excluded",
@@ -1185,12 +2276,73 @@ export const EN = {
   "Nu vraagt deze ruimte {} van het vermogen.": "This room now demands {} of the power.",
   "gevraagd {}": "requested {}",
   "stand {}": "stage {}",
+  "Regelpad-export: de stand en de beslissingen van dit apparaat, zonder namen of ids, als bestand om te delen.": "Control path export: the state and decisions of this device, without names or ids, as a file you can share.",
+  "De cycli liggen dicht bij elkaar.": "The cycles are close together.",
+  "De cycli verschillen een beetje; meer cycli geven een zekerder getal.": "The cycles differ a little; more cycles give a more certain number.",
+  "De cycli verschillen veel of het zijn er te weinig: meet opnieuw met meer cycli.": "The cycles differ a lot or there are too few: measure again with more cycles.",
+  "VCC leert nu niet bij; wat al geleerd is blijft staan": "VCC is not learning now; what it learned stays",
+  "Commando verstuurd: {}; poging {}": "Command sent: {}; attempt {}",
+  "Commando verstuurd: {}": "Command sent: {}",
+  "Doorleren aan": "Keep learning on",
+  "Doorleren uit: geleerde waarden bevroren": "Keep learning off: learned values frozen",
+  "Gewijzigd: kamersensoren van de ruimte": "Changed: room sensors of the room",
+  "Geleerde waarden gewist": "Learned values cleared",
+  "Kalibratie te warm gemeten gewist": "Too-warm reading calibration cleared",
+  "Instellingen en geleerde waarden herladen uit backup": "Settings and learned values restored from a backup",
+  "Wijzigingen aan de kachel overgenomen: {}": "Physical changes accepted: {}",
+  "{}; alleen dit apparaat, de ruimte houdt zijn doel": "{}; this device only, the room keeps its target",
+  "Doel bereikt": "Setpoint reached",
+  "Wacht op een temperatuur": "Waiting for temperature",
+  "Wacht tot Home Assistant is gestart": "Waiting for Home Assistant startup",
+  "Wacht op de thermostaat": "Waiting for physical thermostat",
+  "Wacht op de kachel; die moet eerst uit": "Waiting for physical heater; OFF required",
+  "Synchroniseren": "Synchronizing",
+  "In rust": "Idle",
+  "Commando mislukt": "Command failed",
+  "Uit bevestigd": "Off confirmed",
+  "Uit gevraagd; wacht op bevestiging van de kachel": "OFF requested; awaiting physical confirmation",
+  "Eco: 1-op-1 doorgeven": "Eco passthrough",
+  "Vermogensgrens: uitgezet": "Power limit: switched off",
+  "Wijziging aan de kachel verlopen": "Physical change group expired",
+  "Wijziging aan de kachel niet overgenomen: niet beschikbaar of uitgezet": "Physical change rejected: unavailable or disabled",
+  "Wijzigingen aan de kachel na controle niet overgenomen": "Physical changes rejected after verification",
+  "Interventiefactor": "Intervention factor",
+  "Vermogensgrens van de ruimte": "Room power limit",
+  "Verwarmen gevraagd: {}": "Heating requested: {}",
+  "Elektrische verwarming aan, instelpunt {} °C": "Electric heating on, setpoint {} °C",
+  "Instelpunt {} °C (doel {} °C plus {} °C vooruit)": "Setpoint {} °C (target {} °C plus {} °C anticipation)",
+  "Instelpunt {} °C (niets vooruit)": "Setpoint {} °C (no anticipation)",
+  "Wacht op bevestiging: {}": "Waiting for confirmation: {}",
+  "Bevestigd: {}": "Confirmed: {}",
+  "Niet bevestigd: gevraagd {}, Home Assistant meldt {}": "Not confirmed: requested {}, Home Assistant reports {}",
+  "Mogelijk aan de kachel gewijzigd: {}": "Possibly changed on the heater: {}",
+  "Aan de kachel gewijzigd: {}": "Changed on the heater: {}",
+  "Wijziging aan de kachel overnemen mislukt: {}": "Physical change apply failed: {}",
+  "Houdt {} aan": "Holding {}",
+  "Wacht op {}": "Waiting for {}",
+  "Klein tonen": "Small tiles",
+  "Grote kaarten": "Large cards",
+  "Thermostaat uit: VCC verwarmt niet": "Virtual HVAC off / heating not permitted",
+  "De kachel regelt zelf het vermogen": "Physical heater controls power",
+  "Niet doorgegeven: kachel niet beschikbaar": "Passthrough command not sent: physical heater unavailable",
+  "Te warm: beveiliging bij 1-op-1 doorgeven": "Overshoot safety in passthrough",
+  "Kachelmeting {} °C op de grens van {} °C": "Heater reading {} °C at the limit of {} °C",
+  "Te warm: kamer {} °C, doel {} °C plus {} °C": "Too warm: room {} °C, target {} °C plus {} °C",
+  "Wacht tot de vraag {} s gelijk blijft": "Waiting until the demand stays the same for {} s",
+  "Vraag is stabiel; verschil {} °C": "Demand is stable; difference {} °C",
+  "VCC rekent met {} door de wind": "VCC calculates with {} because of the wind",
+  "Door de wind koelt het huis sneller af. VCC rekent daarom met {} in plaats van {}.": "The wind cools the house faster. That is why VCC calculates with {} instead of {}.",
+  "km/u": "km/h",
+  "VCC rekent met {}": "VCC calculates with {}",
+  "VCC rekent met": "VCC calculates with",
+  "VCC rekent met (wind)": "VCC calculates with (wind)",
+  "Wind": "Wind",
   "{} tot {}°C buiten": "{} to {}°C outside",
   "{} periodes": "{} periods",
   "{} bruikbare periodes geleerd": "{} usable periods learned",
   "{} tot {} °C buiten: {} %/°C uit {} periodes": "{} to {} °C outside: {} %/°C from {} periods",
-  "Vermogen nodig om {} te houden, als deel van High, per buitentemperatuur (2 °C breed).":
-    "Power needed to hold {}, as a share of High, per outdoor temperature (2 °C wide).",
+  "Vermogen nodig om {} te houden, als deel van het volle vermogen, per buitentemperatuur (2 °C breed).":
+    "Power needed to hold {}, as a share of full power, per outdoor temperature (2 °C wide).",
   "De kamersensor \"{}\" is onbeschikbaar of weg. VCC rekent nu met de kachelmeting min te warm gemeten, tot de sensor terug is.":
     "The room sensor \"{}\" is unavailable or gone. VCC now uses the heater reading minus the overread, until the sensor is back.",
   "De kamersensor \"{}\" zit ook bij een andere kachel in een andere ruimte. Een sensor hoort bij één ruimte; haal hem bij een van beide weg.":
@@ -1198,8 +2350,8 @@ export const EN = {
   "Melding: {}": "Notice: {}",
   "De kamersensor \"{}\" geeft nu geen waarde. VCC rekent met de andere sensoren, of met de kachelmeting als er geen andere is.":
     "The room sensor \"{}\" has no value right now. VCC uses the other sensors, or the heater reading if there is none.",
-  "VCC heeft geleerd dat de kachel op {} {} te warm meet, meer dan het maximum van {}. VCC trekt hooguit het maximum af, dus de kamer kan kouder blijven dan het doel. Een vaste tweede sensor lost dat op.":
-    "VCC has learned the heater overreads by {1} on {0}, more than the maximum of {2}. VCC subtracts at most the maximum, so the room may stay colder than the target. A fixed second sensor fixes this.",
+  "VCC heeft geleerd dat de kachel op {} {} te warm meet. Meer dan {} rekent VCC niet, dus de kamer kan kouder blijven dan het doel. Een vaste tweede sensor lost dat op.":
+    "VCC learned that on {} the heater reads {} too warm. VCC counts no more than {}, so the room can stay colder than the target. A permanent second sensor fixes that.",
   "{} verwacht": "{} expected",
   "Ophalen is mislukt: {}": "Fetching failed: {}",
   "Laatst bijgewerkt: {}": "Last updated: {}",
@@ -1207,24 +2359,20 @@ export const EN = {
   "Temperaturen": "Temperatures",
   "Verwarming": "Heating",
   "Leren": "Learning",
-  "VCC leert per ruimte hoeveel vermogen de ruimte nodig heeft bij elke buitentemperatuur, uit rustige periodes van een half uur waarin de kamer stabiel is en er geen andere warmtebron is - alle apparaten in deze ruimte delen dezelfde geleerde cijfers. Kp bepaalt hoe sterk een tekort meteen bijstuurt; ki corrigeert trager na verloop van tijd.": "VCC learns per room how much power the room needs at each outdoor temperature, from quiet half-hour periods in which the room is stable and there is no other heat source - all devices in this room share the same learned figures. Kp sets how strongly a shortfall is corrected at once; ki corrects more slowly over time.",
+  "VCC leert per ruimte hoeveel vermogen nodig is bij elke buitentemperatuur, uit rustige halve uren. Bijstuurkracht werkt meteen, Trage correctie langzaam.": "VCC learns per room how much power is needed at each outdoor temperature, from calm half hours. Correction strength acts at once, Slow correction slowly.",
   "Per apparaat": "Per device",
   "Details": "Details",
   "Regelaar": "Controller",
   "CV-ketel + regelaar": "Boiler + controller",
   "Gasaansluiting": "Gas connection",
   "Elektra-aansluiting": "Electricity connection",
-  "Thermostaat": "Thermostat",
   "Gas nu": "Gas now",
   "Debiet nu": "Flow now",
   "Kachels aan": "Heaters on",
   "geen P1-meter": "no P1 meter",
-  "Buitentemperatuur": "Outdoor temperature",
-  "Bron": "Source",
   "Naar de gasgrafiek": "To the gas chart",
   "Naar de buitengrafiek": "To the outdoor chart",
   "Meer": "More",
-  "Sluiten": "Close",
   "Nog geen gasmeter gekoppeld - kies die bij Huis > Instellingen.": "No gas meter linked yet - choose one under House > Settings.",
   "Nog geen tapwaterdebiet gekoppeld - kies dat bij Huis > Instellingen.": "No hot water flow sensor linked yet - choose one under House > Settings.",
   "Nu → doel per ruimte. Klik op een ruimte om hem te openen.": "Now → target per room. Click a room to open it.",
@@ -1335,7 +2483,7 @@ export const EN = {
   "band zegt uit; uit blijft uit": "band says off; off stays off",
   "{} van {}": "{} of {}",
   "Totaal kachelvermogen": "Total heater power",
-  "Ruimte over op P1": "Room left on P1",
+  "Nu vrij voor kachels": "Free for heaters now",
   "(onvolledig)": "(incomplete)",
   "Vermogen van {} ontbreekt: vul het in via Apparaat wijzigen": "Power of {} is missing: fill it in via Change device",
   "Vermogen nu": "Power now",
@@ -1349,4 +2497,30 @@ export const EN = {
 export function setLang(lang) {
   LANG = lang.toLowerCase().startsWith("nl") ? "nl" : "en";
   LOC = lang;
+}
+
+// Het paneel hergebruikt elementen bij het bijwerken. Voor een invulveld, keuzelijst of vinkje is dat niet
+// genoeg: wat de gebruiker ooit invulde blijft zichtbaar, ook als het element na een nieuwe sortering een
+// andere regel toont. Deze twee functies zetten dan de juiste waarde terug.
+export function controlState(el) {
+  if (el.tagName !== "INPUT" && el.tagName !== "SELECT" && el.tagName !== "TEXTAREA") return null;
+  const data = [...el.attributes].filter((a) => a.name.startsWith("data-")).map((a) => `${a.name}=${a.value}`).join("|");
+  const chosen = el.tagName === "SELECT" ? el.querySelector("option[selected]")?.getAttribute("value") ?? null : null;
+  return { data, value: el.getAttribute("value"), checked: el.hasAttribute("checked"), chosen };
+}
+
+// `el` is het bestaande element (attributen al bijgewerkt), `next` het nieuwe, `before` de toestand van vóór het
+// bijwerken. Niets veranderd aan de regel of de waarde: dan blijft wat de gebruiker aan het typen is staan.
+export function syncFormControl(el, next, before, focused) {
+  if (!before || el.type === "file") return;
+  const now = controlState(el);
+  const other = now.data !== before.data; // het element toont nu een andere regel
+  if (el === focused && !other) return;
+  if (el.type === "checkbox" || el.type === "radio") {
+    if (other || now.checked !== before.checked) el.checked = next.hasAttribute("checked");
+  } else if (el.tagName === "SELECT") {
+    if (other || now.chosen !== before.chosen) el.value = next.value;
+  } else if (other || now.value !== before.value) {
+    el.value = next.getAttribute("value") ?? (el.tagName === "TEXTAREA" ? next.value : "");
+  }
 }

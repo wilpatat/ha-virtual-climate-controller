@@ -19,20 +19,22 @@ export function gatewayLeftOut(kind, id, entities, states) {
   return /dhw/.test(name);
 }
 
-export const KINDS = ["stage", "setpoint", "cv_zone"];
+// De elektrische thermostaat (vloerverwarming) heeft een eigen, vast type-naam: latere apparaten
+// kunnen niet op dezelfde naam botsen (de eigenaar, 2026-12-26).
+export const KINDS = ["stage", "setpoint", "cv_zone", "electric_setpoint"];
 
 // De stappen, in volgorde. Vermogen bestaat alleen voor een kachel met standen.
 export function wizardSteps(kind) {
   // Een radiator zonder kraan: alleen een naam en een ruimte. VCC stuurt hem niet aan.
   if (kind === "radiator") return ["apparaat", "ruimte", "controle"];
-  return ["apparaat", "ruimte", "beginpunt", ...(kind === "stage" ? ["vermogen"] : []), "temperatuur", "regeling", "controle"];
+  return ["apparaat", "ruimte", "beginpunt", ...(kind === "stage" || kind === "electric_setpoint" ? ["vermogen"] : []), "temperatuur", "regeling", "controle"];
 }
 
 // Apparaat wijzigen (bouwplan stap 6c, de eigenaar 2026-12-23): het apparaat en zijn soort
 // liggen vast, dus geen stap Apparaat en geen Beginpunt. Eerst kies je welk apparaat; daar
 // staat ook "uit VCC verwijderen".
 export function editSteps(kind) {
-  return ["kiezen", "ruimte", ...(kind === "stage" ? ["vermogen"] : []), "temperatuur", "regeling", "controle"];
+  return ["kiezen", "ruimte", ...(kind === "stage" || kind === "electric_setpoint" ? ["vermogen"] : []), "temperatuur", "regeling", "controle"];
 }
 
 // De kamersensoren na het wijzigen: een sensor die blijft, houdt zijn eigen instellingen
@@ -58,7 +60,7 @@ export function deviceFits(kind, st) {
   const a = st.attributes || {};
   const hasFan = Array.isArray(a.fan_modes) && a.fan_modes.length > 0;
   const hasTarget = (Number(a.supported_features || 0) & 1) === 1 || a.temperature !== undefined;
-  return kind === "stage" ? hasFan : !hasFan && hasTarget;
+  return kind === "stage" ? hasFan : !hasFan && hasTarget;  // elektrische thermostaat: zoals een thermostaat
 }
 
 // Climate-entiteiten die nog niet door VCC geregeld worden. Alleen wat past is te kiezen
@@ -168,10 +170,26 @@ export function buildBackup(template, choice, roomSettings = null) {
   base.options = { ...(base.options || {}) };
   delete base.options.room_sensors;
   room.room_sensors = choice.sensorList || (choice.sensors || []).map((entity_id) => ({ entity_id }));
+  if (typeof choice.floorHeating === "boolean") base.floor_heating = choice.floorHeating; // not what the template had
   const set = (key) => choice[key] !== undefined && choice[key] !== null && choice[key] !== "";
   for (const key of ["strategy", "intervention", "room_max_power_watts", "house_priority"]) if (set(key)) room[key] = choice[key];
   for (const key of ["target", "power_high_watts", "power_low", "power_medium", "room_priority"]) if (set(key)) base.settings[key] = choice[key];
   base.room = room;
+  for (const [key, standard] of [["power_low", 40], ["power_medium", 60]]) if (choice[key] === "") base.settings[key] = standard;
+  if (choice.isNew) {
+    base.settings.fan = "auto"; // a manual stage is temporary: never part of a new device
+    delete base.settings.fan_expires;
+    // A copy of another device: VCC controls it, so the chosen target and On count.
+    if (template?.heater_entity !== choice.source) base.settings.power_control_enabled = true;
+  }
+  if (!choice.keepLearned) delete base.settings.learned_power;
+  if (choice.isNew || choice.moved || set("target")) {
+    delete base.settings.deviating;
+    delete base.settings.room_target;
+  }
+  // Keuze 1 (de eigenaar 2026-12-26): een nieuw apparaat start aan (auto) als de wizard dat vraagt; zonder
+  // keuze (bv. een wijziging) blijft de modus van het sjabloon. Het is een echte keuze, geen stille default.
+  if (typeof choice.startOn === "boolean") base.settings.mode = choice.startOn ? "auto" : "off";
   if (!choice.keepLearned) delete base.learned;
   return base;
 }
@@ -189,7 +207,7 @@ export function templateClass(template, states, knownKind = null) {
 
 // De som van de elektrische kachels in de ruimte, met de nieuwe (of gewijzigde) erbij
 // (bouwplan V12, de eigenaar 2026-12-23): komt die boven het maximum van de ruimte, dan een
-// melding, geen blokkade - als ze tegelijk willen, verdeelt de Room-prioriteit het vermogen.
+// melding, geen blokkade - als ze tegelijk willen, verdeelt de Ruimteprioriteit het vermogen.
 // others: [{ name, watts }] van de andere kachels in die ruimte. Geeft null of
 // { total, room, others } (alleen de kachels met een ingesteld vermogen).
 export function roomPowerNotice(w, others) {
@@ -218,7 +236,8 @@ export function wizardProblem(step, w, ctx) {
       return null;
     }
     if (step === "ruimte") {
-      if (!(ctx.roomKeys || []).includes(w.areaId)) return ["Een radiator zonder kraan hoort bij een ruimte die al in VCC staat. Kies zo'n ruimte."];
+      if (w.areaId === "__new__" && !String(w.newArea || "").trim()) return ["Geef de naam van de nieuwe ruimte."];
+      if (!w.areaId) return ["Kies de ruimte waar deze radiator hangt."];
       const dup = (ctx.noValveByRoom?.[w.areaId] || []).find((n) => n.toLowerCase() === String(w.zoneName || "").trim().toLowerCase());
       if (dup) return ["{} staat al in deze ruimte.", dup];
     }
@@ -256,13 +275,22 @@ export function wizardProblem(step, w, ctx) {
       return ["Dit sjabloon is van een ander soort apparaat; kies er een van hetzelfde soort."];
     }
   }
+  if (step === "vermogen" && w.kind === "electric_setpoint") {
+    // Elektrische thermostaat: alleen het Watt telt (geen standen, geen ruimtemaximum, geen Laag/Midden).
+    if (!inRange(w.power_high_watts, 50, 5000)) return ["Vul het vermogen als hij aan staat in (50 tot 5000 W)."];
+    if (!(Number(ctx.houseMax) > 0 || Number(w.house_max) > 0)) return ["Vul het huismaximum in."];
+    return null;
+  }
   if (step === "vermogen") {
     const high = Number(w.power_high_watts);
     const room = Number(w.room_max_power_watts);
-    const house = Number(ctx.houseMax) > 0 ? Number(ctx.houseMax) : Number(w.house_max);
+    const fuse = Number(ctx.houseMax) > 0 ? Number(ctx.houseMax) : Number(w.house_max);
+    const reserve = Number(Number(ctx.houseMax) > 0 ? ctx.houseReserve : w.house_reserve) || 0;
+    const house = fuse - reserve;
     if (!inRange(w.power_high_watts, 50, 5000)) return ["Vul het vermogen op Hoog in (50 tot 5000 W)."];
     if (!inRange(w.room_max_power_watts, 100, 10000)) return ["Vul het maximum van de ruimte (groep) in (100 tot 10000 W)."];
-    if (!(house > 0)) return ["Vul het huismaximum in."];
+    if (!(fuse > 0)) return ["Vul het huismaximum in."];
+    if (!(house > 0)) return ["De reserve moet lager zijn dan het huismaximum."];
     if (room > house) return ["Het maximum van de ruimte kan niet hoger zijn dan het huismaximum."];
     if (high > house) return ["Het vermogen op Hoog is hoger dan het huismaximum."];
     if (high > room) return ["Het vermogen op Hoog is hoger dan het maximum van de ruimte."];
@@ -271,6 +299,10 @@ export function wizardProblem(step, w, ctx) {
     const low = w.power_low === "" ? 40 : Number(w.power_low);
     const mid = w.power_medium === "" ? 60 : Number(w.power_medium);
     if (low >= mid) return ["Laag moet kleiner zijn dan Midden."];
+  }
+  if (step === "regeling" && ctx.targetRange && Number(w.target) !== Number(ctx.targetKept)) {
+    const [low, high] = ctx.targetRange;
+    if (!inRange(w.target, low, high)) return ["Het doel moet tussen {} en {} °C liggen.", low, high];
   }
   if (step === "temperatuur") {
     const area = w.areaId === "__new__" ? null : w.areaId;

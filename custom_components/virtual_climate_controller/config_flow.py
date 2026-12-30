@@ -1,10 +1,12 @@
 import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.core import callback
-from homeassistant.helpers import selector
+from homeassistant.helpers import entity_registry as er, selector
 
 from .const import (
     BACKEND_CV_ZONE,
+    BACKEND_ELECTRIC_SETPOINT,
+    CONF_FLOOR_HEATING,
     BACKEND_SETPOINT,
     BACKEND_STAGE,
     CONF_BACKEND_TYPE,
@@ -34,9 +36,14 @@ class VirtualClimateConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             return await self.async_step_heater()
         schema = vol.Schema({vol.Required(CONF_BACKEND_TYPE, default=BACKEND_STAGE): selector.SelectSelector(
             selector.SelectSelectorConfig(
-                options=[BACKEND_STAGE, BACKEND_SETPOINT, BACKEND_CV_ZONE], translation_key=CONF_BACKEND_TYPE)
+                options=[BACKEND_STAGE, BACKEND_SETPOINT, BACKEND_CV_ZONE, BACKEND_ELECTRIC_SETPOINT], translation_key=CONF_BACKEND_TYPE)
         )})
         return self.async_show_form(step_id="user", data_schema=schema)
+
+    def _own_thermostats(self):
+        """VCC's own thermostats: picking one as the heater would make VCC drive itself."""
+        return [e.entity_id for e in er.async_get(self.hass).entities.values()
+                if e.platform == DOMAIN and e.domain == "climate"]
 
     def _ha_title(self, entity_id):
         """De naam die Home Assistant aan dit apparaat geeft (friendly_name), of None."""
@@ -49,13 +56,16 @@ class VirtualClimateConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             source = user_input[CONF_HEATER_ENTITY]
             await self.async_set_unique_id(source)
             self._abort_if_unique_id_configured()
-            data = {CONF_HEATER_ENTITY: source, CONF_BACKEND_TYPE: self._backend_type}
+            data = {CONF_HEATER_ENTITY: source, CONF_BACKEND_TYPE: self._backend_type,
+                    CONF_FLOOR_HEATING: bool(user_input.get(CONF_FLOOR_HEATING, False))}
             # Naam uit het formulier (de wizard vult die in); anders de naam uit Home Assistant.
             title = (user_input.get("name") or "").strip() or self._ha_title(source) or f"Virtual {source.split('.', 1)[1].replace('_', ' ').title()}"
             return self.async_create_entry(title=title, data=data)
         return self.async_show_form(step_id="heater", data_schema=vol.Schema({
-            vol.Required(CONF_HEATER_ENTITY): selector.EntitySelector(selector.EntitySelectorConfig(domain="climate")),
+            vol.Required(CONF_HEATER_ENTITY): selector.EntitySelector(
+                selector.EntitySelectorConfig(domain="climate", exclude_entities=self._own_thermostats())),
             vol.Optional("name"): str,
+            vol.Optional(CONF_FLOOR_HEATING, default=False): bool,
         }))
 
     async def async_step_zone(self, user_input=None):
@@ -65,14 +75,16 @@ class VirtualClimateConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             unique_id = "+".join(sorted(sources))
             await self.async_set_unique_id(unique_id)
             self._abort_if_unique_id_configured()
-            data = {CONF_HEATER_ENTITY: sources[0], CONF_ZONE_ENTITIES: sources, CONF_BACKEND_TYPE: self._backend_type}
+            data = {CONF_HEATER_ENTITY: sources[0], CONF_ZONE_ENTITIES: sources, CONF_BACKEND_TYPE: self._backend_type,
+                    CONF_FLOOR_HEATING: bool(user_input.get(CONF_FLOOR_HEATING, False))}
             # V37 (24-12): een naam uit het formulier (de wizard vult die in) gaat voor de titel.
             title = (user_input.get("name") or "").strip() or self._ha_title(sources[0]) or f"Virtual {sources[0].split('.', 1)[1].replace('_', ' ').title()} zone"
             return self.async_create_entry(title=title, data=data)
         return self.async_show_form(step_id="zone", data_schema=vol.Schema({
             vol.Required(CONF_ZONE_ENTITIES): selector.EntitySelector(
-                selector.EntitySelectorConfig(domain="climate", multiple=True)),
+                selector.EntitySelectorConfig(domain="climate", multiple=True, exclude_entities=self._own_thermostats())),
             vol.Optional("name"): str,
+            vol.Optional(CONF_FLOOR_HEATING, default=False): bool,
         }))
 
     @staticmethod

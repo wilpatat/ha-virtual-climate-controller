@@ -5,11 +5,12 @@ mode. They are kept off the thermostat so Smart Heating Control only sees a
 plain heating thermostat.
 """
 from homeassistant.components.select import SelectEntity
-from homeassistant.core import callback
 from homeassistant.helpers.entity import EntityCategory
 
 from .const import DOMAIN
 from .controller import OPERATING_MODES, manual_power_options
+from .names import TranslatedName
+from .on_change import WriteOnChange
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
@@ -17,7 +18,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
     async_add_entities([LoggingLevel(ctrl), OperatingMode(ctrl), ManualPower(ctrl)])
 
 
-class _ControllerSelect(SelectEntity):
+class _ControllerSelect(TranslatedName, WriteOnChange, SelectEntity):
     _attr_should_poll = False
     _attr_entity_category = EntityCategory.CONFIG
     _key = ""
@@ -30,13 +31,10 @@ class _ControllerSelect(SelectEntity):
     async def async_added_to_hass(self):
         self.async_on_remove(self.ctrl.subscribe(self._changed))
 
-    @callback
-    def _changed(self):
-        self.async_write_ha_state()
-
 
 class LoggingLevel(_ControllerSelect):
-    _attr_name = "Logging level"
+    _id_name = "Logging level"
+    _attr_translation_key = "logging_level"
     _attr_options = ["basis", "detail", "debug"]
     _key = "logging_level"
 
@@ -51,7 +49,7 @@ class LoggingLevel(_ControllerSelect):
 class OperatingMode(_ControllerSelect):
     """How VCC reaches the thermostat target."""
 
-    _attr_name = "Operating mode"
+    _id_name = "Operating mode"
     _attr_translation_key = "operating_mode"
     _attr_options = list(OPERATING_MODES)
     _attr_extra_state_attributes = {
@@ -74,7 +72,7 @@ class ManualPower(_ControllerSelect):
     """Temporary fixed power stage; returns to automatic after the expiry time.
     Low/Medium/High only for backend_kind "stage" - see manual_power_options()."""
 
-    _attr_name = "Manual power"
+    _id_name = "Manual power"
     _attr_translation_key = "manual_power"
     _attr_extra_state_attributes = {
         "description": "auto lets VCC choose the stage. Low, Medium, High or Off hold that stage "

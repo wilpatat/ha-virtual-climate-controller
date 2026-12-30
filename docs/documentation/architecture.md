@@ -24,6 +24,8 @@
 | `backend.py`, `setpoint_backend.py`, `cv_zone_backend.py` | The actuator-backend contract, the only code that commands a physical device. `setpoint_backend.py` (Heat/Off and a target) and `cv_zone_backend.py` (central-heating radiator valves) are the non-fan-mode backends |
 | `core/power_limit.py`, `core/house_load.py` | The pure power-limit arithmetic, and what the rest of the house draws according to the P1 meter |
 | `core/hot_water.py`, `core/gas_rate.py`, `core/gas_split.py` | Hot water today, the gas rate from a cumulative meter, and the gas split between heating and hot water |
+| `core/weather.py` | Wind correction of the outdoor temperature (effective outdoor for learning and forecast; 0.11.0) |
+| `core/hourly_demand.py`, `core/energy_plan.py`, `core/sg_ready.py` | Expected heat demand per hour, the price/PV plan with its cost, and the SG Ready mode (0.11.0; calculation only, not yet connected to sensors or the panel) |
 | `measuring.py`, `explain.py`, `sensor_check.py` | Feeds live states into the estimators; the situation in plain words for dashboards; room-sensor checks (one sensor belongs to one room, warnings go to Repairs) |
 
 ## One decision, end to end

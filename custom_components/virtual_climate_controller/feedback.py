@@ -110,6 +110,11 @@ class FeedbackMonitor:
         self.ctrl.notify()
         self._schedule_verify(field, value)
 
+    def note_own(self, field, value):
+        """Iets dat VCC zelf zet zonder het te bewaken (de vermogensmeting): een late echo ervan
+        is dan geen handbediening."""
+        self._recent[field] = (value, dt_util.utcnow())
+
     def _schedule_verify(self, field, value):
         if field in self._verify_timers:
             self._verify_timers.pop(field)()
@@ -175,6 +180,10 @@ class FeedbackMonitor:
                     self._confirm(field, value)
                 else:
                     self.ctrl.log(f"Intermediate {field}={value} while awaiting {cmd.expected}", "detail")
+                continue
+            if old.get(field) is None:
+                # First report of this value, after being unreachable (also when a device comes
+                # back in steps): nobody changed anything, VCC resynchronizes.
                 continue
             # Firmware mode changes accompanying a physical setpoint or fan change
             # are not equivalent to virtual HVAC changes.

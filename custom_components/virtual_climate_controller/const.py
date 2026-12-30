@@ -3,7 +3,15 @@ CONF_HEATER_ENTITY = "heater_entity"
 CONF_BACKEND_TYPE = "backend_type"
 BACKEND_STAGE = "stage"  # fan-mode stages (e.g. Eurom): the only backend before 0.10.0
 BACKEND_SETPOINT = "setpoint"  # Heat/Off + target temperature (e.g. a CV thermostat)
+# Elektrische thermostaat (vloerverwarming): een setpoint-apparaat dat zelf stroom trekt. Het eigen
+# type-naam (vast, zodat latere apparaten niet botsen) en een eigen Watt; de huisgrens telt het mee
+# zoals een elektrische kachel, met dezelfde prioriteit. Zie docs/design/setpoint-thermostats.md.
+BACKEND_ELECTRIC_SETPOINT = "electric_setpoint"
 BACKEND_CV_ZONE = "cv_zone"  # one or more radiator valves in a room, same target, no master/slave
+# BEWAARD VOOR LATER, NIET OPRUIMEN: vloerverwarming is een eigenschap van elk apparaattype, alleen voor het
+# icoon (vloer met warmtestralen) op de apparaatkaart. Geen effect op de regeling (de eigenaar, 2026-12-26:
+# "als eigenschap in de Python-code, voor later"). Zie panel_settings.ws_set_floor_heating.
+CONF_FLOOR_HEATING = "floor_heating"
 CONF_ZONE_ENTITIES = "zone_entities"  # every valve entity in a CV zone (CONF_HEATER_ENTITY holds the first)
 DEFAULTS = {"medium": 2.0, "high": 3.0, "hysteresis": 0.5, "delay": 60.0, "max_overshoot": 1.0, "feedback_delay": 2.0, "manual_expiry": 120.0, "intervention": 0.0, "heater_limit": 30.0,
             "kp": 30.0, "ki": 10.0, "lead_low": 0.0, "lead_medium": 0.0, "lead_high": 0.0, "lag_minutes": 22.0,

@@ -182,3 +182,15 @@ mock_gas_total:
   unit_of_measurement: "m³"
   initial: 1000.0
   icon: mdi:gas-meter
+
+# Mock vloersensor (elektrische vloerverwarming): een tweede meting naast de kamersensor,
+# om de weging van meerdere sensoren te testen. Standaard 19 °C.
+mock_vloer_temp:
+  name: Mock vloertemperatuur
+  min: 5
+  max: 40
+  step: 0.1
+  unit_of_measurement: "°C"
+  initial: 19.0
+  icon: mdi:thermometer-lines
+

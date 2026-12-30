@@ -42,9 +42,16 @@ A Room also coordinates what must be shared beyond the Learner:
 from homeassistant.helpers.storage import Store
 
 from . import room_settings as rs
+from .const import BACKEND_STAGE
 from .core.learn import Learner
 
 STORAGE_VERSION = 1
+
+
+def speaking_first(members):
+    """The members in the order they speak for their room: one that is switched off
+    (thermostat or manual stage Off) computes no demand, so it speaks last."""
+    return sorted(members, key=lambda m: getattr(m, "mode", None) == "off" or getattr(m, "fan", None) == "off")
 
 
 class Room:
@@ -209,7 +216,7 @@ class Room:
         "any member speaks for the room" rule, see panel_data.rooms_overview):
         every member already computes the same room-wide demand (fase 4), so
         the first one with a value stands for the room."""
-        for member in self.members:
+        for member in speaking_first(self.members):
             if member.demand_percent is not None:
                 return member.demand_percent
         return None
@@ -248,6 +255,34 @@ class Room:
                 return True
         return False
 
+    def unknown_heat_next_to_heater(self, controller):
+        """A heating valve or thermostat in a room with a heater with stages: how much it gives
+        is unknown, so what the room needs cannot be learned now. Only for that: the heater's
+        own checks (does its sensor read too warm) go on."""
+        return bool(self._stage_members()) and any(
+            m is not controller and m.backend_kind != BACKEND_STAGE and m.heating_now for m in self.members)
+
+    def _stage_members(self):
+        return [m for m in self.members if getattr(m, "backend_kind", None) == BACKEND_STAGE]
+
+    def feeds_learner(self, controller):
+        """Whether this device's measurement goes into the shared learner now.
+
+        One device feeds it (design "de ruimte leert", 2026-12-14): the heater
+        with stages that heats, else one that may learn. When every member fed
+        it, one that could not learn threw away what the others had collected,
+        so a room with two devices hardly learned. A room with only valves or
+        thermostats is left as it was: they know no power.
+        """
+        stages = self._stage_members()
+        if not stages:
+            return True
+        for member in stages:
+            if member.heating_now:
+                return member is controller
+        usable = [m for m in stages if m.learning_usable[0]]
+        return (usable or stages)[0] is controller
+
     def allocate(self, controller, demand):
         """Fase 4c: let a higher-priority sibling's own output reduce what
         this member is asked to add, instead of every member reacting to
@@ -270,6 +305,10 @@ class Room:
         higher = [m for m in self.members if m is not controller and m.values.get("room_priority", 0) < own_priority]
         covered = sum((m.output_percent or 0) for m in higher)
         return max(0.0, demand - covered)
+
+    def forget_target(self):
+        """The target last set for the room no longer counts (a restore replaces it)."""
+        self._target = None
 
     @property
     def target(self):

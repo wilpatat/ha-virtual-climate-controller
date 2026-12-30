@@ -453,3 +453,41 @@ async def test_safety_net_takes_over_when_heating_leans_on_the_correction(hass, 
     assert any(w["code"] == "reads_too_warm_often" for w in m.warnings)
     assert _issue(hass, "reads_too_warm_often", ctrl) is not None
     assert m.lead <= 1.0 * m.safety.factor + 1e-9
+
+
+async def test_wind_from_the_weather_entity_lowers_the_effective_outdoor_temperature(hass, eurom, controller, freezer):
+    """Wind (km/h from HA, 36 km/h = 10 m/s) lowers the temperature the learning and forecast use.
+
+    The measured outdoor temperature stays as it is; only the effective one moves.
+    """
+    from custom_components.virtual_climate_controller.core.weather import WIND_K
+
+    hass.states.async_set("weather.buienradar", "windy", {"temperature": 4.0, "wind_speed": 36.0})
+    controller = await _configure(hass, controller, [], outdoor_weather="weather.buienradar")
+    diag = _diag(hass, "outdoor")
+    assert float(diag.state) == 4.0
+    assert diag.attributes["wind_ms"] == 10.0
+    assert diag.attributes["effective"] == round(4.0 - WIND_K * (10.0 - 2.0), 1)
+    assert controller.measurement.outdoor_temperature == 4.0
+    assert controller.measurement.outdoor_effective < 4.0
+
+
+async def test_an_off_heater_decides_again_when_the_room_it_sees_changes(hass, controller, monkeypatch):
+    """A sensor left out, or the estimate drifting down, with the heater off: nothing else
+    asked for a new decision and a cold room stayed unheated."""
+    measurement = controller.measurement
+    seen, asked = [19.0], []
+    monkeypatch.setattr(type(measurement), "room_temperature", property(lambda self: seen[0]))
+    monkeypatch.setattr(type(measurement), "stage", property(lambda self: "off"))
+    measurement._timer()  # the running tick would otherwise stay behind after the test
+    monkeypatch.setattr(measurement, "_schedule", lambda: None)
+    monkeypatch.setattr(controller, "room_changed", lambda: asked.append(True))
+
+    measurement._tick(None)
+    asked.clear()
+    seen[0] = 18.9  # noise: not worth a decision
+    measurement._tick(None)
+    assert not asked
+    seen[0] = 17.5
+    measurement._tick(None)
+    assert asked

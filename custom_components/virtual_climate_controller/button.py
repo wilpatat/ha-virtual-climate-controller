@@ -3,14 +3,15 @@ from homeassistant.components.button import ButtonEntity
 from homeassistant.helpers.entity import EntityCategory
 
 from .const import DOMAIN
+from .names import TranslatedName
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
     async_add_entities([ResetLearning(hass.data[DOMAIN][entry.entry_id])])
 
 
-class ResetLearning(ButtonEntity):
-    _attr_name = "Reset learned values"
+class ResetLearning(TranslatedName, ButtonEntity):
+    _id_name = "Reset learned values"
     _attr_translation_key = "reset_learning"
     _attr_entity_category = EntityCategory.CONFIG
 

@@ -52,11 +52,13 @@ export const SENSOR_FIELDS = {
   boiler_fault: { domain: "binary_sensor", deviceClass: ["problem"], keys: ["fault_indication"],
     platforms: BOILER_PLATFORMS, words: ["fault", "storing"] },
   // Modulatie heeft in opentherm_gw geen device_class, alleen "%": daarom op eenheid.
+  // "Max relative modulation setting" is what was asked of the boiler, not what it does.
   boiler_modulation: { domain: "sensor", units: ["%"], keys: ["relative_mod_level"],
-    platforms: BOILER_PLATFORMS, words: ["modulation", "modulatie"] },
+    platforms: BOILER_PLATFORMS, words: ["modulation", "modulatie"], avoid: /(^|[ _.])(max|maximum|setting|instelling)([ _]|$)/ },
   boiler_pressure: { domain: "sensor", deviceClass: ["pressure"], keys: ["central_heating_pressure"],
     platforms: BOILER_PLATFORMS, words: ["water_pressure", "waterdruk"] },
-  boiler_burner_hours: { domain: "sensor", deviceClass: ["duration"], keys: ["total_burner_hours"],
+  // Some integrations give the running total no class or unit: then the name or key decides.
+  boiler_burner_hours: { domain: "sensor", deviceClass: ["duration"], keys: ["total_burner_hours"], orNamed: ["h"],
     platforms: BOILER_PLATFORMS, words: ["burner_operation_hours", "burner_hours", "branduren"] },
   // Gasverbruik van de ketel (m³/h), voor CV en voor tapwater: de gasmeter van het huis is apart.
   boiler_gas_ch: { domain: "sensor", units: ["m³/h", "m3/h"],
@@ -81,7 +83,19 @@ function score(rule, id, st, reg) {
   const name = `${id} ${st?.attributes?.friendly_name || ""}`.toLowerCase();
   if (rule.words && rule.words.some((w) => name.includes(w))) s += 10;
   if (rule.prefer) s += rule.prefer(st);
+  if (rule.avoid && rule.avoid.test(name)) s -= 100;
   return s;
+}
+
+// Does this entity fit the field: device class and unit, or (orNamed) a known name or key
+// on an entity that has neither a class nor another unit.
+function fitsRule(rule, id, st, reg) {
+  const cls = st?.attributes?.device_class;
+  const unit = st?.attributes?.unit_of_measurement;
+  if ((!rule.deviceClass || rule.deviceClass.includes(cls)) && (!rule.units || rule.units.includes(unit))) return true;
+  if (!rule.orNamed || cls || (unit && !rule.orNamed.includes(unit))) return false;
+  const name = `${id} ${st?.attributes?.friendly_name || ""}`.toLowerCase();
+  return rule.words.some((w) => name.includes(w)) || rule.keys.includes(reg?.translation_key);
 }
 
 // states: hass.states; entities: hass.entities (entity registry display entries, may be
@@ -96,8 +110,7 @@ export function fitsField(field, st, entities) {
   const id = st?.entity_id;
   if (!rule || !id || !id.startsWith(`${rule.domain}.`)) return false;
   if (entities?.[id]?.platform === OWN_PLATFORM) return false;
-  return (!rule.deviceClass || rule.deviceClass.includes(st?.attributes?.device_class))
-    && (!rule.units || rule.units.includes(st?.attributes?.unit_of_measurement));
+  return fitsRule(rule, id, st, entities?.[id]);
 }
 
 export function rankEntities(field, states, entities) {
@@ -112,10 +125,9 @@ export function rankEntities(field, states, entities) {
     if (!id.startsWith(`${rule.domain}.`)) continue;
     if (entities?.[id]?.platform === OWN_PLATFORM) continue;
     const st = states[id];
-    const fits = (!rule.deviceClass || rule.deviceClass.includes(st?.attributes?.device_class))
-      && (!rule.units || rule.units.includes(st?.attributes?.unit_of_measurement));
-    if (!fits) { others.push(id); continue; }
-    const s = score(rule, id, st, entities?.[id]);
+    if (!fitsRule(rule, id, st, entities?.[id])) { others.push(id); continue; }
+    // A sensor that reports nothing right now is never the suggestion.
+    const s = st?.state === "unavailable" ? -1 : score(rule, id, st, entities?.[id]);
     (s >= SUGGEST_SCORE ? suggested : fitting).push([id, s]);
   }
   const ranked = (list) => list.sort((a, b) => b[1] - a[1] || byName(a[0], b[0])).map(([id]) => id);

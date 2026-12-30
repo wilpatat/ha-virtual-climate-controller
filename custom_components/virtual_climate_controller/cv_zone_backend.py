@@ -57,8 +57,14 @@ class CvZoneBackend:
 
     async def apply(self, heating_enabled, target):
         """Send the same Heat/Off + target to every valve in the zone."""
+        failed = None
         for backend in self.backends.values():
-            await backend.apply(heating_enabled, target)
+            try:
+                await backend.apply(heating_enabled, target)
+            except Exception as exc:  # one valve that refuses must not keep the others back
+                failed = failed or exc
+        if failed:
+            raise failed
         statuses = {backend.status for backend in self.backends.values()}
         if len(statuses) == 1:
             self.status = next(iter(statuses))

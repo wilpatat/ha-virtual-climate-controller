@@ -28,7 +28,7 @@ async def test_a_cold_evening_every_room_reaches_its_target(hass: HomeAssistant,
         ctrl = controller_of(hass, sim)
         rooms = [row[i][1] for row in trace]
         stages = [row[i][0] for row in trace]
-        switches = sum(1 for a, b in zip(stages, stages[1:]) if a != b)
+        switches = sum(1 for a, b in zip(stages, stages[1:], strict=False) if a != b)
         mean_last = sum(row[i][1] for row in last_hour) / len(last_hour)
         assert abs(mean_last - 20) < 0.5, (sim["label"], mean_last)
         assert max(rooms) < 20 + ctrl.values["max_overshoot"], (sim["label"], max(rooms))

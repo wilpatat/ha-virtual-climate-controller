@@ -15,6 +15,7 @@ from __future__ import annotations
 from collections import deque
 from datetime import timedelta
 import json
+import re
 
 from homeassistant.const import EVENT_CALL_SERVICE, EVENT_STATE_CHANGED
 from homeassistant.core import callback
@@ -38,7 +39,8 @@ PLAIN_SERVICES = ("set_temperature", "set_hvac_mode", "set_fan_mode", "turn_on",
 
 def _mentions(blob, entity_id):
     try:
-        return entity_id in json.dumps(blob, default=str)
+        # The whole id only: climate.woonkamer is not climate.woonkamer_2.
+        return re.search(rf"(?<![\w.]){re.escape(entity_id)}(?!\w)", json.dumps(blob, default=str)) is not None
     except (TypeError, ValueError):
         return False
 

@@ -6,11 +6,16 @@ admin only (websocket_api.require_admin).
 from __future__ import annotations
 
 import voluptuous as vol
+from homeassistant.auth.permissions.const import POLICY_CONTROL
 from homeassistant.components import websocket_api
 from homeassistant.core import callback
+from homeassistant.exceptions import Unauthorized
+from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
-from .panel_data import area_list, heater_list, panel_state, rooms_payload
+from .core.anonymize import anonymize
+from .energy_period import ws_energy_period
+from .panel_data import paced, area_list, heater_list, panel_state, rooms_payload, virtual_entity_id
 from .panel_log import DecisionLog
 
 LOGS = f"{DOMAIN}_panel_logs"
@@ -22,6 +27,7 @@ WS_LIST = f"{DOMAIN}/panel/heaters"
 WS_STATE = f"{DOMAIN}/panel/state"
 WS_SUBSCRIBE = f"{DOMAIN}/panel/subscribe"
 WS_PATH = f"{DOMAIN}/panel/path"
+WS_EXPORT_CAPTURE = f"{DOMAIN}/panel/export_capture"
 WS_PATH_SUBSCRIBE = f"{DOMAIN}/panel/path/subscribe"
 WS_SHC = f"{DOMAIN}/panel/shc"
 WS_FORECASTS = f"{DOMAIN}/panel/forecasts"
@@ -34,9 +40,11 @@ WS_DISMISS_FAULT = f"{DOMAIN}/panel/dismiss_fault_notice"
 @callback
 def async_register(hass):
     websocket_api.async_register_command(hass, ws_heaters)
+    websocket_api.async_register_command(hass, ws_energy_period)
     websocket_api.async_register_command(hass, ws_state)
     websocket_api.async_register_command(hass, ws_subscribe)
     websocket_api.async_register_command(hass, ws_path)
+    websocket_api.async_register_command(hass, ws_export_capture)
     websocket_api.async_register_command(hass, ws_path_subscribe)
     websocket_api.async_register_command(hass, ws_forecasts)
     websocket_api.async_register_command(hass, ws_shc)
@@ -44,6 +52,7 @@ def async_register(hass):
     websocket_api.async_register_command(hass, ws_rooms)
     websocket_api.async_register_command(hass, ws_rooms_subscribe)
     websocket_api.async_register_command(hass, ws_dismiss_fault)
+    websocket_api.async_register_command(hass, ws_set_manual)
 
 
 def _controller(hass, connection, msg):
@@ -52,6 +61,27 @@ def _controller(hass, connection, msg):
         connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Heater not found")
         return None
     return ctrl
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/panel/set_manual", vol.Required("entry_id"): str,
+                                  vol.Required("manual_power"): vol.In(("auto", "off"))})
+@websocket_api.async_response
+async def ws_set_manual(hass, connection, msg):
+    """Temporary manual Off (or back to automatic) for a thermostat or valve. A heater with stages
+    has this as its fan mode; these devices' VCC thermostats have no fan modes. Needs the right to
+    control the VCC thermostat, like that climate service."""
+    ctrl = _controller(hass, connection, msg)
+    if ctrl is None:
+        return
+    entity_id = virtual_entity_id(hass, ctrl)
+    if not connection.user.permissions.check_entity(entity_id, POLICY_CONTROL):
+        raise Unauthorized(entity_id=entity_id, permission=POLICY_CONTROL)
+    if msg["manual_power"] == "off" and not ctrl.power_control_enabled:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_ALLOWED,
+                              "The device decides for itself (1:1 passthrough)")
+        return
+    await ctrl.set_fan(msg["manual_power"])
+    connection.send_result(msg["id"], {"manual_power": ctrl.fan})
 
 
 @websocket_api.websocket_command({vol.Required("type"): WS_LIST})
@@ -76,8 +106,10 @@ def ws_rooms_subscribe(hass, connection, msg):
     attached = {}  # entry_id -> (controller, unsubscribe)
 
     @callback
-    def _send():
+    def _send_now():
         connection.send_message(websocket_api.event_message(msg["id"], rooms_payload(hass)))
+
+    _send, _stop = paced(hass, _send_now)
 
     @callback
     def _changed():
@@ -99,6 +131,7 @@ def ws_rooms_subscribe(hass, connection, msg):
 
     @callback
     def _unsubscribe():
+        _stop()
         if _changed in listeners:
             listeners.remove(_changed)
         for _ctrl, unsub in attached.values():
@@ -206,6 +239,22 @@ def ws_path(hass, connection, msg):
     if ctrl is not None:
         records = decision_log(hass, ctrl).between(msg.get("since"), msg.get("until"), msg["limit"])
         connection.send_result(msg["id"], {"records": records})
+
+
+@websocket_api.websocket_command({vol.Required("type"): WS_EXPORT_CAPTURE, vol.Required("entry_id"): str})
+@callback
+def ws_export_capture(hass, connection, msg):
+    """De stand en de beslissingen van een apparaat, zonder namen en ids: als bestand te delen."""
+    ctrl = _controller(hass, connection, msg)
+    if ctrl is None:
+        return
+    log = decision_log(hass, ctrl)
+    connection.send_result(msg["id"], {"capture": anonymize({
+        "format": "vcc_capture_v1",
+        "exported": dt_util.utcnow().isoformat(),
+        "state": panel_state(hass, ctrl),
+        "records": log.between(None, None, 5000) if log else [],
+    })})
 
 
 @websocket_api.websocket_command({vol.Required("type"): WS_PATH_SUBSCRIBE, vol.Required("entry_id"): str})

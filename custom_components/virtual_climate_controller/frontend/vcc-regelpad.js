@@ -112,9 +112,12 @@ export function interventionRelevant(room) {
 
 // V37 (bouwplan, 24-12): de radiatoren zonder kraan in een ruimte, als lijst van namen. Alleen
 // wat echt is opgeslagen (room.settings.radiators_no_valve); ontbreekt het, dan is het [].
-export function noValveRadiators(room) {
-  const names = room?.settings?.radiators_no_valve;
-  return Array.isArray(names) ? names.filter((n) => typeof n === "string" && n !== "") : [];
+// Sinds de huisinstellingen (per HA-ruimte, `houseMap`) ook ruimtes zonder VCC-apparaat: de lijst van de
+// ruimte zelf en wat het huis voor die HA-ruimte (`key`, het area_id) bewaart, samen zonder dubbelen.
+export function noValveRadiators(room, houseMap, key = room?.key) {
+  const own = Array.isArray(room?.settings?.radiators_no_valve) ? room.settings.radiators_no_valve : [];
+  const shared = houseMap && key != null && Array.isArray(houseMap[key]) ? houseMap[key] : [];
+  return [...new Set([...own, ...shared])].filter((n) => typeof n === "string" && n !== "");
 }
 // Per apparaat, zonder grafiek (24-12, eigenaar: wil zien welke invloed elk apparaat heeft):
 // wat dit apparaat aan de ruimte vraagt (requested), wat het na voorrang van een ander apparaat

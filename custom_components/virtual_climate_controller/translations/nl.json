@@ -31,7 +31,7 @@
   "selector": {
     "backend_type": {
       "options": {
-        "stage": "Fan-mode stages (bv. een Eurom-kachel)",
+        "stage": "Standen via de ventilatorstand (bv. een Eurom-kachel)",
         "setpoint": "Setpoint (bv. een CV-thermostaat)",
         "cv_zone": "CV-zone (één of meer radiatorkranen in een ruimte)"
       }
@@ -44,10 +44,10 @@
     },
     "room_setting": {
       "options": {
-        "intervention": "Interventiefactor",
+        "intervention": "Ingrijpfactor",
         "strategy": "Werkwijze",
         "keep_learning": "Doorleren",
-        "house_priority": "House-prioriteit",
+        "house_priority": "Huisprioriteit",
         "room_max_power_watts": "Ruimte-maximum",
         "room_sensors": "Kamersensoren"
       }
@@ -69,9 +69,17 @@
         "state": {
           "auto": "Automatisch",
           "off": "Uit",
-          "low": "Low",
-          "medium": "Medium",
-          "high": "High"
+          "low": "Laag",
+          "medium": "Midden",
+          "high": "Hoog"
+        }
+      },
+      "logging_level": {
+        "name": "Logniveau",
+        "state": {
+          "basis": "Basis",
+          "detail": "Uitgebreid",
+          "debug": "Debug"
         }
       }
     },
@@ -81,6 +89,30 @@
       }
     },
     "sensor": {
+      "room": {
+        "name": "Kamertemperatuur"
+      },
+      "outdoor": {
+        "name": "Buitentemperatuur"
+      },
+      "status": {
+        "name": "Status van de regeling"
+      },
+      "requested_percent": {
+        "name": "Gevraagd vermogen"
+      },
+      "lead": {
+        "name": "Te warm gemeten"
+      },
+      "band_advice": {
+        "name": "Advies van de bandregeling"
+      },
+      "learned_advice": {
+        "name": "Geleerd advies"
+      },
+      "hot_water_today": {
+        "name": "Tapwater vandaag"
+      },
       "situation": {
         "name": "Situatie",
         "state": {
@@ -96,6 +128,112 @@
           "starting": "Opstarten",
           "unavailable": "Kachel onbereikbaar"
         }
+      },
+      "estimated_power": {
+        "name": "Vermogen (geschat)"
+      },
+      "estimated_energy": {
+        "name": "Verbruik (geschat)"
+      },
+      "room_estimated_power": {
+        "name": "{room} vermogen (geschat)"
+      },
+      "room_estimated_energy": {
+        "name": "{room} verbruik (geschat)"
+      },
+      "house_estimated_power": {
+        "name": "Vermogen elektrische verwarming (geschat)"
+      },
+      "house_estimated_energy": {
+        "name": "Verbruik elektrische verwarming (geschat)"
+      },
+      "gas_heating": {
+        "name": "Gas verwarmen"
+      },
+      "gas_hot_water": {
+        "name": "Gas tapwater"
+      },
+      "room_estimated_gas": {
+        "name": "{room} gas (geschat)"
+      }
+    },
+    "number": {
+      "medium": {
+        "name": "Grens voor Midden"
+      },
+      "high": {
+        "name": "Grens voor Hoog"
+      },
+      "hysteresis": {
+        "name": "Kleinste temperatuurverschil"
+      },
+      "delay": {
+        "name": "Wachttijd voor een andere stand"
+      },
+      "max_overshoot": {
+        "name": "Maximaal te warm"
+      },
+      "feedback_delay": {
+        "name": "Wachttijd op bevestiging"
+      },
+      "manual_expiry": {
+        "name": "Duur handmatige stand en handbediening"
+      },
+      "intervention": {
+        "name": "Ingrijpfactor"
+      },
+      "heater_limit": {
+        "name": "Maximale kachelmeting"
+      },
+      "kp": {
+        "name": "Reactie van het leren op tekort"
+      },
+      "ki": {
+        "name": "Langzame bijsturing van het leren"
+      },
+      "lead_low": {
+        "name": "Te warm gemeten op Laag"
+      },
+      "lead_medium": {
+        "name": "Te warm gemeten op Midden"
+      },
+      "lead_high": {
+        "name": "Te warm gemeten op Hoog"
+      },
+      "lag_minutes": {
+        "name": "Traagheid van te warm gemeten"
+      },
+      "power_low": {
+        "name": "Vermogen op Laag"
+      },
+      "power_medium": {
+        "name": "Vermogen op Midden"
+      },
+      "lead_cap": {
+        "name": "Maximaal te warm gemeten"
+      },
+      "lead_fade_after": {
+        "name": "Vangnet: te warm gemeten uitfaseren na"
+      },
+      "anticipation_max": {
+        "name": "Maximale verhoging van het instelpunt"
+      },
+      "room_priority": {
+        "name": "Prioriteit in de ruimte"
+      },
+      "house_priority": {
+        "name": "Huisprioriteit"
+      },
+      "power_high_watts": {
+        "name": "Vermogen op Hoog"
+      },
+      "room_max_power_watts": {
+        "name": "Ruimtemaximum"
+      }
+    },
+    "switch": {
+      "physical_override": {
+        "name": "Instelling overnemen van de kachel"
       }
     }
   },
@@ -118,6 +256,10 @@
     }
   },
   "issues": {
+    "room_sensor_frozen": {
+      "title": "Kamersensor beweegt niet bij {name}",
+      "description": "De kamersensor {sensors} van {name} staat al uren op {value} °C terwijl hij had moeten veranderen. Waarschijnlijk is hij kapot, of geeft hij de waarde van VCC zelf door. VCC gebruikt hem niet tot hij weer beweegt. Controleer de sensor of kies een andere in de VCC-instellingen."
+    },
     "room_sensor_unavailable": {
       "title": "Kamersensor onbeschikbaar bij {name}",
       "description": "De kamersensor {sensors} van {name} geeft al {minutes} minuten geen waarde, of is verwijderd. VCC regelt nu op de eigen meting van de kachel. Controleer de sensor (batterij, verbinding) of haal hem weg in de VCC-instellingen."
@@ -152,7 +294,7 @@
     },
     "set_room_setting": {
       "name": "Ruimte-instelling wijzigen",
-      "description": "Wijzigt één instelling van een ruimte: de interventiefactor, de werkwijze, Doorleren, House-prioriteit, het ruimte-maximum of de kamersensoren. Een ruimte bewaart die één keer, voor al haar VCC-apparaten.",
+      "description": "Wijzigt één instelling van een ruimte: de interventiefactor, de werkwijze, Doorleren, Huisprioriteit, het ruimte-maximum of de kamersensoren. Een ruimte bewaart die één keer, voor al haar VCC-apparaten.",
       "fields": {
         "area_id": {
           "name": "Ruimte",
@@ -168,7 +310,7 @@
         },
         "value": {
           "name": "Waarde",
-          "description": "Interventiefactor 0-100 (%), werkwijze learning of band, Doorleren true of false, House-prioriteit 0-9, ruimte-maximum in Watt (0 = geen maximum), kamersensoren als lijst van sensor-entiteiten."
+          "description": "Ingrijpfactor 0-100 (%), werkwijze learning of band, Doorleren true of false, Huisprioriteit 0-9, ruimte-maximum in Watt (0 = geen maximum), kamersensoren als lijst van sensor-entiteiten."
         }
       }
     }

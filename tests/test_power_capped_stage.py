@@ -216,8 +216,31 @@ async def test_claiming_more_power_makes_the_other_heaters_check_at_once(hass, c
     hass.data[DOMAIN]["peer"] = _Peer("p", 0, 2000.0, output_percent=0)
     controller.values["power_high_watts"] = 2000.0
     controller._nudge_power_peers()
+    controller._nudge_power_peers()
     await hass.async_block_till_done()
     assert calls == ["p"]
+
+
+async def test_heaters_that_step_up_together_share_one_round(hass, controller):
+    calls = []
+
+    class _Peer(_OrderedSibling):
+        _startup_ready = True
+
+        async def evaluate(self):
+            calls.append(self.order_id)
+
+        def _nudge(self):
+            type(controller)._nudge_power_peers(self)
+
+    first, second = _Peer("a", 0, 2000.0, output_percent=0), _Peer("b", 0, 2000.0, output_percent=0)
+    for peer in (first, second):
+        peer.hass = hass
+        hass.data[DOMAIN][peer.order_id] = peer
+    first._nudge()
+    second._nudge()
+    await hass.async_block_till_done()
+    assert sorted(calls) == ["a", "b"], "one round, not one per claim"
 
 
 async def test_a_limit_that_appears_or_ends_notifies_the_panel(hass, controller):
@@ -250,7 +273,8 @@ async def test_a_changed_allowance_notifies_the_panel(hass, controller):
     unsub = controller.subscribe(lambda: seen.append(controller.allowance_watts))
     house.max_power_watts = 1000.0
     controller._refresh_allowance()
-    assert seen == [1000.0], seen
+    # Met hele stappen (27 dec 2026) is "mag nu max" de hoogste stand die past: Low (800 W) van de 1000 W.
+    assert seen == [800.0], seen
     controller._refresh_allowance()  # unchanged: no new message
-    assert seen == [1000.0], seen
+    assert seen == [800.0], seen
     unsub()

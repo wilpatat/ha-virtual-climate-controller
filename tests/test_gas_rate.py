@@ -1,7 +1,7 @@
 """derive_gas_rate_m3_per_hour: a pure function, see core/gas_rate.py."""
 from datetime import timedelta
 
-from custom_components.virtual_climate_controller.core.gas_rate import derive_gas_rate_m3_per_hour
+from custom_components.virtual_climate_controller.core.gas_rate import derive_gas_rate_m3_per_hour, rate_without_change
 from homeassistant.util import dt as dt_util
 
 
@@ -25,3 +25,13 @@ def test_counter_reset_is_rejected_not_negative():
     now = dt_util.utcnow()
     prev_time = now - timedelta(hours=1)
     assert derive_gas_rate_m3_per_hour(1000.0, prev_time, 4.0, now) is None
+
+
+def test_a_five_minute_meter_keeps_its_rate_between_updates():
+    held = (0.6, 300.0)
+    assert [rate_without_change(held, s) for s in (60, 240, 450, 451)] == [0.6, 0.6, 0.6, 0.0]
+
+
+def test_no_change_seen_yet_is_unknown_first_and_zero_later():
+    assert rate_without_change(None, 60) is None
+    assert rate_without_change(None, 600) == 0.0

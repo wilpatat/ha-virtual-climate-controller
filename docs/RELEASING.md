@@ -37,6 +37,14 @@ The workflow only releases final versions from `main` and beta versions (`a`, `b
 
 If `main` and `develop` have already diverged (a release merge used `git log --graph` shows `main`'s release commit with only one parent), resolve any logic conflicts by keeping `develop`'s version, since `develop` is always the newer, more complete code — then merge normally to restore shared history.
 
+## Publishing to the public repository
+
+Development happens in a private repository; the public one gets only `main` (releases) and `beta`,
+as clean snapshots without history. `python3 scripts/publish_public.py <public-checkout> --branch beta
+--ref develop --message "Beta 0.11.0b3"` prepares such a commit. It leaves out internal notes and
+refuses when a name from `.local_ha/forbidden.txt` or a personal mail address is in it. It does not
+push; pushing `main` or `beta` there makes the release.
+
 ## Hotfix
 
 An urgent fix for the released version can go to `main` directly as a pull request with a patch version (for example `0.7.3`) and its changelog section. Afterwards merge `main` back into `develop`.

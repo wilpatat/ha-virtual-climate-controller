@@ -140,6 +140,34 @@ test("fitsField decides for one entity what the picker may show, and never VCC's
   assert.equal(fitsField("boiler_modulation", ent("sensor.m", { unit_of_measurement: "%" }), {}), true);
 });
 
+test("a max setting, a dead sensor and a running total without class are ranked right", () => {
+  const pct = (name, state = "40") => ({ state, attributes: { unit_of_measurement: "%", friendly_name: name } });
+  const r = rankEntities("boiler_modulation", {
+    "sensor.demo_max_relative_modulation_setting": pct("Max Relative Modulation Setting"),
+    "sensor.demo_relative_modulation_level": pct("Relative Modulation Level"),
+  }, {});
+  assert.deepEqual(r.suggested, ["sensor.demo_relative_modulation_level"]);
+  assert.deepEqual(r.fitting, ["sensor.demo_max_relative_modulation_setting"]);
+
+  const problem = (name, state) => ({ state, attributes: { device_class: "problem", friendly_name: name } });
+  const f = rankEntities("boiler_fault", {
+    "binary_sensor.demo_a_fault": problem("A fault", "unavailable"),
+    "binary_sensor.demo_b_fault": problem("B fault", "off"),
+  }, {});
+  assert.deepEqual(f.suggested, ["binary_sensor.demo_b_fault"]);
+  assert.deepEqual(f.fitting, ["binary_sensor.demo_a_fault"]);
+
+  const states = {
+    "sensor.demo_total_burner_hours": { state: "1200", attributes: { friendly_name: "Total Burner Hours" } },
+    "sensor.demo_counter": { state: "5", attributes: { friendly_name: "Counter" } },
+    "sensor.demo_burner_hours_text": { state: "5", attributes: { device_class: "power", friendly_name: "Burner hours" } },
+  };
+  const b = rankEntities("boiler_burner_hours", states, {});
+  assert.deepEqual(b.suggested, ["sensor.demo_total_burner_hours"]);
+  assert.deepEqual(b.others.sort(), ["sensor.demo_burner_hours_text", "sensor.demo_counter"]);
+  assert.equal(fitsField("boiler_burner_hours", { entity_id: "sensor.demo_total_burner_hours", attributes: states["sensor.demo_total_burner_hours"].attributes }, {}), true);
+});
+
 // Regressie: Huis → Instellingen vraagt deze velden; zonder regel gooit rankEntities en laadt de pagina niet.
 test("the house boiler settings fields for gas exist", () => {
   for (const field of ["boiler_gas_ch", "boiler_gas_dhw"]) {

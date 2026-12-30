@@ -6,24 +6,33 @@
 // nowWatts, allowanceWatts, limit }] in volgorde van prioriteit (bovenaan = hoogste prioriteit).
 // nowWatts is een schatting uit het vermogen op Hoog en de stand, geen meting per kachel.
 
-export function powerBalance({ maxWatts, heaters }) {
+// otherWatts: wat de rest van het huis gebruikt (P1 min kachels), 0 zonder P1-meter. used is alleen de
+// kachels, total is het hele huis zoals VCC ermee rekent.
+// heldWatts: wat VCC na een piek van de laatste minuten nog niet weggeeft; het wordt niet verbruikt,
+// maar is ook niet vrij.
+export function powerBalance({ maxWatts, heaters, otherWatts, heldWatts }) {
+  const other = Math.max(0, Number(otherWatts) || 0);
+  const held = Math.max(0, Number(heldWatts) || 0);
   const max = Number(maxWatts) > 0 ? Number(maxWatts) : null;
   const rows = (heaters || []).map((h) => ({
     ...h,
     nowWatts: Math.max(0, Number(h.nowWatts) || 0),
   }));
   const used = rows.reduce((sum, r) => sum + r.nowWatts, 0);
+  const total = used + other + held;
   if (max === null) {
-    return { max: null, used, free: null, over: false, segments: [], rows };
+    return { max: null, used, other, held, total, free: null, over: false, segments: [], rows };
   }
   // De balk loopt tot het grootste van maximum en gebruik, zodat hij ook bij overschrijding klopt.
-  const scale = Math.max(max, used);
-  const free = Math.max(0, max - used);
+  const scale = Math.max(max, total);
+  const free = Math.max(0, max - total);
   const segments = rows
     .filter((r) => r.nowWatts > 0)
     .map((r) => ({ kind: "heater", name: r.name, watts: r.nowWatts, pct: (r.nowWatts / scale) * 100 }));
+  if (other > 0) segments.push({ kind: "other", watts: other, pct: (other / scale) * 100 });
+  if (held > 0) segments.push({ kind: "held", watts: held, pct: (held / scale) * 100 });
   if (free > 0) segments.push({ kind: "free", watts: free, pct: (free / scale) * 100 });
-  return { max, used, free, over: used > max, segments, rows };
+  return { max, used, other, held, total, free, over: total > max, segments, rows };
 }
 
 // Eén kachel in de lijst: waar zijn nu-vermogen en zijn "mag nu max" staan op de eigen schaal
@@ -56,4 +65,13 @@ export function setupGaps({ houseMaxWatts, heaters, roomMaxByRoom }) {
     if (!(Number(roomMaxByRoom?.[room]) > 0)) gaps.push({ kind: "room", room });
   }
   return gaps;
+}
+
+// Kleur van stukje i van n in een vermogensbalk: van licht naar donker. Gemengd met wit en zwart (niet met
+// doorzichtig), anders draait de richting om tussen een licht en een donker thema.
+export function barShade(i, n) {
+  const at = n > 1 ? Math.min(1, Math.max(0, i / (n - 1))) : 0.5;
+  return at < 0.5
+    ? `color-mix(in srgb, var(--vcc-power) ${Math.round(45 + at * 110)}%, #fff)`
+    : `color-mix(in srgb, var(--vcc-power) ${Math.round(100 - (at - 0.5) * 100)}%, #000)`;
 }

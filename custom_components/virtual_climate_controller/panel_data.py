@@ -11,12 +11,15 @@ from datetime import date, datetime
 from enum import Enum
 import math
 
+from homeassistant.core import HassJob, callback
+from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from . import ha_compat
 from .const import DOMAIN
 from .room_settings import ROOM_NUMBERS
+from .room import speaking_first
 
 PANEL_SCHEMA = 1
 
@@ -115,15 +118,47 @@ def rooms_overview(hass):
     area_names = {a.id: a.name for a in ar.async_get(hass).async_list_areas()}
     rows = [_room_row(hass, area_id, area_names.get(area_id, area_id), ctrls) for area_id, ctrls in grouped.items()]
     rows += [_room_row(hass, ctrl.entry.entry_id, display_name(hass, ctrl), [ctrl]) for ctrl in standalone]
-    total = sum(r["demand_percent"] or 0 for r in rows)
+    # Ruimtes met alleen een radiator zonder kraan (huisinstellingen, radiators_no_valve): geen VCC-apparaat,
+    # dus alleen een weergave in het paneel - geen verwarmingsbediening.
+    house = hass.data.get(f"{DOMAIN}_house")
+    for area_id, names in (getattr(house, "radiators_no_valve", None) or {}).items():
+        if names and area_id not in grouped:
+            row = _room_row(hass, area_id, area_names.get(area_id, area_id), [])
+            sensor = house.radiator_sensors.get(area_id)
+            row["radiator_sensor"] = sensor
+            row["current_temperature"] = _sensor_temperature(hass, sensor)
+            rows.append(row)
+    # The share of the boiler's demand: an electric-only room takes none of it.
+    cv = {r["key"]: (r["demand_percent"] or 0) if any(d["backend_kind"] in ("cv_zone", "setpoint") for d in r["devices"]) else 0
+          for r in rows}
+    total = sum(cv.values())
     for r in rows:
-        r["share_percent"] = round((r["demand_percent"] or 0) / total * 100, 1) if total else 0.0
+        r["share_percent"] = round(cv[r["key"]] / total * 100, 1) if total else 0.0
     return sorted(rows, key=lambda r: str(r["name"]).lower())
 
 
+def _sensor_temperature(hass, entity_id):
+    """The reading of a room sensor, or None when there is none or it is not a number."""
+    state = hass.states.get(entity_id) if entity_id else None
+    try:
+        value = float(state.state) if state else None
+    except ValueError:
+        return None
+    return value if value is None or math.isfinite(value) else None
+
+
+def _sensors_down(hass, ctrls):
+    """True when the room has its own sensors and none of them gives a value."""
+    ids = {s.entity_id for c in ctrls if getattr(c, "measurement", None)
+           for s in c.measurement.group if s.include and s.weight > 0}
+    states = [hass.states.get(i) for i in ids]
+    return bool(ids) and all(st is None or st.state in ("unavailable", "unknown") for st in states)
+
+
 def _room_row(hass, key, name, ctrls):
-    demand = next((c.demand_percent for c in ctrls if c.demand_percent is not None), None)
-    expected = next((c.expected_demand_percent for c in ctrls if c.expected_demand_percent is not None), None)
+    voices = speaking_first(ctrls)
+    demand = next((c.demand_percent for c in voices if c.demand_percent is not None), None)
+    expected = next((c.expected_demand_percent for c in voices if c.expected_demand_percent is not None), None)
     # Same already-computed values the card/climate entity uses (Controller.room_temperature,
     # .target), not a new measurement - see Controller.delta for the same pairing.
     current_temperature = next((c.room_temperature for c in ctrls if getattr(c, "room_temperature", None) is not None), None)
@@ -150,8 +185,15 @@ def _room_row(hass, key, name, ctrls):
     return {"key": key, "name": name, "demand_percent": demand, "expected_demand_percent": expected,
             "current_temperature": current_temperature, "target_temperature": target_temperature,
             "backend_kind": backend_kind, "devices": devices, "climate_entity_id": climate_entity_id,
+            "sensors_down": _sensors_down(hass, ctrls),
             "house_priority": house_priority, "house_priority_entry_id": house_priority_entry_id,
             "settings": json_safe(settings) if settings else None}
+
+
+def _reachable(hass, entity_id):
+    """False only when the device's own entity is missing or unavailable."""
+    state = hass.states.get(entity_id) if entity_id else None
+    return state is not None and state.state != "unavailable"
 
 
 def _device_rows(hass, ctrl):
@@ -168,6 +210,11 @@ def _device_rows(hass, ctrl):
     values = getattr(ctrl, "values", None) or {}
     base = {
         "backend_kind": backend_kind,
+        # Keuze 1 (2026-12-26): "off" = dit apparaat verwarmt niet; de kaart waarschuwt daarvoor.
+        "mode": getattr(ctrl, "mode", None),
+        # Keuze 3, stap 1: geleerd verbruik van een elektrische kachel (watts, steps, reliable), alleen ter info.
+        "learned_power": json_safe(getattr(ctrl, "learned_power", None)) if backend_kind == "electric_setpoint" else None,
+        "floor_heating": bool(getattr(ctrl, "floor_heating", False)),
         "output_percent": json_safe(getattr(ctrl, "output_percent", None)),
         # Stap G: the same two entities vcc-panel.js's own chartSeries(data, heater) reads
         # out of history/history_during_period (heater.source, heater.climate) - so the
@@ -175,6 +222,7 @@ def _device_rows(hass, ctrl):
         # path instead of each growing their own.
         "source": getattr(ctrl, "source", None),
         "climate_entity_id": virtual_entity_id(hass, ctrl),
+        **_gas_share(hass, ctrl, backend_kind),
         "room_priority": json_safe(values.get("room_priority")),
         # V27: this device's own target, and whether it was set by hand on the device itself
         # (then it differs from the room's; the ring draws its own dot for it).
@@ -188,7 +236,7 @@ def _device_rows(hass, ctrl):
         # V34 (bouwplan, 23-12): this heater's own power on High in Watt, for the Huis-kaart
         # "Elektrische verwarming" (kachels aan, vermogen nu, totaal). 0 or unset is None, which
         # the panel shows as unknown; VCC never estimates a Watt figure for it.
-        "power_high_watts": (json_safe(values.get("power_high_watts")) or None) if backend_kind == "stage" else None,
+        "power_high_watts": (json_safe(values.get("power_high_watts")) or None) if backend_kind in ("stage", "electric_setpoint") else None,
         # Setpoint/cv_zone only: the boost ceiling the target may be raised by, for the
         # boost-schaal (see Controller.output_percent and ._anticipation_boost).
         "anticipation_max": json_safe(values.get("anticipation_max")) if backend_kind != "stage" else None,
@@ -200,9 +248,15 @@ def _device_rows(hass, ctrl):
         # backend_kind). Already computed for the room-scene via _heating_on(ctrl);
         # just exposed here too.
         "heating_on": _heating_on(ctrl),
+        # Geschat verbruik vandaag (buffer V10): een schatting uit de aan-tijd x het vermogen, nooit gemeten.
+        # Wh vandaag, uren gemeten, en of dat lang genoeg is om als betrouwbaar te tonen.
+        "energy_wh_today": round(ctrl.energy.wh_today) if getattr(ctrl, "energy", None) else None,
+        "energy_hours": round(ctrl.energy.observed_seconds / 3600.0, 1) if getattr(ctrl, "energy", None) else None,
+        "energy_reliable": bool(ctrl.energy.reliable) if getattr(ctrl, "energy", None) else False,
         # Stap 6b: why the power limit holds this heater lower (house connection or room
         # group full), or None - shown on the heater card and in the electric heating tab.
         "power_limit": json_safe(getattr(ctrl, "power_limit", None)) if backend_kind == "stage" else None,
+        "limit_off": backend_kind != "stage" and getattr(ctrl, "reason", None) == "Off for the power limit",
         # Load balancing (2026-12-24): hoeveel W deze kachel nu mag gebruiken (na prioriteit en de grens).
         "allowance_watts": json_safe(getattr(ctrl, "allowance_watts", None)) if backend_kind == "stage" else None,
     }
@@ -210,11 +264,17 @@ def _device_rows(hass, ctrl):
     # So the dev UI can fetch this device's full panel/state (sensors, warnings, Regelpad)
     # - several device rows can share one entry_id when a cv_zone has multiple valves.
     if not zone_entities:
-        return [{"key": ctrl.entry.entry_id, "entry_id": ctrl.entry.entry_id, "name": display_name(hass, ctrl), "zone_count": None, **base}]
+        return [{"key": ctrl.entry.entry_id, "entry_id": ctrl.entry.entry_id, "name": display_name(hass, ctrl), "zone_count": None,
+                 "available": _reachable(hass, getattr(ctrl, "source", None)), **base}]
+    # One gas share per regulator: split it over its valves, or every sum counts it once per valve.
+    for key in ("gas_today_m3", "gas_rate_m3h"):
+        if base.get(key) is not None:
+            base[key] = round(base[key] / len(zone_entities), 3)
     return [
         {"key": f"{ctrl.entry.entry_id}:{entity_id}", "entry_id": ctrl.entry.entry_id,
          "name": friendly_name(hass, entity_id) or ctrl.name,
-         "zone_count": len(zone_entities), **base}
+         "zone_count": len(zone_entities), "available": _reachable(hass, entity_id), **base,
+         "heating_on": ctrl.entity_shows_heating(entity_id)}  # each valve its own
         for entity_id in zone_entities
     ]
 
@@ -248,11 +308,23 @@ def heater_list(hass):
     return sorted(out, key=lambda h: str(h["name"]).lower())
 
 
+def _gas_share(hass, ctrl, backend_kind):
+    """A CV device's estimated part of the heating gas (House.gas_share); empty for the rest."""
+    house = hass.data.get(f"{DOMAIN}_house")
+    if house is None or backend_kind not in ("cv_zone", "setpoint"):
+        return {}
+    today, rate = house.gas_share(hass, ctrl.source)
+    return {"gas_today_m3": today, "gas_rate_m3h": rate}
+
+
 def _heating_on(ctrl):
     """Heat/Off for a setpoint or cv_zone backend's room picture (no fan stage)."""
     if getattr(ctrl, "backend_kind", "stage") == "stage" or not ctrl.available:
         return None
-    return ctrl.physical.state == "heat"
+    if ctrl.backend_kind == "electric_setpoint":
+        return ctrl.output_percent > 0  # its relay, not just the Heat mode
+    zones = ctrl.zone_entities if ctrl.backend_kind == "cv_zone" else [ctrl.source]
+    return any(ctrl.entity_shows_heating(entity_id) for entity_id in zones)
 
 
 def panel_state(hass, ctrl):
@@ -306,6 +378,8 @@ def panel_state(hass, ctrl):
                             if hasattr(ctrl, "room_settings") else dict(ctrl.values)),
         # Phase D and C (optional until those land).
         "decision": json_safe(getattr(ctrl, "decision", None)),
+        # What this device itself is asked for: less than the room asks when a sibling with priority delivers.
+        "allocated_demand": json_safe(getattr(ctrl, "allocated_demand_percent", None)),
         "measurement": _optional(measurement, "room_temperature", "room_source", "lead",
                                  "outdoor_temperature", "group_result", "lead_learned", "lead_reason", "warnings"),
         # The room sensors of this heater with their weight and correction, for the room picture.
@@ -323,6 +397,39 @@ def panel_state(hass, ctrl):
 def rooms_payload(hass):
     """The rooms as the panel shows them (panel/rooms and panel/rooms/subscribe)."""
     return {"rooms": rooms_overview(hass), "version": hass.data.get(f"{DOMAIN}_version")}
+
+
+PUSH_EVERY_SECONDS = 1.0
+
+
+def paced(hass, send, seconds=PUSH_EVERY_SECONDS):
+    """(push, stop) around a full-payload push: the first change goes out at once, further changes within
+    PUSH_EVERY_SECONDS are folded into one. With many heaters every decision pushed the whole rooms list;
+    the messages piled up until Home Assistant dropped the browser ("unable to keep up", 28 Dec)."""
+    waiting = {"cancel": None, "again": False}
+
+    @callback
+    def push():
+        if waiting["cancel"] is not None:
+            waiting["again"] = True
+            return
+        send()
+        waiting["cancel"] = async_call_later(hass, seconds, HassJob(after, cancel_on_shutdown=True))
+
+    @callback
+    def after(_now):
+        waiting["cancel"] = None
+        if waiting["again"]:
+            waiting["again"] = False
+            push()
+
+    @callback
+    def stop():
+        if waiting["cancel"] is not None:
+            waiting["cancel"]()
+        waiting.update(cancel=None, again=False)
+
+    return push, stop
 
 
 def notify_rooms(hass):

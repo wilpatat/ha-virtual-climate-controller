@@ -2,8 +2,14 @@ name: Tests
 
 on:
   push:
-    branches: [main, develop]
+    branches: [main, develop, beta]
   pull_request:
+
+# A new push to a pull request cancels the run for the old commit; runs on main, develop and beta
+# always finish.
+concurrency:
+  group: tests-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   pytest:
@@ -13,8 +19,11 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
+          cache: pip
+          cache-dependency-path: requirements_test.txt
       - run: pip install -r requirements_test.txt
-      - run: python -m pytest -q
+      # logical: a private runner has one physical core with two threads, and auto would use one worker
+      - run: python -m pytest -q -n logical
 
   hassfest:
     runs-on: ubuntu-latest
@@ -23,6 +32,8 @@ jobs:
       - uses: home-assistant/actions/hassfest@master
 
   hacs:
+    # The HACS action cannot validate a private repository; it runs in the public one.
+    if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-latest
     steps:
       - uses: hacs/action@main

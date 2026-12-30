@@ -10,7 +10,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import BACKEND_STAGE
 from .core.band import STAGE_PERCENT, BandSettings, band_advice, stage_powers
-from .core.learn import Advisor, Executor, Learner, forecast_room, mix
+from .core.learn import Advisor, Executor, Learner, forecast_room, mix, over_target
 from .core.measure import CALIBRATION_MARGIN, LeadLearner
 
 SAVE_EVERY = 600  # seconds
@@ -26,6 +26,7 @@ class LearningControl:
         self.learner = self._own_learner
         self.advisor = Advisor()
         self.executor = Executor(powers=stage_powers(self.values["power_low"], self.values["power_medium"]))
+        self._over_target = False  # see core/learn.py's over_target()
         self.decision = {}
         self._learn_store = None
         self._since_save = 0.0
@@ -92,6 +93,7 @@ class LearningControl:
         """Wipe the learned loss numbers. The calibration of reads too warm stays:
         it was measured with a room sensor that may be gone now."""
         self.learner.reset()
+        self.measurement.forget_snapshot(room=True)
         self.advisor.slow = 0.0
         self.executor = Executor(powers=self.powers)
         self.apply_tuning()
@@ -103,6 +105,7 @@ class LearningControl:
     async def reset_calibration(self):
         """Wipe what was learned about reads too warm per stage; the settings count again."""
         self.measurement.lead_learner.reset()
+        self.measurement.forget_snapshot(lead=True)
         self.apply_tuning()
         await self.save_learning()
         self.log("Calibration of reads too warm reset")
@@ -147,17 +150,20 @@ class LearningControl:
 
     def learn_tick(self, seconds):
         """Called by measuring every interval."""
-        usable, why = self.learning_usable
-        power = self.powers.get(self.actual_power, 0) if self.available else 0
-        self.learner.observe(
-            seconds,
-            power=power,
-            room=self.room_temperature,
-            outdoor=self.measurement.outdoor_temperature,
-            usable=usable,
-            why_not=why,
-            target=self.target,
-        )
+        if self.room is None or self.room.feeds_learner(self):
+            usable, why = self.learning_usable
+            if usable and self.room is not None and self.room.unknown_heat_next_to_heater(self):
+                usable, why = False, "other device in room heating"
+            power = self.powers.get(self.actual_power, 0) if self.available else 0
+            self.learner.observe(
+                seconds,
+                power=power,
+                room=self.room_temperature,
+                outdoor=self.measurement.outdoor_effective,
+                usable=usable,
+                why_not=why,
+                target=self.target,
+            )
         if self.learning_active and self.room_temperature is not None:
             shortfall = self.target - self.room_temperature
             self.advisor.integrate(seconds, shortfall, self._integrator_saturated(shortfall))
@@ -195,11 +201,12 @@ class LearningControl:
         if room is None or eurom is None:
             self.decision = {}
             return self.decision
-        outdoor = self.measurement.outdoor_temperature
+        outdoor = self.measurement.outdoor_effective
         delta = float(self.target) - float(room)
         band = band_advice(delta, self.commanded, self.fan, BandSettings.from_values(self.values), self.powers)
         learned = self.advisor.advise(self.learner, self.target, room, outdoor)
-        requested, why = mix(band.percent, learned.percent, self.intervention, self.target - room)
+        self._over_target = over_target(self._over_target, self.target - room)
+        requested, why = mix(band.percent, learned.percent, self.intervention, self.target - room, self._over_target)
         preview = Executor(powers=self.powers)
         preview.stage(requested, 0)
         plan = self.executor.plan if self.learning_active and self.executor.plan else preview.plan
@@ -244,14 +251,15 @@ class LearningControl:
         target, factor = float(self.target), self.intervention
 
         def controller(share):
-            state = {"stage": self.commanded if self.commanded in STAGE_PERCENT else "off"}
+            state = {"stage": self.commanded if self.commanded in STAGE_PERCENT else "off", "held": self._over_target}
 
             def power(temp):
                 if self.mode == "off":
                     return 0.0
                 band = band_advice(target - temp, state["stage"], self.fan, settings, powers)
                 learned = self.advisor.advise(self.learner, target, temp, outdoor).percent
-                percent, _ = mix(band.percent, learned, share, target - temp)
+                state["held"] = over_target(state["held"], target - temp)
+                percent, _ = mix(band.percent, learned, share, target - temp, state["held"])
                 state["stage"] = band.stage
                 return percent
             return power
@@ -278,15 +286,18 @@ class LearningControl:
         stage = self.executor.stage(decision["house_allocated"], seconds)
         # The house and room power limit applies here too, not only in band
         # control (pre-beta review 2026-12-23: learning control skipped it).
+        limited = False
         if self.backend_kind == BACKEND_STAGE:
             capped = self._power_capped_stage(stage)
-            if capped != stage:
+            limited = capped != stage
+            if limited:
                 self.log(f"Power limit: {stage} -> {capped}", "detail")
                 stage = capped
         decision = self.update_decision(stage)
         self.pending = self.deadline = None
         if stage == "off":
-            await self._apply_off(f"Learning control: {decision['mix_reason']}, plan {decision['plan']}")
+            await self._apply_off("Off for the power limit" if limited
+                                  else f"Learning control: {decision['mix_reason']}, plan {decision['plan']}")
             return
         if stage != self.commanded or self.actual_power != stage or self._resync or self._force_apply:
             await self._sync_comfort(stage)

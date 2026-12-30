@@ -4,12 +4,13 @@ The house maximum used to count only VCC's own heaters. With a P1 meter the rest
 house counts too: room for the heaters = house maximum - (P1 now - what the heaters use
 now). See core/house_load.py for the hold and the staleness rule.
 """
+from homeassistant.core import CoreState
 from datetime import timedelta
 
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import async_fire_time_changed
 
-from custom_components.virtual_climate_controller.core.house_load import HOLD_SECONDS
+from custom_components.virtual_climate_controller.core.house_load import FULL_HOLD_SECONDS, HOLD_SECONDS
 from custom_components.virtual_climate_controller.house import async_get_house
 
 P1 = "sensor.demo_p1_power"
@@ -135,11 +136,11 @@ async def test_band_control_steps_down_when_the_house_load_rises_and_back_up_aft
     await run(60)
     assert controller.commanded == "low"  # not Off: the meter's lag is not taken as more load
 
-    # The car stops: the heater stays on Low for the hold, then steps up again.
+    # The car stops: the heater stays on Low for the full hold, then steps up as the peak comes free.
     rest["w"] = 300
-    await run(HOLD_SECONDS - 90)
+    await run(FULL_HOLD_SECONDS - 30)
     assert controller.commanded == "low"
-    await run(180)
+    await run(HOLD_SECONDS - FULL_HOLD_SECONDS + 60)
     assert controller.commanded == "high"
     assert controller.power_limit is None
     house.stop_power_tracking()
@@ -155,3 +156,18 @@ async def test_tracking_follows_a_changed_meter(hass):
     assert house._p1_unsubs and house._p1_unsubs != first
     house.stop_power_tracking()
     assert house._p1_unsubs == []
+
+
+async def test_the_meter_is_not_read_while_home_assistant_starts(hass):
+    """Heaters that are not loaded yet would count as the rest of the house (found on the test
+    system after a restart, 2026-12-28)."""
+    house = await async_get_house(hass)
+    house.max_power_watts = 6000.0
+    house.p1_power_sensor = "sensor.p1"
+    hass.states.async_set("sensor.p1", "3000", {"unit_of_measurement": "W"})
+    hass.set_state(CoreState.starting)
+    house.sample_p1(hass)
+    assert house.other_load_watts(hass) is None
+    hass.set_state(CoreState.running)
+    house.sample_p1(hass)
+    assert house.other_load_watts(hass) == 3000.0

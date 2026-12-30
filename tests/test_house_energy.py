@@ -22,6 +22,8 @@ async def test_snapshot_is_all_none_without_any_sensor_configured(hass):
         "gas_split": None,
         "hot_water_today": None,
         "other_load": None,
+        "other_load_release": [],
+        "p1_phases": None,
         "gas_leak_warning": None,
         "gas_diff": None,
     }
@@ -117,6 +119,20 @@ async def test_panel_updates_do_not_reset_the_gas_rate_window(hass):
     assert house.energy_snapshot(hass)["gas_rate"] == pytest.approx(0.2, rel=0.01)
 
 
+async def test_a_meter_that_updates_every_five_minutes_is_not_shown_as_zero_or_a_spike(hass, freezer):
+    house = await async_get_house(hass)
+    house.gas_sensor = "sensor.gasmeter_stand"
+    attrs = {"state_class": "total_increasing", "unit_of_measurement": "m³"}
+    seen = []
+    for minute in range(16):  # 0,05 m3 more every 5 minutes is 0,6 m3/h
+        hass.states.async_set("sensor.gasmeter_stand", str(round(1000 + 0.05 * (minute // 5), 3)), attrs)
+        house.gas_check(hass, dt_util.utcnow())
+        seen.append(house.energy_snapshot(hass)["gas_rate"])
+        freezer.tick(timedelta(minutes=1))
+    assert seen[0] is None
+    assert seen[10:] == [pytest.approx(0.6, rel=0.01)] * 6
+
+
 async def test_gas_rate_sensor_without_total_state_class_is_read_directly(hass):
     """A sensor that already reports a flow rate (no state_class, or "measurement")
     is trusted as-is, same behaviour as before this change."""
@@ -171,3 +187,36 @@ async def test_hot_water_today_counts_the_flow_sensor_and_prefers_a_meter(hass):
     house.hot_water_tick(hass, now + timedelta(minutes=4))
     assert house.hot_water.snapshot()["source"] == "meter"
     assert house.hot_water.snapshot()["liters"] == 22.0  # the 12 L so far, plus 10 L on the meter
+
+
+@pytest.mark.parametrize("suffix", ["_phase_{}", "_phase_l{}", "_l{}", "_fase_{}", "_fase_l{}"])
+async def test_snapshot_reads_the_phases_beside_the_p1_sensor(hass, suffix):
+    house = await async_get_house(hass)
+    house.p1_power_sensor = "sensor.meter_power"
+    hass.states.async_set("sensor.meter_power", "1.2", {"unit_of_measurement": "kW"})
+    for n, value in ((1, "0.005"), (2, "1.028"), (3, "unavailable")):
+        hass.states.async_set("sensor.meter_power" + suffix.format(n), value, {"unit_of_measurement": "kW"})
+    assert house.energy_snapshot(hass)["p1_phases"] == [pytest.approx(5.0), pytest.approx(1028.0), None]
+
+
+async def test_a_silent_phase_is_noticed_after_a_day(hass, freezer):
+    house = await async_get_house(hass)
+    house.p1_power_sensor = "sensor.meter_power"
+    for n in (1, 2, 3):
+        hass.states.async_set(f"sensor.meter_power_phase_{n}", "unavailable" if n == 3 else "100", {"unit_of_measurement": "W"})
+    assert house.energy_snapshot(hass)["p1_phases"] == [100.0, 100.0, None]
+    assert house.silent_phases(hass) == []
+    assert house.phase_quiet_hours(hass) == [None, None, 0.0]
+    freezer.tick(timedelta(days=1, minutes=1))
+    assert house.phase_quiet_hours(hass)[2] == 24.0
+    assert house.silent_phases(hass) == [3]
+    house.hidden_phases = [3]
+    assert house.silent_phases(hass) == []
+
+
+async def test_an_older_store_loads_without_reserve_and_phase_choice(hass, hass_storage):
+    hass_storage["virtual_climate_controller_house"] = {
+        "version": 1, "key": "virtual_climate_controller_house", "data": {"max_power_watts": 17250}}
+    house = await async_get_house(hass)
+    assert (house.reserve_watts, house.limit_watts, house.hidden_phases) == (None, 17250, [])
+

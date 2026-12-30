@@ -1,4 +1,5 @@
 """Export/import of settings and learned data: validation and restore."""
+import pytest
 from homeassistant.core import HomeAssistant
 
 from custom_components.virtual_climate_controller.backup import (
@@ -175,6 +176,24 @@ async def test_import_restores_the_house_setting(hass: HomeAssistant, controller
 
     house = await async_get_house(hass)
     assert house.outdoor_weather == "weather.buienradar"
+
+
+@pytest.mark.parametrize("brought", ["weather.elsewhere", None])
+async def test_import_keeps_a_working_outdoor_source_when_the_backup_has_none_that_exists(
+        hass: HomeAssistant, controller, hass_ws_client, brought):
+    """28 Dec: restoring a heater backup of another house left the whole house without an outdoor temperature."""
+    hass.states.async_set("weather.home", "cloudy", {"temperature": 5.0})
+    house = await async_get_house(hass)
+    house.outdoor_weather, house.outdoor_sensor = "weather.home", None
+    backup = export_backup(controller)
+    backup["house"] = {"outdoor_weather": brought, "outdoor_sensor": None}
+
+    admin = await hass_ws_client(hass)
+    msg = await _call(admin, {"type": f"{DOMAIN}/panel/import_settings", "entry_id": controller.entry.entry_id,
+                              "backup": backup})
+    assert msg["success"]
+    await hass.async_block_till_done()
+    assert (await async_get_house(hass)).outdoor_weather == "weather.home"
 
 
 def test_validate_rejects_bad_house_outdoor(controller):

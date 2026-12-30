@@ -37,7 +37,7 @@ async def test_rooms_overview_shares_add_up(hass: HomeAssistant, controller, has
     msg = await client.receive_json()
     room = msg["result"]["rooms"][0]
     assert room["demand_percent"] == 25
-    assert room["share_percent"] == 100.0  # the only room asking for anything
+    assert room["share_percent"] == 0.0  # an electric heater takes nothing from the boiler
 
 
 async def test_rooms_overview_expected_demand_from_the_forecast(hass: HomeAssistant, controller, hass_ws_client):
@@ -172,10 +172,15 @@ async def test_rooms_overview_splits_share_across_rooms(hass: HomeAssistant):
     hass.data[DOMAIN] = {
         "a": _FakeController("a", "Woonkamer", 30),
         "b": _FakeController("b", "Bijkeuken", 10),
+        "c": _FakeController("c", "Hal", 100),  # electric: no part of the boiler demand
     }
+    for key in ("a", "b"):
+        hass.data[DOMAIN][key].backend_kind = "setpoint"
+        hass.data[DOMAIN][key].available = False
     rooms = {r["name"]: r for r in rooms_overview(hass)}
     assert rooms["Woonkamer"]["share_percent"] == 75.0
     assert rooms["Bijkeuken"]["share_percent"] == 25.0
+    assert rooms["Hal"]["share_percent"] == 0.0
 
 
 async def test_rooms_overview_temperature_missing_without_crashing(hass: HomeAssistant):

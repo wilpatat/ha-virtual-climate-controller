@@ -12,12 +12,15 @@ from pathlib import Path
 
 import pytest
 
+from custom_components.virtual_climate_controller.core.anonymize import anonymize
+
 DATA = Path(__file__).parent / "data"
 
 DERIVED_SAMPLE_FILES = [
     "full_power_ramp_no_room_sensor_20261209.json",
     "fresh_install_no_room_sensor_heater_b_20261212.json",
     "stable_cycling_with_external_room_sensor_20261209.json",
+    "frozen_room_sensor_20261228.json",
 ]
 
 SEGMENTED_FILES = [
@@ -65,10 +68,32 @@ def test_learning_windows_capture_is_well_formed(filename):
     _check_anomalies(data.get("anomalies", []), sum(len(d["windows"]) for d in days))
 
 
-def test_sanitized_backups_capture_is_well_formed():
-    data = json.loads((DATA / "backups_09x_two_houses_20261222.json").read_text())
+@pytest.mark.parametrize("filename", ["backups_09x_two_houses_20261222.json", "backups_09x_third_house_20261228.json"])
+def test_sanitized_backups_capture_is_well_formed(filename):
+    data = json.loads((DATA / filename).read_text())
     assert data["format"] == "sanitized_backups_v1"
     assert data["note"]
     backups = data["backups"]
     assert backups and all(b["label"] and b["backup"]["learned"]["sums"] for b in backups)
     _check_anomalies(data.get("anomalies", []), len(backups))
+
+
+def test_sanitized_regelpad_capture_is_well_formed():
+    """Regelpad export from the owner, sanitized (CLAUDE.md): no names, no entity ids, numbers untouched."""
+    text = (DATA / "woonkamer_leren_20261213.json").read_text(encoding="utf-8")
+    data = json.loads(text)
+    assert data["format"] == "regelpad_export_sanitized_v1"
+    assert data["note"]
+    assert data["records"]
+    _check_anomalies(data.get("anomalies", []), len(data["records"]))
+    for field in ("entity", "entry_id", "outdoor_entity", "devices", "area_id"):
+        assert field not in text, field
+    for entity_prefix in ("climate.", "weather.", "sensor.", "input_number."):
+        assert entity_prefix not in text, entity_prefix
+
+
+@pytest.mark.parametrize("path", sorted(DATA.glob("*.json")), ids=lambda p: p.name)
+def test_every_capture_holds_nothing_personal(path):
+    """The repository is public: nothing the anonymiser would remove may be in a kept file."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert anonymize(data) == data, "run scripts/add_testdata.py (or core.anonymize) on this file"

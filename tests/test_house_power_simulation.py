@@ -39,3 +39,27 @@ async def test_house_b_stays_under_a_tight_house_limit(hass: HomeAssistant, hass
     if priorities == [0, 1, 2]:
         energy = [sum(FRACTION[row[i][0]] for row in trace) for i in range(len(sims))]
         assert energy[0] >= energy[1] >= energy[2], energy
+
+
+async def test_manual_high_steps_a_lower_priority_heater_down(hass: HomeAssistant, hass_ws_client, freezer):
+    """Room for one heater on High. The lower priority room is heating; a manual High in the
+    higher priority room takes the power, and the house stays under its limit."""
+    house = await async_get_house(hass)
+    house.max_power_watts = 2200.0
+    sims = await build_house(hass, hass_ws_client, HOUSES["house_b"][:2], start=14.0, outdoor=0.0,
+                             power_high=HIGH, priorities=[0, 1])
+    first, second = (controller_of(hass, sim) for sim in sims)
+    await second.set_climate_request(hvac_mode="heat", temperature=21)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    before = []
+    await run(hass, freezer, sims, 1800, before)
+    assert before[-1][1][0] != "off", "the lower priority room heats while it is alone"
+
+    await first.set_climate_request(hvac_mode="heat", temperature=21)
+    await first.set_fan("high")
+    after = []
+    await run(hass, freezer, sims, 600, after)
+    assert after[-1][0][0] == "high", after[-1]
+    assert after[-1][1][0] == "off", after[-1]
+    watts = [sum(FRACTION[stage] * HIGH for stage, _ in row) for row in after[1:]]
+    assert max(watts) <= 2200.0, max(watts)

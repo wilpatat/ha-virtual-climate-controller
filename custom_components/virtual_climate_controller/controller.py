@@ -1,15 +1,20 @@
 """State-based virtual thermostat. HA-side safety is not a hardware failsafe."""
 import asyncio
 import logging
+import time
 from datetime import timedelta
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.core import callback, CoreState
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import dt as dt_util
-from .const import BACKEND_CV_ZONE, BACKEND_SETPOINT, BACKEND_STAGE, CONF_BACKEND_TYPE, CONF_HEATER_ENTITY, CONF_ROOM_SENSORS, CONF_ZONE_ENTITIES, DEFAULTS, DOMAIN, OLD_LEAD_DEFAULTS, TUNING
+from .const import BACKEND_CV_ZONE, BACKEND_ELECTRIC_SETPOINT, BACKEND_SETPOINT, BACKEND_STAGE, CONF_BACKEND_TYPE, CONF_FLOOR_HEATING, CONF_HEATER_ENTITY, CONF_ROOM_SENSORS, CONF_ZONE_ENTITIES, DEFAULTS, DOMAIN, OLD_LEAD_DEFAULTS, TUNING
 from . import room_settings as rs
 from .core.band import BandSettings, band_advice, stage_percent
 from .core import power_limit as pl
+from .core.power_allocation import allocate_house_power
+from .core.relay_learning import RelayObserver
+from .core.energy_estimate import EnergyEstimate
 from .measuring import Measurement
 from .feedback import FeedbackMonitor, PENDING_GRACE_SECONDS
 from .eurom import StageBackend
@@ -37,6 +42,14 @@ def manual_power_options(backend_kind):
     return ("auto", "off")
 
 
+def startup_mode(stored):
+    """De stand waarmee VCC start. Een nieuw apparaat (nog geen opgeslagen gegevens) start op Auto;
+    na een herstart geldt de bewaarde stand, net als voorheen (een oud bestand zonder stand: Uit)."""
+    if not stored:
+        return "auto"
+    return public_mode(stored.get("mode", "off"))
+
+
 def public_mode(value):
     """The thermostat's modes (0.8.0b8): Off and Auto.
 
@@ -58,20 +71,55 @@ def device_mode(value):
     """1:1 passthrough lets the Eurom heat to its own setpoint."""
     return "heat" if value == "auto" else value
 
+# Keuze 3, stap 1: hoe vaak een elektrische kachel een nieuwe geleerde schatting krijgt (seconden).
+LEARN_INTERVAL_SECONDS = 30
 # Stepping up on a measured (P1) connection needs this much room to spare.
 POWER_STEP_UP_MARGIN_W = 200.0
+
+
+NUDGE_KEY = f"{DOMAIN}_power_nudge"
+NUDGE_WAIT_SECONDS = 10  # a device that does not answer may not hold up the next round
+
+
+async def _nudge_rounds(hass):
+    """Every heater on the house connection decides again, once, for all claims collected so far."""
+    try:
+        while claimers := hass.data.get(NUDGE_KEY):
+            hass.data[NUDGE_KEY] = set()
+            only = next(iter(claimers)) if len(claimers) == 1 else None
+            tasks = [
+                hass.async_create_task(other.evaluate(), eager_start=False)
+                for other in list(hass.data.get(DOMAIN, {}).values())
+                if other is not only and getattr(other, "backend_kind", None) in (BACKEND_STAGE, BACKEND_ELECTRIC_SETPOINT)
+                and getattr(other, "_startup_ready", False) and callable(getattr(other, "evaluate", None))
+            ]
+            if tasks:
+                await asyncio.wait(tasks, timeout=NUDGE_WAIT_SECONDS)
+    finally:
+        hass.data.pop(NUDGE_KEY, None)
 
 
 class Controller(StageBackend, LearningControl):
     def __init__(self, hass, entry):
         self.power_limit = None  # why the power limit holds this heater lower, for the panel
+        self._seen_draw = 0  # what it was last seen taking (_check_draw)
         self.requested_watts = None  # load balancing: the stage this heater asks for now, in W (reserved)
         self.allowance_watts = None  # load balancing: the most this heater may use now, in W (for the panel)
+        # Vermogen leren (panel_power_learn.py): zolang dit aan staat, stuurt VCC het apparaat niet,
+        # anders zet de regelaar een kachel die de meting aanzet meteen weer uit.
+        self.power_learning = False
         self.hass, self.entry = hass, entry
         self.source = entry.data[CONF_HEATER_ENTITY]
         self.name = entry.title
         self.backend_kind = entry.data.get(CONF_BACKEND_TYPE, BACKEND_STAGE)
-        self.setpoint_backend = SetpointBackend(hass, self.source, log=self.log) if self.backend_kind == BACKEND_SETPOINT else None
+        # Vloerverwarming: alleen een eigenschap voor de tekening (zie const.CONF_FLOOR_HEATING).
+        # BEWAARD VOOR LATER, NIET OPRUIMEN: floor_heating is alleen een eigenschap voor het icoon op de
+        # apparaatkaart (vloer met warmtestralen). Hij heeft geen invloed op de regeling, het vermogen of de
+        # huisgrens. Bij elk apparaattype bewaard, zodat een latere regeling er op kan bouwen.
+        self.floor_heating = bool(entry.data.get(CONF_FLOOR_HEATING, False))
+        self.setpoint_backend = SetpointBackend(hass, self.source, log=self.log) if self.backend_kind in (BACKEND_SETPOINT, BACKEND_ELECTRIC_SETPOINT) else None
+        # Elektrische thermostaat: aan of uit binnen de grenzen (zie _evaluate_electric).
+        self._electric_on = False
         self.zone_entities = entry.data.get(CONF_ZONE_ENTITIES, [self.source]) if self.backend_kind == BACKEND_CV_ZONE else None
         self.cv_zone_backend = CvZoneBackend(hass, self.zone_entities, log=self.log) if self.backend_kind == BACKEND_CV_ZONE else None
         # This device's own settings. The room's settings (room_settings.py) are not in here:
@@ -95,8 +143,17 @@ class Controller(StageBackend, LearningControl):
         self.status, self.reason, self.last_action = "Starting", "", ""
         self._listeners = []
         self._unsub_source = self._unsub_timer = None
+        # Keuze 3, stap 1 (2026-12-26): geleerd verbruik van een elektrische kachel. Alleen ter info:
+        # de regeling gebruikt het ingestelde vermogen; de waarde staat in de kaart met betrouwbaarheid.
+        self._observer = RelayObserver()
+        # Geschat verbruik vandaag (buffer V10, 27 dec): alleen een schatting, telt niet mee voor de huisgrens.
+        self.energy = EnergyEstimate()
+        self.learned_power = None
+        self._last_estimate = 0.0
+        self._unsub_learn = None
         self._lock = asyncio.Lock()
         self._reconciling = False
+        self._limit_checked = False  # this evaluation asked the power limit for a stand
         self._resync = True
         self._last_physical_available = False
         self._fault_notice = False  # a Notificaties entry is shown for this device (see _update_fault_notice)
@@ -183,13 +240,21 @@ class Controller(StageBackend, LearningControl):
             self.apply_tuning()
             self.update_decision()
         self.notify()
-        if key in ("intervention", "strategy", CONF_ROOM_SENSORS):
+        # A changed room maximum or priority is worked out again straight away (S5, 2026-12-26):
+        # the settle timer runs evaluate() 1.5 s after the last change, not after the next poll.
+        if key in ("intervention", "strategy", CONF_ROOM_SENSORS, "room_max_power_watts",
+                   "house_priority", "room_priority"):
             if self._settings_timer:
                 self._settings_timer()
             self._settings_timer = async_call_later(self.hass, 1.5, self._settings_due)
 
     @property
     def physical(self):
+        # One unreachable valve must not stop the zone: the first that answers speaks for it.
+        for entity_id in getattr(self, "zone_entities", None) or ():
+            state = self.hass.states.get(entity_id)
+            if state is not None and state.state not in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+                return state
         return self.hass.states.get(self.source)
 
     @property
@@ -270,7 +335,9 @@ class Controller(StageBackend, LearningControl):
 
     async def start(self):
         self.store = SettingsStore(self.hass, self.entry.entry_id)
-        saved = await self.store.async_load() or {}
+        stored = await self.store.async_load()
+        saved = stored or {}
+        self.measurement.restore_guards(saved.get("guards"))  # first: start() may save again
         self.values.update({k: float(saved[k]) for k in DEFAULTS if k in saved and k not in rs.ROOM_NUMBERS})
         self._own_room, self._room_settings_pending = rs.from_saved(saved, self.entry.options)
         self._migrate_lead_defaults(saved)
@@ -279,7 +346,7 @@ class Controller(StageBackend, LearningControl):
         initial = physical.attributes.get("temperature") if physical else None
         self.target = float(saved.get("target") if saved.get("target") is not None else (initial if initial is not None else 20))
         try:
-            self.mode = public_mode(saved.get("mode", "off"))
+            self.mode = startup_mode(stored)
         except ValueError:
             self.mode = "off"
         self.preset = saved.get("preset", "comfort")
@@ -288,12 +355,15 @@ class Controller(StageBackend, LearningControl):
         self.power_control_enabled = bool(saved.get("power_control_enabled", True))
         self.physical_override_enabled = bool(saved.get("physical_override_enabled", True))
         self.deviating = bool(saved.get("deviating", False))
+        self.learned_power = saved.get("learned_power")
         self.room_target = saved.get("room_target", None if self.deviating else self.target)
         await self.load_learning()
         if self.preset not in ("comfort", "eco"):
             self.preset = "comfort"
         if self.fan not in MANUAL_POWERS:
             self.fan = "auto"
+        if self.fan == "off" and self.backend_kind != BACKEND_STAGE and not saved.get("manual_off_works"):
+            self.fan = "auto"  # up to 0.11.0b3 a manual Off did nothing for a thermostat or valve
         expires = dt_util.parse_datetime(saved["fan_expires"]) if saved.get("fan_expires") else None
         if self.fan != "auto" and expires is not None:
             if expires <= dt_util.utcnow():
@@ -315,6 +385,8 @@ class Controller(StageBackend, LearningControl):
             self.hass.config_entries.async_update_entry(self.entry, options=options)
         sources = self.zone_entities if self.backend_kind == BACKEND_CV_ZONE else [self.source]
         self._unsub_source = async_track_state_change_event(self.hass, sources, self._changed)
+        if self.backend_kind == BACKEND_ELECTRIC_SETPOINT:
+            self._subscribe_learning()
         self.measurement.heater_reading(self.current)
         self.measurement.start()
         self.status = "Waiting for physical heater" if not self.available else "Synchronizing"
@@ -345,17 +417,31 @@ class Controller(StageBackend, LearningControl):
         gaat weg zodra het apparaat weer bereikbaar is. Alleen fouten: een beperking door de huisgrens
         is geen storing en krijgt geen melding (besluit eigenaar, 2026-12-24)."""
         from homeassistant.components import persistent_notification
-        faulted = self._startup_ready and not self.available
-        if faulted == self._fault_notice:
+        # A zone with one unreachable valve is still driven, but that valve is a fault too.
+        faulted = self._startup_ready and (not self.available or bool(self.unreachable_valves()))
+        total = not self.available
+        if faulted == self._fault_notice and (not faulted or total == getattr(self, "_fault_total", total)):
             return
-        self._fault_notice = faulted
+        self._fault_notice, self._fault_total = faulted, total
         notification_id = f"{DOMAIN}_unavailable_{self.entry.entry_id}"
         if faulted:
             persistent_notification.async_create(
-                self.hass, f"{self.name} is not reachable. Check the device in Home Assistant.",
+                self.hass, f"{self.name} is not reachable. Check the device in Home Assistant." if total else
+                f"{self.name}: {', '.join(self.unreachable_valves())} not reachable; the other valves are still "
+                "controlled. Check the device in Home Assistant.",
                 title="Virtual Climate Controller", notification_id=notification_id)
         else:
             persistent_notification.async_dismiss(self.hass, notification_id)
+
+    def unreachable_valves(self):
+        """The valves of a zone that do not answer, by name."""
+        out = []
+        for entity_id in getattr(self, "zone_entities", None) or ():
+            state = self.hass.states.get(entity_id)
+            if state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+                name = state.attributes.get("friendly_name") if state else None
+                out.append(name or entity_id)
+        return out
 
     def dismiss_fault_notice(self):
         """Dempen vanuit het Huis-overzicht (eigenaar, 2026-12-24): de melding gaat uit Notificaties,
@@ -372,7 +458,7 @@ class Controller(StageBackend, LearningControl):
             persistent_notification.async_dismiss(self.hass, f"{DOMAIN}_unavailable_{self.entry.entry_id}")
 
     async def save(self):
-        data = {"target": self.target, "mode": self.mode, "preset": self.preset, "fan": self.fan, "log_level": self.log_level, "power_control_enabled": self.power_control_enabled, "physical_override_enabled": self.physical_override_enabled, "deviating": self.deviating, "room_target": self.room_target, "fan_expires": self.fan_expires.isoformat() if self.fan_expires else None, **self.values}
+        data = {"target": self.target, "mode": self.mode, "preset": self.preset, "fan": self.fan, "log_level": self.log_level, "power_control_enabled": self.power_control_enabled, "physical_override_enabled": self.physical_override_enabled, "deviating": self.deviating, "room_target": self.room_target, "fan_expires": self.fan_expires.isoformat() if self.fan_expires else None, "learned_power": self.learned_power, "guards": self.measurement.guard_state(), "manual_off_works": True, **self.values}
         if self.room is None:
             # A room of one keeps its room settings itself; in a room, the room keeps them
             # (room.py) and this device stores no copy.
@@ -401,7 +487,41 @@ class Controller(StageBackend, LearningControl):
             self._deferred_timer = None
         if self._unsub_source:
             self._unsub_source()
+        if self._unsub_learn:
+            self._unsub_learn()
+            self._unsub_learn = None
         self._cancel()
+
+    def _subscribe_learning(self):
+        """Keuze 3, stap 1: meekijken met de P1-meter van het huis en het relais van deze kachel."""
+        house = self.hass.data.get(f"{DOMAIN}_house")
+        p1 = getattr(house, "p1_power_sensor", None) if house is not None else None
+        if not p1:
+            return
+        self._unsub_learn = async_track_state_change_event(self.hass, [p1, self.source], self._observe_electric)
+
+    @callback
+    def _observe_electric(self, event):
+        """Eén waarneming per P1- of relais-wijziging. Elke LEARN_INTERVAL_SECONDS een nieuwe schatting; die
+        wordt alleen bewaard als er een is (een schatting zonder genoeg stappen wist de vorige niet)."""
+        house = self.hass.data.get(f"{DOMAIN}_house")
+        if house is None:
+            return
+        physical = self.physical
+        on = physical is not None and physical.attributes.get("hvac_action") == "heating"
+        now = time.monotonic()
+        self._observer.add(now, house.p1_watts(self.hass), on)
+        if now - self._last_estimate < LEARN_INTERVAL_SECONDS:
+            return
+        self._last_estimate = now
+        estimate = self._observer.estimate()
+        known = self.learned_power or {}
+        worse = estimate is not None and known.get("watts") is not None and (
+            estimate["watts"] is None or (known.get("reliable") and not estimate["reliable"]))
+        if estimate is not None and not worse and estimate != self.learned_power:
+            self.learned_power = estimate
+            self.notify()
+            self.hass.async_create_task(self.save())
 
     def _cancel(self, clear=True):
         if self._unsub_timer:
@@ -465,7 +585,11 @@ class Controller(StageBackend, LearningControl):
         """
         if self.backend_kind == BACKEND_STAGE:
             return self.powers.get(self.actual_power, 0)
+        if self.backend_kind == BACKEND_ELECTRIC_SETPOINT:
+            return 100.0 if self._electric_claims_power() else 0.0
         if self.backend_kind in (BACKEND_SETPOINT, BACKEND_CV_ZONE):
+            if not self.heating_permitted or self.fan == "off":
+                return 0.0
             cap = self.values.get("anticipation_max") or 0
             return round(self._anticipation_boost / cap * 100, 1) if cap else 0.0
         return None
@@ -497,8 +621,8 @@ class Controller(StageBackend, LearningControl):
         self.measurement.heater_reading(self.current)
         available = self.available
         latest = self.snapshot()
-        if self._last_snapshot is not None and available and self._startup_ready:
-            if self.backend_kind == BACKEND_SETPOINT:
+        if self._last_snapshot is not None and available and self._startup_ready and not self.power_learning:
+            if self.backend_kind in (BACKEND_SETPOINT, BACKEND_ELECTRIC_SETPOINT):
                 self.setpoint_backend.on_physical_change(self._last_snapshot, latest)
                 self._adopt_hand_setpoint(self.setpoint_backend)
             elif self.backend_kind == BACKEND_CV_ZONE:
@@ -517,10 +641,11 @@ class Controller(StageBackend, LearningControl):
             self.feedback.stop()
             self._cancel()
             self.commanded = "unknown"
-            self.status = "Waiting for physical heater"
+            self.status = self.reason = "Waiting for physical heater"
             self.log("Physical heater unavailable")
         self._last_physical_available = available
         self._update_fault_notice()
+        self._check_draw()
         if available and self._awaiting_fan is not None:
             actual = self.actual_power
             if actual == self._awaiting_fan:
@@ -528,10 +653,15 @@ class Controller(StageBackend, LearningControl):
                     self.log(f"Physical fan confirmed: {actual}")
                 self._last_confirmed_fan = actual
                 self._awaiting_fan = None
-        if available and not self.power_control_enabled:
+        if available and not self.power_control_enabled and not self.power_learning:
             # In passthrough the physical state is authoritative; do not echo it.
-            self._mirror_physical()
-            self.hass.async_create_task(self.save())
+            if self.backend_kind != BACKEND_CV_ZONE:
+                self._mirror_physical()
+                self.hass.async_create_task(self.save())
+            elif self._valve_was_set(event):
+                new = event.data["new_state"]
+                self._mirror_physical(new, mode=new.entity_id == self.physical.entity_id)
+                self.hass.async_create_task(self.save())
         self.notify()
         if available and self.power_control_enabled and self._startup_ready and not self._reconciling:
             # Defer correction while classifying possible physical changes, so a
@@ -545,6 +675,19 @@ class Controller(StageBackend, LearningControl):
                 self.hass.async_create_task(self.evaluate())
             else:
                 self._schedule_deferred()
+
+    def _check_draw(self):
+        """A heater that takes more without VCC asking (switched by hand, 1:1, back after a
+        restart) counts in full: the others look at the limit at once. Without a P1 meter,
+        or with a steady one, nothing else would tell them."""
+        if self.backend_kind not in (BACKEND_STAGE, BACKEND_ELECTRIC_SETPOINT) or not self.values.get("power_high_watts"):
+            return
+        taking = (self.output_percent or 0) if self.available else 0
+        rose, self._seen_draw = taking > self._seen_draw, taking
+        asked = self.powers.get(self.commanded, 0) if self.backend_kind == BACKEND_STAGE else 0
+        house = self.hass.data.get(f"{DOMAIN}_house")
+        if rose and house is not None and (not self.power_control_enabled or taking > asked):
+            self._nudge_power_peers()  # claims share one round
 
     def _schedule_deferred(self):
         """Re-evaluate once a pending physical change group must have ended."""
@@ -589,11 +732,23 @@ class Controller(StageBackend, LearningControl):
         self.notify()
         await self.evaluate()
 
-    def _mirror_physical(self):
-        if not self.available:
-            return
-        state = self.physical
-        if state.state in ("off", "auto", "heat"):
+    @staticmethod
+    def _valve_was_set(event):
+        """Whether a valve's own mode, preset or target changed. Not one that just came back:
+        it only has old news, and a new temperature reading is not a setting."""
+        old, new = event.data.get("old_state"), event.data.get("new_state")
+        gone = (STATE_UNAVAILABLE, STATE_UNKNOWN)
+        if old is None or new is None or old.state in gone or new.state in gone:
+            return False
+        settings = lambda s: (s.state, s.attributes.get("temperature"), s.attributes.get("preset_mode"))  # noqa: E731
+        return settings(old) != settings(new)
+
+    def _mirror_physical(self, state=None, mode=True):
+        if state is None:
+            if not self.available:
+                return
+            state = self.physical
+        if mode and state.state in ("off", "auto", "heat"):
             self.mode = public_mode(state.state)
         preset = state.attributes.get("preset_mode")
         if preset in ("comfort", "eco"):
@@ -670,7 +825,72 @@ class Controller(StageBackend, LearningControl):
             return 0.0
         return max(0.0, min(1.0, demand / 100.0)) * self.values["anticipation_max"]
 
+    async def _evaluate_electric(self, d):
+        """Elektrische thermostaat (vloerverwarming): aan of uit binnen de huis- en ruimtegrens.
+
+        Het vermogen op Hoog (W, door de gebruiker ingevuld) telt mee in de huisgrens, net als een
+        kachel: past het niet, dan gaat hij uit. De preset houden we op manual, zodat het eigen
+        schema van het apparaat niet vecht met VCC.
+        """
+        if self.power_learning:
+            return  # de meting schakelt het apparaat zelf; VCC blijft er af
+        self._desired(d)
+        await self.setpoint_backend.sync_preset("manual")
+        wants = self.heating_permitted and self.fan != "off" and d > 0
+        high = float(self.values.get("power_high_watts") or 0.0)
+        house_budget, room_budget, other_load = self._budgets()
+        on = wants
+        if wants and high > 0 and (house_budget is not None or room_budget is not None):
+            margin = POWER_STEP_UP_MARGIN_W if other_load is not None else 0.0
+            own = pl.claimed_watts(self._claimed_percent(self), high)
+            on, _by_house = pl.electric_within_budgets(high, own, house_budget, room_budget, margin)
+        was_on = self._electric_on
+        self._electric_on = bool(on)
+        # Een elektrische kachel die aan gaat, reserveert zijn Watt al in de huis- en ruimtegrens en
+        # laat de Eurom's in dezelfde grenzen meteen opnieuw kijken. Zonder dit bleven de Eurom's op
+        # hun oude toekenning staan: een ruimte kon zo boven zijn maximum uitkomen (gevonden in de
+        # systeemtest, 2026-12-26: Zolder 8 kW bij een maximum van 6 kW).
+        self.requested_watts = high if on else None
+        if on and not was_on:
+            self._nudge_power_peers()
+        if not on:
+            await self.setpoint_backend.apply(False, self.target)
+            self.status = self.reason = self._off_why(d) or "Off for the power limit"
+            return
+        boost = self._anticipation_boost
+        # Het apparaat accepteert alleen zijn eigen bereik (bijv. 7-25 °C): de voorsprong mag het
+        # niet over de grens duwen, anders weigert het apparaat de opdracht.
+        setpoint = self._clamp_to_device(self.target + boost)
+        await self.setpoint_backend.apply(True, setpoint)
+        self.status = self.reason = f"Electric heating on, setpoint {setpoint:.1f}"
+
+    def _electric_claims_power(self):
+        """Het relais van de elektrische thermostaat, zoals het apparaat zelf meldt (zie
+        core/power_limit.electric_claims_power). Geen meter nodig: het volle Watt telt alleen
+        op de momenten dat het relais echt aan staat."""
+        physical = self.setpoint_backend.physical if self.setpoint_backend else None
+        action = physical.attributes.get("hvac_action") if physical is not None else None
+        if action is None and physical is not None and (not self.power_control_enabled or self.hold_active):
+            return physical.state == "heat"  # VCC's own last command says nothing now
+        pending = self.setpoint_backend.commands.get("hvac_mode") if self.setpoint_backend else None
+        return pl.electric_claims_power(action, self._electric_on, pending is not None and pending.expected == "heat")
+
+    def _clamp_to_device(self, value):
+        physical = self.setpoint_backend.physical if self.setpoint_backend else None
+        if physical is None:
+            return value
+        low = physical.attributes.get("min_temp")
+        high = physical.attributes.get("max_temp")
+        if high is not None:
+            value = min(value, float(high))
+        if low is not None:
+            value = max(value, float(low))
+        return value
+
     async def _evaluate_setpoint(self, d):
+        if self.backend_kind == BACKEND_ELECTRIC_SETPOINT:
+            await self._evaluate_electric(d)
+            return
         """Setpoint backend: Heat/Off + target plus a learned anticipation boost.
 
         See docs/design/setpoint-thermostats.md and
@@ -681,13 +901,15 @@ class Controller(StageBackend, LearningControl):
         # calling for heat right now, from the same band thresholds the stage
         # backend uses to pick Low/Medium/High.
         self._desired(d)
-        if not self.heating_permitted or d <= 0:
+        why = self._off_why(d)
+        if why:
             await self.setpoint_backend.apply(False, self.target)
-            self.status = "Virtual HVAC off" if not self.heating_permitted else "Setpoint reached"
+            self.status = self.reason = why
             return
         boost = self._anticipation_boost
         await self.setpoint_backend.apply(True, self.target + boost)
-        self.status = f"Setpoint {self.target + boost:.1f} (target {self.target} + {boost:.1f} anticipation)" if boost else f"Setpoint {self.target} (no anticipation)"
+        self.status = self.reason = (f"Setpoint {self.target + boost:.1f} (target {self.target} + {boost:.1f} anticipation)"
+                                     if boost else f"Setpoint {self.target} (no anticipation)")
 
     def _cv_zone_physical_change(self, event):
         """Attribute a state_changed event to the one valve it came from.
@@ -713,13 +935,48 @@ class Controller(StageBackend, LearningControl):
         docs/design/cv-ketelsturing-opentherm.md.
         """
         self._desired(d)
-        if not self.heating_permitted or d <= 0:
+        why = self._off_why(d)
+        if why:
             await self.cv_zone_backend.apply(False, self.target)
-            self.status = "Virtual HVAC off" if not self.heating_permitted else "Setpoint reached"
+            self.status = self.reason = why
             return
         boost = self._anticipation_boost
         await self.cv_zone_backend.apply(True, self.target + boost)
-        self.status = f"Setpoint {self.target + boost:.1f} (zone, target {self.target} + {boost:.1f} anticipation)" if boost else f"Setpoint {self.target} (zone, no anticipation)"
+        self.status = self.reason = (f"Setpoint {self.target + boost:.1f} (zone, target {self.target} + {boost:.1f} anticipation)"
+                                     if boost else f"Setpoint {self.target} (zone, no anticipation)")
+
+    def _off_why(self, d):
+        """Why a thermostat or valve is not asked to heat, or None."""
+        if not self.heating_permitted:
+            return "Virtual HVAC off"
+        if self.fan == "off":
+            return "Off: manual stage is Off"
+        return "Setpoint reached" if d <= 0 else None
+
+    @property
+    def heating_now(self):
+        """Whether this device puts heat in its room right now (how much is unknown for
+        a valve or thermostat: any state but off, unless it says it is not heating)."""
+        if self.backend_kind == BACKEND_STAGE:
+            return self.actual_power not in ("off", "unknown")
+        if self.backend_kind == BACKEND_ELECTRIC_SETPOINT:
+            return self._electric_claims_power()
+        for entity_id in (self.zone_entities if self.backend_kind == BACKEND_CV_ZONE else [self.source]):
+            state = self.hass.states.get(entity_id)
+            if state is None or state.state in ("off", STATE_UNAVAILABLE, STATE_UNKNOWN):
+                continue
+            if state.attributes.get("hvac_action") in (None, "heating", "preheating"):
+                return True
+        return False
+
+    def entity_shows_heating(self, entity_id):
+        """What the panel calls "on" for a thermostat or valve: what it says it does
+        (hvac_action), else whether it is set to Heat."""
+        state = self.hass.states.get(entity_id)
+        if state is None or state.state in ("off", STATE_UNAVAILABLE, STATE_UNKNOWN):
+            return False
+        action = state.attributes.get("hvac_action")
+        return state.state == "heat" if action is None else action in ("heating", "preheating")
 
     def _desired(self, d):
         advice = band_advice(d, self.commanded, self.fan, BandSettings.from_values(self.values), self.powers)
@@ -741,40 +998,101 @@ class Controller(StageBackend, LearningControl):
 
         return House.claimed_percent(device)
 
-    def _balanced_grant(self, devices, priority_key, budget_watts):
+    def _power_levels(self, device, high):
+        """The watts of each stand a device can use, Off excluded: low, medium and high for a stage
+        heater; only high for an electric thermostat (the same stands stage_within_budgets uses).
+        A stage device without its own stand table is read with this controller's table."""
+        if getattr(device, "backend_kind", None) == BACKEND_STAGE:
+            powers = getattr(device, "powers", None) or self.powers
+            return [pl.watts_for_stage(stage, powers, high) for stage in ("low", "medium", "high")]
+        return [high]
+
+    def _balanced_grant(self, devices, priority_key, budget_watts, margin=0.0, caps=None):
         """Load balancing (2026-12-24): what this heater may use within budget_watts, shared out in
         priority order by core/power_allocation.py's allocate_house_power. Each stage heater asks for
         the larger of what it claims now and what it requests now, so a higher priority heater's
         request is reserved before a lower one gets any of it. None when this heater is not in it.
+
+        The share is handed out in whole stands (27 dec 2026): with 36 heaters that all want Low (660 W)
+        and 21100 W free, 31 get Low and 5 stay off, instead of 36 getting 586 W each and none reaching
+        Low. margin is the step-up margin the house grant needs (0 for a room grant, which has none).
+
+        caps (28 dec 2026, see _room_caps): the most another heater can use in its room. The house
+        budget never reserves more than that for it, so power a room limit keeps off stays
+        available to other rooms. This heater itself is never capped here: it has its room grant.
         """
-        members = [
-            d for d in devices
-            if (d is self or getattr(d, "backend_kind", None) == BACKEND_STAGE)
-            and (getattr(d, "values", None) or {}).get("power_high_watts")
-        ]
+        members = self._power_heaters(devices)
         if not any(d is self for d in members):
             members.append(self)
-        ordered = sorted(members, key=lambda d: self._order_key(d, priority_key))
-        requests = []
-        for device in ordered:
-            high = float(device.values.get("power_high_watts") or 0.0)
-            claimed = pl.claimed_watts(self._claimed_percent(device), high)
-            requested = float(getattr(device, "requested_watts", None) or 0.0)
-            requests.append((id(device), self._order_key(device, priority_key), claimed, requested))
+        requests = [
+            self._power_request(d, priority_key, margin, None if caps is None or d is self else caps.get(id(d)))
+            for d in members
+        ]
         return pl.granted_for(id(self), requests, budget_watts)
+
+    def _power_heaters(self, devices):
+        """The devices that share a power limit: electric heaters with a configured power on High."""
+        return [
+            d for d in devices
+            if (d is self or getattr(d, "backend_kind", None) in (BACKEND_STAGE, BACKEND_ELECTRIC_SETPOINT))
+            and (getattr(d, "values", None) or {}).get("power_high_watts")
+        ]
+
+    def _power_request(self, device, priority_key, margin, cap=None):
+        """One device's line for granted_for: (key, priority, claimed, requested, levels)."""
+        high = float(device.values.get("power_high_watts") or 0.0)
+        claimed = pl.claimed_watts(self._claimed_percent(device), high)
+        # Operated by hand on the device, or left to itself: VCC cannot step it down, so what it
+        # draws comes off the top. Sharing it like the others let them keep power that was not there,
+        # and the house went over its maximum.
+        if getattr(device, "hold_active", False) or getattr(device, "power_control_enabled", True) is False:
+            return (id(device), float("-inf"), claimed, claimed, [0.0, claimed] if claimed > 0 else [0.0])
+        wanted = float(getattr(device, "requested_watts", None) or 0.0)
+        watts = self._power_levels(device, high)
+        if cap is not None:
+            # What it draws now stays reserved until it has stepped down.
+            watts = [w for w in watts if w <= max(cap, claimed) + 1e-9]
+            wanted = min(wanted, max(watts, default=0.0))
+        # De aanvraag in dezelfde kosten als de stappen (met de opschakelmarge), anders past geen stap.
+        requested = pl.requested_cost(claimed, wanted, margin)
+        # Only the priority number: equal priorities share the budget fairly (keuze 2,
+        # core/power_allocation.py). The entry-id tie-break no longer decides who gets power first.
+        priority = self._order_key(device, priority_key)[0]
+        return (id(device), priority, claimed, requested, pl.stage_levels(watts, claimed, margin))
+
+    def _room_caps(self, devices):
+        """What each heater's room maximum leaves it, by id(device): the room's maximum shared out
+        over what every heater in that room asks for. Heaters in a room without a maximum are
+        left out."""
+        caps = {}
+        rooms = set()
+        for device in self._power_heaters(devices):
+            room = getattr(device, "room", None)
+            if room is None or room.max_power_watts is None or id(room) in rooms:
+                continue
+            rooms.add(id(room))
+            lines = [self._power_request(d, "room_priority", 0.0) for d in self._power_heaters(room.members)]
+            requests = [(key, order, max(claimed, requested), levels) for key, order, claimed, requested, levels in lines]
+            caps.update(allocate_house_power(requests, room.max_power_watts))
+        return caps
 
     def _nudge_power_peers(self):
         """A stage device that just claimed more power makes the other stage
         devices check the power limit at once, instead of at their own next
-        evaluation (which in band control can be minutes away)."""
+        evaluation (which in band control can be minutes away).
+
+        Claims that come in while such a round runs share one follow-up round. With
+        every claim nudging all others, 72 heaters took thousands of decisions after
+        a start (28 Dec), which a Raspberry Pi would feel for minutes."""
         if not (self.values.get("power_high_watts") or None):
             return
-        for other in list(self.hass.data.get(DOMAIN, {}).values()):
-            if other is self or getattr(other, "backend_kind", None) != BACKEND_STAGE:
-                continue
-            if not getattr(other, "_startup_ready", False) or not callable(getattr(other, "evaluate", None)):
-                continue
-            self.hass.async_create_task(other.evaluate())
+        waiting = self.hass.data.get(NUDGE_KEY)
+        if waiting is not None:
+            waiting.add(self)
+            return
+        self.hass.data[NUDGE_KEY] = {self}
+        # Not eagerly: run inside this event, each nudge nudged the others again.
+        self.hass.async_create_task(_nudge_rounds(self.hass), eager_start=False)
 
     async def _sync_comfort(self, power):
         """The Eurom command itself lives in StageBackend (eurom.py), which does not know its peers.
@@ -796,9 +1114,12 @@ class Controller(StageBackend, LearningControl):
             # Stap 6b: with a fresh P1 reading the rest of the house counts too (an oven,
             # a charging car); without one, only the heaters, as before.
             other_load = house.other_load_watts(self.hass) if hasattr(house, "other_load_watts") else None
+            devices = list(self.hass.data.get(DOMAIN, {}).values())
             house_budget = self._balanced_grant(
-                self.hass.data.get(DOMAIN, {}).values(), "house_priority",
-                max(0.0, house.max_power_watts - (other_load or 0.0)),
+                devices, "house_priority",
+                max(0.0, house.limit_watts - (other_load or 0.0)),
+                margin=POWER_STEP_UP_MARGIN_W if other_load is not None else 0.0,
+                caps=self._room_caps(devices),
             )
         room_budget = None
         room_max = self.room.max_power_watts if self.room is not None else None
@@ -834,9 +1155,10 @@ class Controller(StageBackend, LearningControl):
         """
         # Ties: equal priority (the default 0 for everyone) used to mean "skip
         # each other", so two heaters at priority 0 both saw the whole budget and
-        # could go to High together - over the limit. Now every device has one
-        # fixed place in the order: (priority, entry id). The lower one goes
-        # first, the other counts it. Found in the pre-beta review (2026-12-23).
+        # could go to High together - over the limit. Equal priorities now share
+        # the budget fairly in core/power_allocation.py (keuze 2, 2026-12-26), so
+        # no heater can take the whole budget from another at the same priority.
+        # Found in the pre-beta review (2026-12-23).
         # A device also claims what it has commanded but not yet confirmed
         # (max of commanded and reported), so a just-sent High is reserved and
         # two devices deciding at nearly the same moment cannot both take it.
@@ -844,6 +1166,7 @@ class Controller(StageBackend, LearningControl):
         # room_max_power_watts - a NumberEntity cannot be literally blank, so 0 is
         # the same "no limit yet" sentinel as None everywhere a UI value is read here.
         limit = None
+        self._limit_checked = True
         high_watts = self.values.get("power_high_watts") or None
         if high_watts is None:
             self._set_power_limit(limit)
@@ -894,9 +1217,35 @@ class Controller(StageBackend, LearningControl):
             self.power_limit = limit
             self.notify()
 
+    def estimated_watts(self):
+        """Het vermogen dat de kachel nu gebruikt, voor de schatting van het verbruik: de stand (Low, Medium,
+        High) of, voor een vloerthermostaat, zijn Vermogen op Hoog als het relais aan staat."""
+        if not self.available:
+            return 0.0
+        high = float(self.values.get("power_high_watts") or 0.0)
+        if high <= 0:
+            return 0.0
+        if self.backend_kind == BACKEND_STAGE:
+            stand = self.actual_power
+            return pl.watts_for_stage(stand, self.powers, high) if stand in ("low", "medium", "high") else 0.0
+        if self.backend_kind == BACKEND_ELECTRIC_SETPOINT:
+            return high if self._electric_claims_power() else 0.0
+        return 0.0
+
+    @property
+    def has_room_sensor(self) -> bool:
+        """Whether a real room sensor gives the room temperature now, not the heater."""
+        members = self.room.members if self.room is not None else [self]
+        source = next((member for member in members if member.measurement.group), self)
+        return source.measurement.room_source == "sensor_group"
+
     async def evaluate(self):
+        # Het verbruik van de vorige stand loopt tot nu toe door; de nieuwe stand geldt vanaf nu.
+        self.energy.update(time.monotonic(), self.estimated_watts(), dt_util.now().date())
         self.requested_watts = None
         self._refresh_allowance()
+        if self.power_learning:
+            return  # de meting bestuurt het apparaat zelf; de regelaar blijft er af
         if not self._startup_ready:
             self.status = "Waiting for Home Assistant startup"
             self.notify()
@@ -910,19 +1259,27 @@ class Controller(StageBackend, LearningControl):
         async with self._lock:
             self._cancel(clear=False)
             if not self.available:
-                self.status = "Waiting for physical heater"
+                self._set_power_limit(None)
+                self.status = self.reason = "Waiting for physical heater"
                 self.notify()
                 return
             if self._reconciling:
                 return
             self._reconciling = True
+            self._limit_checked = False
             try:
+                if (self.backend_kind == BACKEND_STAGE and self.power_control_enabled and self.current is None
+                        and not self.has_room_sensor and not self.hold_active):
+                    # The heater is there but gives no temperature and no room sensor does either:
+                    # there is nothing to regulate on, so it must not keep heating.
+                    await self._apply_off("No temperature from the heater or a room sensor")
+                    return
                 d = self.delta
                 if d is None:
                     self.status = "Waiting for temperature"
                     self.notify()
                     return
-                if self.backend_kind in (BACKEND_SETPOINT, BACKEND_CV_ZONE) and not self.power_control_enabled:
+                if self.backend_kind in (BACKEND_SETPOINT, BACKEND_ELECTRIC_SETPOINT, BACKEND_CV_ZONE) and not self.power_control_enabled:
                     # 1:1 passthrough: the valve or thermostat decides itself; VCC only
                     # forwards what the user asks (set_target, set_hvac). Sending VCC's own
                     # target here (plus margin, or a low setpoint for off) would be read
@@ -930,7 +1287,7 @@ class Controller(StageBackend, LearningControl):
                     # shared with the room: the room target then walked away on its own.
                     self.status = "1:1 passthrough"
                     return
-                if self.backend_kind == BACKEND_SETPOINT:
+                if self.backend_kind in (BACKEND_SETPOINT, BACKEND_ELECTRIC_SETPOINT):
                     await self._evaluate_setpoint(d)
                     return
                 if self.backend_kind == BACKEND_CV_ZONE:
@@ -939,7 +1296,7 @@ class Controller(StageBackend, LearningControl):
                 # In passthrough: never reconcile modes/presets/fan/setpoint.
                 # Only the overshoot safety may override the physical heater.
                 if not self.power_control_enabled:
-                    if float(self.current) >= self.target + self.values["max_overshoot"]:
+                    if self.current is not None and float(self.current) >= self.target + self.values["max_overshoot"]:
                         await self._apply_off("Overshoot safety in passthrough")
                     else:
                         self.status = "1:1 passthrough"
@@ -949,7 +1306,7 @@ class Controller(StageBackend, LearningControl):
                 # comes before everything else, including hand control: it
                 # protects the device, not the room, and does not depend on
                 # who is asking for power.
-                if float(self.current) >= self.values["heater_limit"]:
+                if self.current is not None and float(self.current) >= self.values["heater_limit"]:
                     await self._apply_off(f"Heater reading {self.current} at the limit {self.values['heater_limit']} C")
                     return
                 if self.hold_active:
@@ -958,7 +1315,7 @@ class Controller(StageBackend, LearningControl):
                     # control; in hand control the person regulates the room
                     # themselves, so it is skipped here.
                     self._cancel()
-                    self.status = f"Hand control on the Eurom until {dt_util.as_local(self.hold_until):%H:%M}"
+                    self.status = self.reason = f"Hand control on the Eurom until {dt_util.as_local(self.hold_until):%H:%M}"
                     self.notify()
                     return
                 # Room-overshoot safety: only relevant while the Eurom is
@@ -978,7 +1335,8 @@ class Controller(StageBackend, LearningControl):
                     await self._sync_eco()
                     return
                 if d <= 0 or self.fan == "off":
-                    await self._apply_off("Setpoint reached or virtual fan Off")
+                    await self._apply_off("Off: manual stage is Off" if self.fan == "off"
+                                          else "Setpoint reached or virtual fan Off")
                     return
                 # Virtual setpoint is internal only; never send it in power-control mode.
                 desired = self._desired(d)
@@ -990,7 +1348,8 @@ class Controller(StageBackend, LearningControl):
                 self.update_decision(desired)
                 self.log(f"Evaluate delta={d:+.2f}, mode={self.mode}, fan={self.fan}, current={self.commanded}, desired={desired}", "debug")
                 if desired == "off":
-                    await self._apply_off("Below restart hysteresis threshold")
+                    await self._apply_off("Off for the power limit" if power_limited
+                                          else "Below restart hysteresis threshold")
                     return
                 if desired == self.commanded and not self._resync and not self._force_apply:
                     if self.actual_power == desired:
@@ -1002,8 +1361,9 @@ class Controller(StageBackend, LearningControl):
                 now = dt_util.utcnow()
                 # Stepping down for the power limit does not wait for a stable
                 # demand: the connection is over its limit now.
-                step_down = power_limited and (stage_percent(desired, self.powers)
-                                               < stage_percent(self.commanded, self.powers))
+                # After a start VCC has sent nothing yet: then what the heater does counts.
+                running = stage_percent(self.actual_power if self.commanded == "unknown" else self.commanded, self.powers)
+                step_down = power_limited and stage_percent(desired, self.powers) < running
                 if step_down and self.pending != desired:
                     self.log(f"Power limit: stepping down to {desired} at once", "detail")
                 if self.pending != desired or self.deadline is None:
@@ -1027,6 +1387,10 @@ class Controller(StageBackend, LearningControl):
                 # Retry only after a delay; never hammer an unavailable device.
                 self._unsub_timer = async_call_later(self.hass, 30, self._on_timer)
             finally:
+                # A heater that asked for nothing is not held back by the limit: without this
+                # a satisfied heater stayed marked as waiting its turn.
+                if not self._limit_checked:
+                    self._set_power_limit(None)
                 self._reconciling = False
                 self.notify()
 
@@ -1127,15 +1491,17 @@ class Controller(StageBackend, LearningControl):
         await self.save()
         self.log(f"Virtual climate request: HVAC={self.mode}, target={self.target}")
         self.notify()
+        wanted = self.target  # a device that reports back at once would overwrite it with its old one
         if not self.power_control_enabled:
             if hvac_mode is not None:
                 await self._forward_passthrough("set_hvac_mode", hvac_mode=device_mode(hvac_mode))
             if temperature is not None:
-                await self._forward_passthrough("set_temperature", temperature=self.target)
+                self.target = wanted
+                await self._forward_passthrough("set_temperature", temperature=wanted)
         else:
             await self.evaluate()
         if temperature is not None and self.room is not None and not _from_room:
-            await self.room.broadcast_target(self, self.target)
+            await self.room.broadcast_target(self, wanted)
 
     async def set_mode(self, value):
         value = public_mode(value)
@@ -1173,6 +1539,8 @@ class Controller(StageBackend, LearningControl):
     async def set_fan(self, value):
         if value not in MANUAL_POWERS:
             raise ValueError(value)
+        if value == "off" and not self.power_control_enabled and self.backend_kind != BACKEND_STAGE:
+            raise HomeAssistantError("The device decides for itself (1:1 passthrough)")
         self.fan = value
         self._fan_from_device = False
         self._update_fan_expiry()
@@ -1180,7 +1548,7 @@ class Controller(StageBackend, LearningControl):
         self._cancel()
         await self.save()
         self.log(f"Virtual fan -> {value}")
-        if not self.power_control_enabled:
+        if not self.power_control_enabled and self.backend_kind == BACKEND_STAGE:
             await self._forward_passthrough("set_fan_mode", fan_mode=value)
         else:
             await self.evaluate()
@@ -1219,6 +1587,8 @@ class Controller(StageBackend, LearningControl):
             self.log(f"Hand control on the heater ({reason}); VCC follows the device until "
                      f"{dt_util.as_local(self.hold_until):%H:%M}")
         self.notify()
+        if self.output_percent:
+            self._nudge_power_peers()  # from now on the others cannot count on VCC stepping it down
 
     def end_hold(self, reason):
         if self.hold_until is None:
@@ -1371,6 +1741,9 @@ class Controller(StageBackend, LearningControl):
         self._force_apply = enabled
         self._awaiting_fan = None
         if not enabled:
+            # A thermostat or valve on its own cannot be held off: drop a manual Off.
+            if self.backend_kind != BACKEND_STAGE:
+                self._clear_manual_stage()
             self._mirror_physical()
         self._update_fan_expiry()
         await self.save()

@@ -3,7 +3,8 @@
   "name": "Virtual Climate Controller",
   "after_dependencies": [
     "frontend",
-    "panel_custom"
+    "panel_custom",
+    "recorder"
   ],
   "codeowners": [
     "@wilpatat"
@@ -19,5 +20,5 @@
   "iot_class": "local_push",
   "issue_tracker": "https://github.com/wilpatat/ha-virtual-climate-controller/issues",
   "requirements": [],
-  "version": "0.10.0"
+  "version": "0.11.0"
 }

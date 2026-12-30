@@ -4,11 +4,237 @@ Experimental development history. No stable release has been declared. Entries d
 
 Each `## <version>` section becomes the release notes of the GitHub release `v<version>`. Home Assistant and HACS show those notes under "Read release announcement".
 
+## 0.11.0 - Energy, power test and sensor guards
+
+Everything from the 0.11.0 betas; the sections below describe each in detail.
+
+### Before you update
+
+- On a Dutch Home Assistant the state of *Control status* is now Dutch ("Lerende regeling: Hoog"). An automation that compares that state can use the attribute `status_en`, which stays English.
+- *Room-prioriteit* is now *Ruimteprioriteit*, and the House tab *Vermogen* is now *Elektrische verwarming*.
+
+### Added
+
+- Energy: estimated power (W) and energy (kWh) sensors per electric heater, room and house, ready for the energy dashboard; an **Energie** tab with gas against electricity and the split over the rooms, over periods you choose; an estimated gas sensor per room with radiator valves.
+- Power test: measure with the P1 meter what a heater really draws, per stage, trim the measurement and take the value over.
+- Health check: a tab that lists every check with what VCC measures now and what you can do.
+- Power limit: a reserve under the house maximum, gradual release after a peak and the load per phase.
+- Wind: learning and the forecast use a lower outdoor temperature when it is windy.
+- The house card shows the VCC version and whether HACS offers a newer one.
+
+### Changed
+
+- The panel is much faster and lighter, with one Dutch or English wording and entity names that follow the language of Home Assistant.
+
+### Fixed
+
+- Manual Off works for radiator valves and thermostats; a zone keeps working when one valve is unreachable.
+- The power limit counts heaters operated by hand, restores them after a restart and no longer refuses a heater that asks for Low.
+- A room sensor that stops moving is left out; a steady heater is no longer switched off because its own reading stays the same.
+- Learning works in rooms with more than one device and no longer switches the heater every few seconds around the target.
+- Backup and restore keep room settings and learned values.
+
+## 0.11.0b9 - The learned graph shows what VCC calculates with (beta)
+
+### Fixed
+
+- The learned graph draws the line and the "now" point VCC really calculates with: its own value per 2 °C band, instead of one average over all bands.
+
+## 0.11.0b8 - No false stop of a steady heater (beta)
+
+### Fixed
+
+- Rooms show the outdoor temperature VCC calculates with when wind makes it differ from the measured one, and the learned graph marks "now" at that temperature.
+- A heater is no longer stopped because its own reading stays the same: a heater that holds a room steadily shows that too. VCC only looks at whether the reading is there.
+- A heater that is reachable but reports no temperature no longer makes control fail while it keeps heating: with a room sensor VCC carries on, without one it switches the heater off until a temperature is back.
+
+## 0.11.0b7 - Energy sensors and Energy tab (beta)
+
+### Added
+
+- Estimated power (W) and energy (kWh) sensors for each electric heater, each room and the house, ready for Home Assistant's energy dashboard without helpers. They carry the room as `area`.
+- A new **Energie** (energy) tab on the House page: ring charts for gas against electricity and for the split over the rooms, each room's total in one bar with its share of gas and electricity under it, what is expected by midnight, and earlier periods (6 hours to 30 days, or your own). Rooms with radiator valves get an estimated gas sensor (m³).
+- New house setting *Energy per m³ of gas* (default 9.8 kWh), and a button on the version warning that loads the page afresh.
+- Each room page has its own energy block with the same periods: ring charts, a comparison with the average room and the time before, and a bar per device. Houses without gas or without electric heating see only what they have.
+- The Energy tab compares with the period before and names the largest user; the health check points out a room that takes more than half of the heating and a missing gas per 100 litres.
+- Two gas sensors that split the gas meter into heating and hot water (m³), with the new house setting *Gas per 100 litres of hot water*.
+- The panel shows the estimated use: now and today, per room the largest user, for the house the room that used the most.
+- Where the kind of energy is known the panel shows it instead of a percentage: watts for electric heaters, and an estimated part of the gas for radiator valves and thermostats (per device, room and house).
+
+### Fixed
+
+- The phases of a P1 meter whose sensors have Dutch entity ids (ending in `_fase_1` or `_fase_l1`, for example HomeWizard on a Dutch Home Assistant) are found: the phase bars appear and the health check no longer says there are no phase sensors.
+
+## 0.11.0b6 - Housekeeping (beta)
+
+No changes to how VCC heats or to the panel you see. This beta is also a way to check that the panel
+announces a new version.
+
+### Removed
+
+- The old sidebar panel file `vcc-panel.js`. It was no longer loaded; nothing changes in the panel you see.
+
+## 0.11.0b5 - Found on a real installation (beta)
+
+### Added
+
+- The house card shows the VCC version with a dot, and the new version or beta when HACS offers one (betas need the *Pre-release* switch of the repository in HACS). The *i* next to it opens VCC in HACS, or the release notes where there is no HACS.
+- Power test: besides cutting out a piece of time you can set the base consumption per block in the chart; everything below it is left out of the result. The expected window is hatched, and a start-up peak no longer flattens the chart.
+- Power test: overlapping cuts are merged, and Low and Medium can only be taken over after a measured High, since they are stored as a percentage of High.
+
+### Fixed
+
+- The Dutch panel says Laag, Midden and Hoog everywhere, writes numbers with a comma, and no longer shows raw codes such as valves_closed or cloudy.
+- Charts put round numbers on their value axis.
+- A room sensor that does not change during an hour and a half on Medium or High, while the heater itself reads warmer and the room is short of its target, is left out: a copy of VCC's own value kept a heater on High.
+- A house with a boiler but no valves or CV thermostat in VCC now shows the boiler's demand: in the house chart, the header and the radiators without valve.
+- Health check: a room without a room sensor is orange, not red, when an electric heater (or a radiator valve) reports a temperature there.
+- The boiler card shows no flow target while SAT does not drive the boiler (it showed SAT's minimum).
+- The names of VCC's entities (and the options of *Logging level*) follow the Home Assistant language, Dutch or English; before, most were English and the hot water sensor Dutch. Entity ids do not change, and new installs get the same ids in every language.
+- The state of *Control status* is Dutch on a Dutch Home Assistant ("Lerende regeling: Hoog"). An automation that compares that state can use the new attribute `status_en`, which stays English.
+- Power test: a measurement during which the device also reported another stage counts as low reliability, and the wording no longer uses "hoog" for two things at once.
+- Room sensors: the text says that changes are kept after *Save*; "1 periode" instead of "1 periodes".
+- *Last updated* under the house drawing follows new data instead of showing when the page was opened.
+- A radiator without a valve now follows the boiler, and an electric heater no longer colours the boiler drawing, the room's radiator or its share of the boiler demand.
+- The supply pipes are grey while the boiler is off, and no longer run through the room cards on a second row.
+- The thermostat says Heating again while a fan stage runs, also when the heater's own setpoint is low: in a fixed stage a Eurom ignores it. The guard for a heater reading that does not move works in that situation too (it was switched off there since 0.11.0b4).
+- With only one device, saving a boiler sensor (or anything else that reloads it) no longer throws you out of the VCC page to your default dashboard.
+- A sensor field no longer shows *Not saved* when nothing changed, and after adding a radiator without a valve the wizard no longer says your schedule should control it.
+- Settings suggestions: the boiler's real modulation is offered above its maximum setting, a sensor that reports nothing is not suggested, and total burner hours without a class or unit are in the short list.
+
+## 0.11.0b4 - Sensor guards, power limit and power test (beta)
+
+### Added
+
+- House reserve (W): VCC keeps the house this far under the house maximum, for peaks from a kettle or washing machine. Default 0, so nothing changes after an upgrade.
+- Health check: a second tab lists every check with what VCC measures now, how long it watches and what you can do, including gas, hot water and boiler sensors.
+- A room with only radiators without a valve can have a room sensor: it shows the temperature and the last 24 hours.
+- Power test: fill in the power on the type plate, fine-tune a measured value, zoom the chart, cut out a disturbed piece or switch single cycles off.
+
+### Changed
+
+- After a peak in the rest of the house, power comes free gradually: held for 2 minutes, then evenly until all of it is back after 5 minutes (before: all at once after 5 minutes). Stepping down is still immediate. A peak that keeps coming back (two rises of 500 W or more within 20 minutes) is held for the full 5 minutes.
+- The house card and the electric page show the same power bar, with the reserve and the power held after a peak as separate parts, one plain sentence on what the limit is doing, and the load per phase when the P1 meter reports it.
+- Attention and the health check now come from one source that updates at once; messages are one line each, worst first, and the same message for several rooms is shown once.
+- A room page groups its devices under *Boiler heating* and *Electric heating*, and shows per device what that device is asked for.
+- Settings and the health check only show what fits the home (no boiler blocks without a boiler, no electric blocks without electric heating).
+- *Room-prioriteit* is now *Ruimteprioriteit*. Input fields and dropdowns share one style.
+- The panel is much faster and lighter, especially with many heaters; it no longer flickers or loses its browser connection.
+
+### Fixed
+
+**Radiator valves and thermostats**
+- Manual Off now works: the panel buttons gave an error and the *Manual power* select had no effect. An Off stored by an earlier version is reset to Automatic once. Not available in 1:1 passthrough.
+- A zone keeps working when one valve is unreachable, also when the first one is; the valve is named in the notification and the health check.
+- In 1:1 passthrough a target set on any valve of a zone is taken over.
+- "On" and "Heating" follow what the valve or thermostat itself reports; an electric thermostat shows On only while its relay is on.
+- A switched-off thermostat or valve no longer counts as delivering heat (it could keep a heater with a lower priority off), and no longer makes its room show 0 % demand.
+- The setpoint is sent in the device's own step; before, VCC sent it again every 10 seconds.
+
+**Power limit**
+- Control decides again as soon as a guard changes what VCC takes as the room temperature (a sensor left out, a stuck reading over, the estimate): a cold room could stay unheated for hours.
+- Power test: a device reloaded or removed during a measurement is no longer switched back on by the old controller; one heater that cannot be put back no longer keeps the others off (a notification names it; VCC does not switch it later behind your back); two starts at once are refused; a manual measurement stops by itself (page gone for 3 minutes, or after 15 minutes); a P1 meter in kW is read right; a device that drops out or does not switch stops the measurement; the page opens on the device being measured.
+- A heater switched or operated by hand, or left in 1:1, that takes more makes the others check the limit at once, also without a P1 meter.
+- After a restart during a power test the other heaters come back at once, also when the measured one cannot be reached (with a notification; that one is not restored later, switch it on again yourself).
+- A heater operated by hand or left in 1:1 counts in full before the others share what is left.
+- After a restart, heaters running above the limit step down at once, and heaters still loading no longer count as the rest of the house.
+- A heater that is off because of the limit says so; one whose room had warmed up no longer stays marked as waiting.
+- Power that a room maximum keeps a heater from using goes to other rooms.
+- With a P1 meter in kW the bar and the warning are right; the status says so when the meter stops reporting.
+
+**Learning and safety**
+- A room with a heater and another device now learns (before, they erased each other's measurements).
+- Learning control no longer switches the heater every few seconds around the target.
+- A room sensor that stops moving is left out: on a heater with stages after two to five hours of heating (one sensor of a group when the others warm up), on any device after six hours.
+- A heater with stages whose own reading does not move is stopped with a warning.
+- A left-out sensor and a stopped heater stay so after a restart of Home Assistant.
+- A heater that was unreachable is taken over again when it returns, instead of being seen as operated by hand.
+- Impossible sensor values are ignored; "reads too warm" is at most 6, 8 and 10 °C (Low, Medium, High), with a warning when more was learned.
+
+**Backup**
+- Restoring everything keeps the room settings and learned values of the room a device is in now when it was moved or the room renamed (and says so), takes the room target from the file, keeps a hand-set target of one device, and follows a changed water sensor at once.
+- A backup carries every valve of a zone, the floor heating icon and the learned power of an electric thermostat.
+- Restoring an older backup keeps the settings it does not have; restoring one heater can no longer leave the house without outdoor temperature.
+
+**Panel, meters and power test**
+- Electric thermostats now show on the electric heating page, in the network and in the priority lists.
+- Reasons, history and statuses say what really happens, and are translated.
+- On a phone the network drawing is readable: two rooms side by side, scrolling sideways.
+- Radiators without a valve: one plain room page, shown in the boiler network, not counted in *Rooms on target*.
+- Unreachable devices get a red card; a new room or a room without a sensor value says so instead of 0 %.
+- Saving priorities or room maximums no longer leaves empty or old values on screen; a target that a child lock puts back is reported.
+- Gas: flow from a meter stand is right, no false leak warning, hot water in L/h or m3/h counts, another meter starts afresh.
+- Power test: measures three cycles by default, allows for a slow P1 meter, judges reliability better, warns about an unexpected level, and speaks your language.
+- Wizard: changing a device saves only what you change (not the state from when it was opened), moving it shows the new room's settings, a copy starts without the source's manual stage, and the typed target counts for the whole room.
+- Wizard: moving a device to a room applies the target shown there, the target stays within what the device can take, and a sensor another room uses is not taken from a backup file.
+- The power sentences, heater cards and health check say what really happens: stepped down or off, manual Off, more than the fuse, and the power test messages are also in English.
+- The thermostat no longer says Heating while the heater's own setpoint is far below its reading.
+- New thermostats get the `virtual_` prefix; VCC's own thermostats can no longer be picked as heater; the wizard no longer gets stuck on an electric thermostat without a house maximum.
+
+## 0.11.0b3 - Calculation layers, room limits and panel design (beta)
+
+### Added
+
+- Power test (administrators, under *Huis*): measure what an electric heater or a Eurom really draws with the house P1 meter, per stage or all stages in a row. Choose by room or by searching, with a control card for the chosen device. The other heaters go off during the measurement and come back in steps of 5 seconds, also after a restart of Home Assistant in the middle of a measurement. Cycles that deviate too much are left out, and each cycle is explained. A measured value can be taken over as the heater's power setting.
+- The outdoor block of the house overview also shows the wind, and the temperature VCC calculates with when the wind lowers it. Wind from a weather station in another unit than km/h is now read correctly.
+- House graphs with more than one panel (such as tap water) name each panel and its unit, and two texts that showed in English in the Dutch panel are translated.
+- Energy: a stress test with generated cases covers power allocation, house limit, on/off decisions, learning and the relay observer. Two ten-million-case runs passed after a fix (see Fixed).
+- Calculation layers, not yet visible in the panel: heat demand per hour (kWh), an hourly plan with dynamic prices and solar, and SG Ready modes 1 to 4 with a reason.
+- Electric floor thermostat: the device wizard offers a *Vloerverwarming* icon option, shown on the device card only; it does not change control.
+- *Export control path* now saves the last 7 days of decisions next to the current state, without names, users or ids, so the file can be shared as it is.
+- Radiator without a valve: it can be converted to a CV thermostat in the wizard; the room card works without a VCC device.
+
+### Changed
+
+- The room list switches between large cards and small tiles by clicking its heading, on any screen. A phone starts with small tiles; the choice is remembered per browser.
+- A change to a room's maximum power is applied at once (within about 2 seconds) instead of at the next evaluation.
+- Status cards use one glass-look style across the panel; warnings use one box per message.
+- Radiator and valve icons share one square frame; floor-heating tiles use a square frame too.
+- English texts for the new panel and several backend reasons and statuses.
+
+### Fixed
+
+- After an update the browser could keep old panel modules next to the new main file; the version is now part of the path, so all are fetched again.
+- *Keep learning* on a room card showed whether the learned advice steers the heater, not whether VCC keeps learning.
+- Reasons of the controller that still showed in English in the Dutch panel are translated, as are the reliability notes of the power test in the English panel. Small layout and wording points (zoom hint, one suggestion, thermostat dial and wind on a phone).
+- Learning: a heater whose readings spread just above the limit is no longer marked as reliable; the display shows four decimals so it matches the decision. Found by the ten-million-case run.
+
+## 0.11.0b2 - Room list target and beta fixes (beta)
+
+### Fixed
+
+- Room list: the target shows one decimal, like the room page (19.7 is no longer shown as 20). Issue #180.
+
+## 0.11.0b1 - Wind, energy calculations and fixes (beta)
+
+### Added
+
+- Wind in the calculations: learning and the rough forecast use an outdoor temperature that is lower when it is windy (0.15 °C per m/s above 2 m/s, a design value that still needs tuning with measurements). The panel keeps showing the measured outdoor temperature. The outdoor sensor shows the wind speed (`wind_ms`) and the effective temperature (`effective`) as attributes. Without wind data nothing changes.
+- Calculation layers, not yet visible in the panel: expected heat demand per hour in kWh, an hourly plan with dynamic prices and solar (cheapest hours, hours covered by PV, cost and saving against heating every hour), and the SG Ready modes 1 to 4 with a reason. They are tested, but not yet connected to price or PV sensors.
+- Estimated energy use per heater: the room card shows "Geschat vandaag" (estimated today) in kWh, from the time a heater was on times its power. It is an estimate, not a meter reading, it resets at midnight and after a restart, and it does not count towards the house limit. The card says how many hours have been measured so far while that is still under an hour.
+
+### Changed
+
+- CV overview: *Modulatie* is now the real modulation reported by SAT. The boiler's maximum setting is shown on its own line, *Max. modulatie (instelling)*. Before, the setting was shown as the modulation.
+- The *Automatisch* button in Settings is blue, as the button style guide asks.
+- Room card: a *CV-brander* row, translated reasons for the heater's state and shorter learning rows.
+- House page: an electric floor thermostat counts as an electric heater in the *Elektrische verwarming* tile and its total. The House page tab that was called *Vermogen* is now called *Elektrische verwarming*.
+- Wizard and dashboard: a CV thermostat no longer offers *Automatisch*, which VCC does not accept for it. The step *Apparaat* shows one line of help per kind of device, and the devices that do not fit that kind sit in a collapsed list.
+- Health check: *Vermogen hoog* accepts 50 to 5000 W in steps of 50; a value outside that range is refused before it is saved.
+
+### Fixed
+
+- House power limit: the share of the budget is now handed out in whole stands. Before, 36 heaters that all wanted Low (660 W) and 21100 W free each got 586 W, so none reached Low and the room said "huisaansluiting vol" while the house used 5 %. Now 31 get Low and 5 stay off. A heater still reserves what it wants, so the limit keeps its safety margin.
+- House power limit with a measured P1 meter: a heater that asks for Low was never granted it, because the step-up margin made Low cost more than the request. The request now counts the same margin, so the heaters that want Low get it while the house stays within its maximum.
+- Room page: the backend's English reasons "Below restart hysteresis threshold" and "Echo of own temperature=… ignored" are translated.
+- Learning: a heater whose readings spread just above the limit is no longer marked as reliable. A stress test with ten million generated cases found 13 such cases; the display now shows four decimals so it matches the decision.
+- English texts for several backend reasons and statuses.
+
 ## 0.10.0b10 - Live panel, health check and load balancing (beta)
 
 ### Breaking change
 
-- VCC entities get the `virtual_` prefix in their entity ID (for example `climate.virtual_…`). Dashboards, automations and scripts that use the old IDs must be updated; the entity names stay the same. Check your dashboards after the update.
+- VCC thermostats were meant to get the `virtual_` prefix in their entity ID. This did not work until 0.11.0b4 (new thermostats only), so no IDs changed in this version.
 
 ### Added
 
@@ -34,7 +260,7 @@ Each `## <version>` section becomes the release notes of the GitHub release `v<v
 
 ### Breaking change
 
-- VCC entities get the `virtual_` prefix in their entity ID (for example `climate.virtual_…`). Dashboards, automations and scripts that use the old IDs must be updated; the entity names stay the same. Check your dashboards after the update.
+- VCC thermostats were meant to get the `virtual_` prefix in their entity ID. This did not work until 0.11.0b4 (new thermostats only), so no IDs changed in this version.
 
 ### Added
 

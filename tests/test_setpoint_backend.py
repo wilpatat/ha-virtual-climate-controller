@@ -76,3 +76,23 @@ async def test_own_command_confirms_without_flagging_manual(
 
     assert backend.manual_override is None
     assert "temperature" not in backend.commands
+
+
+async def test_a_finer_target_is_sent_in_the_step_of_the_device(hass: HomeAssistant):
+    calls = []
+
+    async def set_temperature(call):
+        calls.append(call.data["temperature"])
+        hass.states.async_set("climate.kraan_stap", "heat", {"temperature": call.data["temperature"], "target_temp_step": 0.5})
+
+    hass.services.async_register("climate", "set_temperature", set_temperature)
+    hass.states.async_set("climate.kraan_stap", "heat", {"temperature": 20.0, "target_temp_step": 0.5})
+    backend = SetpointBackend(hass, "climate.kraan_stap")
+    for _ in range(3):
+        await backend.apply(True, 22.486)
+    assert calls == [22.5]
+    assert backend.status == "Confirmed temperature=22.5"
+    assert backend.device_setpoint(22.25) == 22.5
+    hass.states.async_set("climate.kraan_stap", "heat", {"temperature": 22.5})
+    assert backend.device_setpoint(22.486) == 22.5
+    assert backend.device_setpoint(18.33) == 18.3

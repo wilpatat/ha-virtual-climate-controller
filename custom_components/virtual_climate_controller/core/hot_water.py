@@ -59,15 +59,18 @@ class DailyHotWater:
 
     def tick(self, now: datetime, flow_l_min=None, meter_l=None):
         day = now.date().isoformat()
+        if meter_l is None and flow_l_min is None and self.source == "meter" and day == self.day:
+            return self.snapshot()  # the meter is away for a moment: its next stand has it all
         if day != self.day:
             # A new day counts as complete only when we were counting right up to midnight.
             was_live = self.last_time is not None and now - self.last_time <= MAX_GAP
             self.day, self.liters, self.meter_base = day, 0.0, None
             self.complete = was_live
         if meter_l is not None:
-            if self.source != "meter":
+            if self.source != "meter" and (self.meter_base is None or meter_l - self.meter_base < self.liters):
                 # Switching to (or starting with) a meter: today's liters so far stay, the
-                # meter continues from them.
+                # meter continues from them. A meter that was only away keeps its start of the
+                # day: its stand holds everything, also what the flow sensor missed.
                 self.meter_base = None
             self.source = "meter"
             if self.meter_base is None:

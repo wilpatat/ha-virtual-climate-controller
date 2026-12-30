@@ -26,6 +26,15 @@ test("0 of een negatief maximum telt als geen maximum", () => {
   assert.equal(powerBalance({ maxWatts: -5, heaters: [] }).max, null);
 });
 
+test("de rest van het huis staat na de kachels en telt mee", () => {
+  const b = powerBalance({ maxWatts: 10000, otherWatts: 3000, heaters: [heater("A", 2000)] });
+  assert.equal(b.used, 2000);
+  assert.equal(b.total, 5000);
+  assert.equal(b.free, 5000);
+  assert.deepEqual(b.segments.map((x) => [x.kind, x.pct]), [["heater", 20], ["other", 30], ["free", 50]]);
+  assert.equal(powerBalance({ maxWatts: 4000, otherWatts: 3000, heaters: [heater("A", 2000)] }).over, true);
+});
+
 test("kachels en het vrije deel vullen samen de balk", () => {
   const b = powerBalance({ maxWatts: 22000, heaters: [heater("A", 1200), heater("B", 800)] });
   assert.equal(b.used, 2000);
@@ -110,3 +119,21 @@ test("kachel zonder vermogen op Hoog: melding, ook al is de ruimte ingesteld", (
 });
 
 console.log("setupGaps ok");
+
+{
+  const { barShade } = await import("../../custom_components/virtual_climate_controller/frontend/vcc-power-balance.js");
+  assert.equal(barShade(0, 10), "color-mix(in srgb, var(--vcc-power) 45%, #fff)", "the bar starts light");
+  assert.equal(barShade(9, 10), "color-mix(in srgb, var(--vcc-power) 50%, #000)", "and ends dark");
+  assert.ok(barShade(0, 1).includes("var(--vcc-power)"));
+  console.log("ok - vermogensbalk van licht naar donker");
+}
+
+{
+  // Vastgehouden na een piek: telt niet als vrij, staat tussen de rest van het huis en vrij.
+  const b = powerBalance({ maxWatts: 10000, otherWatts: 1000, heldWatts: 3000, heaters: [heater("A", 2000)] });
+  assert.equal(b.total, 6000);
+  assert.equal(b.free, 4000);
+  assert.deepEqual(b.segments.map((x) => [x.kind, x.watts]), [["heater", 2000], ["other", 1000], ["held", 3000], ["free", 4000]]);
+}
+console.log("ok - vastgehouden vermogen");
+

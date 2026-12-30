@@ -1,6 +1,6 @@
 // Stap 6 (opsplitsing van vcc-panel-dev.js): de methoden van het onderwerp 'settings'.
 // Geen logica-wijziging: ze worden in vcc-panel-dev.js op VccPanelDev.prototype gezet.
-import { DESC_NL, DEVICE_MODE_NAMES, DOMAIN, GENERAL_CV_KEYS, GENERAL_STAGE_KEYS, HEATER_KEYS, MANUAL_POWERS, MANUAL_POWER_LABEL, MODE_HELP, MODE_NAMES, MODE_WHO, NAME_NL, noticeBox, NOT_GENERAL_KEYS, ROOM_KEYS, STAGE_ONLY_KEYS, T, btnIcon, esc, fmt, interventionTable, num, t } from "./common.js";
+import { DESC_NL, DEVICE_MODE_NAMES, DOMAIN, GENERAL_CV_KEYS, GENERAL_STAGE_KEYS, HEATER_KEYS, MANUAL_POWERS, MANUAL_POWER_LABEL, MODE_HELP, MODE_NAMES, MODE_WHO, NAME_NL, noticeBox, NOT_GENERAL_KEYS, ROOM_KEYS, STAGE_ONLY_KEYS, T, btnIcon, esc, fmt, interventionTable, num, t, powerLimitText, LOC } from "./common.js";
 import { deviceInfluence, fewPeriods, interventionRelevant } from "../vcc-regelpad.js";
 import { rankEntities } from "../vcc-sensors.js";
 import { roomSensorChoices } from "../vcc-wizard.js";
@@ -30,8 +30,9 @@ export const settingsMethods = {
       await this._hass.callWS({ type: `${DOMAIN}/panel/set_value`, entry_id: entryId, key, value });
       this._health = undefined;
       delete this._deviceStates[entryId];
-      delete this._deviceSettings[entryId];
-      await Promise.all([this._refetchRooms(), this._ensureDeviceStates(), this._ensureDeviceSettings()]);
+      await Promise.all([this._refetchRooms(), this._reloadSettings([entryId])]);
+      await Promise.all([this._ensureDeviceStates(), this._ensureDeviceSettings()]);
+      this._render();
     } catch (err) {
       this._error = err?.message || String(err);
       this._render();
@@ -45,7 +46,7 @@ export const settingsMethods = {
   },
 
   async _ensureAllSettings() {
-    const missing = this._allEntryIds().filter((id) => !this._deviceSettings[id]);
+    const missing = this._claim("settings", this._allEntryIds().filter((id) => !this._deviceSettings[id]));
     if (!missing.length) return;
     await Promise.all(missing.map(async (entryId) => {
       try {
@@ -54,7 +55,20 @@ export const settingsMethods = {
         this._deviceSettings[entryId] = { error: err?.message || String(err) };
       }
     }));
+    this._release("settings", missing);
     this._render();
+  },
+
+  // Na een wijziging: de nieuwe instellingen ophalen en over de oude heen zetten. Eerst weggooien
+  // liet velden leeg, en blijvend voor een ruimte die niet openstaat (de lijst op de Huis-pagina).
+  async _reloadSettings(entryIds) {
+    await Promise.all(entryIds.map(async (entryId) => {
+      try {
+        this._deviceSettings[entryId] = await this._hass.callWS({ type: `${DOMAIN}/panel/settings`, entry_id: entryId });
+      } catch (err) {
+        this._deviceSettings[entryId] = { error: err?.message || String(err) };
+      }
+    }));
   },
 
   // House-prioriteit en ruimte-maximum: ruimte-instellingen (room_settings.py), dus één
@@ -102,7 +116,7 @@ export const settingsMethods = {
   async _ensureDeviceSettings() {
     const room = (this._rooms || []).find((r) => r.key === this._selected);
     const entryIds = [...new Set((room?.devices || []).map((d) => d.entry_id).filter(Boolean))];
-    const missing = entryIds.filter((id) => !this._deviceSettings[id]);
+    const missing = this._claim("settings", entryIds.filter((id) => !this._deviceSettings[id]));
     if (!missing.length) return;
     await Promise.all(missing.map(async (entryId) => {
       try {
@@ -111,6 +125,7 @@ export const settingsMethods = {
         this._deviceSettings[entryId] = { error: err?.message || String(err) };
       }
     }));
+    this._release("settings", missing);
     this._render();
   },
 
@@ -140,7 +155,8 @@ export const settingsMethods = {
     const device = this._deviceForEntry(entryId);
     if (!device?.climate_entity_id) return;
     try {
-      await this._hass.callService("climate", "set_fan_mode", { entity_id: device.climate_entity_id, fan_mode: power });
+      if (device.backend_kind === "stage") await this._hass.callService("climate", "set_fan_mode", { entity_id: device.climate_entity_id, fan_mode: power });
+      else await this._hass.callWS({ type: "virtual_climate_controller/panel/set_manual", entry_id: entryId, manual_power: power });
       delete this._deviceStates[entryId];
       await this._ensureDeviceStates();
     } catch (err) { this._error = err?.message || String(err); this._render(); }
@@ -205,11 +221,12 @@ export const settingsMethods = {
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   },
 
-  _exportRegelpad(entryId) {
-    const device = this._deviceForEntry(entryId);
-    const state = this._deviceStates[entryId];
-    this._downloadJson(`vcc-regelpad-${(device?.name || "apparaat").replace(/\W+/g, "_")}.json`,
-      { device: { name: device?.name, entry_id: entryId }, exported: new Date().toISOString(), state });
+  // De export komt van de backend, die namen, gebruikers en ids eruit haalt: meteen te delen.
+  async _exportRegelpad(entryId) {
+    try {
+      const res = await this._hass.callWS({ type: `${DOMAIN}/panel/export_capture`, entry_id: entryId });
+      this._downloadJson(`vcc-meting-${new Date().toISOString().slice(0, 10)}.json`, res.capture);
+    } catch (err) { this._error = err?.message || String(err); this._render(); }
   },
 
   async _exportBackup(entryId) {
@@ -252,6 +269,7 @@ export const settingsMethods = {
     const result = !r ? ""
       : r.busy ? `<p class="sub">${t("Bezig met terugzetten…")}</p>`
       : `<p class="sub">${T`Teruggezet: ${esc(r.restored.length ? r.restored.join(", ") : t("niets"))}.`}</p>
+         ${r.kept_room?.length ? `<p class="sub">${T`Instellingen en leerwaarden van de ruimte niet teruggezet bij: ${esc(r.kept_room.join(", "))}. Die hangen nu in een andere ruimte dan in het bestand.`}</p>` : ""}
          ${r.missing.length ? `<p class="sub">${T`Niet gevonden in deze installatie: ${esc(r.missing.map((m) => m.area_name ? `${m.name} (${m.area_name})` : m.name).join(", "))}.`}</p>` : ""}`;
     return `
       <div class="card">
@@ -352,7 +370,7 @@ export const settingsMethods = {
       const hasStage = (room.devices || []).some((d) => d.backend_kind === "stage");
       fields.push(`<div class="card wfield"><div class="wlabel"><b>${esc(t(NAME_NL.intervention))}</b></div>
           <p class="sub">${esc(t(DESC_NL.intervention ?? intervention.description ?? ""))} (${esc(intervention.min)}-${esc(intervention.max)} ${esc(intervention.unit)})</p>
-          ${hasCv ? `<p class="sub">${t("Bij een CV-kraan of CV-thermostaat bepaalt de factor mee hoeveel voorsprong de ruimte krijgt. De maximale voorsprong stel je per apparaat in.")}</p>` : ""}
+          ${hasCv ? `<p class="sub">${t("Bij een CV-kraan of CV-thermostaat bepaalt de factor mee hoeveel voorsprong de ruimte krijgt. De maximale verhoging van het instelpunt stel je in bij Huis > Instellingen, onder Algemeen.")}</p>` : ""}
           ${hasStage ? `<p class="sub">${t("Bij een elektrische kachel werkt de factor alleen als VCC de stand kiest: lerende werkwijze, comfort en automatische stand.")}</p>` : ""}
           ${interventionTable(intervention.value)}
           ${input(intervention, `data-room-setting="${esc(room.key)}|intervention"`)}</div>`);
@@ -393,8 +411,10 @@ export const settingsMethods = {
     try {
       await this._hass.callWS({ type: `${DOMAIN}/panel/set_room_setting`, entry_id: entryIds[0], key, value });
       this._health = undefined;
-      entryIds.forEach((id) => { delete this._deviceStates[id]; delete this._deviceSettings[id]; });
-      await Promise.all([this._refetchRooms(), this._ensureDeviceSettings(), this._ensureDeviceStates()]);
+      entryIds.forEach((id) => { delete this._deviceStates[id]; });
+      await Promise.all([this._refetchRooms(), this._reloadSettings(entryIds)]);
+      await Promise.all([this._ensureDeviceSettings(), this._ensureDeviceStates()]);
+      this._render();
     } catch (err) {
       this._error = err?.message || String(err);
       this._render();
@@ -417,7 +437,7 @@ export const settingsMethods = {
       if (!lowSpec || !medSpec) return "";
       const low = Math.round((Number(lowSpec.value) / 100) * high);
       const med = Math.round((Number(medSpec.value) / 100) * high);
-      return `<p class="sub">${T`Low ${esc(low)} W · Medium ${esc(med)} W · High ${esc(Math.round(high))} W`}</p>`;
+      return `<p class="sub">${T`Laag ${esc(low)} W · Midden ${esc(med)} W · Hoog ${esc(Math.round(high))} W`}</p>`;
     };
     const field = (x) => `<div class="card wfield"><div class="wlabel"><b>${esc(t(NAME_NL[x.key] ?? x.name))}</b></div>
         <p class="sub">${esc(t(DESC_NL[x.key] ?? x.description ?? ""))} (${esc(x.min)}-${esc(x.max)} ${esc(x.unit)})</p>
@@ -439,7 +459,7 @@ export const settingsMethods = {
     // leert de overmeting per stand - een kraan heeft geen stand).
     // De ingrijpfactor hoort bij de ruimte (Ruimte-instellingen hierboven, bouwplan V23).
     const keys = (kind === "stage" ? HEATER_KEYS : HEATER_KEYS.filter((k) => !STAGE_ONLY_KEYS.includes(k))).filter((k) => !ROOM_KEYS.includes(k));
-    // Room-prioriteit alleen als er in de ruimte meer dan één apparaat (regelaar) is: het is de
+    // Ruimteprioriteit alleen als er in de ruimte meer dan één apparaat (regelaar) is: het is de
     // volgorde tussen apparaten in één ruimte (room.py's allocate), alleen staat hij zinloos
     // (de eigenaar, 2026-12-23).
     const room = (this._rooms || []).find((r) => r.key === this._selected);
@@ -470,7 +490,7 @@ export const settingsMethods = {
         <p class="sub">${t("Instellingen die voor alle kachels gelden staan op de Huis-tab.")}</p>
         ${kind === "stage" ? "" : `<p class="sub">${t("Een CV-kraan of thermostaat heeft geen standen of eigen vermogen: alleen de instellingen die zijn regeling gebruikt staan hier.")}</p>`}
         ${catCards}
-        <p class="sub">${t("Regelpad-export: de huidige stand en beslissing van dit apparaat, als bestand voor diagnose.")}</p>
+        <p class="sub">${t("Regelpad-export: de stand en de beslissingen van dit apparaat, zonder namen of ids, als bestand om te delen.")}</p>
         <button type="button" class="btn-pill" data-export-regelpad="${esc(entryId)}">${btnIcon("download")}${t("Regelpad exporteren")}</button>
         ${admin ? `
           <p class="sub">${t("Instellingen-backup: de instellingen en geleerde waarden van dit apparaat in één bestand.")}
@@ -498,7 +518,7 @@ export const settingsMethods = {
     }
     const backendByEntry = new Map(devices.filter((d) => d.entry_id).map((d) => [d.entry_id, d.backend_kind]));
     return `<div class="block-body">
-        <p class="sub">${t("Bediening bepaalt per apparaat of de thermostaat aan staat, wie de stand kiest (VCC, of de kachel zelf), en een eventuele handmatige stand. De werkwijze en Doorleren gelden voor de hele ruimte: die staan bij Instellingen > Ruimte-instellingen.")}</p>
+        <p class="sub">${t("Per apparaat: thermostaat aan of uit, wie de stand kiest (VCC of de kachel) en handmatig. Werkwijze en Doorleren gelden voor de hele ruimte (Instellingen > Ruimte-instellingen).")}</p>
         <div class="device-stack">${[...byEntry.entries()].map(([entryId, names]) => this._controlForDevice(entryId, names.join(", "), backendByEntry.get(entryId))).join("")}</div>
       </div>`;
   },
@@ -525,7 +545,10 @@ export const settingsMethods = {
     const deviceModes = ["vcc", "eco", "passthrough"].filter((m) => (m === "vcc" ? modes.includes("learning") || modes.includes("band")
       : m === "eco" ? backendKind === "stage" && modes.includes(m) : modes.includes(m)));
     const deviceMode = ["learning", "band"].includes(state.operating_mode) ? "vcc" : state.operating_mode;
-    return `<div class="sensor-device">
+    // Houdt de huis- of ruimtegrens deze kachel tegen (ook bij een handmatige stand), zeg dat dan hier.
+    const limit = (this._rooms || []).flatMap((r) => r.devices || []).find((d) => d.entry_id === entryId)?.power_limit;
+    // §12.13: een apparaat dat uit staat is een beperkte kaart (glas-look, oranje balk), zodat je het ziet.
+    return `<div class="sensor-device${facade === "off" || limit ? " limited" : ""}">
         <h5>${esc(heading)}</h5>
         <div class="detail-cols">
           <div class="detail-col">
@@ -539,13 +562,15 @@ export const settingsMethods = {
               aria-pressed="${m === deviceMode}" ${dis}>${esc(t(DEVICE_MODE_NAMES[m]))}</button>`).join("")}</div>
             <p class="sub">${deviceMode === "vcc"
               ? T`VCC kiest de stand, met de werkwijze van de ruimte: ${esc(t(MODE_NAMES[state.operating_mode] ?? state.operating_mode))}. Die stel je in bij Instellingen > Ruimte-instellingen.`
+              : backendKind !== "stage" && deviceMode === "passthrough" ? t("Het apparaat regelt zelf; VCC geeft alleen Uit/Aan en het doel 1-op-1 door.")
               : `${esc(t(MODE_WHO[state.operating_mode] ?? ""))} - ${esc(t(MODE_HELP[state.operating_mode] ?? ""))}`}</p>
           </div>
           <div class="detail-col">
             <p class="sub">${t("Handmatige stand")}</p>
             <div class="seg">${(backendKind === "stage" ? MANUAL_POWERS : ["auto", "off"]).map((p) => `<button type="button" class="chip${p === "off" ? " chip-off" : ""}" data-manual-power="${esc(entryId)}|${p}"
-              aria-pressed="${(state.manual_power || "auto") === p}" ${dis}>${esc(t(MANUAL_POWER_LABEL[p]))}</button>`).join("")}</div>
-            <p class="sub">${t("Automatisch laat VCC kiezen. Een vaste stand loopt na de ingestelde tijd af.")}</p>
+              aria-pressed="${(state.manual_power || "auto") === p}" ${backendKind !== "stage" && deviceMode === "passthrough" && p === "off" ? "disabled" : dis}>${esc(t(MANUAL_POWER_LABEL[p]))}</button>`).join("")}</div>
+            ${limit ? `<p class="sub limit-note">${esc(powerLimitText(limit, MANUAL_POWER_LABEL))}</p>` : ""}
+            <p class="sub">${backendKind !== "stage" && deviceMode === "passthrough" ? t("Bij 1-op-1 doorgeven beslist het apparaat zelf; de handmatige stand Uit kan dan niet.") : backendKind !== "stage" ? t("Automatisch laat VCC regelen. Uit is tijdelijk en loopt na de ingestelde tijd af.") : t("Automatisch laat VCC kiezen. Een vaste stand loopt na de ingestelde tijd af.")}</p>
           </div>
         </div>
       </div>`;
@@ -571,7 +596,8 @@ export const settingsMethods = {
       "other heat source": t("andere warmtebron"), "room not steady": t("kamer niet stabiel"), "too warm outside": t("te warm buiten"),
       "thermostat off": t("thermostaat uit"), "manual stage": t("handmatige stand"), "heater unavailable": t("kachel onbereikbaar"),
       "learning paused": t("doorleren staat uit"), "VCC does not choose the stage": t("VCC kiest de stand niet"),
-      "hand control on the heater": t("handbediening op de kachel"), "room above target": t("kamer ruim boven het doel") };
+      "hand control on the heater": t("handbediening op de kachel"), "room above target": t("kamer ruim boven het doel"),
+      "other device in room heating": t("een ander apparaat in de ruimte verwarmt") };
     // Eén gedeelde Learner per ruimte (2026-12-16, tiende ronde correctie): room.py geeft
     // elk apparaat in dezelfde ruimte letterlijk hetzelfde Learner-object (zie Room.learner),
     // dus state.learner (periodes/verliesgetal/kp/ki) was tot nu toe per apparaat verdubbeld
@@ -590,23 +616,52 @@ export const settingsMethods = {
       if (!state) return `<div class="detail-row"><span>${esc(heading)}</span><b>${t("Laden…")}</b></div>`;
       if (state.error) return `<div class="detail-row"><span>${esc(heading)}</span><b>${T`Niet beschikbaar: ${esc(state.error)}`}</b></div>`;
       const calConfirming = this._confirmResetCalibration === entryId;
+      // Standen en een eigen (te warm metende) sensor heeft alleen een kachel met standen.
+      const isStage = devices.some((d) => d.entry_id === entryId && d.backend_kind === "stage");
       const inf = deviceInfluence(state.decision, state);
-      const stageLabel = inf.stage ? (MANUAL_POWER_LABEL[inf.stage] ?? inf.stage) : null;
+      const stageLabel = MANUAL_POWER_LABEL[inf.stage] ? t(MANUAL_POWER_LABEL[inf.stage]) : null; // een onbekende stand laten we weg
       const influence = inf.requested === null ? t("nog geen beslissing")
         : inf.reduced && stageLabel ? T`Vraagt ${fmt(inf.requested, 0, "%")} · krijgt na voorrang ${fmt(inf.allocated, 0, "%")} · stand ${stageLabel}`
         : inf.reduced ? T`Vraagt ${fmt(inf.requested, 0, "%")} · krijgt na voorrang ${fmt(inf.allocated, 0, "%")}`
         : stageLabel ? T`Vraagt ${fmt(inf.requested, 0, "%")} · stand ${stageLabel}`
         : T`Vraagt ${fmt(inf.requested, 0, "%")}`;
-      return `<div class="detail-row"><span>${esc(heading)}</span><b>${state.learning_active ? t("stuurt mee bij het kiezen van de stand") : t("kijkt nog alleen mee")}</b></div>
+      return `<div class="detail-row"><span>${esc(heading)}</span><b>${state.learning_active ? (isStage ? t("stuurt mee bij het kiezen van de stand") : t("stuurt mee")) : t("kijkt nog alleen mee")}</b></div>
         <div class="detail-row"><span>${t("Invloed op de ruimte")}</span><b>${esc(influence)}</b></div>
-        ${admin ? `<div class="detail-row"><span>${t("Kalibratie (te warm gemeten door de kachel)")}</span>
+        ${isStage ? this._calibrationRows(entryId, state) : ""}
+        ${admin && isStage ? `<div class="detail-row"><span>${t("Kalibratie (te warm gemeten door de kachel)")}</span>
           <button type="button" class="chip chip-action danger" data-reset-calibration="${esc(entryId)}">${calConfirming ? t("Zeker weten? Klik nogmaals") : t("Kalibratie wissen")}</button></div>` : ""}`;
     }).join("");
     return `<div class="block-body">
-        <p class="sub">${t("VCC leert per ruimte hoeveel vermogen de ruimte nodig heeft bij elke buitentemperatuur, uit rustige periodes van een half uur waarin de kamer stabiel is en er geen andere warmtebron is - alle apparaten in deze ruimte delen dezelfde geleerde cijfers. Kp bepaalt hoe sterk een tekort meteen bijstuurt; ki corrigeert trager na verloop van tijd.")}</p>
+        <p class="sub">${t("VCC leert per ruimte hoeveel vermogen nodig is bij elke buitentemperatuur, uit rustige halve uren. Bijstuurkracht werkt meteen, Trage correctie langzaam.")}</p>
         ${roomBlock}
-        ${entries.length > 1 || admin ? `<div class="card settings-cat"><h4>${t("Per apparaat")}</h4>${perDevice}</div>` : ""}
+        ${entries.length > 1 || admin || devices.some((d) => d.backend_kind === "stage") ? `<div class="card settings-cat"><h4>${t("Per apparaat")}</h4>${perDevice}</div>` : ""}
       </div>`;
+  },
+
+  // Te warm gemeten per stand, met de weg zonder vaste kamersensor (stond in het oude
+  // paneel; was hier op de wisknop na verdwenen).
+  _calibrationRows(entryId, state) {
+    const learned = state.measurement?.lead_learned || {};
+    const values = state.values || {};
+    const sensor = state.measurement?.room_source === "sensor_group";
+    const rows = ["low", "medium", "high"].map((stage) => {
+      const x = learned[stage] || {};
+      const count = x.samples ?? 0;
+      const used = num(x.used ?? x.setting ?? values[`lead_${stage}`]);
+      const max = num(x.maximum);
+      const counts = max !== null && used !== null ? Math.min(used, max) : used;
+      const done = x.calibrated ?? count >= 3;
+      const when = x.at ? new Date(x.at).toLocaleDateString(LOC, { day: "numeric", month: "long" }) : null;
+      const names = (x.sensors || []).map((e) => this._hass?.states?.[e]?.attributes?.friendly_name || e).join(", ");
+      const note = done
+        ? (when ? T`gekalibreerd op ${when}, ${count} metingen` : T`gekalibreerd, ${count} metingen`) + (names ? ` · ${T`met ${names}`}` : "")
+        : sensor && count ? T`${count} van 3 metingen, nog startwaarde` : t("startwaarde");
+      return `<div class="detail-row"><span>${T`Te warm op ${t(MANUAL_POWER_LABEL[stage])}`}</span><b>+${fmt(counts, 1, " °C")} · ${esc(note)}</b></div>`;
+    }).join("");
+    const fold = `cal|${entryId}`;
+    return `${rows}<details class="cal-help" data-fold="${esc(fold)}" ${this._calOpen.has(fold) ? "open" : ""}><summary>${sensor ? t("Wat is een meting?") : t("Kalibreren zonder vaste kamersensor")}</summary>
+      ${sensor ? "" : `<p class="sub">${t("Koppel tijdelijk een losse sensor (Sensoren, Kamersensoren), laat elke stand ongeveer een uur draaien en haal hem weer weg. Een gekalibreerde stand telt daarna volledig mee, niet alleen het maximum, en blijft bewaard. Beter nog is een vaste tweede sensor.")}</p>`}
+      <p class="sub">${t("Als de kachel lang genoeg in dezelfde stand staat, ongeveer drie keer de naijltijd, is de meter in de kachel op temperatuur. Het verschil met de kamersensor op dat moment is één meting. Vanaf 3 metingen vertrouwt VCC het gemiddelde.")}</p></details>`;
   },
 
   _learningRoomBlock(room, state, REASONS) {
@@ -630,13 +685,13 @@ export const settingsMethods = {
     // hier in het paneel zelf, met wat precies verdwijnt en dat het niet terug te draaien
     // is. De kalibratie (per apparaat) blijft hierbuiten, zie _resetCalibration hieronder.
     const resetBlock = admin ? `<div class="reset-row">
-        <p class="sub">${t("Wist het verliesgetal, kp/ki en alle verzamelde periodes voor deze hele ruimte (niet de kalibratie van losse apparaten). Niet ongedaan te maken - overweeg eerst een instellingen-backup (zie Instellingen) te downloaden.")}</p>
+        <p class="sub">${t("Wist alles wat deze ruimte geleerd heeft, niet de kalibratie per apparaat. Niet terug te draaien: download eerst een backup.")}</p>
         <button type="button" class="chip chip-action danger" data-reset-learning="${esc(room.key)}">${confirming ? t("Zeker weten? Klik nogmaals om te wissen") : t("Geleerde waarden wissen")}</button>
       </div>` : "";
     return `<div class="room-chart">
         <div class="card">
           <h4>${t("Geleerd per buitentemperatuur")}</h4>
-          <p class="sub">${T`${L.samples ?? 0} bruikbare periodes geleerd`} · ${esc(REASONS[L.last_reason] ?? L.last_reason ?? "–")}</p>
+          <p class="sub">${L.samples === 1 ? t("1 bruikbare periode geleerd") : T`${L.samples ?? 0} bruikbare periodes geleerd`} · ${esc(REASONS[L.last_reason] ?? L.last_reason ?? "–")}</p>
           <p class="sub">${t("kp (ingrijpfactor per °C tekort)")}: ${fmt(v.kp, 1, "%/°C")} · ${t("ki (trage correctie)")}: ${fmt(v.ki, 1, "%/°C/h")}</p>
           ${bandRows ? `<table class="sensor-table"><tr><th>${t("Buitentemperatuur")}</th><th>${t("Verliesgetal")}</th><th>${t("Periodes")}</th></tr>${bandRows}</table>`
             : `<p class="sub">${t("Nog niets geleerd; VCC gebruikt het startgetal.")}</p>`}
@@ -674,10 +729,10 @@ export const settingsMethods = {
     }
     const admin = this._hass?.user?.is_admin;
     return `<div class="block-body sensors-block">
-        <p class="sub">${t("Sensoren laat zien welke kamer- en buitensensor VCC nu per apparaat gebruikt, en of er een waarschuwing is. Zonder kamersensor schat VCC de kamer uit de kachelmeting, min hoeveel de kachel zelf te warm meet.")}</p>
+        <p class="sub">${t("Welke sensoren VCC per apparaat gebruikt, met waarschuwingen. Zonder kamersensor schat VCC de kamer uit het apparaat.")}</p>
         <div class="device-stack">${[...byEntry.entries()].map(([entryId, names]) => this._sensorsForDevice(entryId, names.join(", "))).join("")}</div>
         ${admin ? `<div class="card settings-cat">
-          <p class="sub">${t("Elke wijziging hier wordt meteen opgeslagen in de integratie-instellingen (dezelfde als via Configureren) en blijft bewaard na een herstart. De kachel herlaadt kort.")}</p>
+          <p class="sub">${t("Na Opslaan staan wijzigingen in de integratie-instellingen (dezelfde als via Configureren) en blijven ze bewaard na een herstart. De kachel herlaadt dan kort.")}</p>
           <button type="button" class="btn-pill" data-open-integration>${btnIcon("external")}${t("Integratie-instellingen openen")}</button>
         </div>` : ""}
       </div>`;
@@ -781,8 +836,8 @@ export const settingsMethods = {
         <td>${corr ? fmt(corr, 1, "°") : "–"}</td><td>${s.include ? t("ja") : t("nee")}</td><td>${esc(status)}</td></tr>`;
     }).join("") : "";
     const warnings = (Array.isArray(m.warnings) ? m.warnings : []).map((w) => (typeof w === "string" ? { code: w } : w || {})).filter((w) => w.code);
-    return `${sensors.length ? `<table class="sensor-table"><tr><th>${t("Sensor")}</th><th>${t("Waarde")}</th><th>${t("Correctie")}</th><th>${t("Telt mee")}</th><th>${t("Status")}</th></tr>${rows}</table>`
-        : `<p class="sub">${t("Geen kamersensoren; VCC schat de kamer uit de kachelmeting.")}</p>`}
+    return `${sensors.length ? `<table class="sensor-table sensor-table-live"><tr><th>${t("Sensor")}</th><th>${t("Waarde")}</th><th>${t("Correctie")}</th><th>${t("Telt mee")}</th><th>${t("Status")}</th></tr>${rows}</table>`
+        : `<p class="sub">${t("Geen kamersensoren; VCC schat de kamer uit de meting van de apparaten zelf.")}</p>`}
       <p class="sub">${sensors.length > 1 ? t("Gewogen kamertemperatuur") : t("Kamertemperatuur")}: ${fmt(m.room_temperature, 1, "°")} · ${t("buiten")}: ${fmt(m.outdoor_temperature, 1, "°")}${state.outdoor_entity ? ` (${esc(this._hass?.states?.[state.outdoor_entity]?.attributes?.friendly_name || state.outdoor_entity)})` : ""}</p>
       ${warnings.length ? this._warnBoxes(warnings) : ""}`;
   },
@@ -790,6 +845,11 @@ export const settingsMethods = {
   // Een huisveld kiezen (de eigen lijst of de kiezer van HA): eerst "niet opgeslagen".
   _stageHouseField(el, field, raw) {
     el.value = raw; // de waarde uit de keuze zelf, ook als het veld hem nog niet had
+    // De kiezer meldt ook bij sluiten zonder keuze (Escape) of bij dezelfde keuze: dan is er niets gewijzigd.
+    if ((raw || "") === (el.dataset.current || "")) {
+      if (this._pending.delete(`data-house-outdoor=${field}`)) this._render();
+      return;
+    }
     if (field.startsWith("boiler_")) this._stage(el, "data-house-outdoor", field, () => this._setHouse("boiler", { [field.slice(7)]: raw || null }));
     else this._stage(el, "data-house-outdoor", field, () => this._setHouse(field, raw));
   },
@@ -819,11 +879,19 @@ export const settingsMethods = {
   // elke kachel tegelijk via _setGeneralValue, zelfde weg als die wizard's _saveGeneral.
   _houseSettingsPage() {
     const admin = this._hass?.user?.is_admin;
+    // Wat voor huis is dit? Zonder apparaten (nieuw) of zolang er geladen wordt tonen we alles. Anders
+    // alleen de blokken die erbij horen: elektrisch met elektrische kachels, ketel met kranen, een
+    // CV-thermostaat of een gekoppelde ketel- of gassensor.
+    const devices = (this._rooms || []).flatMap((r) => r.devices || []);
+    const unknown = !this._rooms || !devices.length;
+    const hasElectric = unknown || devices.some((d) => d.backend_kind === "stage" || d.backend_kind === "electric_setpoint");
+    const hasBoiler = unknown || devices.some((d) => d.backend_kind === "cv_zone" || d.backend_kind === "setpoint")
+      || !!(this._house?.gas_sensor || this._house?.sat_climate || Object.values(this._house?.boiler || {}).some(Boolean));
     // Alleen ruimtes met een elektrische kachel: house_priority is de terugschakelvolgorde van
     // elektrische kachels, voor een ruimte met alleen CV betekent het niets (de eigenaar,
     // 2026-12-23).
     const rooms = (this._rooms || []).filter((r) => r.house_priority_entry_id != null
-      && (r.devices || []).some((d) => d.backend_kind === "stage"));
+      && (r.devices || []).some((d) => d.backend_kind === "stage" || d.backend_kind === "electric_setpoint"));
     // Twee kolommen (2026-12-16, achtste ronde): rijen i.p.v. een tabel, zodat ze net als
     // de rest van de Instellingen-pagina in .device-cols passen op brede schermen.
     const priorityRows = rooms.length
@@ -856,12 +924,15 @@ export const settingsMethods = {
         ${admin
           ? `<input type="number" data-general-setting="${esc(x.key)}" min="${x.min}" max="${x.max}" step="${x.step}" value="${esc(num(x.value) ?? x.value)}"> <span class="muted">${esc(x.unit)}</span>`
           : `<b>${fmt(x.value, String(x.step).includes(".") ? 1 : 0)}</b> <span class="muted">${esc(x.unit)}</span>`}</div>`;
+    // Met alleen CV blijft de maximale verhoging over: die staat nergens anders.
+    const shown = hasElectric ? general : general.filter((x) => GENERAL_CV_KEYS.includes(x.key));
+    const showGeneral = hasElectric || (hasBoiler && shown.length > 0);
     const generalBlock = !entryIds.length
       ? ""
       : !first
         ? `<p class="sub">${t("Laden…")}</p>`
-        : general.length
-          ? `<div class="grid wfields">${general.map(field).join("")}</div>`
+        : shown.length
+          ? `<div class="grid wfields">${shown.map(field).join("")}</div>`
           : `<p class="sub">${t("Geen instellingen gevonden.")}</p>`;
 
     // Eigen kader per onderdeel (twaalfde ronde: "het bovenste deel staat nog los zonder
@@ -874,10 +945,10 @@ export const settingsMethods = {
       </div>
       <div class="card">
         <h3>${t("Huis-energiesensoren")}</h3>
-        <p class="sub">${t("Voor het ketel-infoblok en de kleur van de CV-leidingen in het Huis-netwerk. Leeg = \u2013 in het infoblok en grijze leidingen.")}</p>
+        <p class="sub">${t("De P1-meter (huisverbruik) is nodig om de huisaansluiting goed te bewaken en voor de vermogentest. De andere sensoren zijn voor het ketelblok en de kleur van de CV-leidingen. Niets gekozen? Dan telt VCC alleen de kachels zelf.")}</p>
         ${this._houseEnergyPicker()}
       </div>
-      <div class="card">
+${!hasBoiler ? "" : `      <div class="card">
         <h3>${t("Ketel (OpenTherm Gateway)")}</h3>
         <p class="sub">${t("Voor het paneel Ketel op Huis. Alleen lezen: VCC stuurt de ketel niet.")}</p>
         ${this._houseBoilerPicker()}
@@ -889,36 +960,55 @@ export const settingsMethods = {
           ? `<div class="wfields"><div class="card wfield"><div class="wlabel"><b>${t("SAT-regeling")}</b></div>${this._entityPicker("sat_climate", this._house?.sat_climate)}</div></div>`
           : `<div class="detail-row"><span>${t("SAT-regeling")}</span><b>${esc(this._house?.sat_climate ? (this._hass?.states?.[this._house.sat_climate]?.attributes?.friendly_name || this._house.sat_climate) : "–")}</b></div>`}
       </div>
+`}
 ${!this._rooms || rooms.length ? `      <div class="card">
-        <h3>${t("House-prioriteit per ruimte")}</h3>
-        <p class="sub">${t("De volgorde waarin de elektrische kachels terugschakelen als de huisaansluiting vol raakt: een lager nummer houdt zijn vermogen het langst. Werkt pas met een huismaximum (hierboven) en Vermogen op Hoog per kachel. Het verdelen van de CV-ketel over de ruimtes doet SAT.")} ${t("Dit is de enige plek om dit te wijzigen.")}</p>
-        <p class="sub">${t("Anders dan Room-prioriteit (bij Instellingen per apparaat): dat bepaalt de volgorde tussen apparaten binnen één ruimte, dit bepaalt de volgorde tussen ruimtes.")}</p>
+        <h3>${t("Huisprioriteit per ruimte")}</h3>
+        <p class="sub">${t("De volgorde van terugschakelen als de aansluiting vol raakt: een lager getal houdt zijn vermogen langer. Werkt met een huismaximum en Vermogen op Hoog. Deze volgorde geldt niet voor de CV-ketel: die verdeelt SAT.")}</p>
+        <p class="sub">${t("Anders dan Ruimteprioriteit (bij Instellingen per apparaat): dat bepaalt de volgorde tussen apparaten binnen één ruimte, dit bepaalt de volgorde tussen ruimtes.")}</p>
         ${priorityRows}
       </div>` : ""}
-      <div class="card">
-        <h3>${entryIds.length > 1 ? t("Algemeen (geldt voor alle kachels)") : t("Algemeen (geldt voor deze kachel)")}</h3>
-        <p class="sub">${entryIds.length > 1 ? t("Een wijziging hier wordt naar elke kachel geschreven.") : ""}</p>
+${!showGeneral ? "" : `      <div class="card">
+        <h3>${!hasElectric ? t("Algemeen (geldt voor alle CV-apparaten)") : t("Algemeen (geldt voor alle kachels)")}</h3>
+        <p class="sub">${hasElectric && entryIds.length > 1 ? t("Een wijziging hier wordt naar elke kachel geschreven.") : ""}</p>
         ${generalBlock}
       </div>
-      <div class="card">
+`}
+${!hasElectric ? "" : `      <div class="card">
         <h3>${t("Elektrische verwarming")}</h3>
-        <p class="sub">${t("Huis-maximum vermogen: de hoofdaansluiting van het huis, in Watt. Leeg laat de begrenzing uit - dan verandert er niets totdat hier een echt getal staat.")}</p>
+        <p class="sub">${t("Wat de hele huisaansluiting mag leveren, in Watt. Bijvoorbeeld 3 × 25 A × 230 V = 17250 W. Leeg: VCC bewaakt de aansluiting niet.")}</p>
         <div class="wfields">
-          <div class="card wfield"><div class="wlabel"><b>${t("Huis-maximum vermogen")}</b></div>
+          <div class="card wfield"><div class="wlabel"><b>${t("Huismaximum")}</b></div>
             ${admin
-              ? `<input type="number" min="0" step="50" data-house-power value="${esc(this._house?.max_power_watts ?? "")}" placeholder="${t("geen grens")}"> <span class="muted">W</span>`
+              ? `<input type="number" min="0" max="100000" step="50" data-house-power value="${esc(this._house?.max_power_watts ?? "")}" placeholder="${t("geen grens")}"> <span class="muted">W</span>`
               : (this._house?.max_power_watts ? `<b>${esc(this._house.max_power_watts)}</b> <span class="muted">W</span>` : `<span class="muted">${t("geen grens")}</span>`)}</div>
+          <div class="card wfield"><div class="wlabel"><b>${t("Reserve")}</b></div><p class="sub">${t("Zoveel houdt VCC vrij onder het huismaximum, voor pieken van bijvoorbeeld een waterkoker of wasmachine. Leeg: geen reserve.")}</p>
+            ${admin
+              ? `<input type="number" min="0" max="100000" step="50" data-house-reserve value="${esc(this._house?.reserve_watts ?? "")}" placeholder="0"> <span class="muted">W</span>`
+              : `<b>${esc(this._house?.reserve_watts || 0)}</b> <span class="muted">W</span>`}</div>
+        </div>
+        <p class="sub">${t("Vermogen op Hoog per kachel en het ruimte-maximum (groep/zekering) staan bij elke kachel, bij Instellingen.")}</p>
+      </div>`}
+${!hasBoiler ? "" : `      <div class="card">
+        <h3>${t("Gas")}</h3>
+        <div class="wfields">
           <div class="card wfield"><div class="wlabel"><b>${t("Ketel-maximum gas")}</b></div>
             ${admin
               ? `<input type="number" min="0" step="0.1" data-house-gas-max value="${esc(this._house?.gas_max_m3h ?? "")}" placeholder="${t("niet ingesteld")}"> <span class="muted">m³/${t("uur")}</span>`
               : (this._house?.gas_max_m3h ? `<b>${esc(this._house.gas_max_m3h)}</b> <span class="muted">m³/${t("uur")}</span>` : `<span class="muted">${t("niet ingesteld")}</span>`)}</div>
+          <div class="card wfield"><div class="wlabel"><b>${t("Gas per 100 liter warm water")}</b></div><p class="sub">${t("Hiermee splitst VCC de gasmeter in tapwater en verwarmen. Meten: verwarming uit, 100 liter warm water tappen en de meterstand ervoor en erna aftrekken. Leeg: niet splitsen.")}</p>
+            ${admin
+              ? `<input type="number" min="0" max="10" step="0.01" data-house-gas-liter value="${esc(this._house?.gas_per_liter_hot_water ? +(this._house.gas_per_liter_hot_water * 100).toFixed(3) : "")}" placeholder="${t("niet ingesteld")}"> <span class="muted">m³</span>`
+              : (this._house?.gas_per_liter_hot_water ? `<b>${esc(+(this._house.gas_per_liter_hot_water * 100).toFixed(3))}</b> <span class="muted">m³</span>` : `<span class="muted">${t("niet ingesteld")}</span>`)}</div>
+          <div class="card wfield"><div class="wlabel"><b>${t("Energie per m³ gas")}</b></div><p class="sub">${t("Om gas en stroom bij elkaar op te tellen. Standaard 9,8 (Nederlands aardgas); op je jaarafrekening staat de calorische waarde.")}</p>
+            ${admin
+              ? `<input type="number" min="5" max="30" step="0.01" data-house-gas-kwh value="${esc(this._house?.gas_kwh_per_m3 ?? 9.8)}"> <span class="muted">kWh</span>`
+              : `<b>${esc(this._house?.gas_kwh_per_m3 ?? 9.8)}</b> <span class="muted">kWh</span>`}</div>
           <div class="card wfield"><div class="wlabel"><b>${t("Gasmeter voedt ook andere toestellen")}</b></div>
             ${admin
               ? `<label><input type="checkbox" data-house-gas-other ${this._house?.gas_other_appliances ? "checked" : ""}> ${t("Ja, bijvoorbeeld een gasfornuis")}</label>`
               : `<span class="muted">${this._house?.gas_other_appliances ? t("Ja") : t("Nee")}</span>`}</div>
         </div>
-        <p class="sub">${t("Vermogen op Hoog per kachel en het ruimte-maximum (groep/zekering) staan bij elke kachel, bij Instellingen.")}</p>
-      </div>`;
+      </div>`}`;
   },
 
   // Bouwplan V4 (2026-12-22): elke sensorkeuze gebruikt dezelfde regels (vcc-sensors.js) -

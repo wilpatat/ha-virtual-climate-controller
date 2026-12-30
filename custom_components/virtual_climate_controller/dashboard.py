@@ -18,7 +18,7 @@ from homeassistant.helpers import issue_registry as ir
 import yaml
 
 from . import explain, ha_compat
-from .const import DOMAIN
+from .const import BACKEND_STAGE, DOMAIN
 
 SERVICE = "generate_dashboard"
 STYLES = ("standard", "mushroom")
@@ -141,10 +141,12 @@ def heater_entities(hass: HomeAssistant) -> list[dict]:
     for ctrl in hass.data.get(DOMAIN, {}).values():
         base = f"{DOMAIN}_{ctrl.source}"
 
-        def entity(domain, suffix=""):
+        # base is bound as a default: these helpers are only called inside this iteration, but a
+        # closure over the loop variable would silently change if they ever outlived it.
+        def entity(domain, suffix="", base=base):
             return ents.async_get_entity_id(domain, DOMAIN, base + suffix)
 
-        def enabled_entity(domain, suffix=""):
+        def enabled_entity(domain, suffix="", base=base):
             # band_advice and learned_advice are disabled by default (see sensor.py); only put
             # them in the generated dashboard once the person has actually enabled them, or the
             # gauge just shows "unavailable".
@@ -166,6 +168,8 @@ def heater_entities(hass: HomeAssistant) -> list[dict]:
         found.append({
             "name": area.name if area else ctrl.name,
             "climate": climate,
+            # Alleen de stage-kachels kennen Automatisch; een CV-thermostaat heeft Uit en Verwarmen.
+            "hvac_modes": ["off", "auto"] if ctrl.backend_kind == BACKEND_STAGE else ["off", "heat"],
             "physical": ctrl.source,
             "situation": entity("sensor", "_situation"),
             "room": entity("sensor", "_diag_room"),
@@ -230,7 +234,7 @@ def _house_view(heaters, style, w):
     for h in heaters:
         if style == "mushroom":
             rooms.append({"type": "custom:mushroom-climate-card", "entity": h["climate"], "name": h["name"],
-                          "hvac_modes": ["off", "auto"], "show_temperature_control": True,
+                          "hvac_modes": h["hvac_modes"], "show_temperature_control": True,
                           "tap_action": {"action": "navigate", "navigation_path": _slug(h["name"])}})
         else:
             rooms.append({"type": "tile", "entity": h["climate"], "name": h["name"],
@@ -272,10 +276,10 @@ def _heater_view(h, style, w):
         left.append(_picture(h, w))
     if style == "mushroom":
         left.append({"type": "custom:mushroom-climate-card", "entity": h["climate"], "name": h["name"],
-                     "hvac_modes": ["off", "auto"], "show_temperature_control": True})
+                     "hvac_modes": h["hvac_modes"], "show_temperature_control": True})
     else:
         left.append({"type": "thermostat", "entity": h["climate"], "name": h["name"],
-                     "features": [{"type": "climate-hvac-modes", "hvac_modes": ["off", "auto"]},
+                     "features": [{"type": "climate-hvac-modes", "hvac_modes": h["hvac_modes"]},
                                   {"type": "climate-fan-modes", "style": "dropdown"}]})
     tiles = [(h["room"], w["room"], {}),
              (h["physical"], w["eurom"], {"state_content": "current_temperature", "icon": "mdi:radiator"}),
