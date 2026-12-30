@@ -14,7 +14,7 @@ const CATEGORIES = [
   { kind: "limit", heading: "Waarschuwing", cls: "state-limit" },
   { kind: "info", heading: "Info", cls: "state-info" },
 ];
-const MEASUREMENT = ["sensor_shared", "room_sensor_unavailable", "room_sensor_frozen", "heater_reading_stuck", "learned_reads_too_warm", "reads_too_warm_often", "safety_net_active"];
+const MEASUREMENT = ["sensor_shared", "room_sensor_unavailable", "room_sensor_frozen", "learned_reads_too_warm", "reads_too_warm_often", "safety_net_active"];
 const KIND_LABEL = { stage: "Elektrische kachel", setpoint: "CV-thermostaat", electric_setpoint: "Elektrische thermostaat", cv_zone: "CV-kraan" };
 
 const TEXT = {
@@ -42,7 +42,6 @@ const TEXT = {
   power_high_missing: { heading: "Hoog vermogen niet ingesteld", text: "VCC weet niet wat dit apparaat trekt. Het telt niet mee in de grenzen en wordt niet teruggeschakeld.", where: "Waar: Instellingen van het apparaat → Vermogen hoog (watt)." },
   room_sensor_unavailable: { heading: "Kamersensor onbeschikbaar", text: "", where: "" },
   room_sensor_frozen: { heading: "Kamersensor beweegt niet", text: "", where: "" },
-  heater_reading_stuck: { heading: "Kachelmeting beweegt niet", text: "", where: "" },
   sensor_shared: { heading: "Kamersensor bij twee ruimtes", text: "", where: "" },
   reads_too_warm_often: { heading: "Kachel meet vaak te warm", text: "", where: "" },
   learned_reads_too_warm: { heading: "Kachel meet geleerd te warm", text: "", where: "" },

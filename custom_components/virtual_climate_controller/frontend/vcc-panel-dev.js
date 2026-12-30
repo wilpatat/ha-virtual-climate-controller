@@ -15,7 +15,7 @@ import { houseMethods } from "./panel/house.js";
 import { matchChildren, nodeKey } from "./vcc-morph.js";
 import { FIELD_CSS } from "./vcc-fields.js";
 
-const VCC_VERSION = "0.11.0b7";
+const VCC_VERSION = "0.11.0b8";
 
 function versionBadge(states, panels) {
   const now = parseVersion(VCC_VERSION);
@@ -1130,7 +1130,6 @@ class VccPanelDev extends HTMLElement {
         : t("Een kamersensor is onbeschikbaar of weg. VCC rekent nu met de kachelmeting min te warm gemeten, tot de sensor terug is.");
       case "room_sensor_frozen": if (w.group) return T`De kamersensor "${ent}" beweegt niet terwijl de andere sensoren van deze ruimte warmer worden. VCC gebruikt hem niet tot hij weer beweegt.`;
         return T`De kamersensor "${ent}" staat al uren op ${fmt(w.value, 1, " °C")} terwijl hij had moeten veranderen. Hij is waarschijnlijk kapot, of geeft de waarde van VCC zelf door. VCC gebruikt hem niet tot hij weer beweegt.`;
-      case "heater_reading_stuck": return T`De eigen meting van de kachel bleef op ${fmt(w.value, 1, " °C")} terwijl hij lang op Midden of Hoog stond. VCC heeft hem gestopt, omdat het hem zo niet kan bewaken. Zet de VCC-thermostaat uit en aan om het opnieuw te proberen.`;
       case "sensor_shared": return ent
         ? T`De kamersensor "${ent}" zit ook bij een andere kachel in een andere ruimte. Een sensor hoort bij één ruimte; haal hem bij een van beide weg.`
         : t("Een kamersensor zit ook bij een andere kachel in een andere ruimte. Een sensor hoort bij één ruimte; haal hem bij een van beide weg.");
@@ -1149,7 +1148,6 @@ class VccPanelDev extends HTMLElement {
       const spec = {
         room_sensor_unavailable: { heading: t("Kamersensor onbeschikbaar"), where: t("Waar: Sensoren van deze ruimte. Zet de sensor terug in Home Assistant, of haal hem weg.") },
         room_sensor_frozen: { heading: t("Kamersensor beweegt niet"), where: t("Waar: Sensoren van deze ruimte. Controleer de sensor in Home Assistant, of kies een andere.") },
-        heater_reading_stuck: { heading: t("Kachelmeting beweegt niet"), where: t("Waar: de kachel zelf. Controleer stroom, sensor en verbinding."), kind: "fault" },
         sensor_shared: { heading: t("Kamersensor bij twee ruimtes"), where: t("Waar: Sensoren van de ruimte. Haal hem bij één van de twee ruimtes weg."), kind: "fault" },
         room_sensor_missing: { heading: t("Kamersensor geeft geen waarde"), where: t("Waar: Sensoren van deze ruimte. Controleer de sensor in Home Assistant.") },
         reads_too_warm_often: { heading: t("Kachel meet vaak te warm"), where: t("Niet instelbaar: het vangnet regelt dit zelf.") },

@@ -256,10 +256,6 @@
     }
   },
   "issues": {
-    "heater_reading_stuck": {
-      "title": "Heater reading does not move ({name})",
-      "description": "The heater's own reading stayed at {value} °C while it ran on Medium or High for a long time. VCC cannot guard it like this and has stopped it. Check the heater (power, sensor, connection). VCC starts again when the reading changes, or when you switch the VCC thermostat off and on."
-    },
     "room_sensor_frozen": {
       "title": "Room sensor does not move ({name})",
       "description": "The room sensor {sensors} of {name} has stayed at {value} °C for hours while it should have changed. It is probably dead, or it passes on VCC's own value. VCC leaves it out until it moves again. Check the sensor or choose another one in the VCC settings."

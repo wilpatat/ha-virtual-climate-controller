@@ -60,6 +60,16 @@ export const networkMethods = {
     };
   },
 
+  // Wat VCC voor een ruimte mat en waarmee het rekent (bij wind lager), uit dezelfde beslissing als
+  // het rekenpad. Overal waar een ruimte 'Buiten' toont, anders staan daar twee verschillende getallen.
+  _outdoorRows(states) {
+    const s = (states || []).find((x) => x && !x.error && Number.isFinite(Number.parseFloat(x.decision?.outdoor)));
+    const measured = Number.parseFloat(s?.measurement?.outdoor_temperature);
+    const raw = Number.isFinite(measured) ? fmt(measured, 1, "°") : this._outdoorShort();
+    const used = s ? fmt(s.decision.outdoor, 1, "°") : null;
+    return { raw, used: used && used !== raw ? used : null };
+  },
+
   _windReason(wind) {
     return wind?.effective ? T`Door de wind koelt het huis sneller af. VCC rekent daarom met ${wind.effective} in plaats van ${this._outdoorShort()}.` : "";
   },

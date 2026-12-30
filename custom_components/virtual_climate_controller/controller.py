@@ -1232,6 +1232,13 @@ class Controller(StageBackend, LearningControl):
             return high if self._electric_claims_power() else 0.0
         return 0.0
 
+    @property
+    def has_room_sensor(self) -> bool:
+        """Whether a real room sensor gives the room temperature now, not the heater."""
+        members = self.room.members if self.room is not None else [self]
+        source = next((member for member in members if member.measurement.group), self)
+        return source.measurement.room_source == "sensor_group"
+
     async def evaluate(self):
         # Het verbruik van de vorige stand loopt tot nu toe door; de nieuwe stand geldt vanaf nu.
         self.energy.update(time.monotonic(), self.estimated_watts(), dt_util.now().date())
@@ -1261,6 +1268,12 @@ class Controller(StageBackend, LearningControl):
             self._reconciling = True
             self._limit_checked = False
             try:
+                if (self.backend_kind == BACKEND_STAGE and self.power_control_enabled and self.current is None
+                        and not self.has_room_sensor and not self.hold_active):
+                    # The heater is there but gives no temperature and no room sensor does either:
+                    # there is nothing to regulate on, so it must not keep heating.
+                    await self._apply_off("No temperature from the heater or a room sensor")
+                    return
                 d = self.delta
                 if d is None:
                     self.status = "Waiting for temperature"
@@ -1283,7 +1296,7 @@ class Controller(StageBackend, LearningControl):
                 # In passthrough: never reconcile modes/presets/fan/setpoint.
                 # Only the overshoot safety may override the physical heater.
                 if not self.power_control_enabled:
-                    if float(self.current) >= self.target + self.values["max_overshoot"]:
+                    if self.current is not None and float(self.current) >= self.target + self.values["max_overshoot"]:
                         await self._apply_off("Overshoot safety in passthrough")
                     else:
                         self.status = "1:1 passthrough"
@@ -1293,11 +1306,8 @@ class Controller(StageBackend, LearningControl):
                 # comes before everything else, including hand control: it
                 # protects the device, not the room, and does not depend on
                 # who is asking for power.
-                if float(self.current) >= self.values["heater_limit"]:
+                if self.current is not None and float(self.current) >= self.values["heater_limit"]:
                     await self._apply_off(f"Heater reading {self.current} at the limit {self.values['heater_limit']} C")
-                    return
-                if self.measurement.heater_stuck.stuck:
-                    await self._apply_off(f"Heater reading does not move at {self.current} C; heating stopped")
                     return
                 if self.hold_active:
                     # Someone operates the Eurom by hand: follow it, do not fight it.
@@ -1549,8 +1559,6 @@ class Controller(StageBackend, LearningControl):
         The mode itself is only ever changed by the user or SHC; a manual
         stage or hand control never switches Auto to Heat.
         """
-        if value == "off":
-            self.measurement.heater_stuck.reset()
         if value == "auto":
             self._clear_manual_stage()
             self.end_hold("Auto selected")

@@ -6,7 +6,7 @@ language, Dutch or English.
 """
 from __future__ import annotations
 
-from .const import DOMAIN
+from .const import BACKEND_STAGE, DOMAIN
 
 SITUATIONS = (
     "heating", "at_target", "too_warm", "waiting", "manual", "hand_control",
@@ -28,6 +28,7 @@ TEXT = {
     "nl": {
         "unavailable": "De kachel is niet bereikbaar. VCC stuurt niets tot hij terug is.",
         "starting": "VCC wacht nog op een temperatuur van de kachel of de kamer.",
+        "no_reading": "Uit: de kachel geeft geen temperatuur en er is geen kamersensor.",
         "off": "De thermostaat staat uit. De kachel blijft uit tot de thermostaat weer op Automatisch gaat.",
         "passthrough": "VCC geeft het doel 1-op-1 door; de kachel kiest zelf de stand.",
         "eco": "De kachel regelt zelf in zijn Eco-stand.",
@@ -44,6 +45,7 @@ TEXT = {
     "en": {
         "unavailable": "The heater cannot be reached. VCC sends nothing until it is back.",
         "starting": "VCC is waiting for a temperature from the heater or the room.",
+        "no_reading": "Off: the heater gives no temperature and there is no room sensor.",
         "off": "The thermostat is off. The heater stays off until the thermostat is set to Auto again.",
         "passthrough": "VCC passes the target on as it is; the heater picks the stage itself.",
         "eco": "The heater controls itself in its Eco mode.",
@@ -121,7 +123,10 @@ def explanation(ctrl, lang: str = "en") -> str:
     if key == "hand_control" and ctrl.hold_until is not None:
         from homeassistant.util import dt as dt_util
         values["until"] = f"{dt_util.as_local(ctrl.hold_until):%H:%M}"
-    if key == "waiting" and getattr(ctrl, "pending", None) in ON:
+    if key in ("starting", "waiting", "at_target", "too_warm") and getattr(ctrl, "backend_kind", None) == BACKEND_STAGE \
+            and ctrl.current is None and not ctrl.has_room_sensor:
+        key = "no_reading"
+    elif key == "waiting" and getattr(ctrl, "pending", None) in ON:
         key = "pending"
     if key == "heating" and _num(ctrl.measurement.outdoor_temperature) is not None:
         key = "heating_out"

@@ -256,10 +256,6 @@
     }
   },
   "issues": {
-    "heater_reading_stuck": {
-      "title": "Kachelmeting beweegt niet bij {name}",
-      "description": "De eigen meting van de kachel bleef op {value} °C terwijl hij lang op Midden of Hoog stond. Zo kan VCC hem niet bewaken; VCC heeft hem daarom gestopt. Controleer de kachel (stroom, sensor, verbinding). VCC begint weer als de meting verandert, of als je de VCC-thermostaat uit en weer aan zet."
-    },
     "room_sensor_frozen": {
       "title": "Kamersensor beweegt niet bij {name}",
       "description": "De kamersensor {sensors} van {name} staat al uren op {value} °C terwijl hij had moeten veranderen. Waarschijnlijk is hij kapot, of geeft hij de waarde van VCC zelf door. VCC gebruikt hem niet tot hij weer beweegt. Controleer de sensor of kies een andere in de VCC-instellingen."

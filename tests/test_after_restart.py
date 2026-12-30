@@ -4,8 +4,6 @@ from datetime import timedelta
 
 from pytest_homeassistant.common import async_fire_time_changed
 
-from custom_components.virtual_climate_controller.backup import export_backup, import_backup
-from custom_components.virtual_climate_controller.const import DOMAIN
 from custom_components.virtual_climate_controller.house import async_get_house
 from custom_components.virtual_climate_controller.setpoint_backend import SetpointBackend
 from tests.conftest import PHYSICAL
@@ -53,21 +51,6 @@ async def test_a_running_heater_steps_down_at_once_after_a_restart(hass, eurom, 
     assert eurom.fan_mode in ("low", "off")
 
 
-async def test_a_restored_backup_keeps_a_stopped_heater_stopped(hass, eurom, controller, freezer):
-    await _heating(hass, eurom, controller, freezer)
-    data = export_backup(controller)
-    stuck = controller.measurement.heater_stuck
-    stuck.restore({"value": 15})
-    await import_backup(hass, controller, data)
-    await hass.async_block_till_done()
-    fresh = hass.data[DOMAIN][controller.entry.entry_id]
-    if fresh is controller:  # the caller reloads the entry after a restore
-        assert await hass.config_entries.async_reload(controller.entry.entry_id)
-        await hass.async_block_till_done()
-        fresh = hass.data[DOMAIN][controller.entry.entry_id]
-    assert fresh.measurement.heater_stuck.stuck
-
-
 async def test_findings_from_now_win_and_other_sensors_drop_old_ones(hass, eurom, controller):
     m = controller.measurement
     m.restore_guards({"sensors": ["sensor.gone"], "frozen": {"value": 15.0}, "members": None})
@@ -76,14 +59,6 @@ async def test_findings_from_now_win_and_other_sensors_drop_old_ones(hass, eurom
     m._apply_restore()  # the room has other sensors than the old finding belongs to
     m.frozen.reset()
     assert m.guard_state() is None
-
-
-async def test_switching_off_lifts_a_stopped_heater_at_once(hass, eurom, controller, freezer):
-    await _heating(hass, eurom, controller, freezer)
-    controller.measurement.heater_stuck.restore({"value": 15})
-    await controller.set_climate_request(hvac_mode="off")
-    await controller.set_climate_request(hvac_mode="heat")
-    assert not controller.measurement.heater_stuck.stuck
 
 
 async def test_a_heater_that_comes_back_in_steps_does_not_set_the_target(hass, eurom, controller, freezer):
@@ -123,3 +98,23 @@ async def test_a_step_down_is_sent_once_while_the_report_is_slow(hass, eurom, co
     house.max_power_watts = None
     assert len([c for c in eurom.calls if c[0] == "fan_mode"]) <= 3
 
+
+async def test_a_heater_without_a_temperature_is_switched_off_without_a_room_sensor(hass, eurom, controller, freezer):
+    await _heating(hass, eurom, controller, freezer)
+    eurom.set_room(None)  # the heater and the test room sensor both lose their value
+    await _run(hass, freezer, 60, 5)
+    assert eurom.fan_mode == "off"
+    assert not controller.status.startswith("Command failed")
+    eurom.set_room(15)
+    await _run(hass, freezer, 180, 10)
+    assert eurom.fan_mode != "off"
+
+
+async def test_a_heater_without_a_temperature_keeps_going_on_the_room_sensor(hass, eurom, controller, freezer):
+    await _heating(hass, eurom, controller, freezer)
+    eurom.set_room(None, sensor=False)
+    await _run(hass, freezer, 60, 5)
+    assert eurom.fan_mode == "high"
+    await controller.set_climate_request(temperature=10)
+    await _run(hass, freezer, 60, 5)
+    assert eurom.fan_mode == "off"

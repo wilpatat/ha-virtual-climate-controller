@@ -239,7 +239,7 @@ async def test_a_left_out_sensor_stays_out_after_a_restart(hass, eurom, controll
     assert fresh.measurement.guard_state() is None
 
 
-async def test_a_stopped_stuck_heater_stays_stopped_after_a_restart(hass, eurom, controller, freezer):
+async def test_a_heater_reading_that_stays_the_same_keeps_heating(hass, eurom, controller, freezer):
     eurom.set_room(15)
     await controller.set_climate_request(hvac_mode="heat", temperature=19)
     hass.states.async_set(ROOM_SENSOR, "unavailable", UNIT)
@@ -249,17 +249,7 @@ async def test_a_stopped_stuck_heater_stays_stopped_after_a_restart(hass, eurom,
             eurom.async_write_ha_state()
         async_fire_time_changed(hass)
         await hass.async_block_till_done()
-    assert controller.measurement.heater_stuck.stuck
-    entry_id = controller.entry.entry_id
-    assert await hass.config_entries.async_reload(entry_id)
-    await hass.async_block_till_done()
-    fresh = hass.data[DOMAIN][entry_id]
-    for _ in range(3):
-        freezer.tick(timedelta(seconds=60))
-        async_fire_time_changed(hass)
-        await hass.async_block_till_done()
-    assert fresh.measurement.heater_stuck.stuck
-    assert eurom._attr_fan_mode == "off"
+    assert eurom._attr_fan_mode != "off"
 
 
 def test_the_guards_survive_being_written_down():

@@ -4,6 +4,14 @@ Experimental development history. No stable release has been declared. Entries d
 
 Each `## <version>` section becomes the release notes of the GitHub release `v<version>`. Home Assistant and HACS show those notes under "Read release announcement".
 
+## 0.11.0b8 - No false stop of a steady heater (beta)
+
+### Fixed
+
+- Rooms show the outdoor temperature VCC calculates with when wind makes it differ from the measured one, and the learned graph marks "now" at that temperature.
+- A heater is no longer stopped because its own reading stays the same: a heater that holds a room steadily shows that too. VCC only looks at whether the reading is there.
+- A heater that is reachable but reports no temperature no longer makes control fail while it keeps heating: with a room sensor VCC carries on, without one it switches the heater off until a temperature is back.
+
 ## 0.11.0b7 - Energy sensors and Energy tab (beta)
 
 ### Added

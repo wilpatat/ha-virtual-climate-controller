@@ -339,7 +339,7 @@ export const chartsMethods = {
   // this._chartWidth() (de dev-panel-cards zijn smaller dan vcc-panel.js's volle-breedte tabs).
   _lossChart(s, width = 320) {
     const L = s.learner || {}, sums = L.sums || {};
-    const target = num(s.target) ?? 19, outNow = num(s.measurement?.outdoor_temperature);
+    const target = num(s.target) ?? 19, outNow = num(s.decision?.outdoor) ?? num(s.measurement?.outdoor_temperature);
     const bands = Object.entries(sums).filter(([k, v]) => k !== "none" && v && v[0] > 0).map(([k, [w, wq]]) => ({ b: Number(k), w, q: wq / w }));
     const tw = bands.reduce((a, x) => a + x.w, 0), tq = bands.reduce((a, x) => a + x.w * x.q, 0);
     const qAll = (tq + 0.5 * 4) / (tw + 0.5);

@@ -705,6 +705,10 @@ export const roomsMethods = {
       const m = state.measurement || {};
       return (Array.isArray(m.warnings) ? m.warnings : []).map((w) => (typeof w === "string" ? { code: w } : w || {})).filter((w) => w.code);
     });
+    const outdoor = this._outdoorRows([...byEntry.keys()].map((id) => this._deviceStates[id]));
+    const windRow = outdoor.used
+      ? `<div class="detail-row" title="${esc(T`Door de wind koelt het huis sneller af. VCC rekent daarom met ${outdoor.used} in plaats van ${outdoor.raw}.`)}"><span>${t("VCC rekent met (wind)")}</span><b>${outdoor.used}</b></div>`
+      : "";
     return `<div class="card room-detailkaart">
         <div class="detail-cols">
           <div class="detail-col">
@@ -712,7 +716,8 @@ export const roomsMethods = {
               <div class="detail-heading"><span class="detail-icon">${ICONS_SM.target}</span><h4>${t("Temperaturen")}</h4></div>
               <div class="detail-row"><span>${t("Kamer")}</span><b>${room.current_temperature == null ? "–" : fmt(room.current_temperature, 1, "°")}</b></div>
               <div class="detail-row"><span>${t("Doel")}</span><b>${fmt(room.target_temperature, 1, "°")}</b></div>
-              <div class="detail-row"><span>${t("Buiten")}</span><b>${this._outdoorShort()}</b></div>
+              <div class="detail-row"><span>${t("Buiten")}</span><b>${outdoor.raw}</b></div>
+              ${windRow}
             </div>
             <div class="detail-section">
               <div class="detail-heading"><span class="detail-icon">${ICONS_SM.flame}</span><h4>${t("Verwarming")}</h4></div>
@@ -805,6 +810,7 @@ export const roomsMethods = {
     const STAGE_LABEL = { off: t("Uit"), low: t("Laag"), medium: t("Midden"), high: t("Hoog") };
     const APPLIED = { learning: t("geleerd advies"), band: t("bandadvies") };
     const meten = M.meten;
+    const outside = this._outdoorRows(entries.map((id) => this._deviceStates[id]));
     const beslissen = M.beslissen;
     const roomSteps = `
         ${this._layerStep(`${room.key}/meten`, "meten", t("Meten"),
@@ -812,7 +818,8 @@ export const roomsMethods = {
           [
             [t("Kamer"), fmt(meten.room, 1, "°")],
             [t("Bron van de kamertemperatuur"), meten.roomSource ? esc(SOURCE[meten.roomSource] ?? meten.roomSource) : "–"],
-            [t("Buiten"), fmt(meten.outdoor, 1, "°")],
+            [t("Buiten"), outside.raw],
+            ...(outside.used ? [[t("VCC rekent met (wind)"), outside.used]] : []),
             [t("Doel"), fmt(meten.target, 1, "°")],
             [t("Tekort"), fmt(meten.shortfall, 1, "°")],
           ])}

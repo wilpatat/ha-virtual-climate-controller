@@ -97,6 +97,7 @@ async def test_a_stand_in_m3_without_state_class_is_not_a_flow(hass):
 
 
 async def test_a_water_meter_that_stays_away_hands_over_to_the_flow_sensor(hass, freezer):
+    freezer.move_to("2026-12-29 20:00:00+00:00")  # noon where the test clock is: not across midnight
     house = await async_get_house(hass)
     house.water_meter_sensor, house.hot_water_flow_sensor = "sensor.water", "sensor.flow"
     hass.states.async_set("sensor.water", "unavailable", {"unit_of_measurement": "L"})

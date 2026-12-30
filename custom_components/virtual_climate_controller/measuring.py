@@ -24,7 +24,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import (BACKEND_STAGE, CONF_ROOM_SENSORS, DOMAIN, FLICKER_SECONDS,
                     MEASURE_INTERVAL, SENSOR_GRACE_SECONDS)
-from .core.measure import (COARSE_STEADY_LAGS, LEARNED_STAGES, LEAD_MAX, STAGE_GAP_LAGS, FrozenSensorWatch, HeaterStuckWatch, StuckMembers, GroupSensor,
+from .core.measure import (COARSE_STEADY_LAGS, LEARNED_STAGES, LEAD_MAX, STAGE_GAP_LAGS, FrozenSensorWatch, StuckMembers, GroupSensor,
                            HeldValue, LeadEstimator, LeadLearner, LeadSafetyNet, group_average)
 from .core.weather import valid_wind_ms, wind_to_ms, wind_adjusted_outdoor
 from .sensor_check import clear_issues, sensor_used_elsewhere, sync_issues
@@ -82,8 +82,7 @@ class Measurement:
         self.frozen = FrozenSensorWatch()
         self._sensor_value = None  # what the room sensors say, also when VCC ignores a frozen one
         self.stuck_members = StuckMembers()
-        self.heater_stuck = HeaterStuckWatch()
-        self._seen_at_tick = (None, False)  # room and stuck reading when the tick last asked for a decision
+        self._seen_at_tick = None  # the room when the tick last asked for a decision
         self._restore = None  # sensor guards from before a restart, waiting for their sensors
         self._saved_guards = None
         self._lead_before = None  # what was learned before the current stretch of heating
@@ -127,9 +126,6 @@ class Measurement:
 
     def guard_state(self):
         state = {}
-        heater = self.heater_stuck.state()
-        if heater:
-            state["heater"] = heater
         frozen, members = self.frozen.state(), self.stuck_members.state()
         if frozen or members:
             state.update(sensors=self._sensor_ids(), frozen=frozen, members=members)
@@ -140,7 +136,6 @@ class Measurement:
     def restore_guards(self, saved):
         if not isinstance(saved, dict):
             return
-        self.heater_stuck.restore(saved.get("heater"))
         if saved.get("sensors"):
             self._restore = {key: saved.get(key) for key in ("sensors", "frozen", "members")}
         self._saved_guards = saved
@@ -237,14 +232,12 @@ class Measurement:
         self.wind.tick(seconds)
         self._refresh_inputs()
         self._watch_frozen(seconds)
-        self._watch_heater(seconds)
         self._save_guards()
         self._guard(seconds)
         # Only a change that matters: every small step of the estimate would make the heater switch more.
-        room, stuck = self.room_temperature, self.heater_stuck.stuck
-        seen, was_stuck = self._seen_at_tick
-        if stuck != was_stuck or (self.stage == "off" and room is not None and (seen is None or abs(room - seen) >= 0.3)):
-            self._seen_at_tick = (room, stuck)
+        room, seen = self.room_temperature, self._seen_at_tick
+        if self.stage == "off" and room is not None and (seen is None or abs(room - seen) >= 0.3):
+            self._seen_at_tick = room
             self.ctrl.room_changed()
         self.ctrl.learn_tick(seconds)
         self.ctrl.notify()
@@ -353,8 +346,6 @@ class Measurement:
             sensors = sorted(self.stuck_members.stuck)
             out.append({"code": "room_sensor_frozen", "entity_id": sensors[0], "sensors": sensors,
                         "value": _number(self.hass.states.get(sensors[0])), "group": True})
-        if self.heater_stuck.stuck:
-            out.append({"code": "heater_reading_stuck", "value": self.heater_stuck.value})
         # Above this VCC no longer counts what it learned: say so instead of cutting it off silently.
         for stage, maximum in LEAD_MAX.items():
             value, count = self.lead_learner.learned.get(stage, (None, 0.0))
@@ -502,16 +493,6 @@ class Measurement:
         self.ctrl.log(f"Room sensor stays at {self.frozen.value} C; VCC uses the heater reading",
                       error=True)
         self._refresh_group()
-
-    def _watch_heater(self, seconds):
-        """Stop a heater whose own reading does not move while it runs."""
-        if self.ctrl.backend_kind != BACKEND_STAGE or not self.ctrl.power_control_enabled:
-            return
-        if not self.ctrl.heating_permitted:
-            self.heater_stuck.reset()  # switching VCC off and on starts afresh
-        if self.heater_stuck.advance(seconds, self.stage, self._raw, self._sensor_value):
-            self.ctrl.log(f"Heater reading does not move at {self._raw} C while heating; heater stopped", error=True)
-            self.ctrl.room_changed()
 
     def _refresh_inputs(self):
         self._refresh_group()

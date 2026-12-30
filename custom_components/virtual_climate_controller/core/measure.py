@@ -520,66 +520,6 @@ class FrozenSensorWatch:
         return self.frozen
 
 
-STUCK_SECONDS = 5400       # started cold: this long on Medium or High without any change of the reading
-STUCK_LONG_SECONDS = 3 * 3600  # however it started: this long is enough on its own
-STUCK_COLD_SECONDS = 1800  # "started cold": off this long before (Low is not off)
-STUCK_ROOM_RISE = 0.5      # a room sensor rising this much shows that heat does arrive
-
-
-@dataclass
-class HeaterStuckWatch:
-    """A heater reading that stays the same while the heater runs on Medium or High. The safety
-    stops look at that reading, so they would never act. A cold heater's own sensor rises within
-    half an hour; a warm one holds its value much shorter than three hours (58 minutes at most in
-    the measured data). Stays found until the reading changes or VCC is switched off and on."""
-
-    stuck: bool = False
-    value: float | None = None
-    seconds: float = 0.0
-    off_seconds: float = 0.0
-    cold: bool = False       # this run started from a cold heater
-    room_start: float | None = None
-
-    def reset(self) -> None:
-        self.stuck = self.cold = False
-        self.seconds = 0.0
-        self.value = None
-
-    def state(self):
-        return {"value": self.value} if self.stuck else None
-
-    def restore(self, state) -> None:
-        if state and state.get("value") is not None:
-            self.reset()
-            self.value, self.stuck = float(state["value"]), True
-
-    def advance(self, seconds, stage, reading, room) -> bool:
-        """One tick; returns True the moment it is found."""
-        if reading is None:
-            return False
-        if reading != self.value:
-            self.value, self.seconds, self.stuck, self.cold = reading, 0.0, False, False
-        if stage == "off":
-            self.off_seconds += seconds
-            if self.off_seconds > HEAT_GAP_SECONDS:
-                self.seconds, self.cold = 0.0, False
-            return False
-        was_off, self.off_seconds = self.off_seconds, 0.0
-        if stage not in ("medium", "high"):
-            return False
-        if was_off >= STUCK_COLD_SECONDS:
-            self.cold, self.seconds = True, 0.0
-        if self.seconds == 0.0:
-            self.room_start = room
-        if self.stuck:
-            return False
-        self.seconds += seconds
-        warmer = room is not None and self.room_start is not None and room - self.room_start >= STUCK_ROOM_RISE
-        needed = STUCK_SECONDS if self.cold else STUCK_LONG_SECONDS
-        self.stuck = self.seconds >= needed and not warmer
-        return self.stuck
-
-
 class StuckMembers:
     """In a group of room sensors: one that does not move while the others warm up. The
     average moves along with the good ones, so the group as a whole never looks frozen.

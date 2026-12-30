@@ -1,53 +1,7 @@
 """Bad input that could keep a heater firing or poison what VCC learned (found 29 Dec)."""
 from custom_components.virtual_climate_controller.core.measure import (
-    FrozenSensorWatch, HeaterStuckWatch, LeadLearner)
+    FrozenSensorWatch, LeadLearner)
 from custom_components.virtual_climate_controller.core.house_load import OtherLoad
-
-
-def _run(watch, minutes, stage, reading, room=None):
-    found = False
-    for minute in range(minutes):
-        found = watch.advance(60, stage, reading(minute), room(minute) if room else None) or found
-    return found
-
-
-def test_a_reading_that_never_moves_on_a_cold_start_stops_the_heater():
-    watch = HeaterStuckWatch()
-    _run(watch, 40, "off", lambda m: 17)
-    assert not _run(watch, 85, "high", lambda m: 17)
-    assert _run(watch, 10, "high", lambda m: 17)
-    _run(watch, 5, "off", lambda m: 17)
-    assert watch.stuck
-    _run(watch, 1, "off", lambda m: 16)
-    assert not watch.stuck
-
-
-def test_a_reading_that_hangs_during_a_run_is_found_after_three_hours():
-    watch = HeaterStuckWatch()
-    _run(watch, 40, "off", lambda m: 17)
-    _run(watch, 30, "high", lambda m: 17 + m // 10)
-    assert not _run(watch, 170, "high", lambda m: 21)
-    assert _run(watch, 15, "high", lambda m: 21)
-    restarted = HeaterStuckWatch()
-    assert _run(restarted, 190, "medium", lambda m: 17)
-
-
-def test_a_working_heater_a_warm_one_or_a_rising_room_is_left_alone():
-    watch = HeaterStuckWatch()
-    _run(watch, 40, "off", lambda m: 17)
-    assert not _run(watch, 300, "high", lambda m: 17 + m // 5)
-    # Cycling Low and off is not "started cold"; an equilibrium for an hour or two is normal.
-    warm = HeaterStuckWatch()
-    for _ in range(4):
-        _run(warm, 22, "low", lambda m: 22)
-        _run(warm, 8, "off", lambda m: 22)
-    assert not _run(warm, 170, "medium", lambda m: 22)
-    rising = HeaterStuckWatch()
-    _run(rising, 40, "off", lambda m: 17)
-    assert not _run(rising, 175, "medium", lambda m: 17, lambda m: 17 + m / 60)
-    low = HeaterStuckWatch()
-    _run(low, 40, "off", lambda m: 17)
-    assert not _run(low, 600, "low", lambda m: 17)
 
 
 def test_a_silent_sensor_on_target_while_the_idle_heater_measures_colder():
